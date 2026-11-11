@@ -1,4 +1,4 @@
-import { DEFAULT_ENVIRONMENT } from './factory';
+import { freshEnvironment } from './factory';
 import { LIGHT_ONLY_OVERRIDE_KEYS, SCENE_VERSION, SceneDocumentSchema } from './types';
 import type { SceneDocument } from './types';
 
@@ -25,7 +25,7 @@ const MIGRATIONS: Migrations = {
             ]),
           )
         : nodes;
-    return { ...doc, nodes: migrated, assets: {}, environment: { ...DEFAULT_ENVIRONMENT, source: { ...DEFAULT_ENVIRONMENT.source } } };
+    return { ...doc, nodes: migrated, assets: {}, environment: freshEnvironment() };
   },
 };
 

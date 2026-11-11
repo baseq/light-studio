@@ -304,6 +304,7 @@ describe('transforms are validated before they are written', () => {
 
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);
+const HASH_H = 'c'.repeat(64);
 const asset = (id: string, kind: 'model' | 'hdri' = 'model'): AssetEntry =>
   ({ id, kind, name: 'x', ext: kind === 'model' ? 'glb' : 'hdr', bytes: 10 });
 
@@ -311,6 +312,7 @@ const asset = (id: string, kind: 'model' | 'hdri' = 'model'): AssetEntry =>
 function lit(): SceneDocument {
   const d = createEmptyScene('T', 1000);
   d.assets[HASH_A] = asset(HASH_A);
+  d.assets[HASH_H] = asset(HASH_H, 'hdri');
   for (const n of [{ ...createLight('spot', 'Key'), id: 'l' }, prop('p', null), { ...createModel(HASH_A, 'Chair'), id: 'm' }]) {
     d.nodes[n.id] = n;
     d.nodeOrder.push(n.id);
@@ -344,6 +346,8 @@ describe('version 2 edits', () => {
     ['a bad transform', 'l', { transform: { ...IDENTITY_TRANSFORM, scale: { x: 0, y: 1, z: 1 } } }],
     ['a blank name', 'l', { name: '  ' }],
     ['a prototype key', 'l', JSON.parse('{"__proto__":1}') as Record<string, unknown>],
+    ['an unknown model asset', 'm', { assetId: HASH_B }],
+    ['an hdri asset on a model', 'm', { assetId: HASH_H }],
     ['one bad key among good ones', 'l', { name: 'ok', coneDeg: 500 }],
   ])('updateNode refuses %s and changes nothing', (_n, id, patch) => {
     const d = lit();
@@ -351,6 +355,27 @@ describe('version 2 edits', () => {
     expect(() => updateNode(d, 's', id, patch)).toThrow();
     expect(() => updateNode(d, null, id, patch)).toThrow();
     expect(d).toEqual(before);
+  });
+  it('updateNode swaps a model to another known model asset', () => {
+    const d = lit();
+    addAsset(d, asset(HASH_B));
+    updateNode(d, null, 'm', { assetId: HASH_B });
+    expect(node(d, 'm')).toMatchObject({ assetId: HASH_B });
+    expect(parseScene(serializeScene(d)).ok).toBe(true);
+  });
+  it('updateNode stores only schema fields, so a round trip is exact', () => {
+    const d = lit();
+    const t = { ...IDENTITY_TRANSFORM, extra: 1 } as unknown as typeof IDENTITY_TRANSFORM;
+    updateNode(d, null, 'l', { transform: t });
+    updateNode(d, 's', 'p', { transform: t });
+    expect(node(d, 'l').transform).toEqual(IDENTITY_TRANSFORM);
+    expect(d.shots.s!.overrides.p!.transform).toEqual(IDENTITY_TRANSFORM);
+    expect(parseScene(serializeScene(d))).toEqual({ ok: true, doc: d });
+  });
+  it('updateNode refuses an unknown shot even when no key is overridable', () => {
+    const d = lit();
+    expect(() => updateNode(d, 'nope', 'l', { name: 'K' })).toThrow();
+    expect(node(d, 'l').name).toBe('Key');
   });
   it('updateNode refuses an unknown shot before writing', () => {
     const d = lit();
@@ -374,7 +399,7 @@ describe('version 2 edits', () => {
   it('pruneAssets removes only unreferenced entries', () => {
     const d = lit();
     addAsset(d, asset(HASH_B, 'hdri'));
-    expect(pruneAssets(d)).toEqual([HASH_B]);
+    expect(pruneAssets(d).sort()).toEqual([HASH_B, HASH_H]);
     expect(Object.keys(d.assets)).toEqual([HASH_A]);
   });
   it('an environment asset counts as referenced', () => {
@@ -403,7 +428,7 @@ describe('version 2 edits', () => {
   it('removeNode leaves assets untouched', () => {
     const d = lit();
     removeNode(d, 'm');
-    expect(Object.keys(d.assets)).toEqual([HASH_A]);
+    expect(Object.keys(d.assets).sort()).toEqual([HASH_A, HASH_H]);
   });
   it('addNode refuses a model whose asset is unknown', () => {
     const d = lit();

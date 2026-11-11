@@ -217,3 +217,44 @@ describe('version 2', () => {
     expect(parseScene(text)).toMatchObject({ ok: false, reason: 'invalid' });
   });
 });
+
+describe('migration 1 to 2 on a larger document', () => {
+  const t = (x: number) => ({ ...IDENTITY_TRANSFORM, position: { x, y: 0, z: 0 } });
+  const v1node = (id: string, parentId: string | null, x: number) => ({
+    id, kind: 'prop', name: id, parentId, transform: t(x), visible: true, shape: 'box', color: '#b8b8b8',
+  });
+  const v1 = {
+    version: 1,
+    metadata: { title: 'Big', author: 'a', created: 1, modified: 2 },
+    nodes: { a: v1node('a', null, 1), b: v1node('b', 'a', 2), c: v1node('c', 'b', 3), d: v1node('d', null, 4) },
+    nodeOrder: ['a', 'b', 'c', 'd'],
+    shots: {
+      s1: { id: 's1', name: 'One', notes: 'n', cameraId: null, overrides: { b: { transform: t(9), visible: false }, d: { visible: false } } },
+      s2: { id: 's2', name: 'Two', notes: '', cameraId: null, overrides: {} },
+    },
+    shotOrder: ['s1', 's2'],
+  };
+
+  it('keeps every node, parent link, order, shot and override', () => {
+    const r = parseScene(JSON.stringify(v1));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(Object.keys(r.doc.nodes)).toEqual(['a', 'b', 'c', 'd']);
+    for (const [id, n] of Object.entries(v1.nodes)) expect(r.doc.nodes[id]).toMatchObject(n);
+    expect(r.doc.nodeOrder).toEqual(v1.nodeOrder);
+    expect(r.doc.shotOrder).toEqual(v1.shotOrder);
+    expect(r.doc.shots).toEqual(v1.shots);
+    expect(r.doc.metadata).toEqual(v1.metadata);
+    expect(parseScene(serializeScene(r.doc))).toEqual({ ok: true, doc: r.doc });
+  });
+  it('does not run a migration on a version 2 document', () => {
+    const d = createEmptyScene('T', 1);
+    const boom: Migrations = { 1: () => { throw new Error('must not run'); } };
+    expect(parseScene(JSON.stringify(d), boom)).toEqual({ ok: true, doc: d });
+  });
+  it('the default environment is frozen and documents get their own copy', () => {
+    expect(Object.isFrozen(DEFAULT_ENVIRONMENT)).toBe(true);
+    expect(Object.isFrozen(DEFAULT_ENVIRONMENT.source)).toBe(true);
+    expect(Object.isFrozen(createEmptyScene('T', 1).environment)).toBe(false);
+  });
+});

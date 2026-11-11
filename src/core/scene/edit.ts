@@ -104,20 +104,28 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
   const node = requireNode(doc, id);
   const fields: Record<string, z.ZodType> = NODE_FIELD_SCHEMAS[node.kind];
   const entries = Object.entries(patch);
+  const clean: Record<string, unknown> = {};
   for (const [key, value] of entries) {
     const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
     if (IDENTITY_KEYS.includes(key) || !field) throw new Error(`A ${node.kind} has no editable field ${key}`);
     const parsed = field.safeParse(value);
     if (!parsed.success) throw new Error(`Invalid ${key}: ${parsed.error.message}`);
-    if (key === 'transform') requireTransform(value as Transform);
+    if (key === 'transform') requireTransform(parsed.data as Transform);
+    if (key === 'assetId') {
+      const asset = Object.hasOwn(doc.assets, parsed.data as string) ? doc.assets[parsed.data as string] : undefined;
+      if (!asset || asset.kind !== 'model') throw new Error(`Not a known model asset: ${String(parsed.data)}`);
+    }
+    // The parsed value is what the schema keeps, so what is stored is what a reload would read back.
+    clean[key] = copyPlain(parsed.data);
   }
-  const toShot = shotId !== null && entries.some(([key]) => isOverridable(key));
-  const shot = toShot ? requireShot(doc, shotId) : null;
+  const shot = shotId === null ? null : requireShot(doc, shotId);
   const writes: Record<string, unknown> = {};
   const overrideWrites: Record<string, unknown> = {};
-  for (const [key, value] of entries) (shot && isOverridable(key) ? overrideWrites : writes)[key] = copyPlain(value);
+  for (const [key, value] of Object.entries(clean)) (shot && isOverridable(key) ? overrideWrites : writes)[key] = value;
   Object.assign(node, writes);
-  if (shot) shot.overrides[id] = { ...(Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined), ...overrideWrites };
+  if (shot && Object.keys(overrideWrites).length > 0) {
+    shot.overrides[id] = { ...(Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined), ...overrideWrites };
+  }
 }
 
 export function setTransform(doc: SceneDocument, shotId: string | null, id: string, t: Transform): void {

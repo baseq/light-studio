@@ -1,13 +1,18 @@
 import { IDENTITY_TRANSFORM, SCENE_VERSION } from './types';
 import type { Environment, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument } from './types';
 
-export const DEFAULT_ENVIRONMENT: Environment = {
-  source: { kind: 'none' },
+/** Frozen: copy it (see `freshEnvironment`) before putting it into a document. */
+export const DEFAULT_ENVIRONMENT: Readonly<Environment> = Object.freeze({
+  source: Object.freeze({ kind: 'none' as const }),
   illuminanceLux: 0,
   rotationDeg: 0,
   showBackground: true,
   exposureEv: 8,
-};
+});
+
+export function freshEnvironment(): Environment {
+  return { ...DEFAULT_ENVIRONMENT, source: { ...DEFAULT_ENVIRONMENT.source } };
+}
 
 /**
  * A random v4 UUID. `crypto.randomUUID` exists only in secure contexts, so a plain-HTTP LAN
@@ -31,7 +36,7 @@ export function createEmptyScene(title: string, now: number): SceneDocument {
     shots: {},
     shotOrder: [],
     assets: {},
-    environment: { ...DEFAULT_ENVIRONMENT, source: { ...DEFAULT_ENVIRONMENT.source } },
+    environment: freshEnvironment(),
   };
 }
 
