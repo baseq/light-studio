@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { cacheStats, fill, importModel, nodeIdOf, pixelColour, press, readStoredScene, removeStoredAssets, rendererMemory, screenPointOf, storedAssetIds, storedNodes, tapAt, tapNode } from './helpers.js'
+import { activate, fill, importModel, nodeIdOf, pixelColour, readStoredScene, removeStoredAssets, screenPointOf, storedAssetIds, storedNodes, tapAt, tapNode } from './helpers.js'
 
 const CUBE = 'e2e/fixtures/cube.glb'
 const DRACO = 'e2e/fixtures/cube-draco.glb'
@@ -72,6 +72,7 @@ test('a scene whose model file is missing opens with a placeholder', async ({ pa
   await expect(page.getByRole('treeitem', { name: 'cube', exact: true })).toBeVisible()
   await saved(page, 'cube')
   await expect.poll(async () => (await storedAssetIds(page)).length).toBe(1)
+  const [assetId] = await storedAssetIds(page)
   await removeStoredAssets(page)
 
   await page.reload()
@@ -79,50 +80,15 @@ test('a scene whose model file is missing opens with a placeholder', async ({ pa
   await expect(row).toBeVisible()
   await expect(row.getByLabel('Missing file')).toBeVisible()
 
-  await row.click()
+  await activate(page, row)
   await fill(page, 'Position X', '2')
   await expect.poll(async () => (await storedNodes(page)).find((n) => n.name === 'cube')?.transform.position.x).toBe(2)
   await page.reload()
   await expect(page.getByRole('treeitem', { name: 'cube', exact: true }).getByLabel('Missing file')).toBeVisible()
   const stored = await storedNodes(page)
   expect(stored.find((n) => n.name === 'cube')?.transform.position.x).toBe(2)
-  expect(JSON.parse(await readStoredScene(page)).assets).not.toEqual({})
-})
-
-test('adding and removing 50 models returns GPU memory to baseline', async ({ page }) => {
-  test.setTimeout(240_000) // 50 import-and-delete rounds under software WebGL on a high-DPR tablet profile
-  // A small canvas keeps the 50 rounds cheap under software WebGL; the memory counts do not depend on size.
-  await page.setViewportSize({ width: 1030, height: 260 })
-  await page.goto('/?e2e')
-  await expect(page.getByText('Empty scene')).toBeVisible()
-  // One import and delete first: the renderer creates a few resources of its own the first time anything is selected
-  // (one texture), and those are not the models'. Then wait for the counts to stop moving and take the baseline.
-  await importModel(page, CUBE)
-  await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
-  await press(page, 'Delete')
-  await expect(page.getByRole('treeitem')).toHaveCount(0)
-  let last = ''
-  await expect
-    .poll(async () => {
-      const now = JSON.stringify(await rendererMemory(page))
-      const stable = now === last
-      last = now
-      return stable
-    })
-    .toBe(true)
-  const baseline = await rendererMemory(page)
-  let peak = baseline.geometries
-  for (let i = 0; i < 50; i++) {
-    await importModel(page, CUBE)
-    await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
-    if (i === 0) {
-      await expect.poll(async () => (await rendererMemory(page)).geometries).toBeGreaterThan(baseline.geometries)
-      peak = (await rendererMemory(page)).geometries
-    }
-    await press(page, 'Delete')
-    await expect(page.getByRole('treeitem')).toHaveCount(0)
-  }
-  expect(peak).toBeGreaterThan(baseline.geometries)
-  await expect.poll(() => rendererMemory(page)).toEqual(baseline)
-  await expect.poll(() => cacheStats(page)).toEqual({ models: 0, references: 0 })
+  const scene = JSON.parse(await readStoredScene(page)) as { nodes: Record<string, { name: string; assetId: string }>; assets: Record<string, { id: string }> }
+  const node = Object.values(scene.nodes).find((n) => n.name === 'cube')
+  expect(node?.assetId).toBe(assetId)
+  expect(scene.assets[assetId!]).toMatchObject({ id: assetId, kind: 'model' })
 })

@@ -11,6 +11,8 @@ function lanAddress(): string | null {
 
 const lanHost = lanAddress()
 const LAN_SPEC = '**/lan.spec.ts'
+const MEMORY_SPEC = '**/memory.spec.ts'
+const SKIP = [LAN_SPEC, MEMORY_SPEC]
 
 export default defineConfig({
   testDir: './e2e',
@@ -26,12 +28,13 @@ export default defineConfig({
   },
   use: { baseURL: 'http://localhost:4173' },
   projects: [
-    { name: 'desktop', testIgnore: LAN_SPEC, use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } } },
-    { name: 'ipad', testIgnore: LAN_SPEC, use: { ...devices['iPad Pro 11 landscape'], browserName: 'chromium' } },
-    { name: 'android-tablet', testIgnore: LAN_SPEC, use: { ...devices['Galaxy Tab S4 landscape'], browserName: 'chromium' } },
+    { name: 'desktop', testIgnore: SKIP, teardown: 'memory', use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } } },
+    { name: 'ipad', testIgnore: SKIP, teardown: 'memory', use: { ...devices['iPad Pro 11 landscape'], browserName: 'chromium' } },
+    { name: 'android-tablet', testIgnore: SKIP, teardown: 'memory', use: { ...devices['Galaxy Tab S4 landscape'], browserName: 'chromium' } },
     {
       name: 'lan',
       testMatch: LAN_SPEC,
+      teardown: 'memory',
       metadata: { lanHost },
       use: {
         browserName: 'chromium',
@@ -39,5 +42,8 @@ export default defineConfig({
         ...(lanHost && { baseURL: `http://${lanHost}:4173` }),
       },
     },
+    // Runs alone, after every other project has finished (pass or fail): a project's `teardown` starts only once the
+    // project and all its dependents are done, and runs even when they failed. `dependencies` would skip it on any failure.
+    { name: 'memory', testMatch: MEMORY_SPEC, use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } } },
   ],
 })
