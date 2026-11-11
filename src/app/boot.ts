@@ -15,7 +15,8 @@ export type BootResult =
       rawText: string
     }
 
-function rememberScene(sceneId: string): void {
+/** Points the next boot at this scene. Callers do this only once the scene is really open. */
+export function rememberScene(sceneId: string): void {
   try {
     localStorage.setItem(LAST_SCENE_KEY, sceneId)
   } catch {
@@ -31,12 +32,11 @@ function lastSceneId(): string | null {
   }
 }
 
-/** Creates, stores and remembers a new empty scene. */
+/** Creates and stores a new empty scene. The caller remembers it once it is open. */
 export async function createScene(storage: SceneStorage, now: () => number): Promise<BootResult> {
   const sceneId = newId()
   const doc = createEmptyScene('Untitled scene', now())
   await storage.write({ id: sceneId, title: doc.metadata.title, modified: doc.metadata.modified }, serializeScene(doc))
-  rememberScene(sceneId)
   return { kind: 'ready', sceneId, doc }
 }
 
@@ -45,7 +45,6 @@ export async function openScene(storage: SceneStorage, sceneId: string): Promise
   const rawText = await storage.read(sceneId)
   const parsed = parseScene(rawText)
   if (!parsed.ok) return { kind: 'recovery', sceneId, reason: parsed.reason, message: parsed.message, rawText }
-  rememberScene(sceneId)
   return { kind: 'ready', sceneId, doc: parsed.doc }
 }
 
@@ -53,10 +52,14 @@ export async function bootScene(storage: SceneStorage, now: () => number): Promi
   const last = lastSceneId()
   if (last !== null) {
     try {
-      return await openScene(storage, last)
+      const r = await openScene(storage, last)
+      if (r.kind === 'ready') rememberScene(r.sceneId)
+      return r
     } catch (e) {
       if (!(e instanceof StorageError && e.code === 'not-found')) throw e
     }
   }
-  return createScene(storage, now)
+  const created = await createScene(storage, now)
+  if (created.kind === 'ready') rememberScene(created.sceneId)
+  return created
 }

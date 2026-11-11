@@ -71,9 +71,9 @@ it.each([
   expect(await storage.list()).toHaveLength(1)
 })
 
-it('openScene remembers the opened scene and rejects an unknown id', async () => {
+it('openScene does not repoint the last scene and rejects an unknown id', async () => {
   await storage.write({ id: 'abc', title: 'X', modified: 1 }, serializeScene(createEmptyScene('X', 1)))
   await openScene(storage, 'abc')
-  expect(localStorage.getItem(LAST_SCENE_KEY)).toBe('abc')
+  expect(localStorage.getItem(LAST_SCENE_KEY)).toBeNull()
   await expect(openScene(storage, 'nope')).rejects.toMatchObject({ code: 'not-found' })
 })
