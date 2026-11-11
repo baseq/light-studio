@@ -263,3 +263,40 @@ describe('override handling is generic over the override keys', () => {
     expect(Object.keys(shot(next, 's1').overrides.A ?? {})).toEqual(['extra']);
   });
 });
+
+describe('transforms are validated before they are written', () => {
+  const bad: [string, (t: typeof IDENTITY_TRANSFORM) => void][] = [
+    ['NaN position', (t) => void (t.position.x = NaN)],
+    ['Infinity position', (t) => void (t.position.z = Infinity)],
+    ['NaN rotation', (t) => void (t.rotation.w = NaN)],
+    ['-Infinity rotation', (t) => void (t.rotation.y = -Infinity)],
+    ['NaN scale', (t) => void (t.scale.y = NaN)],
+    ['scale below the minimum', (t) => void (t.scale.x = 0.0005)],
+    ['zero scale', (t) => void (t.scale.z = 0)],
+    ['negative scale', (t) => void (t.scale.x = -1)],
+  ];
+  const broken = (mutate: (t: typeof IDENTITY_TRANSFORM) => void) => {
+    const t = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
+    mutate(t);
+    return t;
+  };
+  it.each(bad)('setTransform refuses a %s and writes nothing', (_, mutate) => {
+    for (const shotId of [null, 's1']) {
+      const d = scene();
+      const before = JSON.stringify(d);
+      expect(() => setTransform(d, shotId, 'A', broken(mutate))).toThrow();
+      expect(JSON.stringify(d)).toBe(before);
+    }
+  });
+  it.each(bad)('reparent refuses a %s and writes nothing', (_, mutate) => {
+    const d = scene();
+    const before = JSON.stringify(d);
+    expect(() => reparent(d, 'B', null, broken(mutate))).toThrow();
+    expect(JSON.stringify(d)).toBe(before);
+  });
+  it('accepts the minimum scale', () => {
+    const d = scene();
+    setTransform(d, null, 'A', broken((t) => void (t.scale.x = 0.001)));
+    expect(node(d, 'A').transform.scale.x).toBe(0.001);
+  });
+});

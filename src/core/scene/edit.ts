@@ -1,4 +1,5 @@
 import type { NodeOverride, SceneDocument, SceneNode, Shot, Transform } from '../schema/types';
+import { MIN_SCALE } from '../math/snap';
 import { descendantsOf, isAncestor } from './tree';
 
 // Every function mutates `doc` in place (intended for Immer drafts) and validates its
@@ -22,6 +23,19 @@ function requireShot(doc: SceneDocument, shotId: string): Shot {
 function requireFreeKey(record: object, id: string, what: string): void {
   if (id.length === 0 || id === '__proto__') throw new Error(`Invalid ${what} id: ${id}`);
   if (Object.hasOwn(record, id)) throw new Error(`Duplicate ${what} id: ${id}`);
+}
+
+/** A NaN would serialise as null and make the scene unopenable, so refuse it before anything is written. */
+function requireTransform(t: Transform): void {
+  const parts = { position: t.position, rotation: t.rotation, scale: t.scale };
+  for (const [part, v] of Object.entries(parts)) {
+    for (const [axis, n] of Object.entries(v)) {
+      if (!Number.isFinite(n)) throw new Error(`Invalid ${part}.${axis}: ${n}`);
+    }
+  }
+  for (const [axis, n] of Object.entries(t.scale)) {
+    if (n < MIN_SCALE) throw new Error(`Scale ${axis} must be at least ${MIN_SCALE}: ${n}`);
+  }
 }
 
 function requireName(name: string): void {
@@ -80,6 +94,7 @@ export function removeNode(doc: SceneDocument, id: string): void {
 
 export function setTransform(doc: SceneDocument, shotId: string | null, id: string, t: Transform): void {
   const node = requireNode(doc, id);
+  requireTransform(t);
   if (shotId === null) {
     node.transform = copyTransform(t);
     return;
@@ -114,6 +129,7 @@ export function setTitle(doc: SceneDocument, title: string): void {
 /** Stores `local` as the base transform. Keeping the world position is the caller's job. */
 export function reparent(doc: SceneDocument, id: string, parentId: string | null, local: Transform): void {
   const node = requireNode(doc, id);
+  requireTransform(local);
   if (parentId !== null) {
     requireNode(doc, parentId);
     if (parentId === id || isAncestor(doc, id, parentId)) throw new Error('Cannot parent a node under itself or its descendant');
