@@ -4,7 +4,7 @@ import { resolveNode } from '../core/scene/resolve'
 import { setTransform } from '../core/scene/edit'
 import type { Transform } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
-import { useEditorStore } from '../store/editorStore'
+import { activeShot } from '../store/resolvedNode'
 
 /** The object's local transform as document data. Scale is clamped so it can never collapse. */
 export function readTransform(object: THREE.Object3D): Transform {
@@ -25,10 +25,9 @@ const sameTransform = (a: Transform, b: Transform) =>
 /** One history entry that stores the object's transform for the node (in the active shot, if any). */
 export function commitTransform(id: string, object: THREE.Object3D): void {
   const next = readTransform(object)
-  const shotId = useEditorStore.getState().activeShotId
+  const shot = activeShot()
   useDocumentStore.getState().apply((draft) => {
     if (!Object.hasOwn(draft.nodes, id)) return
-    const shot = shotId !== null && Object.hasOwn(draft.shots, shotId) ? shotId : null
     // A tap on a handle, or a drag that snaps back, changes nothing and must not add an undo step.
     if (sameTransform(resolveNode(draft, shot, id).transform, next)) return
     setTransform(draft, shot, id, next)

@@ -46,3 +46,20 @@ describe('resolveNode', () => {
     expect(() => isOverridden(d, 'nope', 'A', 'visible')).toThrow();
   });
 });
+
+import { applyOverride } from './resolve';
+import type { NodeOverride } from '../schema/types';
+
+describe('applyOverride', () => {
+  it('returns the base unchanged without an override', () => {
+    const d = scene();
+    expect(applyOverride(node(d, 'A'), undefined)).toBe(node(d, 'A'));
+  });
+  it('applies every defined override field, including ones added later, and ignores undefined ones', () => {
+    const d = scene();
+    const o = { visible: false, transform: undefined, color: '#00ff00' } as unknown as NodeOverride;
+    const r = applyOverride(node(d, 'A'), o);
+    expect(r).toEqual({ ...node(d, 'A'), visible: false, color: '#00ff00' });
+    expect(r.transform).toBe(node(d, 'A').transform);
+  });
+});

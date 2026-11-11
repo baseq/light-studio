@@ -241,3 +241,25 @@ describe('setTitle', () => {
     expect(before.metadata.title).toBe('T');
   });
 });
+
+// Later milestones add overridable fields. Copying and promoting must handle a field nobody listed by hand.
+describe('override handling is generic over the override keys', () => {
+  const future = { color: '#ff0000', extra: { nested: { deep: [1, 2] } } } as unknown as NonNullable<Shot['overrides'][string]>;
+  it('addShot copies every override field deeply, also on an Immer draft', () => {
+    const base = scene();
+    base.shots.s1!.overrides.A = { visible: false, ...future };
+    const d = produce(base, (draft) => {
+      addShot(draft, { id: 's2', name: 'S2', notes: '', cameraId: null, overrides: {} }, 's1');
+    });
+    const copied = shot(d, 's2').overrides.A as unknown as Record<string, unknown>;
+    expect(copied).toEqual({ visible: false, color: '#ff0000', extra: { nested: { deep: [1, 2] } } });
+    expect(copied.extra).not.toBe((shot(d, 's1').overrides.A as unknown as Record<string, unknown>).extra);
+  });
+  it('applyToAllShots promotes any overridden field to the base node', () => {
+    const d = scene();
+    d.shots.s1!.overrides.A = { ...future };
+    const next = produce(d, (draft) => applyToAllShots(draft, 's1', 'A', 'color' as keyof NonNullable<Shot['overrides'][string]>));
+    expect(node(next, 'A').color).toBe('#ff0000');
+    expect(Object.keys(shot(next, 's1').overrides.A ?? {})).toEqual(['extra']);
+  });
+});

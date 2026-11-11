@@ -5,18 +5,13 @@ import { getObject, SCENE_ROOT_ID } from '../engine/objectRegistry'
 import { dropHeight } from '../engine/placement'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
+import { activeShot } from '../store/resolvedNode'
 import * as THREE from 'three'
 
 export const SHAPE_LABELS: Record<PropShape, string> = { box: 'Box', sphere: 'Sphere', cylinder: 'Cylinder', plane: 'Plane' }
 
 const doc = () => useDocumentStore.getState()
 const editor = () => useEditorStore.getState()
-
-/** The shot id edits should target; an id that no longer exists falls back to the base scene. */
-export function activeShot(): string | null {
-  const id = editor().activeShotId
-  return id !== null && Object.hasOwn(doc().doc.shots, id) ? id : null
-}
 
 /** Adds a prop named by shape with the next free counter ("Box 1", "Box 2") and selects it. */
 export function addProp(shape: PropShape): void {

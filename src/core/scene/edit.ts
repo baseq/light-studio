@@ -28,16 +28,25 @@ function requireName(name: string): void {
   if (name.trim().length === 0) throw new Error('Name must not be blank');
 }
 
-// Plain copies of the known shapes. structuredClone throws on Immer draft proxies, so spread instead.
+// Plain copies. structuredClone throws on Immer draft proxies, so copy by hand.
 function copyTransform(t: Transform): Transform {
   return { position: { ...t.position }, rotation: { ...t.rotation }, scale: { ...t.scale } };
 }
 
+/** A deep copy of JSON-like data (plain objects, arrays, primitives). Reads through Immer drafts safely. */
+function copyPlain<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(copyPlain) as T;
+  if (typeof value === 'object' && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) if (v !== undefined) out[k] = copyPlain(v);
+    return out as T;
+  }
+  return value;
+}
+
+/** Generic over the override's keys, so a field added to NodeOverride later is copied too. */
 function copyOverride(o: NodeOverride): NodeOverride {
-  return {
-    ...(o.transform !== undefined && { transform: copyTransform(o.transform) }),
-    ...(o.visible !== undefined && { visible: o.visible }),
-  };
+  return copyPlain(o);
 }
 
 function copyOverrides(overrides: Shot['overrides']): Shot['overrides'] {
@@ -147,8 +156,8 @@ export function applyToAllShots(doc: SceneDocument, shotId: string, id: string, 
   const shot = requireShot(doc, shotId);
   const o = Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined;
   if (!o || o[key] === undefined) return;
-  if (key === 'transform' && o.transform) node.transform = copyTransform(o.transform);
-  if (key === 'visible' && o.visible !== undefined) node.visible = o.visible;
+  // Every override key is a node field (checked in resolve.ts), so the value goes to the same key on the node.
+  (node as Record<string, unknown>)[key] = copyPlain(o[key]);
   for (const s of Object.values(doc.shots)) {
     if (!Object.hasOwn(s.overrides, id)) continue;
     const entry = s.overrides[id];

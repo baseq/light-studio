@@ -12,17 +12,27 @@ function overrideFor(doc: SceneDocument, shotId: string, id: string): NodeOverri
   return Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined;
 }
 
+// Every override key must be a node field, so a shot can only override what a node has.
+type OverrideKeysAreNodeKeys = keyof NodeOverride extends keyof SceneNode ? true : never;
+const overrideKeysAreNodeKeys: OverrideKeysAreNodeKeys = true;
+void overrideKeysAreNodeKeys;
+
+/**
+ * The base node with every defined field of `override` laid over it. Generic over the override's keys,
+ * so a field added to NodeOverride later is applied without touching this. No override returns `base` itself.
+ */
+export function applyOverride(base: SceneNode, override: NodeOverride | undefined): SceneNode {
+  if (!override) return base;
+  const out: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(override)) if (value !== undefined) out[key] = value;
+  return out as SceneNode;
+}
+
 /** The node as seen in a shot: the base node with that shot's overrides applied. Null means the base. */
 export function resolveNode(doc: SceneDocument, shotId: string | null, id: string): SceneNode {
   const node = baseNode(doc, id);
   if (shotId === null) return node;
-  const o = overrideFor(doc, shotId, id);
-  if (!o) return node;
-  return {
-    ...node,
-    ...(o.transform !== undefined && { transform: o.transform }),
-    ...(o.visible !== undefined && { visible: o.visible }),
-  };
+  return applyOverride(node, overrideFor(doc, shotId, id));
 }
 
 export function isOverridden(doc: SceneDocument, shotId: string | null, id: string, key: keyof NodeOverride): boolean {
