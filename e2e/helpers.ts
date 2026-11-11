@@ -17,3 +17,84 @@ export async function distinctPixelColours(page: Page, element: Locator): Promis
     return seen.size
   }, base64)
 }
+
+type Point = { x: number; y: number }
+
+const isTouch = (page: Page) => page.evaluate(() => navigator.maxTouchPoints > 0)
+
+/** Taps on touch projects, clicks on desktop. */
+export async function activate(page: Page, locator: Locator): Promise<void> {
+  if (await isTouch(page)) await locator.tap()
+  else await locator.click()
+}
+
+export async function press(page: Page, name: string): Promise<void> {
+  await activate(page, page.getByRole('button', { name, exact: true }))
+}
+
+/** Types into a field and commits with Enter. */
+export async function fill(page: Page, label: string, value: string): Promise<void> {
+  const field = page.getByLabel(label, { exact: true })
+  await field.fill(value)
+  await field.press('Enter')
+}
+
+async function tapAt(page: Page, p: Point): Promise<void> {
+  if (await isTouch(page)) await page.touchscreen.tap(p.x, p.y)
+  else await page.mouse.click(p.x, p.y)
+}
+
+async function dragBetween(page: Page, from: Point, to: Point): Promise<void> {
+  const steps = 12
+  const at = (i: number): Point => ({ x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps })
+  if (await isTouch(page)) {
+    // page.touchscreen only taps, so drive a real touch drag through the DevTools protocol.
+    const cdp = await page.context().newCDPSession(page)
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: Point) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] })
+    await send('touchStart', from)
+    for (let i = 1; i <= steps; i++) await send('touchMove', at(i))
+    await send('touchEnd')
+    await cdp.detach()
+  } else {
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    for (let i = 1; i <= steps; i++) await page.mouse.move(at(i).x, at(i).y)
+    await page.mouse.up()
+  }
+}
+
+/** Where a node's origin is on the page (needs the page loaded with `/?e2e`). */
+export async function screenPointOf(page: Page, nodeId: string): Promise<Point> {
+  const handle = await page.waitForFunction((id) => (window as unknown as { __lightStudioE2E?: { screenPointOf(id: string): Point | null } }).__lightStudioE2E?.screenPointOf(id) ?? null, nodeId)
+  return (await handle.jsonValue()) as Point
+}
+
+export async function nodeIdOf(page: Page, name: string): Promise<string> {
+  const id = await page.getByRole('treeitem', { name, exact: true }).getAttribute('data-node-id')
+  if (!id) throw new Error(`No node named ${name}`)
+  return id
+}
+
+/** Taps an empty corner of the canvas. */
+export async function deselect(page: Page): Promise<void> {
+  const b = (await page.locator('canvas').boundingBox())!
+  await tapAt(page, { x: b.x + 30, y: b.y + 30 })
+}
+
+export async function tapNode(page: Page, nodeId: string): Promise<void> {
+  await tapAt(page, await screenPointOf(page, nodeId))
+}
+
+/** Drags starting exactly on the node's origin, where its gizmo sits. */
+export async function dragFromNode(page: Page, nodeId: string, d: { dx: number; dy: number }): Promise<void> {
+  const from = await screenPointOf(page, nodeId)
+  await dragBetween(page, from, { x: from.x + d.dx, y: from.y + d.dy })
+}
+
+/** Drags across empty canvas (an orbit). */
+export async function dragEmptyArea(page: Page, d: { dx: number; dy: number }): Promise<void> {
+  const b = (await page.locator('canvas').boundingBox())!
+  const from = { x: b.x + 60, y: b.y + b.height - 80 }
+  await dragBetween(page, from, { x: from.x + d.dx, y: from.y + d.dy })
+}

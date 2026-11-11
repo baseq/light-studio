@@ -1,0 +1,85 @@
+import { Redo2, Undo2 } from 'lucide-react'
+import { useState } from 'react'
+import { ROTATE_STEPS_DEG, TRANSLATE_STEPS } from '../core/math/snap'
+import type { PropShape } from '../core/schema/types'
+import { useDocumentStore } from '../store/documentStore'
+import type { GizmoMode } from '../store/editorStore'
+import { useEditorStore } from '../store/editorStore'
+import { addProp, SHAPE_LABELS } from './actions'
+import { Button } from './components/ui/button'
+
+const MODES: [GizmoMode, string][] = [
+  ['translate', 'Move'],
+  ['rotate', 'Rotate'],
+  ['scale', 'Scale'],
+]
+
+const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text-sm'
+
+export function Toolbar(props: { drawerButtons?: React.ReactNode }) {
+  const [addOpen, setAddOpen] = useState(false)
+  const mode = useEditorStore((s) => s.gizmoMode)
+  const snap = useEditorStore((s) => s.snapEnabled)
+  const translateStep = useEditorStore((s) => s.translateStep)
+  const rotateStepDeg = useEditorStore((s) => s.rotateStepDeg)
+  const canUndo = useDocumentStore((s) => s.canUndo)
+  const canRedo = useDocumentStore((s) => s.canRedo)
+  const readOnly = useDocumentStore((s) => s.readOnly)
+  const editor = useEditorStore.getState
+  return (
+    <div role="toolbar" aria-label="Toolbar" className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-2 py-1">
+      <div data-slot="scene-menu" />
+      {props.drawerButtons}
+      <div className="relative">
+        <Button aria-label="Add" aria-expanded={addOpen} aria-haspopup="true" disabled={readOnly} onClick={() => setAddOpen((o) => !o)}>
+          Add
+        </Button>
+        {addOpen && (
+          <div className="absolute left-0 top-full z-20 mt-1 flex flex-col gap-1 rounded-md border border-border bg-popover p-1 shadow-md">
+            {(Object.keys(SHAPE_LABELS) as PropShape[]).map((shape) => (
+              <Button
+                key={shape}
+                aria-label={SHAPE_LABELS[shape]}
+                onClick={() => {
+                  addProp(shape)
+                  setAddOpen(false)
+                }}
+              >
+                {SHAPE_LABELS[shape]}
+              </Button>
+            ))}
+          </div>
+        )}
+      </div>
+      {MODES.map(([m, label]) => (
+        <Button key={m} aria-label={label} aria-pressed={mode === m} variant={mode === m ? 'active' : 'default'} onClick={() => editor().setGizmoMode(m)}>
+          {label}
+        </Button>
+      ))}
+      <Button aria-label="Snap" aria-pressed={snap} variant={snap ? 'active' : 'default'} onClick={() => editor().setSnapEnabled(!snap)}>
+        Snap
+      </Button>
+      <select aria-label="Move step" className={selectClass} value={translateStep} onChange={(e) => editor().setTranslateStep(Number(e.target.value))}>
+        {TRANSLATE_STEPS.map((s) => (
+          <option key={s} value={s}>
+            {s} m
+          </option>
+        ))}
+      </select>
+      <select aria-label="Rotate step" className={selectClass} value={rotateStepDeg} onChange={(e) => editor().setRotateStepDeg(Number(e.target.value))}>
+        {ROTATE_STEPS_DEG.map((s) => (
+          <option key={s} value={s}>
+            {s}°
+          </option>
+        ))}
+      </select>
+      <Button aria-label="Undo" disabled={!canUndo} onClick={() => useDocumentStore.getState().undo()}>
+        <Undo2 size={18} />
+      </Button>
+      <Button aria-label="Redo" disabled={!canRedo} onClick={() => useDocumentStore.getState().redo()}>
+        <Redo2 size={18} />
+      </Button>
+      <div data-slot="save-indicator" />
+    </div>
+  )
+}

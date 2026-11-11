@@ -4,7 +4,8 @@ import { childrenOf } from '../core/scene/tree'
 import type { SceneNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
-import { registerObject } from './objectRegistry'
+import type { ThreeEvent } from '@react-three/fiber'
+import { registerObject, SCENE_ROOT_ID } from './objectRegistry'
 import { PropMesh } from './PropMesh'
 import type * as THREE from 'three'
 
@@ -17,7 +18,7 @@ function useChildIds(parentId: string | null): string[] {
  * (both keep their identity until edited) and merged in a memo, so the snapshot is stable.
  * An unknown active shot falls back to the base node.
  */
-function useResolvedNode(id: string): SceneNode | undefined {
+export function useResolvedNode(id: string): SceneNode | undefined {
   const shotId = useEditorStore((s) => s.activeShotId)
   const base = useDocumentStore((s) => (Object.hasOwn(s.doc.nodes, id) ? s.doc.nodes[id] : undefined))
   const override = useDocumentStore((s) => {
@@ -35,11 +36,29 @@ function useResolvedNode(id: string): SceneNode | undefined {
   }, [base, override])
 }
 
+/** A pointer that moved more than this many CSS pixels between down and up was an orbit, not a tap. */
+const TAP_SLOP_PX = 4
+
+function effectivelyVisible(object: THREE.Object3D): boolean {
+  for (let o: THREE.Object3D | null = object; o; o = o.parent) if (!o.visible) return false
+  return true
+}
+
 const NodeView = memo(function NodeView({ id }: { id: string }) {
   const node = useResolvedNode(id)
   const childIds = useChildIds(id)
   // Stable per id, so React does not unregister and re-register on every render.
   const register = useCallback((obj: THREE.Group | null) => (obj ? registerObject(id, obj) : undefined), [id])
+  const onClick = useCallback(
+    (e: ThreeEvent<MouseEvent>) => {
+      // The nearest node under the pointer wins; hidden objects are still raycast by three.js.
+      if (!effectivelyVisible(e.object)) return
+      e.stopPropagation()
+      if (e.delta > TAP_SLOP_PX) return
+      useEditorStore.getState().select(id)
+    },
+    [id],
+  )
   if (!node) return null
   const { position: p, rotation: q, scale: s } = node.transform
   return (
@@ -50,6 +69,7 @@ const NodeView = memo(function NodeView({ id }: { id: string }) {
       scale={[s.x, s.y, s.z]}
       visible={node.visible}
       userData={{ nodeId: id }}
+      onClick={onClick}
     >
       {node.kind === 'prop' && <PropMesh node={node} />}
       {childIds.map((c) => (
@@ -59,13 +79,15 @@ const NodeView = memo(function NodeView({ id }: { id: string }) {
   )
 })
 
+const registerRoot = (obj: THREE.Group | null) => (obj ? registerObject(SCENE_ROOT_ID, obj) : undefined)
+
 export function SceneNodes() {
   const rootIds = useChildIds(null)
   return (
-    <>
+    <group ref={registerRoot}>
       {rootIds.map((id) => (
         <NodeView key={id} id={id} />
       ))}
-    </>
+    </group>
   )
 }

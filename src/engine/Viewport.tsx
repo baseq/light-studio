@@ -1,6 +1,9 @@
 import { OrbitControls } from '@react-three/drei'
 import { Canvas } from '@react-three/fiber'
 import { useEffect, useRef, useState } from 'react'
+import { useEditorStore } from '../store/editorStore'
+import { E2EHook } from './E2EHook'
+import { Gizmo, gizmoEngaged } from './Gizmo'
 import { GridFloor } from './GridFloor'
 import { SceneNodes } from './SceneNodes'
 import { WorkLight } from './WorkLight'
@@ -31,12 +34,17 @@ export function Viewport() {
         dpr={[1, 2]}
         shadows={false}
         camera={{ fov: 50, position: [4, 3, 6], near: 0.05, far: 500 }}
+        onPointerMissed={() => {
+          if (!gizmoEngaged()) useEditorStore.getState().select(null)
+        }}
         onCreated={({ camera }) => camera.lookAt(0, 0, 0)}
       >
         <color attach="background" args={['#1f2328']} />
         <WorkLight />
         <GridFloor />
         <SceneNodes />
+        <Gizmo />
+        <E2EHook />
         <OrbitControls makeDefault target={[0, 0, 0]} enableDamping maxPolarAngle={Math.PI / 2 - 0.02} />
       </Canvas>
       {paused && (

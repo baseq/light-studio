@@ -1,0 +1,76 @@
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Button } from './components/ui/button'
+import { HierarchyPanel } from './HierarchyPanel'
+import { InspectorPanel } from './InspectorPanel'
+import { Toolbar } from './Toolbar'
+import { useShortcuts } from './useShortcuts'
+
+const NARROW = '(max-width: 1023px)'
+
+function useNarrow(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      if (typeof window.matchMedia !== 'function') return () => {}
+      const mq = window.matchMedia(NARROW)
+      mq.addEventListener('change', cb)
+      return () => mq.removeEventListener('change', cb)
+    },
+    () => typeof window.matchMedia === 'function' && window.matchMedia(NARROW).matches,
+  )
+}
+
+type Drawer = 'hierarchy' | 'inspector' | null
+
+/** Toolbar on top, hierarchy left, viewport centre, inspector right. Below 1024 px the panels slide over. */
+export function AppShell({ viewport }: { viewport: ReactNode }) {
+  useShortcuts()
+  const narrow = useNarrow()
+  const [drawer, setDrawer] = useState<Drawer>(null)
+  const open = narrow ? drawer : null
+
+  const drawerButtons = narrow ? (
+    <>
+      <Button aria-label="Hierarchy" aria-pressed={drawer === 'hierarchy'} onClick={() => setDrawer(drawer === 'hierarchy' ? null : 'hierarchy')}>
+        Hierarchy
+      </Button>
+      <Button aria-label="Inspector" aria-pressed={drawer === 'inspector'} onClick={() => setDrawer(drawer === 'inspector' ? null : 'inspector')}>
+        Inspector
+      </Button>
+    </>
+  ) : null
+
+  return (
+    <div className="flex h-dvh flex-col">
+      <header className="flex items-center px-3 py-1">
+        <h1 className="text-base font-semibold">Light Studio</h1>
+      </header>
+      <Toolbar drawerButtons={drawerButtons} />
+      <div className="relative flex min-h-0 flex-1">
+        {!narrow && (
+          <aside aria-label="Hierarchy panel" className="w-[260px] shrink-0 overflow-y-auto border-r border-border bg-card">
+            <HierarchyPanel />
+          </aside>
+        )}
+        <main className="min-w-0 flex-1">{viewport}</main>
+        {!narrow && (
+          <aside aria-label="Inspector panel" className="w-[300px] shrink-0 overflow-y-auto border-l border-border bg-card">
+            <InspectorPanel />
+          </aside>
+        )}
+        {open && (
+          <aside
+            aria-label={open === 'hierarchy' ? 'Hierarchy panel' : 'Inspector panel'}
+            className={`absolute inset-y-0 z-10 w-[min(300px,85vw)] overflow-y-auto bg-card shadow-xl ${open === 'hierarchy' ? 'left-0 border-r' : 'right-0 border-l'} border-border`}
+          >
+            <div className="flex justify-end p-1">
+              <Button aria-label="Close panel" variant="ghost" onClick={() => setDrawer(null)}>
+                Close
+              </Button>
+            </div>
+            {open === 'hierarchy' ? <HierarchyPanel /> : <InspectorPanel />}
+          </aside>
+        )}
+      </div>
+    </div>
+  )
+}

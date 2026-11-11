@@ -8,15 +8,16 @@ test('draws something other than the background', async ({ page }) => {
   await expect.poll(() => distinctPixelColours(page, canvas), { timeout: 20_000 }).toBeGreaterThan(8)
 })
 
-test('is the only canvas and fills the area under the header', async ({ page }) => {
+test('is the only canvas and fills the area between the header, toolbar and side panels', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('canvas')).toHaveCount(1)
   const header = await page.locator('header').boundingBox()
   const vp = page.viewportSize()!
-  await expect.poll(async () => (await page.locator('canvas').boundingBox())!.width).toBeGreaterThan(vp.width - 2)
+  // Wide layout: the canvas fills the centre between the 260 px hierarchy and 300 px inspector panels.
+  await expect.poll(async () => (await page.locator('canvas').boundingBox())!.width).toBeGreaterThan(vp.width - 560 - 2)
   const box = await page.locator('canvas').boundingBox()
   expect(box!.y).toBeGreaterThanOrEqual(header!.y + header!.height - 1)
-  expect(box!.width).toBeGreaterThan(vp.width - 2)
+  expect(box!.width).toBeLessThanOrEqual(vp.width - 560 + 1)
   expect(box!.y + box!.height).toBeGreaterThan(vp.height - 2)
   await page.setViewportSize({ width: 700, height: 500 })
   await expect.poll(async () => (await page.locator('canvas').boundingBox())!.width).toBeGreaterThan(698)

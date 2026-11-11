@@ -1,5 +1,8 @@
 import type * as THREE from 'three'
 
+/** Registry key of the group that holds every node object (never a node id: those are UUIDs). */
+export const SCENE_ROOT_ID = '__scene-root__'
+
 const objects = new Map<string, THREE.Object3D>()
 const listeners = new Set<() => void>()
 
