@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import userEvent from '@testing-library/user-event'
 import { addNode, setTransform } from '../core/scene/edit'
-import { createEmptyScene, createProp } from '../core/schema/factory'
+import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
+import type { PropNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { InspectorPanel } from './InspectorPanel'
@@ -142,9 +143,9 @@ describe('colour field', () => {
     useEditorStore.getState().select('p')
     render(<InspectorPanel />)
     pick('#0000ff')
-    expect(S().doc.nodes.p!.color).toBe('#0000ff')
+    expect((S().doc.nodes.p as PropNode).color).toBe('#0000ff')
     pick('#ff0000')
-    expect(S().doc.nodes.p!.color).toBe('#ff0000')
+    expect((S().doc.nodes.p as PropNode).color).toBe('#ff0000')
     expect(screen.getByLabelText('Colour')).toHaveValue('#ff0000')
   })
 
@@ -155,8 +156,8 @@ describe('colour field', () => {
     act(() => useEditorStore.getState().select('q'))
     expect(screen.getByLabelText('Colour')).toHaveValue('#112233')
     pick('#00ff00')
-    expect(S().doc.nodes.q!.color).toBe('#00ff00')
-    expect(S().doc.nodes.p!.color).toBe(prop.color)
+    expect((S().doc.nodes.q as PropNode).color).toBe('#00ff00')
+    expect((S().doc.nodes.p as PropNode).color).toBe(prop.color)
   })
 
   it('previews while dragging in the picker and is one undo step', () => {
@@ -166,11 +167,11 @@ describe('colour field', () => {
     act(() => {
       fireEvent.input(input, { target: { value: '#101010' } })
     })
-    expect(S().doc.nodes.p!.color).toBe('#101010')
+    expect((S().doc.nodes.p as PropNode).color).toBe('#101010')
     pick('#0000ff', ['#202020', '#303030'])
-    expect(S().doc.nodes.p!.color).toBe('#0000ff')
+    expect((S().doc.nodes.p as PropNode).color).toBe('#0000ff')
     act(() => S().undo())
-    expect(S().doc.nodes.p!.color).toBe(prop.color)
+    expect((S().doc.nodes.p as PropNode).color).toBe(prop.color)
     expect(S().canUndo).toBe(false)
   })
 
@@ -181,7 +182,7 @@ describe('colour field', () => {
     await commit('Position X', '2')
     act(() => S().undo())
     expect(S().doc.nodes.p!.transform.position.x).toBe(0)
-    expect(S().doc.nodes.p!.color).toBe('#0000ff')
+    expect((S().doc.nodes.p as PropNode).color).toBe('#0000ff')
   })
 
   it('closing the picker without a change adds no undo step', () => {
@@ -192,4 +193,19 @@ describe('colour field', () => {
     })
     expect(S().canUndo).toBe(false)
   })
+})
+
+it('shows only the common fields for a light, and renaming it works', async () => {
+  const light = { ...createLight('spot', 'Key'), id: 'l' }
+  S().apply((d) => addNode(d, light))
+  useEditorStore.getState().select('l')
+  render(<InspectorPanel />)
+  expect(screen.getByLabelText('Position X')).toBeInTheDocument()
+  expect(screen.getByLabelText('Visible')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+  expect(screen.queryByLabelText('Colour')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Drop to floor' })).toBeNull()
+  await commit('Name', 'Fill')
+  expect(S().doc.nodes.l!.name).toBe('Fill')
 })

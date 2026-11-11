@@ -12,8 +12,9 @@ function overrideFor(doc: SceneDocument, shotId: string, id: string): NodeOverri
   return Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined;
 }
 
-// Every override key must be a node field, so a shot can only override what a node has.
-type OverrideKeysAreNodeKeys = keyof NodeOverride extends keyof SceneNode ? true : never;
+// Every override key must be a field of some node kind, so a shot can only override what a node has.
+type AnyNodeKey = SceneNode extends infer N ? (N extends unknown ? keyof N : never) : never;
+type OverrideKeysAreNodeKeys = keyof NodeOverride extends AnyNodeKey ? true : never;
 const overrideKeysAreNodeKeys: OverrideKeysAreNodeKeys = true;
 void overrideKeysAreNodeKeys;
 

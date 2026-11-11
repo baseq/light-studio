@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createEmptyScene, createProp } from './factory';
+import { createEmptyScene, createLight, createModel, createProp, DEFAULT_ENVIRONMENT } from './factory';
+import { IDENTITY_TRANSFORM } from './types';
 import { parseScene, serializeScene, type Migrations } from './parse';
 import type { PropNode, SceneDocument } from './types';
 
@@ -30,7 +31,7 @@ describe('parseScene', () => {
   });
   it('rejects a newer version', () => {
     const { d } = base();
-    const text = JSON.stringify({ ...d, version: 2 });
+    const text = JSON.stringify({ ...d, version: 3 });
     expect(parseScene(text)).toMatchObject({ ok: false, reason: 'newer-version' });
   });
   it.each<[string, (d: SceneDocument, p: PropNode) => void]>([
@@ -114,9 +115,11 @@ describe('parseScene', () => {
 describe('migrations', () => {
   // A version 0 file kept its metadata under `meta`; the fake migration moves it and does not touch `version`.
   const v1 = createEmptyScene('Old', 3);
-  const { metadata, ...rest } = v1;
+  const { metadata, ...withV2 } = v1;
+  const rest = Object.fromEntries(Object.entries(withV2).filter(([k]) => k !== 'assets' && k !== 'environment'));
   const v0Text = JSON.stringify({ ...rest, version: 0, meta: metadata });
   const fake: Migrations = {
+    1: (old) => ({ ...(old as object), assets: {}, environment: DEFAULT_ENVIRONMENT }),
     0: (old) => {
       const { meta, ...others } = old as { meta: unknown };
       return { ...others, metadata: meta };
@@ -136,5 +139,81 @@ describe('migrations', () => {
   it('a migration that throws or returns a non-object is invalid', () => {
     expect(parseScene(v0Text, { 0: () => { throw new Error('bad'); } })).toMatchObject({ ok: false, reason: 'invalid' });
     expect(parseScene(v0Text, { 0: () => 'nope' })).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+});
+
+const HASH_A = 'a'.repeat(64);
+const HASH_B = 'b'.repeat(64);
+
+/** Light 'l', prop 'p', model 'm' with asset HASH_A, and shot 's'. */
+function lit() {
+  const d = createEmptyScene('T', 1000);
+  d.assets[HASH_A] = { id: HASH_A, kind: 'model', name: 'chair.glb', ext: 'glb', bytes: 5 };
+  for (const n of [
+    { ...createLight('spot', 'Key'), id: 'l' },
+    { ...createProp('box', 'Box'), id: 'p' },
+    { ...createModel(HASH_A, 'Chair'), id: 'm' },
+  ]) {
+    d.nodes[n.id] = n;
+    d.nodeOrder.push(n.id);
+  }
+  d.shots.s = { id: 's', name: 'S', notes: '', cameraId: null, overrides: {} };
+  d.shotOrder = ['s'];
+  return d;
+}
+const light = (d: SceneDocument) => d.nodes.l as Extract<SceneDocument['nodes'][string], { kind: 'light' }>;
+
+describe('version 2', () => {
+  it('migrates a version 1 scene', () => {
+    const v1 = { version: 1, metadata: { title: 'T', author: '', created: 1, modified: 1 },
+      nodes: { p: { id: 'p', kind: 'prop', name: 'Box', parentId: null, transform: IDENTITY_TRANSFORM,
+                    visible: true, shape: 'box', color: '#b8b8b8' } },
+      nodeOrder: ['p'], shots: {}, shotOrder: [] };
+    const r = parseScene(JSON.stringify(v1));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.doc.version).toBe(2);
+    expect(r.doc.nodes.p).toMatchObject({ surface: 'paint', castShadow: true, receiveShadow: true });
+    expect(r.doc.assets).toEqual({});
+    expect(r.doc.environment).toEqual(DEFAULT_ENVIRONMENT);
+    expect(parseScene(serializeScene(r.doc))).toEqual({ ok: true, doc: r.doc });
+  });
+  it('round-trips a scene with a model, a light, an asset and an environment', () => {
+    const d = lit();
+    d.assets[HASH_B] = { id: HASH_B, kind: 'hdri', name: 'sky.hdr', ext: 'hdr', bytes: 9, upIrradiance: 2.5 };
+    d.environment = { source: { kind: 'asset', assetId: HASH_B }, illuminanceLux: 20000, rotationDeg: 30, showBackground: false, exposureEv: 12 };
+    d.shots.s!.overrides.l = { intensity: 7, colorKelvin: 3200, enabled: false, castShadow: false };
+    expect(parseScene(serializeScene(d))).toEqual({ ok: true, doc: d });
+  });
+  it.each<[string, (d: SceneDocument) => void]>([
+    ['model with unknown asset', (d) => { (d.nodes.m as { assetId: string }).assetId = HASH_B; }],
+    ['environment with unknown asset', (d) => { d.environment.source = { kind: 'asset', assetId: HASH_B }; }],
+    ['environment pointing at a model asset', (d) => { d.environment.source = { kind: 'asset', assetId: HASH_A }; }],
+    ['model pointing at an hdri asset', (d) => { d.assets[HASH_A]!.kind = 'hdri'; }],
+    ['asset key differs from id', (d) => { d.assets.x = { ...d.assets[HASH_A]! }; delete d.assets[HASH_A]; }],
+    ['asset id that is not a hash', (d) => { d.assets.x = { ...d.assets[HASH_A]!, id: 'x' }; }],
+    ['light key overridden on a prop', (d) => { d.shots.s!.overrides.p = { intensity: 5 }; }],
+    ['light key overridden on a model', (d) => { d.shots.s!.overrides.m = { enabled: false }; }],
+    ['kelvin out of range', (d) => { light(d).colorKelvin = 1500; }],
+    ['negative intensity', (d) => { light(d).intensity = -1; }],
+    ['cone out of range', (d) => { light(d).coneDeg = 170; }],
+    ['soft box below minimum size', (d) => { light(d).width = 0.01; }],
+    ['shadow map size not allowed', (d) => { (light(d) as { shadowMapSize: number }).shadowMapSize = 1000; }],
+    ['exposure out of range', (d) => { d.environment.exposureEv = 25; }],
+    ['override value out of range', (d) => { d.shots.s!.overrides.l = { penumbra: 2 }; }],
+  ])('rejects %s', (_n, corrupt) => {
+    const d = lit();
+    corrupt(d);
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+  it.each(['constructor', 'toString'])('rejects an inherited name %s as an asset reference', (key) => {
+    const d = lit();
+    (d.nodes.m as { assetId: string }).assetId = key;
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+  it('rejects a __proto__ asset key', () => {
+    const d = lit();
+    const text = JSON.stringify(d).replace('"assets":{', `"assets":{"__proto__":${JSON.stringify(d.assets[HASH_A])},`);
+    expect(parseScene(text)).toMatchObject({ ok: false, reason: 'invalid' });
   });
 });

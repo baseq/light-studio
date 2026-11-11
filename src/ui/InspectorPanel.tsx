@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { setNodeProps, setTransform, setVisible } from '../core/scene/edit'
+import { updateNode, setTransform, setVisible } from '../core/scene/edit'
 import type { Quat, SceneNode, Transform, Vec3 } from '../core/schema/types'
 import { parseFiniteNumber, parseScale } from '../core/validate'
 import { useDocumentStore } from '../store/documentStore'
@@ -160,15 +160,17 @@ function NodeInspector({ node }: { node: SceneNode }) {
   return (
     <div className="flex flex-col gap-3 p-3">
       <Row title="Name">
-        <TextField label="Name" value={node.name} disabled={readOnly} onCommit={(name) => useDocumentStore.getState().apply((d) => setNodeProps(d, id, { name }))} />
+        <TextField label="Name" value={node.name} disabled={readOnly} onCommit={(name) => useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, { name }))} />
       </Row>
       <Vec3Row title="Position" unit="m" prefix="Position" values={[t.position.x, t.position.y, t.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} />
       <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />
       <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />
       <div className="flex items-center gap-4">
-        <Row title="Colour">
-          <ColourField value={node.color} disabled={readOnly} onCommit={(color) => useDocumentStore.getState().apply((d) => setNodeProps(d, id, { color }))} />
-        </Row>
+        {node.kind === 'prop' && (
+          <Row title="Colour">
+            <ColourField value={node.color} disabled={readOnly} onCommit={(color) => useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, { color }))} />
+          </Row>
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" aria-label="Visible" disabled={readOnly} checked={node.visible} className="size-11" onChange={(ev) => useDocumentStore.getState().apply((d) => setVisible(d, activeShot(), id, ev.target.checked))} />
           Visible
@@ -176,7 +178,7 @@ function NodeInspector({ node }: { node: SceneNode }) {
       </div>
       <div className="flex flex-wrap gap-2">
         <Button disabled={readOnly} onClick={duplicateSelected}>Duplicate</Button>
-        <Button disabled={readOnly} onClick={() => dropSelectedToFloor(t)}>Drop to floor</Button>
+        {node.kind === 'prop' && <Button disabled={readOnly} onClick={() => dropSelectedToFloor(t)}>Drop to floor</Button>}
         <Button variant="destructive" disabled={readOnly} onClick={deleteSelected}>Delete</Button>
       </div>
     </div>

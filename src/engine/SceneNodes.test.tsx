@@ -1,7 +1,7 @@
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import * as THREE from 'three'
-import { createEmptyScene, createProp } from '../core/schema/factory'
+import { createEmptyScene, createLight, createModel, createProp } from '../core/schema/factory'
 import { addNode, addShot, removeNode, removeShot, setTransform, setVisible } from '../core/scene/edit'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
@@ -102,5 +102,20 @@ it('keeps the registered object when a node is edited', async () => {
   expect(getObject('A')).toBe(before)
   expect(listener).not.toHaveBeenCalled()
   off()
+  await r.unmount()
+})
+
+it('renders a group and no mesh for a light or model node', async () => {
+  const doc = createEmptyScene('t', 0)
+  doc.assets['a'.repeat(64)] = { id: 'a'.repeat(64), kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
+  useDocumentStore.getState().load(doc)
+  useDocumentStore.getState().apply((d) => {
+    addNode(d, { ...createLight('point', 'L'), id: 'L' })
+    addNode(d, { ...createModel('a'.repeat(64), 'M'), id: 'M' })
+  })
+  const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+  expect(getObject('L')).toBeDefined()
+  expect(getObject('L')!.children).toHaveLength(0)
+  expect(getObject('M')!.children).toHaveLength(0)
   await r.unmount()
 })

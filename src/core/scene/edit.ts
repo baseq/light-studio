@@ -1,11 +1,11 @@
-import type { NodeOverride, SceneDocument, SceneNode, Shot, Transform } from '../schema/types';
+import type { z } from 'zod';
+import { AssetEntrySchema, EnvironmentSchema, NODE_FIELD_SCHEMAS, OVERRIDABLE_KEYS } from '../schema/types';
+import type { AssetEntry, Environment, NodeOverride, SceneDocument, SceneNode, Shot, Transform } from '../schema/types';
 import { MIN_SCALE } from '../math/snap';
 import { descendantsOf, isAncestor } from './tree';
 
 // Every function mutates `doc` in place (intended for Immer drafts) and validates its
 // arguments before the first write, so a thrown Error leaves the document untouched.
-
-const COLOR = /^#[0-9a-fA-F]{6}$/;
 
 function requireNode(doc: SceneDocument, id: string): SceneNode {
   const node = Object.hasOwn(doc.nodes, id) ? doc.nodes[id] : undefined;
@@ -77,6 +77,7 @@ export function addNode(doc: SceneDocument, node: SceneNode): void {
   requireFreeKey(doc.nodes, node.id, 'node');
   requireName(node.name);
   if (node.parentId !== null) requireNode(doc, node.parentId);
+  if (node.kind === 'model' && !Object.hasOwn(doc.assets, node.assetId)) throw new Error(`Unknown asset: ${node.assetId}`);
   doc.nodes[node.id] = copyNode(node);
   doc.nodeOrder.push(node.id);
 }
@@ -92,33 +93,39 @@ export function removeNode(doc: SceneDocument, id: string): void {
   }
 }
 
-export function setTransform(doc: SceneDocument, shotId: string | null, id: string, t: Transform): void {
+const IDENTITY_KEYS = ['id', 'kind', 'parentId'];
+const isOverridable = (key: string): boolean => (OVERRIDABLE_KEYS as readonly string[]).includes(key);
+
+/**
+ * Sets fields of a node. Overridable keys go to the shot's override when `shotId` is not null, every
+ * other key to the base node. Every key and value is checked before anything is written.
+ */
+export function updateNode(doc: SceneDocument, shotId: string | null, id: string, patch: Record<string, unknown>): void {
   const node = requireNode(doc, id);
-  requireTransform(t);
-  if (shotId === null) {
-    node.transform = copyTransform(t);
-    return;
+  const fields: Record<string, z.ZodType> = NODE_FIELD_SCHEMAS[node.kind];
+  const entries = Object.entries(patch);
+  for (const [key, value] of entries) {
+    const field = Object.hasOwn(fields, key) ? fields[key] : undefined;
+    if (IDENTITY_KEYS.includes(key) || !field) throw new Error(`A ${node.kind} has no editable field ${key}`);
+    const parsed = field.safeParse(value);
+    if (!parsed.success) throw new Error(`Invalid ${key}: ${parsed.error.message}`);
+    if (key === 'transform') requireTransform(value as Transform);
   }
-  const shot = requireShot(doc, shotId);
-  shot.overrides[id] = { ...(Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined), transform: copyTransform(t) };
+  const toShot = shotId !== null && entries.some(([key]) => isOverridable(key));
+  const shot = toShot ? requireShot(doc, shotId) : null;
+  const writes: Record<string, unknown> = {};
+  const overrideWrites: Record<string, unknown> = {};
+  for (const [key, value] of entries) (shot && isOverridable(key) ? overrideWrites : writes)[key] = copyPlain(value);
+  Object.assign(node, writes);
+  if (shot) shot.overrides[id] = { ...(Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined), ...overrideWrites };
+}
+
+export function setTransform(doc: SceneDocument, shotId: string | null, id: string, t: Transform): void {
+  updateNode(doc, shotId, id, { transform: t });
 }
 
 export function setVisible(doc: SceneDocument, shotId: string | null, id: string, visible: boolean): void {
-  const node = requireNode(doc, id);
-  if (shotId === null) {
-    node.visible = visible;
-    return;
-  }
-  const shot = requireShot(doc, shotId);
-  shot.overrides[id] = { ...(Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined), visible };
-}
-
-export function setNodeProps(doc: SceneDocument, id: string, patch: { name?: string; color?: string }): void {
-  const node = requireNode(doc, id);
-  if (patch.name !== undefined) requireName(patch.name);
-  if (patch.color !== undefined && !COLOR.test(patch.color)) throw new Error(`Invalid colour: ${patch.color}`);
-  if (patch.name !== undefined) node.name = patch.name;
-  if (patch.color !== undefined) node.color = patch.color;
+  updateNode(doc, shotId, id, { visible });
 }
 
 export function setTitle(doc: SceneDocument, title: string): void {
@@ -197,4 +204,40 @@ export function removeShot(doc: SceneDocument, shotId: string): void {
   requireShot(doc, shotId);
   delete doc.shots[shotId];
   doc.shotOrder = doc.shotOrder.filter((sid) => sid !== shotId);
+}
+
+/** Ids of the assets that a model node or the environment uses. */
+export function referencedAssetIds(doc: SceneDocument): string[] {
+  const ids = new Set<string>();
+  for (const node of Object.values(doc.nodes)) if (node.kind === 'model') ids.add(node.assetId);
+  if (doc.environment.source.kind === 'asset') ids.add(doc.environment.source.assetId);
+  return [...ids];
+}
+
+/** Adds an asset table entry; a no-op if that id is already present. */
+export function addAsset(doc: SceneDocument, asset: AssetEntry): void {
+  const parsed = AssetEntrySchema.safeParse(asset);
+  if (!parsed.success) throw new Error(`Invalid asset: ${parsed.error.message}`);
+  if (Object.hasOwn(doc.assets, asset.id)) return;
+  doc.assets[asset.id] = copyPlain(parsed.data);
+}
+
+/** Removes asset entries that nothing refers to and returns their ids. */
+export function pruneAssets(doc: SceneDocument): string[] {
+  const used = new Set(referencedAssetIds(doc));
+  const removed = Object.keys(doc.assets).filter((id) => !used.has(id));
+  for (const id of removed) delete doc.assets[id];
+  return removed;
+}
+
+export function setEnvironment(doc: SceneDocument, patch: Partial<Environment>): void {
+  const merged = { ...copyPlain(doc.environment), ...copyPlain(patch) };
+  const parsed = EnvironmentSchema.safeParse(merged);
+  if (!parsed.success) throw new Error(`Invalid environment: ${parsed.error.message}`);
+  const source = parsed.data.source;
+  if (source.kind === 'asset') {
+    const asset = Object.hasOwn(doc.assets, source.assetId) ? doc.assets[source.assetId] : undefined;
+    if (!asset || asset.kind !== 'hdri') throw new Error(`Environment asset is not a known hdri: ${source.assetId}`);
+  }
+  doc.environment = parsed.data;
 }

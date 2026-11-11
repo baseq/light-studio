@@ -1,5 +1,13 @@
-import { IDENTITY_TRANSFORM } from './types';
-import type { PropNode, PropShape, SceneDocument } from './types';
+import { IDENTITY_TRANSFORM, SCENE_VERSION } from './types';
+import type { Environment, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument } from './types';
+
+export const DEFAULT_ENVIRONMENT: Environment = {
+  source: { kind: 'none' },
+  illuminanceLux: 0,
+  rotationDeg: 0,
+  showBackground: true,
+  exposureEv: 8,
+};
 
 /**
  * A random v4 UUID. `crypto.randomUUID` exists only in secure contexts, so a plain-HTTP LAN
@@ -16,12 +24,14 @@ export function newId(): string {
 
 export function createEmptyScene(title: string, now: number): SceneDocument {
   return {
-    version: 1,
+    version: SCENE_VERSION,
     metadata: { title, author: '', created: now, modified: now },
     nodes: {},
     nodeOrder: [],
     shots: {},
     shotOrder: [],
+    assets: {},
+    environment: { ...DEFAULT_ENVIRONMENT, source: { ...DEFAULT_ENVIRONMENT.source } },
   };
 }
 
@@ -40,5 +50,44 @@ export function createProp(shape: PropShape, name: string): PropNode {
     visible: true,
     shape,
     color: '#b8b8b8',
+    surface: 'paint',
+    castShadow: true,
+    receiveShadow: true,
+  };
+}
+
+export function createModel(assetId: string, name: string): ModelNode {
+  return {
+    id: newId(),
+    kind: 'model',
+    name,
+    parentId: null,
+    transform: { ...createProp('box', name).transform, position: { x: 0, y: 0, z: 0 } },
+    visible: true,
+    assetId,
+    castShadow: true,
+    receiveShadow: true,
+  };
+}
+
+export function createLight(lightType: LightType, name: string): LightNode {
+  const { rotation, scale } = IDENTITY_TRANSFORM;
+  return {
+    id: newId(),
+    kind: 'light',
+    name,
+    parentId: null,
+    transform: { position: { x: 0, y: 2, z: 0 }, rotation: { ...rotation }, scale: { ...scale } },
+    visible: true,
+    lightType,
+    enabled: true,
+    colorKelvin: 5600,
+    intensity: lightType === 'sun' ? 100000 : 1000,
+    coneDeg: 40,
+    penumbra: 0.2,
+    width: 1,
+    height: 1,
+    castShadow: lightType !== 'softbox',
+    shadowMapSize: 1024,
   };
 }

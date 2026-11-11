@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { produce } from 'immer';
-import type { PropNode, SceneDocument, SceneNode, Shot } from '../schema/types';
-import { createEmptyScene, createProp } from '../schema/factory';
+import type { AssetEntry, PropNode, SceneDocument, SceneNode, Shot } from '../schema/types';
+import { createEmptyScene, createLight, createModel, createProp } from '../schema/factory';
 
 const prop = (id: string, parentId: string | null): PropNode => ({ ...createProp('box', id), id, parentId });
 
@@ -35,7 +35,8 @@ import { parseScene, serializeScene } from '../schema/parse';
 import { childrenOf } from './tree';
 import {
   addNode, addShot, applyToAllShots, duplicateNode, removeNode, removeShot,
-  reparent, setNodeProps, setTitle, setTransform, setVisible,
+  reparent, setTitle, setTransform, setVisible, updateNode,
+  addAsset, pruneAssets, setEnvironment, referencedAssetIds,
 } from './edit';
 
 describe('scene edits', () => {
@@ -141,18 +142,18 @@ describe('scene edits', () => {
     expect(childrenOf(d, id)).toHaveLength(1);
     expect(Object.keys(d.nodes)).toHaveLength(4);
   });
-  it('setNodeProps updates name and colour', () => {
+  it('updateNode updates name and colour', () => {
     const d = scene();
-    setNodeProps(d, 'A', { name: 'Wall', color: '#FF00aa' });
+    updateNode(d, null, 'A', { name: 'Wall', color: '#FF00aa' });
     expect(node(d, 'A')).toMatchObject({ name: 'Wall', color: '#FF00aa' });
   });
-  it('setNodeProps rejects a whitespace-only name and a bad colour, changing nothing', () => {
+  it('updateNode rejects a whitespace-only name and a bad colour, changing nothing', () => {
     const d = scene();
     const before = structuredClone(d);
-    expect(() => setNodeProps(d, 'A', { name: '   ' })).toThrow();
-    expect(() => setNodeProps(d, 'A', { color: 'red' })).toThrow();
-    expect(() => setNodeProps(d, 'A', { color: '#12345' })).toThrow();
-    expect(() => setNodeProps(d, 'A', { name: 'ok', color: 'nope' })).toThrow();
+    expect(() => updateNode(d, null, 'A', { name: '   ' })).toThrow();
+    expect(() => updateNode(d, null, 'A', { color: 'red' })).toThrow();
+    expect(() => updateNode(d, null, 'A', { color: '#12345' })).toThrow();
+    expect(() => updateNode(d, null, 'A', { name: 'ok', color: 'nope' })).toThrow();
     expect(d).toEqual(before);
   });
   it('every edit leaves a document that still parses', () => {
@@ -167,7 +168,7 @@ describe('scene edits', () => {
     [() => setTransform(scene(), 'nope', 'A', IDENTITY_TRANSFORM)],
     [() => setTransform(scene(), 'constructor', 'A', IDENTITY_TRANSFORM)],
     [() => setVisible(scene(), null, 'toString', true)],
-    [() => setNodeProps(scene(), 'zzz', { name: 'x' })],
+    [() => updateNode(scene(), null, 'zzz', { name: 'x' })],
     [() => reparent(scene(), 'B', 'zzz', IDENTITY_TRANSFORM)],
     [() => duplicateNode(scene(), 'zzz', newId)],
     [() => applyToAllShots(scene(), 'nope', 'A', 'visible')],
@@ -259,7 +260,7 @@ describe('override handling is generic over the override keys', () => {
     const d = scene();
     d.shots.s1!.overrides.A = { ...future };
     const next = produce(d, (draft) => applyToAllShots(draft, 's1', 'A', 'color' as keyof NonNullable<Shot['overrides'][string]>));
-    expect(node(next, 'A').color).toBe('#ff0000');
+    expect((node(next, 'A') as PropNode).color).toBe('#ff0000');
     expect(Object.keys(shot(next, 's1').overrides.A ?? {})).toEqual(['extra']);
   });
 });
@@ -298,5 +299,124 @@ describe('transforms are validated before they are written', () => {
     const d = scene();
     setTransform(d, null, 'A', broken((t) => void (t.scale.x = 0.001)));
     expect(node(d, 'A').transform.scale.x).toBe(0.001);
+  });
+});
+
+const HASH_A = 'a'.repeat(64);
+const HASH_B = 'b'.repeat(64);
+const asset = (id: string, kind: 'model' | 'hdri' = 'model'): AssetEntry =>
+  ({ id, kind, name: 'x', ext: kind === 'model' ? 'glb' : 'hdr', bytes: 10 });
+
+/** Light 'l', prop 'p', model 'm' (asset HASH_A) and shot 's'. */
+function lit(): SceneDocument {
+  const d = createEmptyScene('T', 1000);
+  d.assets[HASH_A] = asset(HASH_A);
+  for (const n of [{ ...createLight('spot', 'Key'), id: 'l' }, prop('p', null), { ...createModel(HASH_A, 'Chair'), id: 'm' }]) {
+    d.nodes[n.id] = n;
+    d.nodeOrder.push(n.id);
+  }
+  d.shots.s = { id: 's', name: 'S', notes: '', cameraId: null, overrides: {} };
+  d.shotOrder.push('s');
+  return d;
+}
+
+describe('version 2 edits', () => {
+  it('updateNode writes overridable keys to the active shot and others to the base', () => {
+    const d = lit();
+    updateNode(d, 's', 'l', { intensity: 50, name: 'Key' });
+    expect(d.shots.s!.overrides.l).toEqual({ intensity: 50 });
+    expect((node(d, 'l') as { intensity: number }).intensity).toBe(1000);
+    expect(node(d, 'l').name).toBe('Key');
+  });
+  it('updateNode writes overridable keys to the base when there is no shot', () => {
+    const d = lit();
+    updateNode(d, null, 'l', { intensity: 50 });
+    expect((node(d, 'l') as { intensity: number }).intensity).toBe(50);
+    expect(d.shots.s!.overrides).toEqual({});
+  });
+  it.each<[string, string, Record<string, unknown>]>([
+    ['a key the kind does not have', 'p', { intensity: 5 }],
+    ['an identity key', 'l', { id: 'x' }],
+    ['a kind key', 'l', { kind: 'prop' }],
+    ['a parent key', 'l', { parentId: null }],
+    ['an invalid value', 'l', { colorKelvin: 99 }],
+    ['a non-finite value', 'l', { intensity: Number.NaN }],
+    ['a bad transform', 'l', { transform: { ...IDENTITY_TRANSFORM, scale: { x: 0, y: 1, z: 1 } } }],
+    ['a blank name', 'l', { name: '  ' }],
+    ['a prototype key', 'l', JSON.parse('{"__proto__":1}') as Record<string, unknown>],
+    ['one bad key among good ones', 'l', { name: 'ok', coneDeg: 500 }],
+  ])('updateNode refuses %s and changes nothing', (_n, id, patch) => {
+    const d = lit();
+    const before = structuredClone(d);
+    expect(() => updateNode(d, 's', id, patch)).toThrow();
+    expect(() => updateNode(d, null, id, patch)).toThrow();
+    expect(d).toEqual(before);
+  });
+  it('updateNode refuses an unknown shot before writing', () => {
+    const d = lit();
+    const before = structuredClone(d);
+    expect(() => updateNode(d, 'nope', 'l', { name: 'K', intensity: 5 })).toThrow();
+    expect(d).toEqual(before);
+  });
+  it('updateNode works on an Immer draft', () => {
+    const next = produce(lit(), (draft) => updateNode(draft, 's', 'l', { coneDeg: 30, transform: IDENTITY_TRANSFORM }));
+    expect(next.shots.s!.overrides.l).toEqual({ coneDeg: 30, transform: IDENTITY_TRANSFORM });
+    expect(next.shots.s!.overrides.l!.transform).not.toBe(IDENTITY_TRANSFORM);
+  });
+  it('addAsset adds once and ignores a repeat; it refuses a bad id', () => {
+    const d = lit();
+    addAsset(d, asset(HASH_B, 'hdri'));
+    addAsset(d, { ...asset(HASH_B, 'hdri'), name: 'other' });
+    expect(d.assets[HASH_B]!.name).toBe('x');
+    expect(() => addAsset(d, asset('short'))).toThrow();
+    expect(() => addAsset(d, asset('__proto__'))).toThrow();
+  });
+  it('pruneAssets removes only unreferenced entries', () => {
+    const d = lit();
+    addAsset(d, asset(HASH_B, 'hdri'));
+    expect(pruneAssets(d)).toEqual([HASH_B]);
+    expect(Object.keys(d.assets)).toEqual([HASH_A]);
+  });
+  it('an environment asset counts as referenced', () => {
+    const d = createEmptyScene('T', 1);
+    addAsset(d, asset(HASH_B, 'hdri'));
+    setEnvironment(d, { source: { kind: 'asset', assetId: HASH_B } });
+    expect(referencedAssetIds(d)).toEqual([HASH_B]);
+    expect(pruneAssets(d)).toEqual([]);
+  });
+  it('setEnvironment refuses bad values and unknown or wrong-kind assets, changing nothing', () => {
+    const d = lit();
+    const before = structuredClone(d);
+    expect(() => setEnvironment(d, { exposureEv: 25 })).toThrow();
+    expect(() => setEnvironment(d, { source: { kind: 'asset', assetId: HASH_B } })).toThrow();
+    expect(() => setEnvironment(d, { source: { kind: 'asset', assetId: HASH_A } })).toThrow();
+    expect(d).toEqual(before);
+  });
+  it('duplicating a model shares its asset, and duplicating a light copies it', () => {
+    const d = lit();
+    const copy = duplicateNode(d, 'm', newId);
+    expect(node(d, copy)).toMatchObject({ kind: 'model', assetId: HASH_A });
+    const lightCopy = duplicateNode(d, 'l', newId);
+    expect(node(d, lightCopy)).toMatchObject({ kind: 'light', lightType: 'spot', intensity: 1000 });
+    expect(node(d, lightCopy).transform).not.toBe(node(d, 'l').transform);
+  });
+  it('removeNode leaves assets untouched', () => {
+    const d = lit();
+    removeNode(d, 'm');
+    expect(Object.keys(d.assets)).toEqual([HASH_A]);
+  });
+  it('addNode refuses a model whose asset is unknown', () => {
+    const d = lit();
+    expect(() => addNode(d, createModel(HASH_B, 'x'))).toThrow();
+  });
+  it('every edit leaves a document that still parses', () => {
+    const d = lit();
+    updateNode(d, 's', 'l', { intensity: 5, name: 'K' });
+    addAsset(d, asset(HASH_B, 'hdri'));
+    setEnvironment(d, { source: { kind: 'asset', assetId: HASH_B }, exposureEv: 10 });
+    duplicateNode(d, 'm', newId);
+    duplicateNode(d, 'l', newId);
+    removeNode(d, 'p');
+    expect(parseScene(serializeScene(d))).toEqual({ ok: true, doc: d });
   });
 });
