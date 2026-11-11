@@ -31,7 +31,9 @@ it('grants the first holder and refuses the second until release', async () => {
   a.release()
   a.release()
   await Promise.resolve()
-  expect((await acquireSceneLock('s')).held).toBe(true)
+  const c = await acquireSceneLock('s')
+  expect(c.held).toBe(true)
+  expect((await acquireSceneLock('s')).held).toBe(false)
 })
 
 it('treats a missing Web Locks API as held', async () => {

@@ -28,3 +28,16 @@ it('overwrites an existing scene', async () => {
   expect(await s.read('a')).toBe('v2')
   expect(await s.list()).toHaveLength(1)
 })
+
+it('maps QuotaExceededError to StorageError quota', async () => {
+  const s = createIdbStorage()
+  const spy = vi
+    .spyOn(IDBObjectStore.prototype, 'put')
+    .mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+  await expect(s.write({ id: 'a', title: 'A', modified: 1 }, 't')).rejects.toMatchObject({
+    code: 'quota',
+  })
+  spy.mockRestore()
+})
