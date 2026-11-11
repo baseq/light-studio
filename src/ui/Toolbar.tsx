@@ -16,7 +16,7 @@ const MODES: [GizmoMode, string][] = [
 
 const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text-sm'
 
-export function Toolbar(props: { drawerButtons?: React.ReactNode }) {
+export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: React.ReactNode; saveIndicator?: React.ReactNode }) {
   const [addOpen, setAddOpen] = useState(false)
   const mode = useEditorStore((s) => s.gizmoMode)
   const snap = useEditorStore((s) => s.snapEnabled)
@@ -28,7 +28,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode }) {
   const editor = useEditorStore.getState
   return (
     <div role="toolbar" aria-label="Toolbar" className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-2 py-1">
-      <div data-slot="scene-menu" />
+      <div data-slot="scene-menu">{props.sceneMenu}</div>
       {props.drawerButtons}
       <div className="relative">
         <Button aria-label="Add" aria-expanded={addOpen} aria-haspopup="true" disabled={readOnly} onClick={() => setAddOpen((o) => !o)}>
@@ -79,7 +79,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode }) {
       <Button aria-label="Redo" disabled={readOnly || !canRedo} onClick={() => useDocumentStore.getState().redo()}>
         <Redo2 size={18} />
       </Button>
-      <div data-slot="save-indicator" />
+      <div data-slot="save-indicator" className="ml-auto">{props.saveIndicator}</div>
     </div>
   )
 }

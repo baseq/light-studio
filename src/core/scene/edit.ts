@@ -97,6 +97,11 @@ export function setNodeProps(doc: SceneDocument, id: string, patch: { name?: str
   if (patch.color !== undefined) node.color = patch.color;
 }
 
+export function setTitle(doc: SceneDocument, title: string): void {
+  requireName(title);
+  doc.metadata.title = title;
+}
+
 /** Stores `local` as the base transform. Keeping the world position is the caller's job. */
 export function reparent(doc: SceneDocument, id: string, parentId: string | null, local: Transform): void {
   const node = requireNode(doc, id);

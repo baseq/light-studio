@@ -22,7 +22,16 @@ function useNarrow(): boolean {
 type Drawer = 'hierarchy' | 'inspector' | null
 
 /** Toolbar on top, hierarchy left, viewport centre, inspector right. Below 1024 px the panels slide over. */
-export function AppShell({ viewport }: { viewport: ReactNode }) {
+export function AppShell(props: {
+  viewport: ReactNode
+  sceneMenu?: ReactNode
+  saveIndicator?: ReactNode
+  /** Text for a notice shown under the toolbar. */
+  banner?: string | null
+  /** Modal dialogs, rendered last. */
+  dialog?: ReactNode
+}) {
+  const { viewport } = props
   useShortcuts()
   const narrow = useNarrow()
   const [drawer, setDrawer] = useState<Drawer>(null)
@@ -44,7 +53,12 @@ export function AppShell({ viewport }: { viewport: ReactNode }) {
       <header className="flex items-center px-3 py-1">
         <h1 className="text-base font-semibold">Light Studio</h1>
       </header>
-      <Toolbar drawerButtons={drawerButtons} />
+      <Toolbar drawerButtons={drawerButtons} sceneMenu={props.sceneMenu} saveIndicator={props.saveIndicator} />
+      {props.banner && (
+        <div role="status" className="border-b border-border bg-accent px-3 py-2 text-sm">
+          {props.banner}
+        </div>
+      )}
       <div className="relative flex min-h-0 flex-1">
         {!narrow && (
           <aside aria-label="Hierarchy panel" className="w-[260px] shrink-0 overflow-y-auto border-r border-border bg-card">
@@ -71,6 +85,7 @@ export function AppShell({ viewport }: { viewport: ReactNode }) {
           </aside>
         )}
       </div>
+      {props.dialog}
     </div>
   )
 }

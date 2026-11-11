@@ -35,7 +35,7 @@ import { parseScene, serializeScene } from '../schema/parse';
 import { childrenOf } from './tree';
 import {
   addNode, addShot, applyToAllShots, duplicateNode, removeNode, removeShot,
-  reparent, setNodeProps, setTransform, setVisible,
+  reparent, setNodeProps, setTitle, setTransform, setVisible,
 } from './edit';
 
 describe('scene edits', () => {
@@ -227,5 +227,17 @@ describe('scene edits inside Immer produce', () => {
     expect(out.shots.s1?.overrides.B).toEqual({ transform: scene().nodes.A?.transform });
     expect(out.nodes.B?.parentId).toBeNull();
     expect(out.nodes.B?.transform).toEqual(out.nodes.A?.transform);
+  });
+});
+
+describe('setTitle', () => {
+  it('changes the scene title under Immer', () => {
+    const out = produce(scene(), (d) => setTitle(d, 'Kitchen'));
+    expect(out.metadata.title).toBe('Kitchen');
+  });
+  it.each(['', '   '])('rejects a blank title %j and changes nothing', (title) => {
+    const before = scene();
+    expect(() => produce(before, (d) => setTitle(d, title))).toThrow('Name must not be blank');
+    expect(before.metadata.title).toBe('T');
   });
 });

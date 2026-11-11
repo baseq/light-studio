@@ -98,3 +98,50 @@ export async function dragEmptyArea(page: Page, d: { dx: number; dy: number }): 
   const from = { x: b.x + 60, y: b.y + b.height - 80 }
   await dragBetween(page, from, { x: from.x + d.dx, y: from.y + d.dy })
 }
+
+// ---- Persistence helpers: they work on the real OPFS files, with no hook in the app. ----
+
+const damagedSceneIds = new WeakMap<Page, string>()
+
+/** The id of the scene the app last opened. */
+async function lastSceneId(page: Page): Promise<string> {
+  const id = await page.evaluate(() => localStorage.getItem('light-studio:lastSceneId'))
+  if (!id) throw new Error('No last scene id in localStorage')
+  return id
+}
+
+/** Overwrites the stored text of the last opened scene with `{`, and remembers which scene that was. */
+export async function corruptStoredScene(page: Page): Promise<void> {
+  const id = await lastSceneId(page)
+  damagedSceneIds.set(page, id)
+  await page.evaluate(async (sceneId) => {
+    const root = await navigator.storage.getDirectory()
+    const scenes = await root.getDirectoryHandle('scenes')
+    const file = await scenes.getFileHandle(`${sceneId}.scene.json`)
+    const w = await file.createWritable()
+    await w.write('{')
+    await w.close()
+  }, id)
+}
+
+/** The stored text of the scene `corruptStoredScene` damaged, or else of the last opened scene. */
+export async function readStoredScene(page: Page): Promise<string> {
+  const id = damagedSceneIds.get(page) ?? (await lastSceneId(page))
+  return page.evaluate(async (sceneId) => {
+    const root = await navigator.storage.getDirectory()
+    const scenes = await root.getDirectoryHandle('scenes')
+    return (await (await scenes.getFileHandle(`${sceneId}.scene.json`)).getFile()).text()
+  }, id)
+}
+
+/** While on, every write to a file in OPFS rejects with a QuotaExceededError. */
+export async function failStorageWrites(page: Page, on: boolean): Promise<void> {
+  await page.evaluate((fail) => {
+    const proto = FileSystemFileHandle.prototype as unknown as { createWritable: (...a: unknown[]) => Promise<unknown> }
+    const w = window as unknown as { __realCreateWritable?: typeof proto.createWritable }
+    w.__realCreateWritable ??= proto.createWritable
+    proto.createWritable = fail
+      ? () => Promise.reject(new DOMException('The quota has been exceeded.', 'QuotaExceededError'))
+      : w.__realCreateWritable
+  }, on)
+}

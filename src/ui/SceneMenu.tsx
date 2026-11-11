@@ -1,0 +1,157 @@
+import { useState } from 'react'
+import { setTitle } from '../core/scene/edit'
+import { useDocumentStore } from '../store/documentStore'
+import { Button } from './components/ui/button'
+import { Modal } from './Modal'
+
+type SceneSummary = { id: string; title: string; modified: number }
+type SceneListing = { list(): Promise<SceneSummary[]> }
+
+type Props = {
+  /** Null when the browser allows no storage: the menu then only shows the title. */
+  storage: SceneListing | null
+  sceneId: string | null
+  onNew: () => void
+  onOpen: (id: string) => void
+  /** Called after the user confirmed; the caller removes the scene and opens another. */
+  onDelete: () => void
+}
+
+type View = 'closed' | 'menu' | 'list'
+type Dialog = null | 'rename' | 'delete'
+
+const formatDate = (ms: number) => new Date(ms).toLocaleString()
+
+export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) {
+  const title = useDocumentStore((s) => s.doc.metadata.title)
+  const readOnly = useDocumentStore((s) => s.readOnly)
+  const [view, setView] = useState<View>('closed')
+  const [dialog, setDialog] = useState<Dialog>(null)
+  const [scenes, setScenes] = useState<SceneSummary[]>([])
+  const [draft, setDraft] = useState('')
+
+  if (!storage) return <span className="px-2 text-sm font-medium">{title}</span>
+
+  const close = () => setView('closed')
+
+  async function showList() {
+    setView('list')
+    try {
+      setScenes(await storage!.list())
+    } catch {
+      setScenes([])
+    }
+  }
+
+  function submitRename() {
+    const next = draft.trim()
+    if (next.length === 0) return
+    useDocumentStore.getState().apply((d) => setTitle(d, next))
+    setDialog(null)
+  }
+
+  return (
+    <div className="relative">
+      <Button aria-label="Scene menu" aria-haspopup="true" aria-expanded={view !== 'closed'} className="max-w-56" onClick={() => setView(view === 'closed' ? 'menu' : 'closed')}>
+        <span className="truncate">{title}</span>
+      </Button>
+      {view !== 'closed' && (
+        <div className="absolute left-0 top-full z-20 mt-1 flex max-h-[70vh] min-w-56 flex-col gap-1 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md">
+          {view === 'menu' ? (
+            <>
+              <Button
+                onClick={() => {
+                  close()
+                  onNew()
+                }}
+              >
+                New scene
+              </Button>
+              <Button onClick={() => void showList()}>Open…</Button>
+              <Button
+                disabled={readOnly}
+                onClick={() => {
+                  setDraft(title)
+                  setDialog('rename')
+                  close()
+                }}
+              >
+                Rename
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={readOnly}
+                onClick={() => {
+                  setDialog('delete')
+                  close()
+                }}
+              >
+                Delete scene
+              </Button>
+            </>
+          ) : (
+            <>
+              {scenes.map((s) => (
+                <Button
+                  key={s.id}
+                  aria-label={`Open ${s.id === sceneId ? title : s.title}`}
+                  aria-current={s.id === sceneId ? 'true' : undefined}
+                  className="h-auto flex-col items-start py-1"
+                  onClick={() => {
+                    close()
+                    if (s.id !== sceneId) onOpen(s.id)
+                  }}
+                >
+                  <span>{s.id === sceneId ? title : s.title}</span>
+                  <span className="text-xs text-muted-foreground">{formatDate(s.modified)}</span>
+                </Button>
+              ))}
+              <Button variant="ghost" onClick={() => setView('menu')}>
+                Back
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      {dialog === 'rename' && (
+        <Modal title="Rename scene">
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              submitRename()
+            }}
+          >
+            <label className="flex flex-col gap-1 text-sm">
+              Scene name
+              <input autoFocus className="h-11 rounded-md border border-input bg-background px-2 text-base" value={draft} onChange={(e) => setDraft(e.target.value)} />
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button onClick={() => setDialog(null)}>Cancel</Button>
+              <Button type="submit" variant="active" disabled={draft.trim().length === 0}>
+                Save name
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {dialog === 'delete' && (
+        <Modal title="Delete this scene?">
+          <p>“{title}” will be deleted from this device. This cannot be undone.</p>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setDialog(null)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setDialog(null)
+                onDelete()
+              }}
+            >
+              Delete
+            </Button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
