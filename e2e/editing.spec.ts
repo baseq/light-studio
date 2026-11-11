@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { activate, deselect, tapAt, dragEmptyArea, dragFromNode, fill, nodeIdOf, press, screenPointOf, tapNode } from './helpers.js'
+import { activate, pixelColour, deselect, tapAt, dragEmptyArea, dragFromNode, fill, nodeIdOf, press, screenPointOf, tapNode } from './helpers.js'
 
 async function addBox(page: import('@playwright/test').Page) {
   await page.goto('/?e2e')
@@ -94,4 +94,44 @@ test('gizmo drag moves the selected prop when another prop overlaps it', async (
   await activate(page, page.getByRole('treeitem', { name: 'Box 1', exact: true }))
   await expect(page.getByLabel('Position X', { exact: true })).toHaveValue('0')
   await expect(page.getByLabel('Position Z', { exact: true })).toHaveValue('0')
+})
+
+test('changing the colour repaints the object, on every pick', async ({ page }) => {
+  await page.goto('/?e2e')
+  await press(page, 'Add')
+  await press(page, 'Cylinder')
+  await expect(page.getByRole('treeitem', { name: 'Cylinder 1', exact: true })).toBeVisible()
+  const id = await nodeIdOf(page, 'Cylinder 1')
+  const colour = page.getByLabel('Colour', { exact: true })
+
+  // First pick: blue. Second pick: red. The second one is the case that used to be lost.
+  await colour.fill('#0000ff')
+  await expect(colour).toHaveValue('#0000ff')
+  await colour.fill('#ff0000')
+  await expect(colour).toHaveValue('#ff0000')
+
+  // Deselect so the gizmo does not cover the object, then read the pixel at its centre.
+  const point = await screenPointOf(page, id)
+  await deselect(page)
+  await expect
+    .poll(
+      async () => {
+        const [r, g, b] = await pixelColour(page, point)
+        return r > g + 40 && r > b + 40
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true)
+
+  // Each pick is one undo step: one Undo brings back blue.
+  await press(page, 'Undo')
+  await expect
+    .poll(
+      async () => {
+        const [r, g, b] = await pixelColour(page, point)
+        return b > r + 40 && b > g + 40
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(true)
 })

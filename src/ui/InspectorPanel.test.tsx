@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import userEvent from '@testing-library/user-event'
 import { addNode, setTransform } from '../core/scene/edit'
@@ -126,5 +126,70 @@ describe('rotation fields at X = 90 (gimbal lock in the readback)', () => {
     await commit('Rotation Y', '30')
     act(() => useEditorStore.getState().select('p2'))
     expect([value('Rotation X'), value('Rotation Y'), value('Rotation Z')]).toEqual([0, 0, 0])
+  })
+})
+
+describe('colour field', () => {
+  const pick = (hex: string, steps: string[] = []) => {
+    const input = screen.getByLabelText('Colour')
+    act(() => {
+      for (const step of [...steps, hex]) fireEvent.input(input, { target: { value: step } })
+      fireEvent.change(input, { target: { value: hex } })
+    })
+  }
+
+  it('changes the colour, and still does on the second pick', () => {
+    useEditorStore.getState().select('p')
+    render(<InspectorPanel />)
+    pick('#0000ff')
+    expect(S().doc.nodes.p!.color).toBe('#0000ff')
+    pick('#ff0000')
+    expect(S().doc.nodes.p!.color).toBe('#ff0000')
+    expect(screen.getByLabelText('Colour')).toHaveValue('#ff0000')
+  })
+
+  it('works after selecting a node with a different colour', () => {
+    S().apply((d) => addNode(d, { ...createProp('sphere', 'Sphere 1'), id: 'q', color: '#112233' }))
+    useEditorStore.getState().select('p')
+    render(<InspectorPanel />)
+    act(() => useEditorStore.getState().select('q'))
+    expect(screen.getByLabelText('Colour')).toHaveValue('#112233')
+    pick('#00ff00')
+    expect(S().doc.nodes.q!.color).toBe('#00ff00')
+    expect(S().doc.nodes.p!.color).toBe(prop.color)
+  })
+
+  it('previews while dragging in the picker and is one undo step', () => {
+    useEditorStore.getState().select('p')
+    render(<InspectorPanel />)
+    const input = screen.getByLabelText('Colour')
+    act(() => {
+      fireEvent.input(input, { target: { value: '#101010' } })
+    })
+    expect(S().doc.nodes.p!.color).toBe('#101010')
+    pick('#0000ff', ['#202020', '#303030'])
+    expect(S().doc.nodes.p!.color).toBe('#0000ff')
+    act(() => S().undo())
+    expect(S().doc.nodes.p!.color).toBe(prop.color)
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('a later edit is not merged into the colour change', async () => {
+    useEditorStore.getState().select('p')
+    render(<InspectorPanel />)
+    pick('#0000ff')
+    await commit('Position X', '2')
+    act(() => S().undo())
+    expect(S().doc.nodes.p!.transform.position.x).toBe(0)
+    expect(S().doc.nodes.p!.color).toBe('#0000ff')
+  })
+
+  it('closing the picker without a change adds no undo step', () => {
+    useEditorStore.getState().select('p')
+    render(<InspectorPanel />)
+    act(() => {
+      fireEvent.blur(screen.getByLabelText('Colour'))
+    })
+    expect(S().canUndo).toBe(false)
   })
 })

@@ -70,21 +70,53 @@ function TextField({ label, value, disabled, onCommit }: { label: string; value:
   )
 }
 
+/**
+ * Native colour picker. `input` fires on every drag inside the picker and `change` once when it
+ * closes, so the colour previews live and the whole pick is one history entry (a store gesture).
+ * The input element is never replaced (no `key`): the listeners below live on it for its lifetime.
+ */
 function ColourField({ value, disabled, onCommit }: { value: string; disabled: boolean; onCommit: (v: string) => void }) {
   const ref = useRef<HTMLInputElement>(null)
   const commitRef = useRef(onCommit)
   useEffect(() => {
     commitRef.current = onCommit
   })
-  // The native `change` event fires once when the picker closes; React's onChange fires on every drag.
+  // Show the document's colour (another node selected, undo, redo) without remounting the input.
+  useEffect(() => {
+    const el = ref.current
+    if (el && el.value !== value) el.value = value
+  }, [value])
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    const handler = () => commitRef.current(el.value)
-    el.addEventListener('change', handler)
-    return () => el.removeEventListener('change', handler)
+    let picking = false
+    const preview = () => {
+      if (!picking) {
+        picking = true
+        useDocumentStore.getState().beginGesture()
+      }
+      commitRef.current(el.value)
+    }
+    const end = () => {
+      if (!picking) return
+      picking = false
+      useDocumentStore.getState().endGesture()
+    }
+    const done = () => {
+      preview()
+      end()
+    }
+    el.addEventListener('input', preview)
+    el.addEventListener('change', done)
+    el.addEventListener('blur', end)
+    return () => {
+      el.removeEventListener('input', preview)
+      el.removeEventListener('change', done)
+      el.removeEventListener('blur', end)
+      end()
+    }
   }, [])
-  return <input ref={ref} type="color" aria-label="Colour" disabled={disabled} defaultValue={value} key={value} className="h-11 w-16 rounded-md border border-input bg-background p-1 disabled:opacity-40" />
+  return <input ref={ref} type="color" aria-label="Colour" disabled={disabled} defaultValue={value} className="h-11 w-16 rounded-md border border-input bg-background p-1 disabled:opacity-40" />
 }
 
 function Row({ title, children }: { title: string; children: React.ReactNode }) {
