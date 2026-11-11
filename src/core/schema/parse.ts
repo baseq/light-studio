@@ -5,8 +5,11 @@ export type ParseResult =
   | { ok: true; doc: SceneDocument }
   | { ok: false; reason: 'not-json' | 'invalid' | 'newer-version'; message: string };
 
-/** Each entry upgrades a document from version N to N + 1. Empty until version 2 exists. */
-const migrations: Record<number, (old: unknown) => unknown> = {};
+/** Each entry upgrades a document from version N to N + 1; the loop stamps N + 1 on the result. */
+export type Migrations = Readonly<Record<number, (old: unknown) => unknown>>;
+
+/** Empty until version 2 exists. */
+const MIGRATIONS: Migrations = {};
 
 const invalid = (message: string): ParseResult => ({ ok: false, reason: 'invalid', message });
 
@@ -56,7 +59,8 @@ function hasProtoKey(raw: unknown): boolean {
   return records.some((r) => isObj(r) && Object.hasOwn(r, '__proto__'));
 }
 
-export function parseScene(text: string): ParseResult {
+/** `migrations` is the shipped table; tests pass their own. */
+export function parseScene(text: string, migrations: Migrations = MIGRATIONS): ParseResult {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -66,17 +70,24 @@ export function parseScene(text: string): ParseResult {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return invalid('Scene must be a JSON object');
 
   let version = (raw as { version?: unknown }).version;
-  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) {
     return invalid('Missing or invalid scene version');
   }
   if (version > SCENE_VERSION) {
     return { ok: false, reason: 'newer-version', message: `Scene version ${version} is newer than supported version ${SCENE_VERSION}` };
   }
   while (version < SCENE_VERSION) {
-    const migrate = migrations[version];
+    const migrate = Object.hasOwn(migrations, version) ? migrations[version] : undefined;
     if (!migrate) return invalid(`No migration from version ${version}`);
-    raw = migrate(raw);
+    let next: unknown;
+    try {
+      next = migrate(raw);
+    } catch (e) {
+      return invalid(`Migration from version ${version} failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (typeof next !== 'object' || next === null || Array.isArray(next)) return invalid(`Migration from version ${version} did not produce an object`);
     version += 1;
+    raw = { ...next, version };
   }
 
   // z.record silently drops an own `__proto__` key; reject it instead of rewriting data.

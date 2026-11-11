@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createEmptyScene, createProp } from './factory';
-import { parseScene, serializeScene } from './parse';
+import { parseScene, serializeScene, type Migrations } from './parse';
 import type { PropNode, SceneDocument } from './types';
 
 const base = () => {
@@ -108,5 +108,33 @@ describe('parseScene', () => {
     d.shots.s = { id: 's', name: 'S', notes: '', cameraId: 'ghost', overrides: {} };
     d.shotOrder = ['s'];
     expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+});
+
+describe('migrations', () => {
+  // A version 0 file kept its metadata under `meta`; the fake migration moves it and does not touch `version`.
+  const v1 = createEmptyScene('Old', 3);
+  const { metadata, ...rest } = v1;
+  const v0Text = JSON.stringify({ ...rest, version: 0, meta: metadata });
+  const fake: Migrations = {
+    0: (old) => {
+      const { meta, ...others } = old as { meta: unknown };
+      return { ...others, metadata: meta };
+    },
+  };
+
+  it('applies each step and stamps the new version', () => {
+    const r = parseScene(v0Text, fake);
+    expect(r).toEqual({ ok: true, doc: v1 });
+  });
+  it('a missing step is invalid', () => {
+    expect(parseScene(v0Text, {})).toMatchObject({ ok: false, reason: 'invalid', message: 'No migration from version 0' });
+  });
+  it('the shipped table has no step from version 0', () => {
+    expect(parseScene(v0Text)).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+  it('a migration that throws or returns a non-object is invalid', () => {
+    expect(parseScene(v0Text, { 0: () => { throw new Error('bad'); } })).toMatchObject({ ok: false, reason: 'invalid' });
+    expect(parseScene(v0Text, { 0: () => 'nope' })).toMatchObject({ ok: false, reason: 'invalid' });
   });
 });
