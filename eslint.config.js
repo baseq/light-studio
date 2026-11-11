@@ -3,7 +3,8 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 
-const external = ['three', 'react', 'react-dom', 'zustand', '@react-three/*']
+// Each package is listed bare and with a subpath wildcard so imports like `three/examples/...` are caught too.
+const external = ['three', 'react', 'react-dom', 'zustand', '@react-three'].flatMap((p) => [p, `${p}/**`])
 
 // Layer rules: which src/ layers each layer must NOT import.
 const layer = (name) => `**/${name}/**`
