@@ -1,0 +1,178 @@
+import { describe, it, expect } from 'vitest';
+import type { PropNode, SceneDocument, SceneNode, Shot } from '../schema/types';
+import { createEmptyScene, createProp } from '../schema/factory';
+
+const prop = (id: string, parentId: string | null): PropNode => ({ ...createProp('box', id), id, parentId });
+
+/** Root box A, child box B under A, and shot 's1'. */
+function scene(): SceneDocument {
+  const d = createEmptyScene('T', 1000);
+  for (const n of [prop('A', null), prop('B', 'A')]) {
+    d.nodes[n.id] = n;
+    d.nodeOrder.push(n.id);
+  }
+  d.shots.s1 = { id: 's1', name: 'S1', notes: '', cameraId: null, overrides: {} };
+  d.shotOrder.push('s1');
+  return d;
+}
+
+// Test-only accessors: the ids are known to exist.
+const node = (d: SceneDocument, id: string): SceneNode => {
+  const n = d.nodes[id];
+  if (!n) throw new Error(`no node ${id}`);
+  return n;
+};
+const shot = (d: SceneDocument, id: string): Shot => {
+  const s = d.shots[id];
+  if (!s) throw new Error(`no shot ${id}`);
+  return s;
+};
+
+import { IDENTITY_TRANSFORM } from '../schema/types';
+import { newId } from '../schema/factory';
+import { parseScene, serializeScene } from '../schema/parse';
+import { childrenOf } from './tree';
+import {
+  addNode, addShot, applyToAllShots, duplicateNode, removeNode, removeShot,
+  reparent, setNodeProps, setTransform, setVisible,
+} from './edit';
+
+describe('scene edits', () => {
+  it('adds and removes a subtree', () => {
+    const d = scene();
+    removeNode(d, 'A');
+    expect(d.nodes).toEqual({});
+    expect(d.nodeOrder).toEqual([]);
+  });
+  it('removal clears overrides and camera references', () => {
+    const d = scene();
+    shot(d, 's1').overrides.B = { visible: false };
+    shot(d, 's1').cameraId = 'B';
+    removeNode(d, 'B');
+    expect(shot(d, 's1').overrides).toEqual({});
+    expect(shot(d, 's1').cameraId).toBeNull();
+  });
+  it('addNode appends a node under an existing parent', () => {
+    const d = scene();
+    addNode(d, prop('C', 'B'));
+    expect(d.nodeOrder).toEqual(['A', 'B', 'C']);
+    expect(childrenOf(d, 'B')).toEqual(['C']);
+  });
+  it('addNode rejects duplicate ids, missing parents and blank names', () => {
+    const d = scene();
+    expect(() => addNode(d, prop('A', null))).toThrow();
+    expect(() => addNode(d, prop('C', 'zzz'))).toThrow();
+    expect(() => addNode(d, { ...prop('C', null), name: '  ' })).toThrow();
+    expect(() => addNode(d, prop('__proto__', null))).toThrow();
+    expect(d.nodeOrder).toEqual(['A', 'B']);
+  });
+  it('writes the base when no shot is active', () => {
+    const d = scene();
+    const t = { ...IDENTITY_TRANSFORM, position: { x: 1, y: 2, z: 3 } };
+    setTransform(d, null, 'A', t);
+    expect(node(d, 'A').transform).toEqual(t);
+    expect(shot(d, 's1').overrides).toEqual({});
+  });
+  it('writes only the shot override when a shot is active', () => {
+    const d = scene();
+    const before = structuredClone(node(d, 'A').transform);
+    const t = { ...IDENTITY_TRANSFORM, position: { x: 9, y: 0, z: 0 } };
+    setTransform(d, 's1', 'A', t);
+    expect(node(d, 'A').transform).toEqual(before);
+    expect(shot(d, 's1').overrides.A).toEqual({ transform: t });
+  });
+  it('setVisible keeps other override keys', () => {
+    const d = scene();
+    const t = { ...IDENTITY_TRANSFORM, position: { x: 9, y: 0, z: 0 } };
+    setTransform(d, 's1', 'A', t);
+    setVisible(d, 's1', 'A', false);
+    expect(shot(d, 's1').overrides.A).toEqual({ transform: t, visible: false });
+    expect(node(d, 'A').visible).toBe(true);
+  });
+  it('applyToAllShots promotes the value and clears overrides', () => {
+    const d = scene();
+    addShot(d, { id: 's2', name: 'S2', notes: '', cameraId: null, overrides: {} }, 's1');
+    setVisible(d, 's1', 'A', false);
+    setVisible(d, 's2', 'A', true);
+    applyToAllShots(d, 's1', 'A', 'visible');
+    expect(node(d, 'A').visible).toBe(false);
+    expect(shot(d, 's1').overrides).toEqual({});
+    expect(shot(d, 's2').overrides).toEqual({});
+  });
+  it('applyToAllShots keeps other override keys', () => {
+    const d = scene();
+    setVisible(d, 's1', 'A', false);
+    setTransform(d, 's1', 'A', { ...IDENTITY_TRANSFORM, position: { x: 1, y: 1, z: 1 } });
+    applyToAllShots(d, 's1', 'A', 'visible');
+    expect(Object.keys(shot(d, 's1').overrides.A ?? {})).toEqual(['transform']);
+  });
+  it('addShot copies overrides deeply', () => {
+    const d = scene();
+    setVisible(d, 's1', 'A', false);
+    addShot(d, { id: 's2', name: 'S2', notes: '', cameraId: null, overrides: {} }, 's1');
+    setVisible(d, 's2', 'A', true);
+    expect(shot(d, 's1').overrides.A).toEqual({ visible: false });
+    expect(d.shotOrder).toEqual(['s1', 's2']);
+  });
+  it('removeShot removes the shot and its order entry', () => {
+    const d = scene();
+    removeShot(d, 's1');
+    expect(d.shots).toEqual({});
+    expect(d.shotOrder).toEqual([]);
+  });
+  it('refuses to parent a node under its own descendant', () => {
+    expect(() => reparent(scene(), 'A', 'B', IDENTITY_TRANSFORM)).toThrow();
+    expect(() => reparent(scene(), 'A', 'A', IDENTITY_TRANSFORM)).toThrow();
+  });
+  it('reparents and stores the given local transform', () => {
+    const d = scene();
+    const t = { ...IDENTITY_TRANSFORM, position: { x: 4, y: 0, z: 0 } };
+    reparent(d, 'B', null, t);
+    expect(node(d, 'B').parentId).toBeNull();
+    expect(node(d, 'B').transform).toEqual(t);
+  });
+  it('duplicates a subtree with new ids', () => {
+    const d = scene();
+    let n = 0;
+    const id = duplicateNode(d, 'A', () => `new${n++}`);
+    expect(node(d, id).name).toBe('A copy');
+    expect(node(d, id).transform.position.x).toBe(node(d, 'A').transform.position.x + 0.5);
+    expect(childrenOf(d, id)).toHaveLength(1);
+    expect(Object.keys(d.nodes)).toHaveLength(4);
+  });
+  it('setNodeProps updates name and colour', () => {
+    const d = scene();
+    setNodeProps(d, 'A', { name: 'Wall', color: '#FF00aa' });
+    expect(node(d, 'A')).toMatchObject({ name: 'Wall', color: '#FF00aa' });
+  });
+  it('setNodeProps rejects a whitespace-only name and a bad colour, changing nothing', () => {
+    const d = scene();
+    const before = structuredClone(d);
+    expect(() => setNodeProps(d, 'A', { name: '   ' })).toThrow();
+    expect(() => setNodeProps(d, 'A', { color: 'red' })).toThrow();
+    expect(() => setNodeProps(d, 'A', { color: '#12345' })).toThrow();
+    expect(() => setNodeProps(d, 'A', { name: 'ok', color: 'nope' })).toThrow();
+    expect(d).toEqual(before);
+  });
+  it('every edit leaves a document that still parses', () => {
+    const d = scene();
+    duplicateNode(d, 'A', newId);
+    removeNode(d, 'B');
+    expect(parseScene(serializeScene(d)).ok).toBe(true);
+  });
+  it.each([
+    [() => removeNode(scene(), 'zzz')],
+    [() => removeNode(scene(), 'constructor')],
+    [() => setTransform(scene(), 'nope', 'A', IDENTITY_TRANSFORM)],
+    [() => setTransform(scene(), 'constructor', 'A', IDENTITY_TRANSFORM)],
+    [() => setVisible(scene(), null, 'toString', true)],
+    [() => setNodeProps(scene(), 'zzz', { name: 'x' })],
+    [() => reparent(scene(), 'B', 'zzz', IDENTITY_TRANSFORM)],
+    [() => duplicateNode(scene(), 'zzz', newId)],
+    [() => applyToAllShots(scene(), 'nope', 'A', 'visible')],
+    [() => addShot(scene(), { id: 's2', name: '', notes: '', cameraId: null, overrides: {} }, 'nope')],
+    [() => removeShot(scene(), 'constructor')],
+  ])('throws on unknown ids', (fn) => {
+    expect(fn).toThrow();
+  });
+});
