@@ -39,7 +39,7 @@ export async function fill(page: Page, label: string, value: string): Promise<vo
   await field.press('Enter')
 }
 
-async function tapAt(page: Page, p: Point): Promise<void> {
+export async function tapAt(page: Page, p: Point): Promise<void> {
   if (await isTouch(page)) await page.touchscreen.tap(p.x, p.y)
   else await page.mouse.click(p.x, p.y)
 }

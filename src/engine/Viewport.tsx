@@ -3,9 +3,10 @@ import { Canvas } from '@react-three/fiber'
 import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../store/editorStore'
 import { E2EHook } from './E2EHook'
-import { Gizmo, gizmoEngaged } from './Gizmo'
+import { Gizmo } from './Gizmo'
 import { GridFloor } from './GridFloor'
 import { SceneNodes } from './SceneNodes'
+import { resetTapClaim, tapClaimed, TAP_SLOP_PX } from './tap'
 import { WorkLight } from './WorkLight'
 
 export function Viewport() {
@@ -23,7 +24,25 @@ export function Viewport() {
     const restored = () => setPaused(false)
     el.addEventListener('webglcontextlost', lost, true)
     el.addEventListener('webglcontextrestored', restored, true)
+    // Deselect on a tap that nothing claimed. R3F's onPointerMissed has a fixed 2 px slop, so decide here
+    // with the shared 4 px rule. The decision waits a task so node and gizmo handlers run first.
+    let down: { x: number; y: number } | null = null
+    const onDown = (e: PointerEvent) => {
+      resetTapClaim()
+      down = { x: e.clientX, y: e.clientY }
+    }
+    const onClick = (e: MouseEvent) => {
+      const start = down
+      if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX) return
+      setTimeout(() => {
+        if (!tapClaimed()) useEditorStore.getState().select(null)
+      }, 0)
+    }
+    el.addEventListener('pointerdown', onDown, true)
+    el.addEventListener('click', onClick, true)
     return () => {
+      el.removeEventListener('pointerdown', onDown, true)
+      el.removeEventListener('click', onClick, true)
       el.removeEventListener('webglcontextlost', lost, true)
       el.removeEventListener('webglcontextrestored', restored, true)
     }
@@ -34,9 +53,6 @@ export function Viewport() {
         dpr={[1, 2]}
         shadows={false}
         camera={{ fov: 50, position: [4, 3, 6], near: 0.05, far: 500 }}
-        onPointerMissed={() => {
-          if (!gizmoEngaged()) useEditorStore.getState().select(null)
-        }}
         onCreated={({ camera }) => camera.lookAt(0, 0, 0)}
       >
         <color attach="background" args={['#1f2328']} />

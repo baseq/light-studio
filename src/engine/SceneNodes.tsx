@@ -7,6 +7,7 @@ import { useEditorStore } from '../store/editorStore'
 import type { ThreeEvent } from '@react-three/fiber'
 import { registerObject, SCENE_ROOT_ID } from './objectRegistry'
 import { PropMesh } from './PropMesh'
+import { claimTap, TAP_SLOP_PX } from './tap'
 import type * as THREE from 'three'
 
 function useChildIds(parentId: string | null): string[] {
@@ -36,9 +37,6 @@ export function useResolvedNode(id: string): SceneNode | undefined {
   }, [base, override])
 }
 
-/** A pointer that moved more than this many CSS pixels between down and up was an orbit, not a tap. */
-const TAP_SLOP_PX = 4
-
 function effectivelyVisible(object: THREE.Object3D): boolean {
   for (let o: THREE.Object3D | null = object; o; o = o.parent) if (!o.visible) return false
   return true
@@ -54,6 +52,7 @@ const NodeView = memo(function NodeView({ id }: { id: string }) {
       // The nearest node under the pointer wins; hidden objects are still raycast by three.js.
       if (!effectivelyVisible(e.object)) return
       e.stopPropagation()
+      claimTap()
       if (e.delta > TAP_SLOP_PX) return
       useEditorStore.getState().select(id)
     },

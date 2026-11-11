@@ -73,10 +73,10 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode }) {
           </option>
         ))}
       </select>
-      <Button aria-label="Undo" disabled={!canUndo} onClick={() => useDocumentStore.getState().undo()}>
+      <Button aria-label="Undo" disabled={readOnly || !canUndo} onClick={() => useDocumentStore.getState().undo()}>
         <Undo2 size={18} />
       </Button>
-      <Button aria-label="Redo" disabled={!canRedo} onClick={() => useDocumentStore.getState().redo()}>
+      <Button aria-label="Redo" disabled={readOnly || !canRedo} onClick={() => useDocumentStore.getState().redo()}>
         <Redo2 size={18} />
       </Button>
       <div data-slot="save-indicator" />

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { deselect, dragEmptyArea, dragFromNode, fill, nodeIdOf, press, tapNode } from './helpers.js'
+import { deselect, tapAt, dragEmptyArea, dragFromNode, fill, nodeIdOf, press, screenPointOf, tapNode } from './helpers.js'
 
 async function addBox(page: import('@playwright/test').Page) {
   await page.goto('/?e2e')
@@ -41,6 +41,17 @@ test('a gizmo drag is one snapped, undoable edit', async ({ page }) => {
   await press(page, 'Undo')
   await expect(page.getByLabel('Position X', { exact: true })).toHaveValue('0')
   await expect(page.getByLabel('Position Z', { exact: true })).toHaveValue('0')
+})
+
+test('tapping a gizmo handle neither deselects nor adds an undo step', async ({ page }) => {
+  const id = await addBox(page)
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Box 1')
+  // The Y arrow rises straight up from the origin, above the box's top face.
+  const o = await screenPointOf(page, id)
+  await tapAt(page, { x: o.x, y: o.y - 100 })
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Box 1')
+  await press(page, 'Undo') // undoes the add, not a phantom move
+  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toHaveCount(0)
 })
 
 test('orbiting does not select or move anything', async ({ page }) => {

@@ -19,7 +19,7 @@ function eulerOf(t: Transform): THREE.Euler {
   return new THREE.Euler().setFromQuaternion(q, EULER_ORDER)
 }
 
-function commitTransform(id: string, next: Transform) {
+function commitNodeTransform(id: string, next: Transform) {
   useDocumentStore.getState().apply((d) => setTransform(d, activeShot(), id, next))
 }
 
@@ -93,15 +93,15 @@ function NodeInspector({ node }: { node: SceneNode }) {
 
   const setPosition = (i: number, v: number) => {
     const next = { ...t.position, [AXES[i] as 'x']: v }
-    commitTransform(id, { ...t, position: next })
+    commitNodeTransform(id, { ...t, position: next })
   }
   const setRotation = (i: number, deg: number) => {
     const euler = eulerOf(t)
     euler[AXES[i] as 'x'] = deg / RAD_TO_DEG
     const q = new THREE.Quaternion().setFromEuler(euler)
-    commitTransform(id, { ...t, rotation: { x: q.x, y: q.y, z: q.z, w: q.w } })
+    commitNodeTransform(id, { ...t, rotation: { x: q.x, y: q.y, z: q.z, w: q.w } })
   }
-  const setScale = (i: number, v: number) => commitTransform(id, { ...t, scale: { ...t.scale, [AXES[i] as 'x']: v } })
+  const setScale = (i: number, v: number) => commitNodeTransform(id, { ...t, scale: { ...t.scale, [AXES[i] as 'x']: v } })
 
   return (
     <div className="flex flex-col gap-3 p-3">

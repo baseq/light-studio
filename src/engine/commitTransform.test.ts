@@ -34,3 +34,11 @@ it('clamps a collapsed scale', () => {
   o.scale.set(0, -3, 1)
   expect(readTransform(o).scale).toEqual({ x: 0.001, y: 0.001, z: 1 })
 })
+
+it('adds no history entry when the transform is unchanged', () => {
+  const o = new THREE.Object3D()
+  o.position.set(0, 0.5, 0)
+  S().load(S().doc) // clear history
+  commitTransform(p.id, o)
+  expect(S().canUndo).toBe(false)
+})
