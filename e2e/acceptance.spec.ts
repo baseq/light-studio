@@ -18,15 +18,16 @@ async function select(page: Page, name: string) {
 }
 
 test('M0 journey', async ({ page }) => {
-  test.setTimeout(120_000) // a long journey on software-rendered WebGL; the touch projects take ~20 s even when idle
+  test.setTimeout(90_000) // a long journey on software-rendered WebGL
   await page.goto('/?e2e')
   await expect(status(page, 'Saved')).toBeVisible()
 
-  // The sphere goes in first and is dragged while alone: every new prop lands at the origin, and on the touch
-  // projects a gizmo drag aimed at the origin did not move it while a box overlapped it (see the task 9 report).
+  await add(page, 'Box', 'Box 1')
   await add(page, 'Sphere', 'Sphere 1')
+  await add(page, 'Plane', 'Plane 1')
 
-  // Move the sphere with a real gizmo drag; it is selected, so its gizmo sits on its origin.
+  // Move the sphere with a real gizmo drag: select it through its hierarchy row, so its gizmo sits on its origin.
+  await select(page, 'Sphere 1')
   const sphereId = await nodeIdOf(page, 'Sphere 1')
   await dragFromNode(page, sphereId, { dx: 120, dy: 0 })
   await expect
@@ -36,11 +37,17 @@ test('M0 journey', async ({ page }) => {
   const sphereZ = Number(await field(page, 'Position Z').inputValue())
   expect(Math.abs(sphereX * 10 - Math.round(sphereX * 10))).toBeLessThan(1e-6) // snapped to the 0.1 m step
   expect(Math.abs(sphereZ * 10 - Math.round(sphereZ * 10))).toBeLessThan(1e-6)
-
-  await add(page, 'Box', 'Box 1')
-  await add(page, 'Plane', 'Plane 1')
+  // After pointer-ups with an object selected the viewport must still refuse browser pans and zooms. The browser
+  // intersects touch-action over a touch target's ancestors, so some element from the canvas up must compute to none.
+  expect(
+    await page.locator('canvas').evaluate((c) => {
+      for (let el: Element | null = c; el; el = el.parentElement) if (getComputedStyle(el).touchAction === 'none') return true
+      return false
+    }),
+  ).toBe(true)
 
   // Rotate the plane 90 degrees in the inspector.
+  await select(page, 'Plane 1')
   await fill(page, 'Rotation X', '90')
   await expect(field(page, 'Rotation X')).toHaveValue('90')
 
