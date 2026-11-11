@@ -11,6 +11,8 @@ You do not need to read any code. Each step says what to do and what you should 
 4. In the tablet's browser (Safari on the iPad, Chrome on Android), open `http://<computer-address>:5173`.
    Expected: the page "Light Studio" appears with a toolbar, a 3D view, and a list of objects.
 
+Over a plain `http://` local-network address the browser treats the page as not secure, so the app saves to its fallback storage (IndexedDB) and has no cross-tab lock. The HTTPS-only parts (OPFS storage, the one-tab-per-scene lock, installing, offline use) are therefore not exercised by this check.
+
 Do each check in landscape unless the step says otherwise. Mark each step Pass or Fail in the table at the end, and write down anything odd.
 
 ## Checks

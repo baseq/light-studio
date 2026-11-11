@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createEmptyScene, createProp } from './factory';
+import { createEmptyScene, createProp, newId } from './factory';
 
 describe('factory', () => {
   it('creates an empty scene', () => {
@@ -17,5 +17,16 @@ describe('factory', () => {
   });
   it('gives each node a distinct id', () => {
     expect(createProp('box', 'a').id).not.toBe(createProp('box', 'b').id);
+  });
+});
+
+describe('newId without crypto.randomUUID (plain-HTTP LAN address)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('builds RFC 4122 v4 ids from getRandomValues', () => {
+    const real = globalThis.crypto;
+    vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) });
+    const ids = Array.from({ length: 50 }, () => newId());
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
