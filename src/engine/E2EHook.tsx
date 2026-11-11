@@ -1,6 +1,7 @@
 import { useThree } from '@react-three/fiber'
 import { useEffect } from 'react'
 import * as THREE from 'three'
+import { useAssetCache } from './assets/AssetCacheProvider'
 import { getObject } from './objectRegistry'
 
 type Point = { x: number; y: number }
@@ -24,6 +25,8 @@ export function E2EHook() {
   const camera = useThree((s) => s.camera)
   const canvas = useThree((s) => s.gl.domElement)
   const scene = useThree((s) => s.scene)
+  const gl = useThree((s) => s.gl)
+  const cache = useAssetCache()
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).has('e2e')) return
     const rect = () => canvas.getBoundingClientRect()
@@ -33,6 +36,14 @@ export function E2EHook() {
       return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height }
     }
     const hook = {
+      /** The renderer's live GPU resource counts. */
+      rendererMemory(): { geometries: number; textures: number } {
+        const { geometries, textures } = gl.info.memory
+        return { geometries, textures }
+      },
+      cacheStats(): { models: number; references: number } {
+        return cache?.stats() ?? { models: 0, references: 0 }
+      },
       screenPointOf(nodeId: string): Point | null {
         const object = getObject(nodeId)
         if (!object) return null
@@ -85,6 +96,6 @@ export function E2EHook() {
     return () => {
       delete (window as unknown as { __lightStudioE2E?: typeof hook }).__lightStudioE2E
     }
-  }, [camera, canvas, scene])
+  }, [camera, canvas, scene, gl, cache])
   return null
 }

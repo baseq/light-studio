@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 /** Screenshots the element and counts distinct RGB values (decoded in the page, so no image dependency). */
 export async function distinctPixelColours(page: Page, element: Locator): Promise<number> {
@@ -199,4 +199,48 @@ export async function failStorageWrites(page: Page, on: boolean): Promise<void> 
 /** How many writes `failStorageWrites` has refused so far. */
 export function failedWrites(page: Page): Promise<number> {
   return page.evaluate(() => (window as unknown as { __failedWrites?: number }).__failedWrites ?? 0)
+}
+
+// ---- Model helpers ----
+
+/** Ids of the blobs stored in OPFS under `assets/`. */
+export function storedAssetIds(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory()
+    const dir = await root.getDirectoryHandle('assets', { create: true })
+    const names: string[] = []
+    for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name)
+    return names
+  })
+}
+
+/** Deletes every stored blob directly in OPFS, so the scene's model files are gone. */
+export function removeStoredAssets(page: Page): Promise<void> {
+  return page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory()
+    const dir = await root.getDirectoryHandle('assets')
+    for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) await dir.removeEntry(name)
+  })
+}
+
+/** Imports a file through the toolbar's file input. */
+export async function importModel(page: Page, path: string): Promise<void> {
+  const input = page.getByLabel('Import model', { exact: true })
+  await expect(input).toBeEnabled() // storage has opened
+  await input.setInputFiles(path)
+}
+
+type MemoryHook = {
+  rendererMemory(): { geometries: number; textures: number }
+  cacheStats(): { models: number; references: number }
+}
+
+export async function rendererMemory(page: Page): Promise<{ geometries: number; textures: number }> {
+  await page.waitForFunction(() => '__lightStudioE2E' in window)
+  return page.evaluate(() => (window as unknown as { __lightStudioE2E: MemoryHook }).__lightStudioE2E.rendererMemory())
+}
+
+export async function cacheStats(page: Page): Promise<{ models: number; references: number }> {
+  await page.waitForFunction(() => '__lightStudioE2E' in window)
+  return page.evaluate(() => (window as unknown as { __lightStudioE2E: MemoryHook }).__lightStudioE2E.cacheStats())
 }

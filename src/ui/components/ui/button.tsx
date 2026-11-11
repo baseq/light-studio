@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes } from 'react'
 import { cn } from '../../lib/utils'
 
 // Every variant is at least 44 by 44 CSS px (touch target minimum).
-const buttonVariants = cva(
+export const buttonVariants = cva(
   'inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-md border px-3 text-sm font-medium select-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40',
   {
     variants: {

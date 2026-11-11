@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button } from './components/ui/button'
 import { HierarchyPanel } from './HierarchyPanel'
 import { InspectorPanel } from './InspectorPanel'
+import type { ImportResult } from './importModel'
 import { Toolbar } from './Toolbar'
 import { useShortcuts } from './useShortcuts'
 
@@ -30,6 +31,8 @@ export function AppShell(props: {
   banner?: string | null
   /** A control shown with the banner, such as Retry. */
   bannerAction?: ReactNode
+  /** Imports a model file; null while no storage is available, which disables the control. */
+  onImportModel?: ((file: File) => Promise<ImportResult>) | null
   /** Modal dialogs, rendered last. */
   dialog?: ReactNode
 }) {
@@ -55,7 +58,7 @@ export function AppShell(props: {
       <header className="flex items-center px-3 py-1">
         <h1 className="text-base font-semibold">Light Studio</h1>
       </header>
-      <Toolbar drawerButtons={drawerButtons} sceneMenu={props.sceneMenu} saveIndicator={props.saveIndicator} />
+      <Toolbar drawerButtons={drawerButtons} sceneMenu={props.sceneMenu} saveIndicator={props.saveIndicator} onImportModel={props.onImportModel} />
       {props.banner && (
         <div className="flex items-center gap-3 border-b border-border bg-accent px-3 py-2 text-sm">
           <span role="status">{props.banner}</span>

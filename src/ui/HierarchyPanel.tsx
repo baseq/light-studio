@@ -1,7 +1,8 @@
-import { Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeOff, TriangleAlert } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { setVisible } from '../core/scene/edit'
 import { childrenOf } from '../core/scene/tree'
+import { useModelStatus } from '../engine/assets/modelStatus'
 import { activeShot, useResolvedNode } from '../store/resolvedNode'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
@@ -13,6 +14,7 @@ function Row({ id, depth }: { id: string; depth: number }) {
   const childIds = useDocumentStore(useShallow((s) => childrenOf(s.doc, id)))
   const selected = useEditorStore((s) => s.selectedId === id)
   const readOnly = useDocumentStore((s) => s.readOnly)
+  const missing = useModelStatus(id)?.state === 'missing'
   if (!node) return null
   const select = () => useEditorStore.getState().select(id)
   return (
@@ -34,7 +36,10 @@ function Row({ id, depth }: { id: string; depth: number }) {
         style={{ paddingLeft: 8 + depth * 16 }}
         className={cn('flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-md pr-1 text-sm', selected ? 'bg-primary text-primary-foreground' : 'hover:bg-accent', !node.visible && 'opacity-60')}
       >
-        <span className="truncate">{node.name}</span>
+        <span className="flex min-w-0 items-center gap-1">
+          {missing && <TriangleAlert role="img" aria-label="Missing file" size={16} className="shrink-0 text-destructive" />}
+          <span className="truncate">{node.name}</span>
+        </span>
         <Button
           variant="ghost"
           aria-label={`${node.visible ? 'Hide' : 'Show'} ${node.name}`}

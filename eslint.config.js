@@ -23,7 +23,7 @@ const rule = (extPatterns, layers, message) => ({
 })
 
 export default tseslint.config(
-  { ignores: ['dist', 'dev-dist', 'playwright-report', 'test-results'] },
+  { ignores: ['dist', 'dev-dist', 'public', 'playwright-report', 'test-results'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -53,7 +53,7 @@ export default tseslint.config(
     rules: rule([], ['storage', 'app'], 'ui/ may import only core/, store/ and engine/.'),
   },
   {
-    files: ['e2e/**', '*.config.{js,ts}'],
+    files: ['e2e/**', 'scripts/**', '*.config.{js,ts}'],
     languageOptions: { globals: globals.node },
   },
 )

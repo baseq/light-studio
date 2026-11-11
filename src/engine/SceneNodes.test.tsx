@@ -5,6 +5,7 @@ import { createEmptyScene, createLight, createModel, createProp } from '../core/
 import { addNode, addShot, removeNode, removeShot, setTransform, setVisible } from '../core/scene/edit'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
+import { AssetCacheProvider } from './assets/AssetCacheProvider'
 import { getObject, subscribeRegistry } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
 
@@ -105,17 +106,30 @@ it('keeps the registered object when a node is edited', async () => {
   await r.unmount()
 })
 
-it('renders a group and no mesh for a light or model node', async () => {
-  const doc = createEmptyScene('t', 0)
-  doc.assets['a'.repeat(64)] = { id: 'a'.repeat(64), kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
-  useDocumentStore.getState().load(doc)
-  useDocumentStore.getState().apply((d) => {
-    addNode(d, { ...createLight('point', 'L'), id: 'L' })
-    addNode(d, { ...createModel('a'.repeat(64), 'M'), id: 'M' })
-  })
+it('renders a group and no mesh for a light node', async () => {
+  useDocumentStore.getState().load(createEmptyScene('t', 0))
+  useDocumentStore.getState().apply((d) => addNode(d, { ...createLight('point', 'L'), id: 'L' }))
   const r = await ReactThreeTestRenderer.create(<SceneNodes />)
   expect(getObject('L')).toBeDefined()
   expect(getObject('L')!.children).toHaveLength(0)
-  expect(getObject('M')!.children).toHaveLength(0)
+  await r.unmount()
+})
+
+it('draws a model node as a 1 m wireframe box while its file loads', async () => {
+  const id = 'a'.repeat(64)
+  const doc = createEmptyScene('t', 0)
+  doc.assets[id] = { id, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
+  useDocumentStore.getState().load(doc)
+  useDocumentStore.getState().apply((d) => addNode(d, { ...createModel(id, 'M'), id: 'M' }))
+  const never = { acquireModel: () => new Promise<never>(() => {}), releaseModel: () => {}, stats: () => ({ models: 0, references: 0 }) }
+  const r = await ReactThreeTestRenderer.create(
+    <AssetCacheProvider cache={never}>
+      <SceneNodes />
+    </AssetCacheProvider>,
+  )
+  const [placeholder] = getObject('M')!.children as THREE.Mesh[]
+  expect(placeholder!.isMesh).toBe(true)
+  expect(new THREE.Box3().setFromObject(placeholder!).getSize(new THREE.Vector3()).toArray()).toEqual([1, 1, 1])
+  expect((placeholder!.material as THREE.MeshBasicMaterial).wireframe).toBe(true)
   await r.unmount()
 })

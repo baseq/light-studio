@@ -5,6 +5,7 @@ import type { Quat, SceneNode, Transform, Vec3 } from '../core/schema/types'
 import { parseFiniteNumber, parseScale } from '../core/validate'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
+import { useModelStatus } from '../engine/assets/modelStatus'
 import { activeShot, useResolvedNode } from '../store/resolvedNode'
 import { deleteSelected, dropSelectedToFloor, duplicateSelected } from './actions'
 import { Button } from './components/ui/button'
@@ -140,6 +141,21 @@ function Vec3Row(props: { title: string; unit: string; prefix: string; values: [
   )
 }
 
+const metres = (v: number) => v.toFixed(2)
+
+/** The model's bounding box in metres after the node's scale; a dash until the file has loaded. */
+function ModelSize({ id, scale }: { id: string; scale: Vec3 }) {
+  const status = useModelStatus(id)
+  const text = status?.state === 'ready' ? `${metres(status.size.x * scale.x)} x ${metres(status.size.y * scale.y)} x ${metres(status.size.z * scale.z)} m` : '-'
+  return (
+    <Row title="Size">
+      <output aria-label="Size" className="text-sm tabular-nums">
+        {text}
+      </output>
+    </Row>
+  )
+}
+
 function NodeInspector({ node }: { node: SceneNode }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
   const t = node.transform
@@ -165,7 +181,8 @@ function NodeInspector({ node }: { node: SceneNode }) {
       <Vec3Row title="Position" unit="m" prefix="Position" values={[t.position.x, t.position.y, t.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} />
       <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />
       <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />
-      <div className="flex items-center gap-4">
+      {node.kind === 'model' && <ModelSize id={id} scale={t.scale} />}
+      <div className="flex flex-wrap items-center gap-4">
         {node.kind === 'prop' && (
           <Row title="Colour">
             <ColourField value={node.color} disabled={readOnly} onCommit={(color) => useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, { color }))} />
@@ -175,10 +192,22 @@ function NodeInspector({ node }: { node: SceneNode }) {
           <input type="checkbox" aria-label="Visible" disabled={readOnly} checked={node.visible} className="size-11" onChange={(ev) => useDocumentStore.getState().apply((d) => setVisible(d, activeShot(), id, ev.target.checked))} />
           Visible
         </label>
+        {node.kind === 'model' && (
+          <>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" aria-label="Cast shadow" disabled={readOnly} checked={node.castShadow} className="size-11" onChange={(ev) => useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, { castShadow: ev.target.checked }))} />
+              Cast shadow
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" aria-label="Receive shadow" disabled={readOnly} checked={node.receiveShadow} className="size-11" onChange={(ev) => useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, { receiveShadow: ev.target.checked }))} />
+              Receive shadow
+            </label>
+          </>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button disabled={readOnly} onClick={duplicateSelected}>Duplicate</Button>
-        {node.kind === 'prop' && <Button disabled={readOnly} onClick={() => dropSelectedToFloor(t)}>Drop to floor</Button>}
+        {(node.kind === 'prop' || node.kind === 'model') && <Button disabled={readOnly} onClick={() => dropSelectedToFloor(t)}>Drop to floor</Button>}
         <Button variant="destructive" disabled={readOnly} onClick={deleteSelected}>Delete</Button>
       </div>
     </div>

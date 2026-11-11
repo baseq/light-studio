@@ -1,5 +1,6 @@
 import { TransformControls } from '@react-three/drei'
-import { useCallback, useSyncExternalStore } from 'react'
+import { useThree } from '@react-three/fiber'
+import { useCallback, useEffect, useState, useSyncExternalStore, type ComponentRef } from 'react'
 import { degToRad, SCALE_STEP } from '../core/math/snap'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
@@ -15,7 +16,23 @@ function useSelectedObject() {
 
 const coarsePointer = () => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
 
+/**
+ * drei never disposes its controls, so every selection would leave the gizmo's geometries on the GPU and its listeners on
+ * the canvas. Dispose when the controls go away; reconnect on a re-run (React StrictMode runs effects twice).
+ */
+function useDisposeWithControls() {
+  const canvas = useThree((s) => s.gl.domElement)
+  const [controls, setControls] = useState<ComponentRef<typeof TransformControls> | null>(null)
+  useEffect(() => {
+    if (!controls) return
+    controls.connect(canvas)
+    return () => controls.dispose()
+  }, [controls, canvas])
+  return setControls
+}
+
 export function Gizmo() {
+  const controlsRef = useDisposeWithControls()
   const { selectedId, object } = useSelectedObject()
   const mode = useEditorStore((s) => s.gizmoMode)
   const snap = useEditorStore((s) => s.snapEnabled)
@@ -25,6 +42,7 @@ export function Gizmo() {
   if (readOnly || selectedId === null || !object) return null
   return (
     <TransformControls
+      ref={controlsRef}
       object={object}
       mode={mode}
       size={coarsePointer() ? 1.5 : 1}

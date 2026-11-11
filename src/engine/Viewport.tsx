@@ -2,6 +2,7 @@ import { OrbitControls } from '@react-three/drei'
 import { Canvas } from '@react-three/fiber'
 import { useEffect, useRef, useState } from 'react'
 import { useEditorStore } from '../store/editorStore'
+import { configureKtx2 } from './assets/loaders'
 import { E2EHook } from './E2EHook'
 import { Gizmo } from './Gizmo'
 import { GridFloor } from './GridFloor'
@@ -56,7 +57,10 @@ export function Viewport() {
         dpr={[1, 2]}
         shadows={false}
         camera={{ fov: 50, position: [4, 3, 6], near: 0.05, far: 500 }}
-        onCreated={({ camera }) => camera.lookAt(0, 0, 0)}
+        onCreated={({ camera, gl }) => {
+          camera.lookAt(0, 0, 0)
+          configureKtx2(gl)
+        }}
       >
         <color attach="background" args={['#1f2328']} />
         <WorkLight />

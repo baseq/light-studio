@@ -7,6 +7,8 @@ import type { GizmoMode } from '../store/editorStore'
 import { useEditorStore } from '../store/editorStore'
 import { addProp, SHAPE_LABELS } from './actions'
 import { Button } from './components/ui/button'
+import { ImportModelButton } from './ImportModelButton'
+import type { ImportResult } from './importModel'
 
 const MODES: [GizmoMode, string][] = [
   ['translate', 'Move'],
@@ -16,7 +18,7 @@ const MODES: [GizmoMode, string][] = [
 
 const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text-sm'
 
-export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: React.ReactNode; saveIndicator?: React.ReactNode }) {
+export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: React.ReactNode; saveIndicator?: React.ReactNode; onImportModel?: ((file: File) => Promise<ImportResult>) | null }) {
   const [addOpen, setAddOpen] = useState(false)
   const mode = useEditorStore((s) => s.gizmoMode)
   const snap = useEditorStore((s) => s.snapEnabled)
@@ -51,6 +53,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
           </div>
         )}
       </div>
+      <ImportModelButton onImport={props.onImportModel ?? null} />
       {MODES.map(([m, label]) => (
         <Button key={m} aria-label={label} aria-pressed={mode === m} variant={mode === m ? 'active' : 'default'} onClick={() => editor().setGizmoMode(m)}>
           {label}

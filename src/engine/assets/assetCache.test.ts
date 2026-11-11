@@ -1,0 +1,111 @@
+import * as THREE from 'three'
+import { AssetError, createAssetCache } from './assetCache'
+
+const ID = 'a'.repeat(64)
+
+/** A scene with one mesh whose geometry, material and texture all have spies. */
+function fakeScene() {
+  const geometry = new THREE.BoxGeometry(1, 2, 3)
+  const texture = new THREE.Texture()
+  const material = new THREE.MeshStandardMaterial({ map: texture })
+  const spies = { geometry: vi.spyOn(geometry, 'dispose'), material: vi.spyOn(material, 'dispose'), texture: vi.spyOn(texture, 'dispose') }
+  const scene = new THREE.Group()
+  scene.add(new THREE.Mesh(geometry, material))
+  return { scene, geometry, spies }
+}
+
+function setup(over: { getBlob?: () => Promise<Blob>; parseModel?: () => Promise<THREE.Object3D> } = {}) {
+  const fake = fakeScene()
+  const getBlob = vi.fn(over.getBlob ?? (() => Promise.resolve(new Blob([new Uint8Array(4)]))))
+  const parseModel = vi.fn(over.parseModel ?? (() => Promise.resolve(fake.scene)))
+  return { fake, getBlob, parseModel, cache: createAssetCache({ getBlob, parseModel }) }
+}
+
+it('loads once for concurrent acquires', async () => {
+  const { cache, parseModel, getBlob } = setup()
+  const [a, b] = await Promise.all([cache.acquireModel(ID), cache.acquireModel(ID)])
+  expect(parseModel).toHaveBeenCalledTimes(1)
+  expect(getBlob).toHaveBeenCalledTimes(1)
+  expect(a).toBe(b)
+  expect(cache.stats()).toEqual({ models: 1, references: 2 })
+})
+
+it('reports the template size in metres and builds a bounds tree per geometry', async () => {
+  const { cache, fake } = setup()
+  const t = await cache.acquireModel(ID)
+  t.size.toArray().forEach((v, i) => expect(v).toBeCloseTo([1, 2, 3][i]!, 5))
+  expect(fake.geometry.boundsTree).toBeDefined()
+})
+
+it('disposes only when the last reference is released', async () => {
+  const { cache, fake } = setup()
+  await cache.acquireModel(ID)
+  await cache.acquireModel(ID)
+  cache.releaseModel(ID)
+  expect(fake.spies.geometry).not.toHaveBeenCalled()
+  expect(cache.stats()).toEqual({ models: 1, references: 1 })
+  cache.releaseModel(ID)
+  expect(fake.spies.geometry).toHaveBeenCalledTimes(1)
+  expect(fake.spies.material).toHaveBeenCalledTimes(1)
+  expect(fake.spies.texture).toHaveBeenCalledTimes(1)
+  expect(fake.geometry.boundsTree).toBeFalsy()
+  expect(cache.stats()).toEqual({ models: 0, references: 0 })
+})
+
+it('loads again after everything was released', async () => {
+  const { cache, parseModel } = setup()
+  await cache.acquireModel(ID)
+  cache.releaseModel(ID)
+  await cache.acquireModel(ID)
+  expect(parseModel).toHaveBeenCalledTimes(2)
+})
+
+it('a missing file rejects with code missing and can be retried', async () => {
+  let fail = true
+  const { cache, getBlob } = setup({ getBlob: () => (fail ? Promise.reject(new Error('not-found')) : Promise.resolve(new Blob([new Uint8Array(4)]))) })
+  await expect(cache.acquireModel(ID)).rejects.toMatchObject({ name: 'AssetError', code: 'missing' })
+  expect(cache.stats()).toEqual({ models: 0, references: 0 })
+  fail = false
+  await expect(cache.acquireModel(ID)).resolves.toBeDefined()
+  expect(getBlob).toHaveBeenCalledTimes(2)
+})
+
+it('unreadable bytes reject with code invalid', async () => {
+  const { cache } = setup({ parseModel: () => Promise.reject(new Error('bad')) })
+  const e = await cache.acquireModel(ID).catch((x: unknown) => x)
+  expect(e).toBeInstanceOf(AssetError)
+  expect((e as AssetError).code).toBe('invalid')
+})
+
+it('release before the load finishes does not leak', async () => {
+  let finish!: (o: THREE.Object3D) => void
+  const { cache, fake } = setup({ parseModel: () => new Promise((r) => (finish = r)) })
+  const pending = cache.acquireModel(ID)
+  cache.releaseModel(ID)
+  await vi.waitFor(() => expect(finish).toBeDefined())
+  finish(fake.scene)
+  await pending
+  expect(fake.spies.geometry).toHaveBeenCalledTimes(1)
+  expect(fake.spies.texture).toHaveBeenCalledTimes(1)
+  expect(cache.stats()).toEqual({ models: 0, references: 0 })
+})
+
+it('a remount while loading shares the load and keeps the template', async () => {
+  let finish!: (o: THREE.Object3D) => void
+  const { cache, fake, parseModel } = setup({ parseModel: () => new Promise((r) => (finish = r)) })
+  const first = cache.acquireModel(ID)
+  cache.releaseModel(ID)
+  const second = cache.acquireModel(ID)
+  await vi.waitFor(() => expect(finish).toBeDefined())
+  finish(fake.scene)
+  await Promise.all([first, second])
+  expect(parseModel).toHaveBeenCalledTimes(1)
+  expect(fake.spies.geometry).not.toHaveBeenCalled()
+  expect(cache.stats()).toEqual({ models: 1, references: 1 })
+})
+
+it('releasing an id nobody holds changes nothing', () => {
+  const { cache } = setup()
+  cache.releaseModel(ID)
+  expect(cache.stats()).toEqual({ models: 0, references: 0 })
+})

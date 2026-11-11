@@ -1,0 +1,38 @@
+import { useEffect, useState } from 'react'
+import { AssetError, type AssetCache, type AssetErrorCode, type ModelTemplate } from './assetCache'
+
+export type ModelState =
+  | { status: 'loading' }
+  | { status: 'ready'; template: ModelTemplate }
+  | { status: 'error'; code: AssetErrorCode }
+
+const LOADING: ModelState = { status: 'loading' }
+
+type Settled = { cache: AssetCache; assetId: string; state: ModelState }
+
+/**
+ * Holds one reference to the model while mounted. Every acquire is paired with exactly one release, in the effect's
+ * cleanup, so React StrictMode's mount, unmount, mount leaves one reference. An acquire that rejected holds none.
+ */
+export function useModel(cache: AssetCache | null, assetId: string): ModelState {
+  const [settled, setSettled] = useState<Settled | null>(null)
+  useEffect(() => {
+    if (!cache) return
+    let current = true
+    let held = true
+    cache.acquireModel(assetId).then(
+      (template) => current && setSettled({ cache, assetId, state: { status: 'ready', template } }),
+      (e: unknown) => {
+        held = false
+        if (current) setSettled({ cache, assetId, state: { status: 'error', code: e instanceof AssetError ? e.code : 'invalid' } })
+      },
+    )
+    return () => {
+      current = false
+      if (held) cache.releaseModel(assetId)
+    }
+  }, [cache, assetId])
+  if (!cache) return { status: 'error', code: 'missing' }
+  // A result for another cache or asset is stale: the new one is loading.
+  return settled && settled.cache === cache && settled.assetId === assetId ? settled.state : LOADING
+}

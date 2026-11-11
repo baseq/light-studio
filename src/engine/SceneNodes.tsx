@@ -6,6 +6,7 @@ import { useEditorStore } from '../store/editorStore'
 import { useResolvedNode } from '../store/resolvedNode'
 import type { ThreeEvent } from '@react-three/fiber'
 import { registerObject, SCENE_ROOT_ID } from './objectRegistry'
+import { ModelMesh } from './ModelMesh'
 import { PropMesh } from './PropMesh'
 import { claimTap, TAP_SLOP_PX } from './tap'
 import type * as THREE from 'three'
@@ -48,6 +49,7 @@ const NodeView = memo(function NodeView({ id }: { id: string }) {
       onClick={onClick}
     >
       {node.kind === 'prop' && <PropMesh node={node} />}
+      {node.kind === 'model' && <ModelMesh node={node} />}
       {childIds.map((c) => (
         <NodeView key={c} id={c} />
       ))}
