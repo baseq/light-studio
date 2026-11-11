@@ -28,15 +28,33 @@ function requireName(name: string): void {
   if (name.trim().length === 0) throw new Error('Name must not be blank');
 }
 
-function clone<T>(value: T): T {
-  return structuredClone(value);
+// Plain copies of the known shapes. structuredClone throws on Immer draft proxies, so spread instead.
+function copyTransform(t: Transform): Transform {
+  return { position: { ...t.position }, rotation: { ...t.rotation }, scale: { ...t.scale } };
+}
+
+function copyOverride(o: NodeOverride): NodeOverride {
+  return {
+    ...(o.transform !== undefined && { transform: copyTransform(o.transform) }),
+    ...(o.visible !== undefined && { visible: o.visible }),
+  };
+}
+
+function copyOverrides(overrides: Shot['overrides']): Shot['overrides'] {
+  const out: Shot['overrides'] = {};
+  for (const [key, o] of Object.entries(overrides)) out[key] = copyOverride(o);
+  return out;
+}
+
+function copyNode(node: SceneNode): SceneNode {
+  return { ...node, transform: copyTransform(node.transform) };
 }
 
 export function addNode(doc: SceneDocument, node: SceneNode): void {
   requireFreeKey(doc.nodes, node.id, 'node');
   requireName(node.name);
   if (node.parentId !== null) requireNode(doc, node.parentId);
-  doc.nodes[node.id] = clone(node);
+  doc.nodes[node.id] = copyNode(node);
   doc.nodeOrder.push(node.id);
 }
 
@@ -54,11 +72,11 @@ export function removeNode(doc: SceneDocument, id: string): void {
 export function setTransform(doc: SceneDocument, shotId: string | null, id: string, t: Transform): void {
   const node = requireNode(doc, id);
   if (shotId === null) {
-    node.transform = clone(t);
+    node.transform = copyTransform(t);
     return;
   }
   const shot = requireShot(doc, shotId);
-  shot.overrides[id] = { ...(Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined), transform: clone(t) };
+  shot.overrides[id] = { ...(Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined), transform: copyTransform(t) };
 }
 
 export function setVisible(doc: SceneDocument, shotId: string | null, id: string, visible: boolean): void {
@@ -87,7 +105,7 @@ export function reparent(doc: SceneDocument, id: string, parentId: string | null
     if (parentId === id || isAncestor(doc, id, parentId)) throw new Error('Cannot parent a node under itself or its descendant');
   }
   node.parentId = parentId;
-  node.transform = clone(local);
+  node.transform = copyTransform(local);
 }
 
 export function duplicateNode(doc: SceneDocument, id: string, makeId: () => string): string {
@@ -101,7 +119,7 @@ export function duplicateNode(doc: SceneDocument, id: string, makeId: () => stri
     idMap.set(sid, nid);
   }
   const copies = sourceIds.map((sid): SceneNode => {
-    const copy = clone(requireNode(doc, sid));
+    const copy = copyNode(requireNode(doc, sid));
     copy.id = idMap.get(sid) as string;
     if (sid === id) {
       copy.name = `${root.name} copy`;
@@ -124,7 +142,7 @@ export function applyToAllShots(doc: SceneDocument, shotId: string, id: string, 
   const shot = requireShot(doc, shotId);
   const o = Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined;
   if (!o || o[key] === undefined) return;
-  if (key === 'transform' && o.transform) node.transform = clone(o.transform);
+  if (key === 'transform' && o.transform) node.transform = copyTransform(o.transform);
   if (key === 'visible' && o.visible !== undefined) node.visible = o.visible;
   for (const s of Object.values(doc.shots)) {
     if (!Object.hasOwn(s.overrides, id)) continue;
@@ -139,8 +157,8 @@ export function addShot(doc: SceneDocument, shot: Shot, copyOverridesFrom: strin
   requireFreeKey(doc.shots, shot.id, 'shot');
   if (shot.cameraId !== null) requireNode(doc, shot.cameraId);
   const source = copyOverridesFrom === null ? null : requireShot(doc, copyOverridesFrom);
-  const added = clone(shot);
-  if (source) added.overrides = clone(source.overrides);
+  for (const nodeId of Object.keys(shot.overrides)) requireNode(doc, nodeId);
+  const added: Shot = { ...shot, overrides: copyOverrides(source ? source.overrides : shot.overrides) };
   doc.shots[added.id] = added;
   doc.shotOrder.push(added.id);
 }

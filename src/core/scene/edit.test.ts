@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { produce } from 'immer';
 import type { PropNode, SceneDocument, SceneNode, Shot } from '../schema/types';
 import { createEmptyScene, createProp } from '../schema/factory';
 
@@ -170,9 +171,61 @@ describe('scene edits', () => {
     [() => reparent(scene(), 'B', 'zzz', IDENTITY_TRANSFORM)],
     [() => duplicateNode(scene(), 'zzz', newId)],
     [() => applyToAllShots(scene(), 'nope', 'A', 'visible')],
-    [() => addShot(scene(), { id: 's2', name: '', notes: '', cameraId: null, overrides: {} }, 'nope')],
+    [() => addShot(scene(), { id: 's2', name: 'S2', notes: '', cameraId: null, overrides: {} }, 'nope')],
     [() => removeShot(scene(), 'constructor')],
   ])('throws on unknown ids', (fn) => {
     expect(fn).toThrow();
+  });
+  it('addShot rejects overrides of unknown nodes and unknown cameras, writing nothing', () => {
+    const d = scene();
+    const bad = (extra: Partial<Shot>): Shot => ({ id: 's2', name: 'S2', notes: '', cameraId: null, overrides: {}, ...extra });
+    expect(() => addShot(d, bad({ overrides: { ghost: { visible: false } } }), null)).toThrow();
+    expect(() => addShot(d, bad({ overrides: { constructor: { visible: false } } }), null)).toThrow();
+    expect(() => addShot(d, bad({ cameraId: 'ghost' }), null)).toThrow();
+    expect(d.shotOrder).toEqual(['s1']);
+    expect(Object.keys(d.shots)).toEqual(['s1']);
+    addShot(d, bad({ cameraId: 'B', overrides: { A: { visible: false } } }), null);
+    expect(parseScene(serializeScene(d)).ok).toBe(true);
+  });
+});
+
+describe('scene edits inside Immer produce', () => {
+  const moved = { ...IDENTITY_TRANSFORM, position: { x: 2, y: 0, z: 0 } };
+  it('duplicateNode copies draft nodes', () => {
+    let n = 0;
+    const out = produce(scene(), (d) => {
+      duplicateNode(d, 'A', () => `n${n++}`);
+    });
+    expect(out.nodeOrder).toHaveLength(4);
+    expect(out.nodes.n0?.name).toBe('A copy');
+    expect(parseScene(serializeScene(out)).ok).toBe(true);
+  });
+  it('addShot copies draft overrides', () => {
+    const base = scene();
+    setVisible(base, 's1', 'A', false);
+    const out = produce(base, (d) => {
+      addShot(d, { id: 's2', name: 'S2', notes: '', cameraId: null, overrides: {} }, 's1');
+    });
+    expect(out.shots.s2?.overrides).toEqual({ A: { visible: false } });
+    expect(out.shots.s2?.overrides).not.toBe(out.shots.s1?.overrides);
+  });
+  it('applyToAllShots promotes a draft transform', () => {
+    const base = scene();
+    setTransform(base, 's1', 'A', moved);
+    const out = produce(base, (d) => {
+      applyToAllShots(d, 's1', 'A', 'transform');
+    });
+    expect(out.nodes.A?.transform).toEqual(moved);
+    expect(out.shots.s1?.overrides).toEqual({});
+  });
+  it('setTransform and reparent accept values read from the draft', () => {
+    const out = produce(scene(), (d) => {
+      const t = node(d, 'A').transform;
+      setTransform(d, 's1', 'B', t);
+      reparent(d, 'B', null, node(d, 'A').transform);
+    });
+    expect(out.shots.s1?.overrides.B).toEqual({ transform: scene().nodes.A?.transform });
+    expect(out.nodes.B?.parentId).toBeNull();
+    expect(out.nodes.B?.transform).toEqual(out.nodes.A?.transform);
   });
 });
