@@ -114,7 +114,7 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
         </div>
       )}
       {dialog === 'rename' && (
-        <Modal title="Rename scene">
+        <Modal title="Rename scene" onCancel={() => setDialog(null)}>
           <form
             className="flex flex-col gap-3"
             onSubmit={(e) => {
@@ -136,7 +136,7 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
         </Modal>
       )}
       {dialog === 'delete' && (
-        <Modal title="Delete this scene?">
+        <Modal title="Delete this scene?" onCancel={() => setDialog(null)}>
           <p>“{title}” will be deleted from this device. This cannot be undone.</p>
           <div className="flex justify-end gap-2">
             <Button onClick={() => setDialog(null)}>Cancel</Button>

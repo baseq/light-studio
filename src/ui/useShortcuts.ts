@@ -2,17 +2,18 @@ import { useEffect } from 'react'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { deleteSelected, duplicateSelected } from './actions'
+import { isModalOpen } from './Modal'
 
 function typingInField(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
 }
 
-/** Keyboard shortcuts. Ignored while a text field has focus. */
+/** Keyboard shortcuts. Ignored while a text field has focus or a modal dialog is open. */
 export function useShortcuts(): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (typingInField(e.target)) return
+      if (typingInField(e.target) || isModalOpen()) return
       const editor = useEditorStore.getState()
       const doc = useDocumentStore.getState()
       const mod = e.ctrlKey || e.metaKey

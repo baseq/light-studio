@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { Modal } from './Modal'
+
+function Harness({ cancellable = true }: { cancellable?: boolean }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>Open dialog</button>
+      <button>Outside</button>
+      {open && (
+        <Modal title="Test dialog" onCancel={cancellable ? () => setOpen(false) : undefined}>
+          <button>First</button>
+          <button onClick={() => setOpen(false)}>Last</button>
+        </Modal>
+      )}
+    </>
+  )
+}
+
+const dialog = () => screen.queryByRole('dialog', { name: 'Test dialog' })
+
+it('moves focus into the dialog and keeps Tab inside it', async () => {
+  render(<Harness />)
+  await userEvent.click(screen.getByText('Open dialog'))
+  expect(screen.getByText('First')).toHaveFocus()
+  await userEvent.tab()
+  expect(screen.getByText('Last')).toHaveFocus()
+  await userEvent.tab()
+  expect(screen.getByText('First')).toHaveFocus()
+  await userEvent.tab({ shift: true })
+  expect(screen.getByText('Last')).toHaveFocus()
+})
+
+it('closes on Escape when it has a cancel action, and gives focus back', async () => {
+  render(<Harness />)
+  await userEvent.click(screen.getByText('Open dialog'))
+  expect(dialog()).toBeInTheDocument()
+  await userEvent.keyboard('{Escape}')
+  expect(dialog()).not.toBeInTheDocument()
+  expect(screen.getByText('Open dialog')).toHaveFocus()
+})
+
+it('stays open on Escape without a cancel action', async () => {
+  render(<Harness cancellable={false} />)
+  await userEvent.click(screen.getByText('Open dialog'))
+  await userEvent.keyboard('{Escape}')
+  expect(dialog()).toBeInTheDocument()
+})
