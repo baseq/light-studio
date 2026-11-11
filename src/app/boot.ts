@@ -36,7 +36,7 @@ function lastSceneId(): string | null {
 export async function createScene(storage: SceneStorage, now: () => number): Promise<BootResult> {
   const sceneId = newId()
   const doc = createEmptyScene('Untitled scene', now())
-  await storage.write({ id: sceneId, title: doc.metadata.title, modified: doc.metadata.modified }, serializeScene(doc))
+  await storage.write({ id: sceneId, title: doc.metadata.title, modified: doc.metadata.modified, assetIds: [] }, serializeScene(doc))
   return { kind: 'ready', sceneId, doc }
 }
 

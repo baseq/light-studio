@@ -1,6 +1,8 @@
+import { produce } from 'immer'
 import { createEmptyScene } from '../core/schema/factory'
 import type { SceneDocument } from '../core/schema/types'
-import { StorageError, type SceneStorage } from '../storage'
+import { pruneAssets } from '../core/scene/edit'
+import { createMemoryAssets, removeUnreferencedAssets, StorageError, type AppStorage, type AssetStorage, type SceneStorage } from '../storage'
 import type { Autosave } from '../storage/autosave'
 import { bootScene, createScene, openScene, rememberScene, type BootResult } from './boot'
 
@@ -8,6 +10,8 @@ export type Recovery = Extract<BootResult, { kind: 'recovery' }>
 
 export type SessionView = {
   storage: SceneStorage | null
+  /** Where model and HDRI files live. In-memory when the browser allows no storage; null while no scene is open for editing. */
+  assets: AssetStorage | null
   sceneId: string | null
   autosave: Autosave | null
   banner: string | null
@@ -17,7 +21,7 @@ export type SessionView = {
 }
 
 export type SessionDeps = {
-  openStorage(): Promise<SceneStorage>
+  openStorage(): Promise<AppStorage>
   acquireLock(sceneId: string): Promise<{ held: boolean; release(): void }>
   createAutosave(storage: SceneStorage, sceneId: string): Autosave
   docs: { load(doc: SceneDocument): void; setReadOnly(on: boolean): void; isReadOnly(): boolean }
@@ -54,7 +58,7 @@ export type SceneSession = {
  */
 export function createSceneSession(deps: SessionDeps): SceneSession {
   const { docs } = deps
-  let view: SessionView = { storage: null, sceneId: null, autosave: null, banner: null, bootFailed: false, recovery: null }
+  let view: SessionView = { storage: null, assets: null, sceneId: null, autosave: null, banner: null, bootFailed: false, recovery: null }
   const listeners = new Set<() => void>()
   const setView = (next: Partial<SessionView>) => {
     view = { ...view, ...next }
@@ -62,6 +66,8 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
   }
 
   let live: { autosave: Autosave | null; release: () => void; sceneId: string | null } = { autosave: null, release: () => {}, sceneId: null }
+  /** Opened by boot; used for garbage collection. */
+  let app: AppStorage | null = null
   let queue: Promise<void> = Promise.resolve()
   /** True once a boot has ended in any state other than "failed, offer Retry". Further boots are no-ops. */
   let booted = false
@@ -90,7 +96,7 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     dropAutosave()
     release()
     live = { autosave: null, release: () => {}, sceneId: null }
-    setView({ sceneId: null, autosave: null, recovery: null, banner: NOT_SAVING_BANNER })
+    setView({ assets: null, sceneId: null, autosave: null, recovery: null, banner: NOT_SAVING_BANNER })
   }
 
   /** Writes everything pending. Throws if it cannot. The caller has made the document read-only. */
@@ -106,38 +112,54 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     throw new UnsavedChangesError()
   }
 
-  async function enter(storage: SceneStorage, result: BootResult) {
+  /**
+   * Deletes stored blobs no scene refers to. Runs only in the queue (so never during a switch, delete or boot),
+   * only when this tab can write, and only when nothing of this tab's is waiting to be saved.
+   */
+  async function collectAssets() {
+    if (!app || docs.isReadOnly() || live.autosave?.getStatus() !== 'saved') return
+    try {
+      await removeUnreferencedAssets(app)
+    } catch (e) {
+      console.error(e) // storage is left as it was; the next boot tries again
+    }
+  }
+
+  async function enter(storage: AppStorage, result: BootResult) {
+    const { scenes, assets } = storage
     deps.resetEditor()
     if (result.kind === 'recovery') {
       docs.setReadOnly(true)
       docs.load(createEmptyScene('Untitled scene', 0))
-      setView({ storage, sceneId: null, autosave: null, banner: null, recovery: result })
+      setView({ storage: scenes, assets, sceneId: null, autosave: null, banner: null, recovery: result })
       return
     }
-    docs.load(result.doc)
+    // Entry is the one moment undo cannot cross: nothing is editable yet and `load` clears history.
+    // Dropping unused asset entries anywhere else would let an undo restore a node whose entry is gone.
+    docs.load(produce(result.doc, (d) => void pruneAssets(d)))
     const lock = await deps.acquireLock(result.sceneId)
     if (!lock.held) {
       docs.setReadOnly(true)
       rememberScene(result.sceneId)
-      setView({ storage, sceneId: result.sceneId, autosave: null, banner: READ_ONLY_BANNER, recovery: null })
+      setView({ storage: scenes, assets, sceneId: result.sceneId, autosave: null, banner: READ_ONLY_BANNER, recovery: null })
       return
     }
     live = { autosave: null, release: lock.release, sceneId: result.sceneId }
-    const autosave = deps.createAutosave(storage, result.sceneId)
+    const autosave = deps.createAutosave(scenes, result.sceneId)
     live = { ...live, autosave }
     rememberScene(result.sceneId)
     docs.setReadOnly(false)
-    setView({ storage, sceneId: result.sceneId, autosave, banner: null, recovery: null })
+    setView({ storage: scenes, assets, sceneId: result.sceneId, autosave, banner: null, recovery: null })
   }
 
   /** Saves the open scene, produces the next one, then swaps. A refusal changes nothing. */
-  async function switchTo(storage: SceneStorage, produce: () => Promise<BootResult>) {
+  async function switchTo(storage: AppStorage, next: () => Promise<BootResult>) {
     const wasReadOnly = docs.isReadOnly()
     docs.setReadOnly(true) // no edit can arrive while the old scene is being saved
     let result: BootResult
     try {
       await settle()
-      result = await produce()
+      result = await next()
     } catch (e) {
       docs.setReadOnly(wasReadOnly)
       if (!(e instanceof UnsavedChangesError)) console.error(e)
@@ -148,8 +170,6 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     release()
     await enter(storage, result)
   }
-
-  const storageOrNull = () => view.storage
 
   return {
     getView: () => view,
@@ -165,52 +185,54 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
         docs.setReadOnly(true)
         try {
           const storage = await deps.openStorage()
-          await enter(storage, await bootScene(storage, deps.now))
+          app = storage
+          await enter(storage, await bootScene(storage.scenes, deps.now))
           booted = true
           setView({ bootFailed: false })
+          await collectAssets()
         } catch (e) {
           dropAutosave()
           release()
           live = { autosave: null, release: () => {}, sceneId: null }
+          app = null
           if (e instanceof StorageError && e.code === 'unavailable') {
             // Storage is absent or denied: nothing to lose and nothing to lock, so edit an in-memory scene.
             deps.resetEditor()
             docs.load(createEmptyScene('Untitled scene', deps.now()))
             docs.setReadOnly(false)
             booted = true
-            setView({ storage: null, sceneId: null, autosave: null, recovery: null, bootFailed: false, banner: NO_STORAGE_BANNER })
+            setView({ storage: null, assets: createMemoryAssets(), sceneId: null, autosave: null, recovery: null, bootFailed: false, banner: NO_STORAGE_BANNER })
             return
           }
           // Anything else may be transient or a bug: keep the stored scene safe and offer Retry.
           console.error(e)
           docs.setReadOnly(true)
-          setView({ storage: null, sceneId: null, autosave: null, recovery: null, bootFailed: true, banner: BOOT_FAILED_BANNER })
+          setView({ storage: null, assets: null, sceneId: null, autosave: null, recovery: null, bootFailed: true, banner: BOOT_FAILED_BANNER })
         }
       })
     },
     newScene() {
       return enqueue(async () => {
-        const s = storageOrNull()
-        if (s) await switchTo(s, () => createScene(s, deps.now))
+        if (app) await switchTo(app, () => createScene(app!.scenes, deps.now))
       })
     },
     openById(id) {
       return enqueue(async () => {
-        const s = storageOrNull()
-        if (s) await switchTo(s, () => openScene(s, id))
+        if (app) await switchTo(app, () => openScene(app!.scenes, id))
       })
     },
     deleteCurrent() {
       return enqueue(async () => {
-        const s = storageOrNull()
+        const a = app
         const id = live.sceneId
-        if (!s || id === null) return
+        if (!a || id === null) return
         docs.setReadOnly(true)
         dropAutosave() // the scene is going away: never write it again
-        await s.remove(id) // a failure lands in failure(), which releases the lock
+        await a.scenes.remove(id) // a failure lands in failure(), which releases the lock
         release()
-        const [newest] = await s.list()
-        await enter(s, newest ? await openScene(s, newest.id) : await createScene(s, deps.now))
+        const [newest] = await a.scenes.list()
+        await enter(a, newest ? await openScene(a.scenes, newest.id) : await createScene(a.scenes, deps.now))
+        await collectAssets()
       })
     },
     flushNow() {

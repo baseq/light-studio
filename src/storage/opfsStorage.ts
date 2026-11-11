@@ -10,7 +10,13 @@ function isNotFound(e: unknown): boolean {
 function isSummary(v: unknown): v is SceneSummary {
   if (typeof v !== 'object' || v === null) return false
   const s = v as Record<string, unknown>
-  return typeof s.id === 'string' && typeof s.title === 'string' && typeof s.modified === 'number'
+  const ids = s.assetIds
+  return (
+    typeof s.id === 'string' &&
+    typeof s.title === 'string' &&
+    typeof s.modified === 'number' &&
+    (ids === undefined || (Array.isArray(ids) && ids.every((i) => typeof i === 'string')))
+  )
 }
 
 export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage {
@@ -25,13 +31,24 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
   const dir = () => root.getDirectoryHandle('scenes', { create: true })
 
   async function writeFile(d: FileSystemDirectoryHandle, name: string, text: string) {
-    const handle = await d.getFileHandle(name, { create: true })
-    const w = await handle.createWritable()
+    let existed = true
+    const handle = await d.getFileHandle(name).catch(async (e: unknown) => {
+      if (!isNotFound(e)) throw e
+      existed = false
+      return d.getFileHandle(name, { create: true })
+    })
     try {
-      await w.write(text)
-      await w.close()
+      const w = await handle.createWritable()
+      try {
+        await w.write(text)
+        await w.close()
+      } catch (e) {
+        await w.abort().catch(() => undefined)
+        throw e
+      }
     } catch (e) {
-      await w.abort().catch(() => undefined)
+      // A file this call created and could not fill would otherwise be listed as an empty scene.
+      if (!existed) await d.removeEntry(name).catch(() => undefined)
       throw e
     }
   }

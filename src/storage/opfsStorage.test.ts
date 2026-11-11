@@ -1,74 +1,9 @@
+import { fakeOpfsRoot, type FakeOpfsOptions } from './fakeOpfs'
 import { createOpfsStorage } from './opfsStorage'
 
-function notFound() {
-  return new DOMException('nope', 'NotFoundError')
-}
-const tick = () => new Promise<void>((r) => setTimeout(r, 0))
-
-class FakeFile {
-  data: string
-  constructor(data = '') {
-    this.data = data
-  }
-}
-
-function fakeDir(files: Map<string, FakeFile>, opts: { failWrite?: () => Error | undefined } = {}) {
-  const fileHandle = (name: string, f: FakeFile) => ({
-    kind: 'file' as const,
-    name,
-    async getFile() {
-      await tick()
-      return { lastModified: 42, text: async () => f.data }
-    },
-    async createWritable() {
-      await tick()
-      let buf = ''
-      return {
-        async write(t: string) {
-          await tick()
-          const err = opts.failWrite?.()
-          if (err) throw err
-          buf = t
-        },
-        async close() {
-          await tick()
-          f.data = buf
-        },
-        async abort() {},
-      }
-    },
-  })
-  const scenes = {
-    kind: 'directory' as const,
-    async getFileHandle(name: string, o?: { create?: boolean }) {
-      await tick()
-      let f = files.get(name)
-      if (!f) {
-        if (!o?.create) throw notFound()
-        f = new FakeFile()
-        files.set(name, f)
-      }
-      return fileHandle(name, f)
-    },
-    async removeEntry(name: string) {
-      await tick()
-      if (!files.delete(name)) throw notFound()
-    },
-    async *[Symbol.asyncIterator]() {
-      for (const [name, f] of [...files]) yield [name, fileHandle(name, f)] as const
-    },
-  }
-  const root = {
-    async getDirectoryHandle() {
-      return scenes
-    },
-  }
-  return root as unknown as FileSystemDirectoryHandle
-}
-
-function setup(opts?: Parameters<typeof fakeDir>[1]) {
-  const files = new Map<string, FakeFile>()
-  return { files, storage: createOpfsStorage(fakeDir(files, opts)) }
+function setup(opts?: FakeOpfsOptions) {
+  const fake = fakeOpfsRoot({ slow: true, lastModified: 42, ...opts })
+  return { files: fake.files, storage: createOpfsStorage(fake.handle) }
 }
 
 it('round-trips and lists newest first', async () => {
@@ -82,14 +17,14 @@ it('round-trips and lists newest first', async () => {
 
 it('rebuilds the index when index.json is missing', async () => {
   const { storage, files } = setup()
-  files.set('x.scene.json', new FakeFile('tx'))
+  files.set('x.scene.json', 'tx')
   expect(await storage.list()).toEqual([{ id: 'x', title: 'x', modified: 42 }])
 })
 
 it('rebuilds the index when index.json is corrupt, and keeps it usable', async () => {
   const { storage, files } = setup()
-  files.set('x.scene.json', new FakeFile('tx'))
-  files.set('index.json', new FakeFile('{not json'))
+  files.set('x.scene.json', 'tx')
+  files.set('index.json', '{not json')
   expect((await storage.list()).map((s) => s.id)).toEqual(['x'])
   await storage.write({ id: 'y', title: 'Y', modified: 100 }, 'ty')
   expect((await storage.list()).map((s) => s.id)).toEqual(['y', 'x'])
@@ -125,4 +60,17 @@ it('removes scenes and tolerates removing an absent one', async () => {
   await storage.remove('a')
   expect(await storage.list()).toEqual([])
   await expect(storage.read('a')).rejects.toMatchObject({ code: 'not-found' })
+})
+
+it('a first write that fails leaves no empty scene file behind, but an overwrite that fails keeps the old text', async () => {
+  let err: Error | undefined = new Error('disk error')
+  const { storage, files } = setup({ failWrite: () => err })
+  await expect(storage.write({ id: 'a', title: 'A', modified: 1 }, 't')).rejects.toThrow('disk error')
+  expect(files.has('a.scene.json')).toBe(false)
+  expect(await storage.list()).toEqual([])
+  err = undefined
+  await storage.write({ id: 'a', title: 'A', modified: 1 }, 'old')
+  err = new Error('disk error')
+  await expect(storage.write({ id: 'a', title: 'A', modified: 2 }, 'new')).rejects.toThrow('disk error')
+  expect(await storage.read('a')).toBe('old')
 })

@@ -1,8 +1,13 @@
+import { removeUnreferencedAssets } from './assetGc'
+import { createIdbAssets } from './idbAssets'
 import { createIdbStorage } from './idbStorage'
+import { createMemoryAssets } from './memoryAssets'
+import { createOpfsAssets } from './opfsAssets'
 import { createOpfsStorage } from './opfsStorage'
-import { StorageError, type SceneStorage } from './types'
+import { sha256Hex } from './sha256'
+import { StorageError, type AppStorage } from './types'
 
-export { createIdbStorage, createOpfsStorage }
+export { createIdbAssets, createIdbStorage, createMemoryAssets, createOpfsAssets, createOpfsStorage, removeUnreferencedAssets, sha256Hex }
 export * from './types'
 
 /** The backend last opened successfully, so a transient failure or a new browser feature never silently swaps it. */
@@ -42,29 +47,40 @@ function opfsSupported(): boolean {
   )
 }
 
-/** Opens OPFS for real: the listing reads (and if needed creates) the scenes folder. */
-async function openOpfs(): Promise<SceneStorage> {
-  const storage = createOpfsStorage(await navigator.storage.getDirectory())
-  await storage.list()
+/** Opens OPFS for real: the listings read (and if needed create) the scenes and assets folders. */
+async function openOpfs(): Promise<AppStorage> {
+  const root = await navigator.storage.getDirectory()
+  const storage = { scenes: createOpfsStorage(root), assets: createOpfsAssets(root) }
+  await storage.scenes.list()
+  await storage.assets.list()
   return storage
 }
 
-/** Copies IndexedDB scenes that OPFS does not have (by id). The IndexedDB copies are kept. */
-async function copyIdbInto(opfs: SceneStorage): Promise<void> {
+/**
+ * Copies IndexedDB scenes and asset blobs that OPFS does not have (by id). The IndexedDB copies are kept.
+ * Blobs go first, so a copied scene never lacks its blobs. Any failure rejects and the caller retries next boot.
+ */
+async function copyIdbInto(opfs: AppStorage): Promise<void> {
   if (typeof indexedDB === 'undefined') return
+  const idbAssets = createIdbAssets()
+  for (const id of await idbAssets.list()) {
+    if (await opfs.assets.has(id)) continue
+    await opfs.assets.put(id, await idbAssets.get(id))
+  }
   const idb = createIdbStorage()
-  const have = new Set((await opfs.list()).map((s) => s.id))
+  const have = new Set((await opfs.scenes.list()).map((s) => s.id))
   for (const summary of await idb.list()) {
     if (have.has(summary.id)) continue
-    await opfs.write(summary, await idb.read(summary.id))
+    await opfs.scenes.write(summary, await idb.read(summary.id))
   }
 }
 
-async function openIdb(): Promise<SceneStorage> {
+async function openIdb(): Promise<AppStorage> {
   if (typeof indexedDB === 'undefined') throw new StorageError('unavailable', 'No supported storage is available')
-  const storage = createIdbStorage()
+  const storage = { scenes: createIdbStorage(), assets: createIdbAssets() }
   try {
-    await storage.list()
+    await storage.scenes.list()
+    await storage.assets.list()
   } catch (e) {
     if (isDenial(e)) throw new StorageError('unavailable', 'This browser is not allowing storage')
     throw new StorageError('failed', `Could not open IndexedDB: ${String(e)}`)
@@ -73,13 +89,13 @@ async function openIdb(): Promise<SceneStorage> {
 }
 
 /**
- * Opens the scene storage: OPFS where the browser supports it, else IndexedDB.
+ * Opens the scene and asset storage: OPFS where the browser supports it, else IndexedDB.
  * Rejects StorageError('unavailable') when storage is absent or denied, and StorageError('failed')
  * for any other failure, including OPFS failing after it was used before (falling back would hide every scene).
  */
-export async function openStorage(): Promise<SceneStorage> {
+export async function openStorage(): Promise<AppStorage> {
   const remembered = rememberedBackend()
-  let storage: SceneStorage | undefined
+  let storage: AppStorage | undefined
   if (opfsSupported()) {
     try {
       storage = await openOpfs()

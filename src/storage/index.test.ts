@@ -1,49 +1,9 @@
 import { IDBFactory } from 'fake-indexeddb'
 import 'fake-indexeddb/auto'
+import { createIdbAssets } from './idbAssets'
 import { createIdbStorage } from './idbStorage'
+import { fakeOpfsRoot } from './fakeOpfs'
 import { BACKEND_KEY, openStorage } from './index'
-
-/** An in-memory OPFS root: enough of the File System Access API for createOpfsStorage. */
-function fakeOpfsRoot(files = new Map<string, string>()) {
-  const notFound = () => new DOMException('nope', 'NotFoundError')
-  const fileHandle = (name: string) => ({
-    kind: 'file' as const,
-    async getFile() {
-      const data = files.get(name) ?? ''
-      return { lastModified: 1, text: async () => data }
-    },
-    async createWritable() {
-      let buf = ''
-      return {
-        async write(t: string) {
-          buf = t
-        },
-        async close() {
-          files.set(name, buf)
-        },
-        async abort() {},
-      }
-    },
-  })
-  const scenes = {
-    kind: 'directory' as const,
-    async getFileHandle(name: string, o?: { create?: boolean }) {
-      if (!files.has(name)) {
-        if (!o?.create) throw notFound()
-        files.set(name, '')
-      }
-      return fileHandle(name)
-    },
-    async removeEntry(name: string) {
-      if (!files.delete(name)) throw notFound()
-    },
-    async *[Symbol.asyncIterator]() {
-      for (const name of [...files.keys()]) yield [name, fileHandle(name)] as const
-    },
-  }
-  const root = { getDirectoryHandle: vi.fn(async () => scenes) }
-  return { root, files }
-}
 
 function stubOpfs(getDirectory: () => Promise<unknown>, writable = true) {
   vi.stubGlobal('navigator', { storage: { getDirectory, persist: vi.fn(async () => true) } })
@@ -72,7 +32,7 @@ const summary = (id: string, modified = 1) => ({ id, title: id.toUpperCase(), mo
 it('chooses OPFS when available and remembers it', async () => {
   const opfs = fakeOpfsRoot()
   stubOpfs(async () => opfs.root)
-  const s = await openStorage()
+  const s = (await openStorage()).scenes
   await s.write(summary('a'), 't')
   expect(opfs.files.get('a.scene.json')).toBe('t')
   expect(local.get(BACKEND_KEY)).toBe('opfs')
@@ -81,7 +41,7 @@ it('chooses OPFS when available and remembers it', async () => {
 it('chooses IndexedDB when createWritable is absent, and remembers it', async () => {
   const opfs = fakeOpfsRoot()
   stubOpfs(async () => opfs.root, false)
-  const s = await openStorage()
+  const s = (await openStorage()).scenes
   await s.write(summary('a'), 't')
   expect(opfs.root.getDirectoryHandle).not.toHaveBeenCalled()
   expect(await createIdbStorage().read('a')).toBe('t')
@@ -90,7 +50,7 @@ it('chooses IndexedDB when createWritable is absent, and remembers it', async ()
 
 it('falls back to IndexedDB when OPFS fails the first time it is tried', async () => {
   stubOpfs(() => Promise.reject(new DOMException('blocked', 'SecurityError')))
-  const s = await openStorage()
+  const s = (await openStorage()).scenes
   await s.write(summary('a'), 't')
   expect(await createIdbStorage().read('a')).toBe('t')
   expect(local.get(BACKEND_KEY)).toBe('idb')
@@ -127,7 +87,7 @@ it('copies IndexedDB scenes into OPFS once, keeping the IndexedDB copies', async
   await idb.write(summary('b', 2), 'tb')
   const opfs = fakeOpfsRoot()
   stubOpfs(async () => opfs.root)
-  const s = await openStorage()
+  const s = (await openStorage()).scenes
   expect(await s.list()).toEqual([summary('b', 2), summary('a', 1)])
   expect(await s.read('a')).toBe('ta')
   expect(await s.read('b')).toBe('tb')
@@ -137,7 +97,7 @@ it('copies IndexedDB scenes into OPFS once, keeping the IndexedDB copies', async
   // Once OPFS is the remembered backend, IndexedDB is not copied again: a scene deleted in OPFS stays deleted.
   await s.remove('a')
   await idb.write(summary('c', 3), 'tc')
-  const again = await openStorage()
+  const again = (await openStorage()).scenes
   expect((await again.list()).map((x) => x.id)).toEqual(['b'])
 })
 
@@ -149,7 +109,7 @@ it('migration never overwrites an OPFS scene with the same id', async () => {
   stubOpfs(async () => opfs.root)
   const { createOpfsStorage } = await import('./opfsStorage')
   await createOpfsStorage(opfs.root as unknown as FileSystemDirectoryHandle).write(summary('a', 5), 'opfs text')
-  const s = await openStorage()
+  const s = (await openStorage()).scenes
   expect(await s.read('a')).toBe('opfs text')
   expect(await s.read('b')).toBe('tb')
   expect((await s.list()).find((x) => x.id === 'a')).toEqual(summary('a', 5))
@@ -161,7 +121,7 @@ it('a failed migration still opens OPFS but does not record it, so the copy is r
   vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(() => {
     throw new Error('idb broken')
   })
-  const s = await openStorage()
+  const s = (await openStorage()).scenes
   await s.write(summary('a'), 't')
   expect(opfs.files.get('a.scene.json')).toBe('t')
   expect(local.get(BACKEND_KEY)).toBeUndefined()
@@ -216,4 +176,65 @@ it('survives persist() throwing, navigator.storage missing and localStorage thro
     },
   })
   await expect(openStorage()).resolves.toBeDefined()
+})
+
+describe('asset blobs', () => {
+  const A = 'a'.repeat(64)
+  const B = 'b'.repeat(64)
+  const blob = (s: string) => new Blob([s])
+  const text = async (b: Blob) => b.text()
+
+  it('opens asset storage on OPFS and on IndexedDB', async () => {
+    const opfs = fakeOpfsRoot()
+    stubOpfs(async () => opfs.root)
+    const a = await openStorage()
+    await a.assets.put(A, blob('x'))
+    expect(opfs.blobs.has(A)).toBe(true)
+
+    local.clear()
+    vi.unstubAllGlobals()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => local.get(k) ?? null, setItem: (k: string, v: string) => void local.set(k, v) })
+    vi.stubGlobal('navigator', {})
+    const b = await openStorage()
+    await b.assets.put(B, blob('y'))
+    expect(await createIdbAssets().has(B)).toBe(true)
+    expect(local.get(BACKEND_KEY)).toBe('idb')
+  })
+
+  it('copies asset blobs when migrating IndexedDB to OPFS, keeping the IndexedDB copies and never overwriting', async () => {
+    local.set(BACKEND_KEY, 'idb')
+    const idbAssets = createIdbAssets()
+    await idbAssets.put(A, blob('idb a'))
+    await idbAssets.put(B, blob('idb b'))
+    const opfs = fakeOpfsRoot()
+    opfs.blobs.set(B, 'already in opfs')
+    stubOpfs(async () => opfs.root)
+    const s = await openStorage()
+    expect(await text(await s.assets.get(A))).toBe('idb a')
+    expect(opfs.blobs.get(B)).toBe('already in opfs')
+    expect((await s.assets.list()).sort()).toEqual([A, B])
+    expect(await idbAssets.has(A)).toBe(true)
+    expect(await idbAssets.has(B)).toBe(true)
+    expect(local.get(BACKEND_KEY)).toBe('opfs')
+  })
+
+  it('a migration that fails part-way is not recorded and is retried, copying what is missing', async () => {
+    local.set(BACKEND_KEY, 'idb')
+    await createIdbAssets().put(A, blob('idb a'))
+    await createIdbStorage().write(summary('a'), 'ta')
+    let failScenes = true
+    // The blob copies; writing the scene text (a string) then fails.
+    const opfs = fakeOpfsRoot({ failWrite: (data) => (failScenes && typeof data === 'string' && data === 'ta' ? new Error('disk error') : undefined) })
+    stubOpfs(async () => opfs.root)
+    const first = await openStorage()
+    expect(local.get(BACKEND_KEY)).toBe('idb')
+    expect(opfs.blobs.has(A)).toBe(true)
+    expect(opfs.files.has('a.scene.json')).toBe(false)
+    expect(await first.assets.has(A)).toBe(true)
+
+    failScenes = false
+    const second = await openStorage()
+    expect(local.get(BACKEND_KEY)).toBe('opfs')
+    expect(await second.scenes.read('a')).toBe('ta')
+  })
 })
