@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { deselect, tapAt, dragEmptyArea, dragFromNode, fill, nodeIdOf, press, screenPointOf, tapNode } from './helpers.js'
+import { activate, deselect, tapAt, dragEmptyArea, dragFromNode, fill, nodeIdOf, press, screenPointOf, tapNode } from './helpers.js'
 
 async function addBox(page: import('@playwright/test').Page) {
   await page.goto('/?e2e')
@@ -71,4 +71,27 @@ test('every control is at least 44 px', async ({ page }) => {
     if (!b) continue
     expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44)
   }
+})
+
+test('gizmo drag moves the selected prop when another prop overlaps it', async ({ page }) => {
+  await page.goto('/?e2e')
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await press(page, 'Add')
+  await press(page, 'Sphere')
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Sphere 1')
+  const sphere = await nodeIdOf(page, 'Sphere 1')
+  const pos = async () => [0, 1, 2].map(() => 0).length && (await Promise.all(['X', 'Y', 'Z'].map((a) => page.getByLabel(`Position ${a}`, { exact: true }).inputValue())))
+  const before = await pos()
+  await dragFromNode(page, sphere, { dx: 120, dy: 0 })
+  await expect.poll(pos).not.toEqual(before)
+  const after = (await pos()) as string[]
+  for (const v of after) expect(Math.abs(Number(v) * 10 - Math.round(Number(v) * 10))).toBeLessThan(1e-6)
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Sphere 1')
+  await press(page, 'Undo')
+  await expect.poll(pos).toEqual(before)
+  // The box never moved: select it through the hierarchy and read its position.
+  await activate(page, page.getByRole('treeitem', { name: 'Box 1', exact: true }))
+  await expect(page.getByLabel('Position X', { exact: true })).toHaveValue('0')
+  await expect(page.getByLabel('Position Z', { exact: true })).toHaveValue('0')
 })

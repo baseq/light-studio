@@ -48,7 +48,10 @@ export function Viewport() {
     }
   }, [])
   return (
-    <div ref={root} style={{ position: 'relative', width: '100%', height: '100%' }}>
+    <div ref={root} className="light-studio-viewport" style={{ position: 'relative', width: '100%', height: '100%' }}>
+      {/* three-stdlib's TransformControls resets the inline touch-action to "" on every pointer up (anywhere on the
+          page), after which the browser steals touch drags as pans (pointercancel). A stylesheet rule survives that. */}
+      <style>{'.light-studio-viewport, .light-studio-viewport * { touch-action: none; }'}</style>
       <Canvas
         dpr={[1, 2]}
         shadows={false}
