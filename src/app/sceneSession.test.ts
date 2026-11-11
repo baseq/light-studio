@@ -268,3 +268,35 @@ it('does not write anything while the recovery dialog is showing', async () => {
 function depsOf(t: ReturnType<typeof setup>): SessionDeps {
   return t.deps
 }
+
+it('pressing Retry twice boots once: the tab stays editable and saving', async () => {
+  const t = setup()
+  let fail = true
+  let opens = 0
+  const s = createSceneSession({
+    ...depsOf(t),
+    openStorage: async () => {
+      opens += 1
+      return fail ? Promise.reject(new Error('boom')) : t.deps.openStorage()
+    },
+  })
+  await s.boot()
+  expect(s.getView().bootFailed).toBe(true)
+
+  fail = false
+  const first = s.boot() // Retry
+  const second = s.boot() // Retry again before the first finishes
+  await Promise.all([first, second])
+  expect(opens).toBe(2)
+  expect(t.readOnly()).toBe(false)
+  expect(s.getView()).toMatchObject({ banner: null, bootFailed: false })
+  expect(s.getView().autosave).not.toBeNull()
+})
+
+it('boot is a no-op once a scene is open', async () => {
+  const t = await bootedScene()
+  const before = t.session.getView()
+  await t.session.boot()
+  expect(t.session.getView()).toBe(before)
+  expect(t.readOnly()).toBe(false)
+})

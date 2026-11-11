@@ -63,6 +63,8 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
 
   let live: { autosave: Autosave | null; release: () => void; sceneId: string | null } = { autosave: null, release: () => {}, sceneId: null }
   let queue: Promise<void> = Promise.resolve()
+  /** True once a boot has ended in any state other than "failed, offer Retry". Further boots are no-ops. */
+  let booted = false
   const enqueue = (task: () => Promise<void>): Promise<void> => {
     queue = queue.then(task).catch((e: unknown) => {
       console.error(e)
@@ -157,10 +159,14 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     },
     boot() {
       return enqueue(async () => {
+        // A second Retry queued behind a successful one must not boot again: it would find this
+        // tab's own lock held and wrongly end read-only.
+        if (booted) return
         docs.setReadOnly(true)
         try {
           const storage = await deps.openStorage()
           await enter(storage, await bootScene(storage, deps.now))
+          booted = true
           setView({ bootFailed: false })
         } catch (e) {
           dropAutosave()
@@ -171,6 +177,7 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
             deps.resetEditor()
             docs.load(createEmptyScene('Untitled scene', deps.now()))
             docs.setReadOnly(false)
+            booted = true
             setView({ storage: null, sceneId: null, autosave: null, recovery: null, bootFailed: false, banner: NO_STORAGE_BANNER })
             return
           }
