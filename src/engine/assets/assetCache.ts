@@ -43,6 +43,7 @@ export function disposeObject3D(root: THREE.Object3D): void {
   const materials = new Set<THREE.Material>()
   const skeletons = new Set<THREE.Skeleton>()
   root.traverse((o) => {
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose() // its own instance buffers
     const mesh = o as Partial<THREE.Mesh & THREE.SkinnedMesh>
     if (mesh.geometry) geometries.add(mesh.geometry)
     if (mesh.material) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(m)
@@ -59,9 +60,15 @@ export function disposeObject3D(root: THREE.Object3D): void {
   skeletons.forEach((s) => s.dispose())
 }
 
-/** Frees only what an instance made for itself: its own skeleton textures. Geometries and materials belong to the template. */
-export function disposeInstanceSkeletons(instance: THREE.Object3D): void {
-  instance.traverse((o) => (o as Partial<THREE.SkinnedMesh>).skeleton?.dispose())
+/**
+ * Frees only what an instance made for itself: its skeleton textures and the buffers of its InstancedMeshes (each clone
+ * has its own instanceMatrix, and `dispose()` frees just those). Geometries and materials belong to the template.
+ */
+export function disposeInstanceResources(instance: THREE.Object3D): void {
+  instance.traverse((o) => {
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose()
+    ;(o as Partial<THREE.SkinnedMesh>).skeleton?.dispose()
+  })
 }
 
 type Entry = {

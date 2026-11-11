@@ -109,3 +109,14 @@ it('releasing an id nobody holds changes nothing', () => {
   cache.releaseModel(ID)
   expect(cache.stats()).toEqual({ models: 0, references: 0 })
 })
+
+it('disposing a template also frees its own instance buffers', async () => {
+  const scene = new THREE.Group()
+  const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 2)
+  scene.add(inst)
+  const dispose = vi.spyOn(inst, 'dispose')
+  const { cache } = setup({ parseModel: () => Promise.resolve(scene) })
+  await cache.acquireModel(ID)
+  cache.releaseModel(ID)
+  expect(dispose).toHaveBeenCalledTimes(1)
+})

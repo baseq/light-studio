@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { clone as cloneWithSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import type { ModelNode } from '../core/schema/types'
 import { useAssetCache } from './assets/AssetCacheProvider'
-import { disposeInstanceSkeletons } from './assets/assetCache'
+import { disposeInstanceResources } from './assets/assetCache'
 import { setModelStatus } from './assets/modelStatus'
 import { useModel } from './assets/useModel'
 
@@ -36,7 +36,7 @@ function Instance({ template, cast, receive }: { template: THREE.Object3D; cast:
   // Shares the template's geometries and materials; skinned meshes get their own skeleton.
   const instance = useMemo(() => cloneWithSkeleton(template), [template])
   useEffect(() => applyShadows(instance, cast, receive), [instance, cast, receive])
-  useEffect(() => () => disposeInstanceSkeletons(instance), [instance])
+  useEffect(() => () => disposeInstanceResources(instance), [instance])
   // dispose={null}: the geometries and materials are the cache's, which frees them when its last reference goes.
   return <primitive object={instance} dispose={null} />
 }

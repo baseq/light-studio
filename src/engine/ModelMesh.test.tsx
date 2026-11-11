@@ -51,3 +51,35 @@ it('draws a clone that shares the template geometry and material, and never disp
   expect(geometryDispose).not.toHaveBeenCalled()
   expect(materialDispose).not.toHaveBeenCalled()
 })
+
+it('unmounting an instance frees the clone\'s instance buffers, not the template\'s shared geometry or material', async () => {
+  const geometry = new THREE.BoxGeometry(1, 1, 1)
+  const material = new THREE.MeshStandardMaterial()
+  const inst = new THREE.InstancedMesh(geometry, material, 3)
+  const scene = new THREE.Group()
+  scene.add(inst)
+  const t = { scene, size: new THREE.Vector3(1, 1, 1) }
+  const cache: AssetCache = { acquireModel: () => Promise.resolve(t), releaseModel: () => {}, stats: () => ({ models: 1, references: 1 }) }
+  const doc = createEmptyScene('t', 0)
+  doc.assets[ID] = { id: ID, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
+  useDocumentStore.getState().load(doc)
+  useDocumentStore.getState().apply((d) => addNode(d, { ...createModel(ID, 'M'), id: 'M' }))
+  const geometryDispose = vi.spyOn(geometry, 'dispose')
+  const materialDispose = vi.spyOn(material, 'dispose')
+  const instDispose = vi.spyOn(THREE.InstancedMesh.prototype, 'dispose')
+  const r = await ReactThreeTestRenderer.create(
+    <AssetCacheProvider cache={cache}>
+      <SceneNodes />
+    </AssetCacheProvider>,
+  )
+  await ReactThreeTestRenderer.act(async () => {})
+  const clones: THREE.Object3D[] = []
+  getObject('M')!.traverse((o) => (o as THREE.InstancedMesh).isInstancedMesh && clones.push(o))
+  expect(clones).toHaveLength(1)
+  expect(clones[0]).not.toBe(inst)
+  await r.unmount()
+  expect(instDispose.mock.contexts).toEqual([clones[0]])
+  expect(geometryDispose).not.toHaveBeenCalled()
+  expect(materialDispose).not.toHaveBeenCalled()
+  instDispose.mockRestore()
+})
