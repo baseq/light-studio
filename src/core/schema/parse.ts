@@ -17,7 +17,7 @@ function checkIntegrity(doc: SceneDocument): string | null {
 
   for (const [key, node] of Object.entries(doc.nodes)) {
     if (node.id !== key) return `node key ${key} does not match its id`;
-    if (node.parentId !== null && !(node.parentId in doc.nodes)) {
+    if (node.parentId !== null && !Object.hasOwn(doc.nodes, node.parentId)) {
       return `node ${key} has a missing parent ${node.parentId}`;
     }
   }
@@ -27,16 +27,16 @@ function checkIntegrity(doc: SceneDocument): string | null {
     while (cur !== null) {
       if (seen.has(cur)) return `parent cycle through node ${cur}`;
       seen.add(cur);
-      cur = doc.nodes[cur]?.parentId ?? null;
+      cur = Object.hasOwn(doc.nodes, cur) ? (doc.nodes[cur]?.parentId ?? null) : null;
     }
   }
   for (const [key, shot] of Object.entries(doc.shots)) {
     if (shot.id !== key) return `shot key ${key} does not match its id`;
-    if (shot.cameraId !== null && !(shot.cameraId in doc.nodes)) {
+    if (shot.cameraId !== null && !Object.hasOwn(doc.nodes, shot.cameraId)) {
       return `shot ${key} refers to a missing camera ${shot.cameraId}`;
     }
     for (const nodeId of Object.keys(shot.overrides)) {
-      if (!(nodeId in doc.nodes)) return `shot ${key} overrides a missing node ${nodeId}`;
+      if (!Object.hasOwn(doc.nodes, nodeId)) return `shot ${key} overrides a missing node ${nodeId}`;
     }
   }
   return null;
@@ -44,6 +44,16 @@ function checkIntegrity(doc: SceneDocument): string | null {
 
 function sameKeys(order: string[], keys: string[]): boolean {
   return order.length === keys.length && new Set(order).size === order.length && order.every((k) => keys.includes(k));
+}
+
+function hasProtoKey(raw: unknown): boolean {
+  const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+  const doc = raw as Record<string, unknown>;
+  const records: unknown[] = [doc.nodes, doc.shots];
+  if (isObj(doc.shots)) {
+    for (const shot of Object.values(doc.shots)) if (isObj(shot)) records.push(shot.overrides);
+  }
+  return records.some((r) => isObj(r) && Object.hasOwn(r, '__proto__'));
 }
 
 export function parseScene(text: string): ParseResult {
@@ -68,6 +78,9 @@ export function parseScene(text: string): ParseResult {
     raw = migrate(raw);
     version += 1;
   }
+
+  // z.record silently drops an own `__proto__` key; reject it instead of rewriting data.
+  if (hasProtoKey(raw)) return invalid('Reserved key __proto__ is not allowed');
 
   const result = SceneDocumentSchema.safeParse(raw);
   if (!result.success) return invalid(result.error.message);

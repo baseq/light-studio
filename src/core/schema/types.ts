@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const SCENE_VERSION = 1;
 
 const num = z.number().finite();
-const nonEmpty = z.string().trim().min(1);
+const nonEmpty = z.string().refine((s) => s.trim().length > 0, 'must not be blank');
 
 const Vec3Schema = z.object({ x: num, y: num, z: num });
 const QuatSchema = z.object({ x: num, y: num, z: num, w: num });

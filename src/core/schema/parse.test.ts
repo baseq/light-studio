@@ -49,4 +49,64 @@ describe('parseScene', () => {
     corrupt(d, p);
     expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
   });
+
+  it('round-trips names with surrounding spaces unchanged', () => {
+    const { d, p } = base();
+    node(d, p).name = ' Box ';
+    d.metadata.title = ' T ';
+    expect(parseScene(serializeScene(d))).toEqual({ ok: true, doc: d });
+  });
+  it('rejects a whitespace-only name and title', () => {
+    const { d, p } = base();
+    node(d, p).name = '   ';
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+    const e = base().d;
+    e.metadata.title = '  ';
+    expect(parseScene(JSON.stringify(e))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+  it.each(['constructor', 'toString', 'hasOwnProperty', 'valueOf'])('rejects inherited name %s as a reference', (key) => {
+    const { d, p } = base();
+    node(d, p).parentId = key;
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+    const c = base().d;
+    c.shots.s = { id: 's', name: 'S', notes: '', cameraId: key, overrides: {} };
+    c.shotOrder = ['s'];
+    expect(parseScene(JSON.stringify(c))).toMatchObject({ ok: false, reason: 'invalid' });
+    const o = base().d;
+    o.shots.s = { id: 's', name: 'S', notes: '', cameraId: null, overrides: { [key]: { visible: false } } };
+    o.shotOrder = ['s'];
+    expect(parseScene(JSON.stringify(o))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+  it('rejects a __proto__ node key', () => {
+    const { d, p } = base();
+    const text = JSON.stringify(d).replace('"nodes":{', `"nodes":{"__proto__":${JSON.stringify(node(d, p))},`);
+    expect(parseScene(text)).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+  it('rejects a two-node parent cycle', () => {
+    const { d, p } = base();
+    const q = createProp('sphere', 'Ball');
+    d.nodes[q.id] = q;
+    d.nodeOrder.push(q.id);
+    node(d, p).parentId = q.id;
+    q.parentId = p.id;
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+  it('rejects a duplicate nodeOrder entry', () => {
+    const { d, p } = base();
+    const q = createProp('sphere', 'Ball');
+    d.nodes[q.id] = q;
+    d.nodeOrder = [p.id, p.id];
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+  it('rejects a shotOrder mismatch', () => {
+    const { d } = base();
+    d.shots.s = { id: 's', name: 'S', notes: '', cameraId: null, overrides: {} };
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+  it('rejects a dangling cameraId', () => {
+    const { d } = base();
+    d.shots.s = { id: 's', name: 'S', notes: '', cameraId: 'ghost', overrides: {} };
+    d.shotOrder = ['s'];
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
 });
