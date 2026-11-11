@@ -28,13 +28,12 @@ export default defineConfig({
   },
   use: { baseURL: 'http://localhost:4173' },
   projects: [
-    { name: 'desktop', testIgnore: SKIP, teardown: 'memory', use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } } },
-    { name: 'ipad', testIgnore: SKIP, teardown: 'memory', use: { ...devices['iPad Pro 11 landscape'], browserName: 'chromium' } },
-    { name: 'android-tablet', testIgnore: SKIP, teardown: 'memory', use: { ...devices['Galaxy Tab S4 landscape'], browserName: 'chromium' } },
+    { name: 'desktop', testIgnore: SKIP, use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } } },
+    { name: 'ipad', testIgnore: SKIP, use: { ...devices['iPad Pro 11 landscape'], browserName: 'chromium' } },
+    { name: 'android-tablet', testIgnore: SKIP, use: { ...devices['Galaxy Tab S4 landscape'], browserName: 'chromium' } },
     {
       name: 'lan',
       testMatch: LAN_SPEC,
-      teardown: 'memory',
       metadata: { lanHost },
       use: {
         browserName: 'chromium',
@@ -42,8 +41,9 @@ export default defineConfig({
         ...(lanHost && { baseURL: `http://${lanHost}:4173` }),
       },
     },
-    // Runs alone, after every other project has finished (pass or fail): a project's `teardown` starts only once the
-    // project and all its dependents are done, and runs even when they failed. `dependencies` would skip it on any failure.
-    { name: 'memory', testMatch: MEMORY_SPEC, use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } } },
+    // Opt-in: `npm run e2e` runs it after the other projects (scripts/e2e.mjs sets LIGHT_STUDIO_MEMORY=1 for it).
+    ...(process.env.LIGHT_STUDIO_MEMORY === '1'
+      ? [{ name: 'memory', testMatch: MEMORY_SPEC, use: { browserName: 'chromium' as const, viewport: { width: 1440, height: 900 } } }]
+      : []),
   ],
 })
