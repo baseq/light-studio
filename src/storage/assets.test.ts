@@ -149,3 +149,11 @@ it('idb: get, remove and list failures are mapped like put', async () => {
   })
   await expect(a.list()).rejects.toMatchObject({ code: 'quota' })
 })
+
+it('opfs: a blob another tab removes mid-listing is skipped, not a failure', async () => {
+  const fake = fakeOpfsRoot({ vanishing: new Set([OTHER]) })
+  const a = createOpfsAssets(fake.handle)
+  await a.put(ID, new Blob(['x']))
+  fake.blobs.set(OTHER, 'y')
+  expect(await a.list()).toEqual([ID])
+})

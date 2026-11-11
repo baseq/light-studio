@@ -41,3 +41,10 @@ it('maps QuotaExceededError to StorageError quota', async () => {
   })
   spy.mockRestore()
 })
+
+it('listIds returns the keys of the stored records', async () => {
+  const s = createIdbStorage()
+  await s.write({ id: 'a', title: 'A', modified: 1 }, 'ta')
+  await s.write({ id: 'b', title: 'B', modified: 2 }, 'tb')
+  expect((await s.listIds()).sort()).toEqual(['a', 'b'])
+})

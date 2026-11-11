@@ -1,3 +1,4 @@
+import { parseScene } from '../core/schema/parse'
 import { byNewest, StorageError, toStorageError, type SceneStorage, type SceneSummary } from './types'
 
 const SUFFIX = '.scene.json'
@@ -51,8 +52,9 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
     }
   }
 
-  async function rebuildIndex(d: FileSystemDirectoryHandle): Promise<SceneSummary[]> {
-    const out: SceneSummary[] = []
+  /** Every non-empty scene file in the directory, whatever the index says. */
+  async function scan(d: FileSystemDirectoryHandle): Promise<{ id: string; modified: number }[]> {
+    const out: { id: string; modified: number }[] = []
     const iter = d as unknown as AsyncIterable<[string, FileSystemHandle]>
     for await (const [name, handle] of iter) {
       if (handle.kind !== 'file' || !name.endsWith(SUFFIX)) continue
@@ -62,12 +64,37 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
         const file = await (handle as FileSystemFileHandle).getFile()
         if (file.size === 0) continue // a write interrupted before close: not a scene
         modified = file.lastModified
-      } catch {
+      } catch (e) {
+        if (isNotFound(e)) continue // removed while scanning
         // unknown modified time
       }
-      out.push({ id, title: id, modified })
+      out.push({ id, modified })
     }
     return out
+  }
+
+  async function rebuildIndex(d: FileSystemDirectoryHandle): Promise<SceneSummary[]> {
+    return (await scan(d)).map(({ id, modified }) => ({ id, title: id, modified }))
+  }
+
+  /** A scene file the index lacks (a lost index update) is listed again, titled from the scene when it parses. */
+  async function healIndex(d: FileSystemDirectoryHandle, list: SceneSummary[]): Promise<SceneSummary[]> {
+    const known = new Set(list.map((s) => s.id))
+    const missing = (await scan(d)).filter((f) => !known.has(f.id))
+    if (missing.length === 0) return list
+    const healed = [...list]
+    for (const { id, modified } of missing) {
+      let title = id
+      try {
+        const parsed = parseScene(await (await (await d.getFileHandle(id + SUFFIX)).getFile()).text())
+        if (parsed.ok) title = parsed.doc.metadata.title
+      } catch {
+        // keep the id as the title
+      }
+      healed.push({ id, title, modified })
+    }
+    await saveIndex(d, healed).catch(() => undefined) // best effort: the listing is right either way
+    return healed
   }
 
   async function loadIndex(d: FileSystemDirectoryHandle): Promise<SceneSummary[]> {
@@ -88,7 +115,19 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
     async list() {
       try {
         // Wait for pending writes so the listing reflects them.
-        return (await exclusive(async () => loadIndex(await dir()))).sort(byNewest)
+        return (
+          await exclusive(async () => {
+            const d = await dir()
+            return healIndex(d, await loadIndex(d))
+          })
+        ).sort(byNewest)
+      } catch (e) {
+        throw toStorageError(e)
+      }
+    },
+    async listIds() {
+      try {
+        return (await exclusive(async () => scan(await dir()))).map((f) => f.id)
       } catch (e) {
         throw toStorageError(e)
       }

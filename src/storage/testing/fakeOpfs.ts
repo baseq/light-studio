@@ -8,11 +8,16 @@ export type FakeOpfsOptions = {
   /** Yield to the event loop around every operation, to expose interleaving. */
   slow?: boolean
   lastModified?: number
+  /** When set, a file's lastModified is the clock's value at the moment its write is closed. */
+  clock?: () => number
+  /** Names whose getFile() fails with NotFoundError, as if another tab removed them mid-listing. */
+  vanishing?: Set<string>
 }
 
 export function fakeOpfsRoot(opts: FakeOpfsOptions = {}) {
   const tick = () => (opts.slow ? new Promise<void>((r) => setTimeout(r, 0)) : Promise.resolve())
   const notFound = () => new DOMException('nope', 'NotFoundError')
+  const times = new Map<string, number>()
   const dirs = new Map<string, Map<string, Stored>>()
   const fileMap = (name: string) => {
     let m = dirs.get(name)
@@ -20,12 +25,13 @@ export function fakeOpfsRoot(opts: FakeOpfsOptions = {}) {
     return m
   }
 
-  const fileHandle = (files: Map<string, Stored>, name: string) => ({
+  const fileHandle = (files: Map<string, Stored>, name: string, key: string) => ({
     kind: 'file' as const,
     name,
     async getFile() {
       await tick()
-      return new File([files.get(name) ?? ''], name, { lastModified: opts.lastModified ?? 1 })
+      if (opts.vanishing?.has(name)) throw notFound()
+      return new File([files.get(name) ?? ''], name, { lastModified: times.get(`${key}/${name}`) ?? opts.lastModified ?? 1 })
     },
     async createWritable() {
       await tick()
@@ -40,13 +46,14 @@ export function fakeOpfsRoot(opts: FakeOpfsOptions = {}) {
         async close() {
           await tick()
           files.set(name, buf)
+          if (opts.clock) times.set(`${key}/${name}`, opts.clock())
         },
         async abort() {},
       }
     },
   })
 
-  const dirHandle = (files: Map<string, Stored>) => ({
+  const dirHandle = (files: Map<string, Stored>, key: string) => ({
     kind: 'directory' as const,
     async getFileHandle(name: string, o?: { create?: boolean }) {
       await tick()
@@ -54,20 +61,20 @@ export function fakeOpfsRoot(opts: FakeOpfsOptions = {}) {
         if (!o?.create) throw notFound()
         files.set(name, '')
       }
-      return fileHandle(files, name)
+      return fileHandle(files, name, key)
     },
     async removeEntry(name: string) {
       await tick()
       if (!files.delete(name)) throw notFound()
     },
     async *[Symbol.asyncIterator]() {
-      for (const name of [...files.keys()]) yield [name, fileHandle(files, name)] as const
+      for (const name of [...files.keys()]) yield [name, fileHandle(files, name, key)] as const
     },
   })
 
   fileMap('scenes')
   fileMap('assets')
-  const root = { getDirectoryHandle: vi.fn(async (name: string) => dirHandle(fileMap(name))) }
+  const root = { getDirectoryHandle: vi.fn(async (name: string) => dirHandle(fileMap(name), name)) }
   return {
     root,
     /** The scenes directory's files. */

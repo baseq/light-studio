@@ -31,7 +31,8 @@ function setup(opts: { lockHeld?: boolean } = {}) {
     failLock: false,
   }
   const storage: SceneStorage = {
-    list: async () => (hooks.listCalls++, [...files.values()]).map((v) => v.summary).sort((a, b) => b.modified - a.modified),
+    list: async () => [...files.values()].map((v) => v.summary).sort((a, b) => b.modified - a.modified),
+    listIds: async () => (hooks.listCalls++, [...files.keys()]),
     read: async (id) => {
       const f = files.get(id)
       if (!f) throw new StorageError('not-found', id)
@@ -403,6 +404,21 @@ describe('asset blobs', () => {
     expect(referencedAssetIds((parseScene(t.files.get('s1')!.text) as { doc: SceneDocument }).doc)).toEqual([A])
   })
 
+  it('a scene whose blob cannot be read boots editable and keeps its reference when saved', async () => {
+    const t = setup()
+    seed(t, 's1', [A], 1)
+    const base = await t.deps.openStorage()
+    const broken = { ...base.assets, has: async () => true, get: async () => Promise.reject(new Error('unreadable')) }
+    const s = createSceneSession({ ...t.deps, openStorage: async () => ({ ...base, assets: broken }) })
+    localStorage.setItem(LAST_SCENE_KEY, 's1')
+    await s.boot()
+    expect(t.readOnly()).toBe(false)
+    t.edit('Renamed')
+    await s.getView().autosave!.flush()
+    expect(referencedAssetIds((parseScene(t.files.get('s1')!.text) as { doc: SceneDocument }).doc)).toEqual([A])
+    expect(await t.assets.list()).toEqual([])
+  })
+
   it('drops asset entries nothing refers to when a scene is entered, and keeps the ones in use', async () => {
     const t = setup()
     const doc = sceneWith('s1', [A, B])
@@ -421,7 +437,7 @@ describe('asset blobs', () => {
     const base = await t.deps.openStorage()
     const s = createSceneSession({
       ...t.deps,
-      openStorage: async () => ({ ...base, scenes: { ...base.scenes, list: async () => Promise.reject(new Error('io')) } }),
+      openStorage: async () => ({ ...base, scenes: { ...base.scenes, listIds: async () => Promise.reject(new Error('io')) } }),
     })
     localStorage.setItem(LAST_SCENE_KEY, 's1')
     await s.boot()

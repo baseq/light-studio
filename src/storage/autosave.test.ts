@@ -10,6 +10,7 @@ function harness(o: { now?: () => number; slowWrite?: boolean } = {}) {
   let finish: (() => void) | undefined
   const storage: SceneStorage = {
     list: async () => [],
+    listIds: async () => [],
     read: async () => '',
     remove: async () => {},
     async write(summary, text) {

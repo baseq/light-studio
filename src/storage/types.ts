@@ -14,6 +14,8 @@ export class StorageError extends Error {
 export interface SceneStorage {
   /** Newest modified first. */
   list(): Promise<SceneSummary[]>
+  /** The id of every stored scene, from the files or records themselves rather than any index. */
+  listIds(): Promise<string[]>
   /** Rejects StorageError('not-found'). */
   read(id: string): Promise<string>
   /** Rejects StorageError('quota') on QuotaExceededError. */

@@ -1,4 +1,5 @@
 import { fakeOpfsRoot, type FakeOpfsOptions } from './testing/fakeOpfs'
+import { sceneTextWith } from './testing/testScene'
 import { createOpfsStorage } from './opfsStorage'
 
 function setup(opts?: FakeOpfsOptions) {
@@ -103,4 +104,23 @@ it('summaries that carry extra fields from an earlier version are read without e
   files.set('a.scene.json', 'ta')
   files.set('b.scene.json', 'tb')
   expect((await storage.list()).map((s) => s.id)).toEqual(['b', 'a'])
+})
+
+it('list() adds a scene file the index lacks, titled from the scene, and listIds() scans the directory', async () => {
+  const { storage, files } = setup()
+  await storage.write({ id: 'a', title: 'A', modified: 1 }, 'ta')
+  files.set('b.scene.json', sceneTextWith('Found me', []))
+  files.set('c.scene.json', 'not a scene')
+  files.set('empty.scene.json', '')
+  expect((await storage.listIds()).sort()).toEqual(['a', 'b', 'c'])
+  const list = await storage.list()
+  expect(list.map((s) => [s.id, s.title]).sort()).toEqual([['a', 'A'], ['b', 'Found me'], ['c', 'c']])
+  expect(JSON.parse(files.get('index.json') as string)).toHaveLength(3) // healed on disk
+})
+
+it('listIds() ignores the index entirely', async () => {
+  const { storage, files } = setup()
+  files.set('index.json', JSON.stringify([{ id: 'ghost', title: 'G', modified: 1 }]))
+  files.set('x.scene.json', 'tx')
+  expect(await storage.listIds()).toEqual(['x'])
 })

@@ -1,4 +1,5 @@
 import { createStore, del, get, keys, set } from 'idb-keyval'
+import { forgetMark } from './assetMarks'
 import { assertAssetId, StorageError, toStorageError, type AssetStorage } from './types'
 
 type Record = { blob: Blob; stored: number }
@@ -41,8 +42,10 @@ export function createIdbAssets(now: () => number = Date.now): AssetStorage {
     async put(id, data) {
       assertAssetId(id)
       try {
-        if (await has(id)) return
-        await set(id, { blob: data, stored: now() } satisfies Record, store)
+        // Storing a blob again (a re-import) renews its stored time: it is in use, so its collection wait starts over.
+        const existing = (await has(id)) ? await record(id) : undefined
+        await set(id, { blob: existing?.blob ?? data, stored: now() } satisfies Record, store)
+        forgetMark(id)
       } catch (e) {
         throw toStorageError(e)
       }

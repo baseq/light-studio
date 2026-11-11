@@ -8,6 +8,7 @@ function memoryStorage(): SceneStorage {
   const map = new Map<string, { summary: SceneSummary; text: string }>()
   return {
     list: async () => [...map.values()].map((v) => v.summary).sort((a, b) => b.modified - a.modified),
+    listIds: async () => [...map.keys()],
     read: async (id) => {
       const v = map.get(id)
       if (!v) throw new StorageError('not-found', id)

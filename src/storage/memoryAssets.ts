@@ -1,3 +1,4 @@
+import { forgetMark } from './assetMarks'
 import { assertAssetId, StorageError, type AssetStorage } from './types'
 
 /** Assets held in memory for a session that has no device storage. */
@@ -14,7 +15,9 @@ export function createMemoryAssets(now: () => number = Date.now): AssetStorage {
     },
     async put(id, data) {
       assertAssetId(id)
-      if (!blobs.has(id)) blobs.set(id, { blob: data, stored: now() })
+      // Storing a blob again (a re-import) also renews it: it is in use, so its collection wait starts over.
+      blobs.set(id, { blob: blobs.get(id)?.blob ?? data, stored: now() })
+      forgetMark(id)
     },
     async get(id) {
       return find(id).blob

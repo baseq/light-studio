@@ -1,4 +1,10 @@
 import { removeUnreferencedAssets, ASSET_GC_MARKS_KEY, ASSET_GC_WAIT_MS } from './assetGc'
+import { createIdbAssets } from './idbAssets'
+import { createOpfsAssets } from './opfsAssets'
+import { createOpfsStorage } from './opfsStorage'
+import { fakeOpfsRoot } from './testing/fakeOpfs'
+import { IDBFactory } from 'fake-indexeddb'
+import 'fake-indexeddb/auto'
 import { createMemoryAssets } from './memoryAssets'
 import { sceneTextWith } from './testing/testScene'
 import { StorageError, type AppStorage, type AssetStorage, type SceneStorage } from './types'
@@ -30,11 +36,16 @@ afterEach(() => {
 function setup(scenes: Record<string, string | undefined>, blobs: string[] = []) {
   const assets = createMemoryAssets(() => clock)
   const hooks = { failList: false }
+  const hidden = new Set<string>()
   const store: Record<string, string | undefined> = { ...scenes }
   const sceneStorage: SceneStorage = {
     list: async () => {
       if (hooks.failList) throw new Error('list failed')
-      return Object.keys(store).map((id) => ({ id, title: id, modified: 1 }))
+      return Object.keys(store).filter((id) => !hidden.has(id)).map((id) => ({ id, title: id, modified: 1 }))
+    },
+    listIds: async () => {
+      if (hooks.failList) throw new Error('list failed')
+      return Object.keys(store)
     },
     read: async (id) => {
       const t = store[id]
@@ -50,7 +61,7 @@ function setup(scenes: Record<string, string | undefined>, blobs: string[] = [])
     await ready
     return removeUnreferencedAssets(storage, clock)
   }
-  return { storage, assets, store, hooks, run, ready }
+  return { storage, assets, store, hooks, hidden, run, ready }
 }
 
 const marks = () => JSON.parse(local.get(ASSET_GC_MARKS_KEY) ?? '{}') as Record<string, number>
@@ -137,9 +148,11 @@ it('marks for blobs that are no longer stored are dropped', async () => {
 
 it('reads every scene: a summary says nothing, so a stale or missing index entry does not matter', async () => {
   const t = setup({ s1: sceneTextWith('s1', [A]), s2: sceneTextWith('s2', [B]) }, [A, B, C])
+  t.hidden.add('s2') // the index lacks s2; its file exists
   await t.run()
   clock += 25 * H
   expect(await t.run()).toEqual([C])
+  expect(await t.assets.has(B)).toBe(true)
 })
 
 it('removes nothing, and warns naming the scene, when a scene cannot be read or parsed', async () => {
@@ -195,4 +208,81 @@ describe('marks storage', () => {
 it('works over any AssetStorage', () => {
   const a: AssetStorage = createMemoryAssets()
   expect(typeof a.storedAt).toBe('function')
+})
+
+it('a scene file missing from OPFS index.json still protects its blobs over two collections 25 h apart', async () => {
+  const fake = fakeOpfsRoot()
+  const scenes = createOpfsStorage(fake.handle)
+  await scenes.write({ id: 's1', title: 's1', modified: 1 }, sceneTextWith('s1', []))
+  fake.files.set('s2.scene.json', sceneTextWith('s2', [B])) // written by another tab; its index update was lost
+  expect((await scenes.list()).map((s) => s.id)).toEqual(['s1', 's2']) // list() heals...
+  fake.files.set('index.json', JSON.stringify([{ id: 's1', title: 's1', modified: 1 }])) // ...so break the index again
+  const assets = createMemoryAssets(() => clock)
+  await assets.put(B, new Blob(['b']))
+  await assets.put(C, new Blob(['c']))
+  const storage = { scenes, assets }
+  await removeUnreferencedAssets(storage, clock)
+  clock += 25 * H
+  expect(await removeUnreferencedAssets(storage, clock)).toEqual([C])
+  expect(await assets.has(B)).toBe(true)
+})
+
+describe.each([
+  ['opfs', () => createOpfsAssets(fakeOpfsRoot({ clock: () => clock }).handle)],
+  ['idb', () => createIdbAssets(() => clock)],
+  ['memory', () => createMemoryAssets(() => clock)],
+] as [string, () => AssetStorage][])('%s: re-importing a stored orphan', (_n, make) => {
+  beforeEach(() => {
+    globalThis.indexedDB = new IDBFactory()
+  })
+
+  it('refreshes its stored time and mark, so another session cannot remove it and a fresh full wait is needed', async () => {
+    const assets = make()
+    const t = setup({ s1: sceneTextWith('s1', []) })
+    const storage = { scenes: t.storage.scenes, assets }
+    await assets.put(A, new Blob(['a']))
+    await removeUnreferencedAssets(storage, clock) // marked at T0
+    clock += 25 * H
+    await assets.put(A, new Blob(['a'])) // tab A imports the same file again; its scene is not saved yet
+    expect(await assets.storedAt(A)).toBe(clock)
+    expect(marks()[A]).toBeUndefined()
+    expect(await removeUnreferencedAssets(storage, clock)).toEqual([]) // tab B collects
+    expect(await assets.has(A)).toBe(true)
+    clock += 23 * H
+    expect(await removeUnreferencedAssets(storage, clock)).toEqual([])
+    clock += 2 * H
+    expect(await removeUnreferencedAssets(storage, clock)).toEqual([A])
+  })
+})
+
+it('re-reads the stored time right before removing: a put landing after the decision wins', async () => {
+  const t = setup({ s1: sceneTextWith('s1', []) }, [A])
+  await t.run()
+  clock += 25 * H
+  const calls: number[] = []
+  const real = t.assets.storedAt
+  const assets: AssetStorage = {
+    ...t.assets,
+    storedAt: async (id) => {
+      calls.push(1)
+      return calls.length === 1 ? real(id) : clock // the second read sees a fresh put
+    },
+  }
+  expect(await removeUnreferencedAssets({ scenes: t.storage.scenes, assets }, clock)).toEqual([])
+  expect(calls.length).toBe(2)
+  expect(await t.assets.has(A)).toBe(true)
+})
+
+it('a version 1 scene parses and does not block collection', async () => {
+  const old = JSON.parse(sceneTextWith('v1', [A]))
+  old.version = 1
+  delete old.assets
+  delete old.environment
+  old.nodes = {}
+  old.nodeOrder = []
+  const t = setup({ v1: JSON.stringify(old) }, [A])
+  await t.run()
+  clock += 25 * H
+  expect(await t.run()).toEqual([A])
+  expect(console.warn).not.toHaveBeenCalled()
 })

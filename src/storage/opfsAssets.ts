@@ -1,3 +1,4 @@
+import { forgetMark } from './assetMarks'
 import { assertAssetId, ASSET_ID, EMPTY_ASSET_ID, StorageError, toStorageError, type AssetStorage } from './types'
 
 function isNotFound(e: unknown): boolean {
@@ -44,16 +45,17 @@ export function createOpfsAssets(root: FileSystemDirectoryHandle): AssetStorage 
       return exclusive(async () => {
         assertAssetId(id)
         let created = false
-        let handle: FileSystemFileHandle | undefined
         try {
-          if (await find(id)) return
+          // Storing a blob again (a re-import) rewrites the same bytes: that moves lastModified, so the blob is
+          // renewed (it is in use, its collection wait starts over). The new content lands atomically on close().
+          const existing = await find(id)
           const d = await dir()
-          handle = await d.getFileHandle(id, { create: true })
-          created = true
+          const handle = await d.getFileHandle(id, { create: true })
+          created = existing === null
           // The browser keeps the old (empty) file until close() succeeds, so a failed write leaves no partial blob.
           const w = await handle.createWritable()
           try {
-            await w.write(data)
+            await w.write(existing ?? data)
             await w.close()
           } catch (e) {
             await w.abort().catch(() => undefined)
@@ -68,6 +70,7 @@ export function createOpfsAssets(root: FileSystemDirectoryHandle): AssetStorage 
           }
           throw toStorageError(e)
         }
+        forgetMark(id)
       })
     },
     get: mustFind,
@@ -88,7 +91,11 @@ export function createOpfsAssets(root: FileSystemDirectoryHandle): AssetStorage 
         const iter = (await dir()) as unknown as AsyncIterable<[string, FileSystemHandle]>
         for await (const [name, handle] of iter) {
           if (handle.kind !== 'file' || !ASSET_ID.test(name)) continue
-          if (present(name, await (handle as FileSystemFileHandle).getFile())) out.push(name)
+          try {
+            if (present(name, await (handle as FileSystemFileHandle).getFile())) out.push(name)
+          } catch (e) {
+            if (!isNotFound(e)) throw e // removed by another tab while listing
+          }
         }
         return out
       } catch (e) {
