@@ -1,0 +1,250 @@
+# Cinematic Scene Builder: Design
+
+Date: 2026-11-11
+Status: approved by project owner 2026-11-11
+Source: `Scene Builder Architecture & Implementation Plan.md` (the "original plan"), amended by the decisions below.
+
+Items marked **[decided]** were stated by the project owner. Items marked **[call]** are the designer's choices and are open to objection.
+
+---
+
+## 1. Intent
+
+A real-time 3D pre-visualization tool for filmmakers, directors and cinematographers. The user lays out a set, places lights that behave like physical film lights, blocks actors, looks through a camera with a real sensor and lens, and exports still frames and a storyboard.
+
+The reason it exists is trust: what the user sees must correspond to what a real lens, real lights and real human bodies would produce. A tool that looks plausible but is numerically or anatomically wrong is worse than no tool.
+
+## 2. Goals
+
+1. **Accurate humans [decided].** Actors have correct proportions and metric scale, hold realistic poses, and cannot be moved into impossible or self-intersecting positions. This is the highest-priority quality bar. A previous pose-builder project failed here: poses were unrealistic and limbs clipped through the body when moved.
+2. **Accurate optics.** Field of view, depth of field and framing follow from sensor size, focal length, aperture and focus distance.
+3. **Accurate light.** Lights are specified in physical units and colour temperature, fall off by the inverse-square law, and can be evaluated with clay mode, reference spheres and false colour.
+4. **Runs as a web page [decided]** on Linux, Windows, macOS, iPad and Android tablets, developed entirely from Linux [decided].
+5. **Still shots [decided].** The first version produces a list of still shots, 4K frames and a PDF storyboard.
+
+## 3. Non-goals for the first version
+
+- Animation, timeline, keyframes, camera spline paths [decided: still shots are enough].
+- React Native, Electron, Capacitor or any native wrapper [decided: web page]. Nothing in the design may block adding wrappers later.
+- Accounts, server, cloud sync, collaboration [call].
+- WebGPU renderer [call]: the chosen post-processing stack is WebGL2 only.
+- USD/USDZ export [call]: listed in the original plan's formats but absent from its roadmap; deferred.
+- Photoreal digital humans. Actors are previs-grade: right proportions, scale and silhouette, faces good enough to judge key and fill light.
+- Physics simulation. Rapier is dropped [call]; snapping uses raycasts.
+
+## 4. Anti-goals
+
+These make the project a failure even if everything technically runs:
+
+- Any human pose or body geometry authored as hand-written numbers by a model. Bodies and base poses come from real data only.
+- A joint that can bend outside human range, a limb that changes length, or a limb that passes through the torso, another limb or the floor.
+- A camera whose framing does not match the stated sensor and focal length.
+- An exported frame that differs from the viewport (missing depth of field, wrong tone mapping, flipped).
+- A desktop-only interface that is unusable by touch.
+
+## 5. Platform and delivery
+
+- A single web app, installable as a progressive web app, usable offline after first load [call].
+- Scenes and imported assets are stored in browser storage on the device (Origin Private File System, with IndexedDB as fallback) [call]. Explicit export/import of a single scene bundle file (scene JSON plus its assets, zipped) moves work between devices [call].
+- Touch-first: every action is reachable by finger or stylus; handles are finger-sized; nothing depends on hover or on a keyboard. Keyboard shortcuts exist as accelerators on desktop.
+- Quality tiers (high / medium / low) control shadow-map size, ambient occlusion, depth-of-field quality and pixel ratio. The tier is chosen automatically from a short startup benchmark and can be overridden [call].
+- The original plan's "60 FPS on integrated GPUs with 3 shadowed spots at 2048, 30 props and 2 actors" is a target to measure on the medium tier, not a guarantee [call].
+- Early risk spike: before milestone M2 is designed in detail, the heaviest representative scene is run on a real iPad and a real Android tablet. Results may lower tablet tier defaults.
+
+## 6. Stack
+
+- Vite, React, TypeScript (strict).
+- three.js with `@react-three/fiber` and `@react-three/drei`.
+- Zustand with Immer for state.
+- `postprocessing` / `@react-three/postprocessing` (pmndrs) for effects.
+- `three-mesh-bvh` for fast raycasts (snapping, picking) [call].
+- Tailwind CSS and shadcn/ui for panels.
+- Zod for scene schema validation and migrations [call].
+- Vitest for unit tests; Playwright for browser tests and image captures.
+- `pdf-lib` or `jsPDF` for the storyboard (builder's choice).
+
+Pin current stable versions at project start. The original plan's snippets use removed three.js APIs (`useLegacyLights`, `sRGBEncoding`, `encoding` on render targets); they are illustrations only and must not be copied.
+
+## 7. Architecture
+
+Four layers; dependencies point downward only.
+
+```
+ui/       panels, overlays, touch controls            (React, DOM)
+engine/   R3F components, asset cache, effects, IK     (three.js)
+store/    document + editor state, history             (Zustand)
+core/     schema, maths, units, pose rules             (pure TypeScript)
+```
+
+- **`core/`** has no three.js or React imports. It contains the scene schema and migrations, lens maths, Kelvin-to-RGB, photometric unit conversion, joint-limit definitions and pose validation. Everything here is unit-tested.
+- **`store/`** holds two separate things:
+  - the **document**: the scene exactly as saved. Undoable.
+  - **editor state**: selection, gizmo mode, view modes (clay, false colour), panel layout, quality tier. Not saved in the scene, not undoable.
+- **`engine/`** renders the document. Components are projections of document nodes; they do not own scene truth. During a drag the gizmo mutates the three.js object directly for smoothness and commits one document change on release.
+- **`ui/`** reads and writes the store only.
+
+### 7.1 History
+
+Patch-based undo/redo over the document using Immer patches, not hand-written command classes [call]. One user gesture (a drag, a slider scrub, a pose edit) is one history entry. History is per session and is not saved in the scene.
+
+### 7.2 Assets and memory
+
+- An asset cache keyed by content hash loads each GLB/HDRI once and hands out instances. It is reference-counted: GPU resources are disposed only when the last instance is removed. The original plan's `disposeSceneHierarchy` disposes shared geometry and must not be used as written.
+- GLB loading supports Draco and Meshopt compression and KTX2 textures.
+- Leak check: after adding and removing 50 models, `renderer.info.memory` geometry and texture counts return to baseline.
+
+## 8. Scene document
+
+The original schema is the starting point, with these changes:
+
+- Rotations stored as quaternions [call].
+- Assets referenced by content hash id, resolved through an asset table in the document; no raw URLs.
+- `LightNode`: add `width`/`height` for area lights; `unit` is explicit per type (see section 10); barn-door parameters for spots.
+- `CameraNode`: add near/far, aspect-guide choice.
+- New `ActorNode`: body asset id, root transform, height scale, pose (per-bone local rotations for the standard skeleton), pins (see 11.4).
+- New `ShotNode`: id, name, camera id, notes, per-shot overrides (section 12), captured thumbnail. The override mechanism exists in the document model from M0, even though the shot list UI arrives in M3.
+- New `PropNode` for built-in primitives and reference spheres.
+- **Hierarchy [call].** Every node has an optional `parentId`, so nodes can be grouped (furniture sets, a light on a stand). A prop can also be attached to an actor's bone (for example a hand), and then follows the pose. Transforms are stored local to the parent.
+- Per-node `clayOverride` is removed; clay is a global view mode in editor state [call].
+- Animation fields (keyframes, splines) are absent. The schema is versioned with migrations so they can be added later.
+
+Round-trip rule: save then load reproduces an identical document (deep equality), covered by tests.
+
+## 9. Camera and optics
+
+- `CineCamera` wraps `PerspectiveCamera`. Inputs: sensor width/height (presets: Full Frame 36x24, Super 35 24.89x18.66, Micro Four Thirds 17.3x13, plus custom), focal length, f-number, focus distance.
+- three.js `fov` is vertical. The camera view always shows the full sensor gate: the image is fitted inside the viewport with bars, so horizontal FOV equals `2*atan(sensorWidth / (2*f))` regardless of viewport shape.
+- Acceptance: 50 mm on 36 mm width gives 39.6 degrees horizontal (to 0.1 degree).
+- **Exposure [call].** The camera has ISO, shutter (angle or speed), f-number and ND filter stops. These give an exposure value that scales scene luminance before tone mapping, so opening the aperture brightens the image as well as narrowing depth of field. Shutter affects exposure only (no motion blur in a stills tool). An "auto-expose once" button sets ISO for a mid-grey average; there is no continuous auto-exposure, because it would defeat false colour. Defaults: ISO 800, 180 degree shutter at 24 fps, f/2.8, no ND. These fields are part of `CameraNode`.
+- **Sensor gate versus delivery frame [call].** The camera view shows the full sensor gate. The selected frame guide is the delivery frame: it is centred in the gate, using full gate width when the delivery aspect is wider than the sensor and full gate height when narrower. Stills and storyboard panels export the delivery frame only, at the chosen resolution; an option exports the full gate instead.
+- Circle of confusion scales with the sensor (diagonal / 1500, about 0.029 mm for Full Frame) [call]. Hyperfocal distance and near/far limits of acceptable focus are computed in `core/` and shown in the inspector.
+- Depth of field uses the pmndrs depth-of-field effect driven by those values, not three.js `BokehPass`.
+- Frame guides: 16:9, 2.39:1, 4:3, with action-safe and title-safe lines.
+- Split view: camera output beside a top-down schematic view.
+
+## 10. Lighting, materials and monitoring
+
+- Units, converted in `core/`:
+  - Directional (sun/moon): lux; azimuth and elevation.
+  - Spot: lumens in the UI, converted to candela for three.js; cone angle, penumbra, decay 2, barn doors.
+  - Point: lumens, converted to candela.
+  - Rect area (softbox/window): lumens or nits; width and height.
+- Colour temperature 2000 K to 10000 K converted to RGB via a Planckian-locus approximation.
+- Shadows: soft shadow maps for directional and spot lights, with shadow frustum fitted to scene bounds and both bias and normal bias set per light. **Rect area lights do not cast shadows in three.js.** First version: softboxes light correctly but cast no shadow, and the UI says so [call]. A paired hidden spot as a shadow proxy is a possible later addition.
+- HDRI environment via PMREM, with separate background and lighting intensity.
+- Clay mode: global override to neutral grey (roughness 0.5, metalness 0), keeping normal maps and skinning.
+- Chrome and matte reference spheres placeable in front of the active camera.
+- Effect order: scene, ambient occlusion, depth of field, tone mapping (ACES Filmic), then false colour as an optional final view. Renderer tone mapping is off; tone mapping happens in the effect stack.
+- False colour maps display-referred luminance to bands: clipped blacks purple/blue, 18% grey green, about 70 IRE pink, near-clipping yellow, clipped red. Exact band edges are the builder's to set from a published false-colour chart and document.
+- Acceptance: measured illuminance from a spot at distance d and 2d differs by a factor of 4 (within 2%).
+
+## 11. Actors
+
+This section carries the project's highest quality bar.
+
+### 11.1 Bodies
+
+- Bodies are produced with MakeHuman / MPFB (Blender) and exported as GLB. They are never generated or sculpted in code.
+- A starting cast of about six: adult female and male at short, average and tall heights, at true metric scale [call]. More builds and ages can be added as assets without code changes.
+- Appearance [call]: each body wears simple, close-fitting neutral clothing and short hair modelled as part of the mesh, so collision volumes still match the silhouette. No wardrobe system. Skin tone is a material setting with a range of at least six tones, because false colour is used to judge skin exposure.
+- The builder produces bodies and poses through a scripted, repeatable Blender pipeline kept in the repository [call]. The project owner signs off the contact sheets (11.6).
+- All bodies share one standard skeleton and bone naming so poses transfer between them.
+- Licence terms for MakeHuman output must be confirmed before assets are committed. This has not been verified.
+
+### 11.2 Base poses
+
+- The pose library is sampled from motion-capture data and retargeted to the standard skeleton offline, in Blender. No pose is hand-typed.
+- Starting set of roughly 30 [call]: standing variants, sitting, kneeling, crouching, walking and running mid-stride, leaning, reaching, pointing, holding an object, lying, and a few two-person setups.
+- Mocap source and its licence must be confirmed before use. This has not been verified.
+
+### 11.3 Posing
+
+- Limbs use an analytic two-bone solver with a pole handle for elbow and knee direction. Spine and neck use a short constrained chain. The original plan's CCDIK is not used.
+- Every joint has range-of-motion limits defined in `core/` from published anatomical ranges: elbows and knees as hinges, shoulders and hips as swing-twist cones, wrists, ankles, spine and neck limited per axis. The solver cannot output a rotation outside limits; a handle dragged out of reach stops at the nearest valid pose.
+- Bone lengths are constant.
+- Direct rotation of a single joint is also available, clamped to the same limits.
+- Head look-at target.
+- Hands: a small set of preset hand shapes (relaxed, fist, grip, point, flat) rather than per-finger posing in the first version [call].
+
+### 11.4 Pins
+
+Any hand, foot or the pelvis can be pinned to a world point or to a point on another object. A pinned part stays put while the rest of the body is posed; if the object moves, the pin follows. Feet are pinned to the floor by default.
+
+### 11.5 Collision
+
+- Each body segment has a capsule or box collision volume.
+- While posing, the solver rejects or pushes out of configurations where segments interpenetrate each other, the floor, or scene props (props use their BVH or bounding volumes).
+- Actor-to-actor contact is allowed to touch but not interpenetrate.
+- Scope [call]: collision is enforced only while posing a body. Moving a whole actor or a prop with the gizmo is never blocked, since blocking makes layout frustrating; any resulting interpenetration is highlighted in the viewport and listed as a warning. The anti-goal in section 4 applies to posing.
+- Pins out of reach [call]: if a pinned object moves beyond the limb's reach, the limb extends as far as limits allow, the pin is shown as broken, and it re-engages when back in reach. The actor is never dragged along.
+
+### 11.6 Proof of accuracy
+
+Automated, run on every base pose for every body and on randomized handle drags:
+
+1. Every joint rotation is inside its limits.
+2. Bone lengths equal rest lengths (within 0.1 mm).
+3. No segment-segment or segment-floor penetration beyond 5 mm.
+4. Pinned parts are within 1 mm of their pins.
+5. Standing height in metres matches the body's stated height.
+
+Visual: each base pose on each body is rendered from front, side and three-quarter views into a contact sheet that a person reviews and signs off before the pose ships. Automated checks do not replace this review.
+
+### 11.7 Deferred
+
+Pose from a reference photo (in-browser pose estimation) is a later addition, not in the first version [call].
+
+## 12. Shots and export
+
+- **Per-shot blocking [decided].** Each shot remembers its own blocking and lighting, so an actor can be seated in one shot and standing in another.
+- How it is stored [call]: the document has a base scene plus, per shot, a sparse set of overrides keyed by node id. Overridable per shot: camera and lens/exposure settings, actor transform, pose, pins and hand shapes, light transform and all light parameters including on/off, and prop transform and visibility. The set itself (walls, imported models' existence, environment HDRI) is shared by all shots.
+- Editing rule [call]: with a shot active, edits to overridable properties are written to that shot only. A "apply to all shots" action pushes a value to the base scene and clears the overrides. Adding or deleting a node always affects all shots. The inspector marks values that are overridden in the current shot.
+- A new shot starts as a copy of the currently active shot's overrides [call].
+- The shot list panel switches the whole scene state between shots. The storyboard re-renders every shot from current data at export time; stored thumbnails are only for the shot list.
+- Undo history covers override edits like any other document change.
+- Still capture renders through the same effect stack as the viewport at the target resolution (default 3840x2160), in tiles where the device cannot allocate a full-size target. Acceptance: a capture downscaled to viewport size matches the viewport image within a small tolerance, and is not flipped.
+- PDF storyboard: one panel per shot with frame, shot name, lens, aperture, focus distance and notes.
+- Scene bundle export/import as in section 5.
+
+## 12a. Built-in content [call]
+
+A small starter kit ships with the app so a set can be blocked without importing anything:
+
+- Parametric walls, floor and ceiling panels, with door and window openings.
+- Simple dimensioned furniture blocks at real sizes: table, chair, sofa, bed, counter, car-seat pair. These give sitting and leaning poses something to rest on.
+- Light presets with realistic output and beam values for common fixture classes (small LED panel, large softbox, fresnel spot, practical bulb, sun, moon).
+- Three or four freely licensed HDRIs (interior, overcast exterior, sunny exterior, night), licence to be confirmed.
+
+Detailed set dressing comes from GLB import.
+
+## 13. Milestones
+
+Each ends in something usable and is checked on a tablet-sized touch viewport.
+
+| | Milestone | Usable result |
+|---|---|---|
+| M0 | Skeleton | Primitives on a metric grid, select, move/rotate/scale with snapping, undo/redo, save and reload, installable offline |
+| M1 | Assets and lights | GLB import, all light types in physical units and Kelvin, shadows, HDRI, clay mode, reference spheres |
+| M2 | Camera and monitoring | Cine camera, frame guides, depth of field, false colour, split view, quality tiers |
+| M3 | Shots and export | Shot list, 4K stills, PDF storyboard, scene bundle export/import |
+| M4 | Actors | Cast, pose library, constrained posing, pins, collision, proof suite |
+
+The actor asset pipeline (11.1, 11.2) is offline Blender work with licence checks and can start in parallel with M0 [call]. A tablet performance spike happens before M2.
+
+## 14. Left to the builder
+
+- Folder and file layout inside the four layers.
+- Panel layout and visual design, within the touch-first rule.
+- PDF library, exact false-colour band edges, shadow bias values, tier thresholds.
+- The exact joint-limit table, provided its source is cited in the code.
+- Whether collision is resolved by rejection or push-out, provided the tests in 11.6 pass.
+
+## 15. Distribution and test devices
+
+- **Commercial distribution [decided].** Every shipped asset (bodies, mocap-derived poses, HDRIs, fonts, starter kit) must carry a licence that permits commercial use and redistribution inside the app. Each asset's source and licence is recorded in an `ASSETS.md` ledger in the repository. If no acceptable mocap source is found, the fallback is to commission or record poses; hand-typed poses remain forbidden.
+- **Test devices [decided].** The project owner has an iPad and an Android tablet and runs the tablet spike and per-milestone touch checks on them, loading the app over the local network.
+
+## 16. Open items needing confirmation
+
+- MakeHuman output licence and mocap source licence for commercial use (sections 11.1, 11.2). Not yet verified.
+- Real-device tablet performance (section 5). Not yet measured.
