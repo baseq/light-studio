@@ -248,3 +248,15 @@ The actor asset pipeline (11.1, 11.2) is offline Blender work with licence check
 
 - MakeHuman output licence and mocap source licence for commercial use (sections 11.1, 11.2). Not yet verified.
 - Real-device tablet performance (section 5). Not yet measured.
+
+## 17. Decisions added while planning M1 (all [call])
+
+- **Layout view and Lit view.** The viewport has two view modes (editor state, not saved). Layout view uses a fixed, non-physical work light and ignores scene lights, environment and exposure, so a set can be blocked before it is lit. Lit view uses only the scene's lights and environment, with exposure. A scene with at least one light opens in Lit view.
+- **Interim exposure.** Until M2 gives cameras ISO, shutter, aperture and ND, the scene stores one exposure value, `environment.exposureEv` (EV at ISO 100). The image is scaled by `1 / (1.2 * 2^EV)` before tone mapping. An "Auto" button meters the rendered frame once and sets EV so the average luminance lands on 18% grey. There is no continuous auto-exposure. M2 migrates this value onto cameras.
+- **Spot lumens to candela** uses the cone's solid angle: `cd = lm / (2*pi*(1 - cos(halfAngle)))`, so narrowing the beam raises its intensity, as on a real fixture. Point: `cd = lm / (4*pi)`. Soft box: `nits = lm / (pi * width * height)`. Sun: lux directly.
+- **HDRI calibrated in lux.** An HDRI's pixel values are relative. At import the app integrates the upward-facing irradiance of the image; the user sets the environment's horizontal illuminance in lux, and the image is scaled to match. The background uses the same scale.
+- **Shadow limit.** At most four lights may cast shadows at once; the UI refuses a fifth and says why. Soft boxes never cast shadows (section 10).
+- **Barn doors are deferred** to a later milestone. They need a projected mask on the spot light and are not part of the M1 result in section 13.
+- **Light presets** ship with typical values for each fixture class. They are estimates, not manufacturer data, and are kept in one file so they can be corrected.
+- **Assets are stored once, by content hash,** shared between scenes, and removed when no scene refers to them.
+- **Missing assets.** A scene whose model or HDRI file is missing still opens: the model shows as a labelled placeholder box and the scene keeps its reference.
