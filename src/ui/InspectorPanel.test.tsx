@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
+import * as THREE from 'three'
 import userEvent from '@testing-library/user-event'
-import { addNode } from '../core/scene/edit'
+import { addNode, setTransform } from '../core/scene/edit'
 import { createEmptyScene, createProp } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
@@ -81,4 +82,49 @@ it('duplicate selects the copy', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
   expect(Object.keys(S().doc.nodes)).toHaveLength(2)
   expect(useEditorStore.getState().selectedId).not.toBe('p')
+})
+
+describe('rotation fields at X = 90 (gimbal lock in the readback)', () => {
+  const value = (label: string) => Number((screen.getByLabelText(label) as HTMLInputElement).value)
+  const quatOf = (deg: { x: number; y: number; z: number }) =>
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(deg.x * DEG, deg.y * DEG, deg.z * DEG, 'YXZ'))
+  const DEG = Math.PI / 180
+  const expectStored = (deg: { x: number; y: number; z: number }) => {
+    const q = S().doc.nodes.p!.transform.rotation
+    const e = quatOf(deg)
+    // q and -q are the same rotation
+    const sign = Math.sign(q.x * e.x + q.y * e.y + q.z * e.z + q.w * e.w) || 1
+    for (const k of ['x', 'y', 'z', 'w'] as const) expect(q[k] * sign).toBeCloseTo(e[k], 9)
+  }
+
+  it('keeps what was typed: X 90 then Z 30 shows X 90, Y 0, Z 30', async () => {
+    useEditorStore.getState().select('p')
+    render(<InspectorPanel />)
+    await commit('Rotation X', '90')
+    await commit('Rotation Z', '30')
+    expect([value('Rotation X'), value('Rotation Y'), value('Rotation Z')]).toEqual([90, 0, 30])
+    expectStored({ x: 90, y: 0, z: 30 })
+  })
+
+  it('shows the computed readback once the rotation is changed another way', async () => {
+    useEditorStore.getState().select('p')
+    render(<InspectorPanel />)
+    await commit('Rotation X', '90')
+    await commit('Rotation Z', '30')
+    const q = quatOf({ x: 0, y: 45, z: 0 })
+    act(() => S().apply((d) => setTransform(d, null, 'p', { ...d.nodes.p!.transform, rotation: { x: q.x, y: q.y, z: q.z, w: q.w } })))
+    expect([value('Rotation X'), value('Rotation Y'), value('Rotation Z')]).toEqual([0, 45, 0])
+    act(() => S().undo())
+    expect(value('Rotation X')).toBe(90) // back to the typed rotation's quaternion
+    expect([value('Rotation Y'), value('Rotation Z')]).toEqual([0, 30])
+  })
+
+  it('a typed rotation does not leak to another node', async () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box 2'), id: 'p2' }))
+    useEditorStore.getState().select('p')
+    render(<InspectorPanel />)
+    await commit('Rotation Y', '30')
+    act(() => useEditorStore.getState().select('p2'))
+    expect([value('Rotation X'), value('Rotation Y'), value('Rotation Z')]).toEqual([0, 0, 0])
+  })
 })

@@ -27,7 +27,7 @@ const session = createSceneSession({
     setReadOnly: (on) => useDocumentStore.getState().setReadOnly(on),
     isReadOnly: () => useDocumentStore.getState().readOnly,
   },
-  resetEditor: () => useEditorStore.setState({ selectedId: null, activeShotId: null }),
+  resetEditor: () => useEditorStore.setState({ selectedId: null, activeShotId: null, typedRotations: {} }),
   now: () => Date.now(),
 })
 

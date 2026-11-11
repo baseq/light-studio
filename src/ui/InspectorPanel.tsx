@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { setNodeProps, setTransform, setVisible } from '../core/scene/edit'
-import type { SceneNode, Transform } from '../core/schema/types'
+import type { Quat, SceneNode, Transform, Vec3 } from '../core/schema/types'
 import { parseFiniteNumber, parseScale } from '../core/validate'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
@@ -14,9 +14,32 @@ const AXES = ['x', 'y', 'z'] as const
 const EULER_ORDER = 'YXZ'
 const RAD_TO_DEG = 180 / Math.PI
 
-function eulerOf(t: Transform): THREE.Euler {
-  const q = new THREE.Quaternion(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w)
-  return new THREE.Euler().setFromQuaternion(q, EULER_ORDER)
+const ROTATION_TOLERANCE = 1e-6
+
+function readbackDeg(q: Quat): Vec3 {
+  const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w), EULER_ORDER)
+  return { x: e.x * RAD_TO_DEG, y: e.y * RAD_TO_DEG, z: e.z * RAD_TO_DEG }
+}
+
+function quatOfDeg(deg: Vec3): Quat {
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(deg.x / RAD_TO_DEG, deg.y / RAD_TO_DEG, deg.z / RAD_TO_DEG, EULER_ORDER))
+  return { x: q.x, y: q.y, z: q.z, w: q.w }
+}
+
+/** Same rotation within tolerance; q and -q are the same rotation. */
+function sameRotation(a: Quat, b: Quat): boolean {
+  const near = (s: number) => Math.abs(a.x - s * b.x) <= ROTATION_TOLERANCE && Math.abs(a.y - s * b.y) <= ROTATION_TOLERANCE && Math.abs(a.z - s * b.z) <= ROTATION_TOLERANCE && Math.abs(a.w - s * b.w) <= ROTATION_TOLERANCE
+  return near(1) || near(-1)
+}
+
+/**
+ * The rotation fields' degrees: what was last typed for this node while it still describes the stored rotation
+ * (several Euler triples give one rotation, and at X = 90 the readback would rewrite the typed one), else the readback.
+ * Undo, a gizmo rotate, a shot change or another node's selection all change the comparison, so nothing else invalidates it.
+ */
+function useShownRotation(id: string, rotation: Quat): Vec3 {
+  const typed = useEditorStore((s) => (Object.hasOwn(s.typedRotations, id) ? s.typedRotations[id] : undefined))
+  return typed && sameRotation(quatOfDeg(typed), rotation) ? typed : readbackDeg(rotation)
 }
 
 function commitNodeTransform(id: string, next: Transform) {
@@ -88,18 +111,17 @@ function Vec3Row(props: { title: string; unit: string; prefix: string; values: [
 function NodeInspector({ node }: { node: SceneNode }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
   const t = node.transform
-  const e = eulerOf(t)
   const id = node.id
+  const shownDeg = useShownRotation(id, t.rotation)
 
   const setPosition = (i: number, v: number) => {
     const next = { ...t.position, [AXES[i] as 'x']: v }
     commitNodeTransform(id, { ...t, position: next })
   }
   const setRotation = (i: number, deg: number) => {
-    const euler = eulerOf(t)
-    euler[AXES[i] as 'x'] = deg / RAD_TO_DEG
-    const q = new THREE.Quaternion().setFromEuler(euler)
-    commitNodeTransform(id, { ...t, rotation: { x: q.x, y: q.y, z: q.z, w: q.w } })
+    const typed = { ...shownDeg, [AXES[i] as 'x']: deg }
+    commitNodeTransform(id, { ...t, rotation: quatOfDeg(typed) })
+    useEditorStore.getState().setTypedRotation(id, typed)
   }
   const setScale = (i: number, v: number) => commitNodeTransform(id, { ...t, scale: { ...t.scale, [AXES[i] as 'x']: v } })
 
@@ -109,7 +131,7 @@ function NodeInspector({ node }: { node: SceneNode }) {
         <TextField label="Name" value={node.name} disabled={readOnly} onCommit={(name) => useDocumentStore.getState().apply((d) => setNodeProps(d, id, { name }))} />
       </Row>
       <Vec3Row title="Position" unit="m" prefix="Position" values={[t.position.x, t.position.y, t.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} />
-      <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[e.x * RAD_TO_DEG, e.y * RAD_TO_DEG, e.z * RAD_TO_DEG]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />
+      <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />
       <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />
       <div className="flex items-center gap-4">
         <Row title="Colour">
