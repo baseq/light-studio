@@ -32,7 +32,8 @@ export function useModel(cache: AssetCache | null, assetId: string): ModelState 
       if (held) cache.releaseModel(assetId)
     }
   }, [cache, assetId])
-  if (!cache) return { status: 'error', code: 'missing' }
+  // No asset source (storage unavailable, or the scene is not being saved) is not a missing file: nothing can be said yet.
+  if (!cache) return LOADING
   // A result for another cache or asset is stale: the new one is loading.
   return settled && settled.cache === cache && settled.assetId === assetId ? settled.state : LOADING
 }

@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { addNode } from '../core/scene/edit'
 import { createEmptyScene, createModel } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
+import { getModelStatus } from './assets/modelStatus'
 import { AssetCacheProvider } from './assets/AssetCacheProvider'
 import type { AssetCache } from './assets/assetCache'
 import { getObject } from './objectRegistry'
@@ -82,4 +83,21 @@ it('unmounting an instance frees the clone\'s instance buffers, not the template
   expect(geometryDispose).not.toHaveBeenCalled()
   expect(materialDispose).not.toHaveBeenCalled()
   instDispose.mockRestore()
+})
+
+it('with no asset source the node shows the neutral placeholder and is not marked as a missing file', async () => {
+  const doc = createEmptyScene('t', 0)
+  doc.assets[ID] = { id: ID, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
+  useDocumentStore.getState().load(doc)
+  useDocumentStore.getState().apply((d) => addNode(d, { ...createModel(ID, 'M'), id: 'M' }))
+  const r = await ReactThreeTestRenderer.create(
+    <AssetCacheProvider cache={null}>
+      <SceneNodes />
+    </AssetCacheProvider>,
+  )
+  await ReactThreeTestRenderer.act(async () => {})
+  const placeholder = getObject('M')!.children[0] as THREE.Mesh
+  expect((placeholder.material as THREE.MeshBasicMaterial).color.getHexString()).not.toBe('ff3b30')
+  expect(getModelStatus('M')).toEqual({ state: 'loading' })
+  await r.unmount()
 })

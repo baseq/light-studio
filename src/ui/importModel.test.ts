@@ -48,6 +48,22 @@ beforeEach(() => {
   useEditorStore.getState().select(null)
 })
 
+/** A GLB container holding just this JSON (no binary chunk). */
+function glb(json: unknown): File {
+  let text = JSON.stringify(json)
+  while (text.length % 4) text += ' '
+  const bytes = new TextEncoder().encode(text)
+  const out = new Uint8Array(20 + bytes.length)
+  const v = new DataView(out.buffer)
+  v.setUint32(0, 0x46546c67, true)
+  v.setUint32(4, 2, true)
+  v.setUint32(8, out.length, true)
+  v.setUint32(12, bytes.length, true)
+  v.setUint32(16, 0x4e4f534a, true)
+  out.set(bytes, 20)
+  return new File([out], 'tex.glb')
+}
+
 describe('refusals', () => {
   const big = new File([new Uint8Array(1)], 'big.glb')
   Object.defineProperty(big, 'size', { value: MAX_MODEL_BYTES + 1 })
@@ -77,6 +93,16 @@ describe('refusals', () => {
     expect((await importModelFile(ext, deps)).ok).toBe(false)
     const data = new File([JSON.stringify({ asset: {}, images: [{ uri: 'data:image/png;base64,AAAA' }] })], 'b.gltf')
     expect((await importModelFile(data, deps)).ok).toBe(true)
+  })
+
+  it('refuses a .glb whose JSON chunk refers to an external file, but accepts embedded data', async () => {
+    const { deps, assets } = setup()
+    const ext = glb({ asset: { version: '2.0' }, images: [{ uri: 'wood.png' }] })
+    expect(await importModelFile(ext, deps)).toEqual({ ok: false, message: 'That .gltf file refers to other files. Export it as a single .glb file.' })
+    expect(await assets.list()).toEqual([])
+    const embedded = glb({ asset: { version: '2.0' }, images: [{ bufferView: 0, mimeType: 'image/png' }], buffers: [{ byteLength: 4 }] })
+    deps.parseModel = async () => ({})
+    expect((await importModelFile(embedded, deps)).ok).toBe(true)
   })
 
   it('does not even read a file over the limit', async () => {

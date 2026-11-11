@@ -91,7 +91,10 @@ it('reports the error code and holds no reference after a failed load', async ()
   expect(refs.get('a')).toBe(0)
 })
 
-it('without a cache the model is missing', () => {
-  const { result } = renderHook(() => useModel(null, 'a'))
-  expect(result.current).toEqual({ status: 'error', code: 'missing' })
+it('without a cache the model stays loading (not missing), as one stable object', () => {
+  const { result, rerender } = renderHook(() => useModel(null, 'a'))
+  const first = result.current
+  expect(first).toEqual({ status: 'loading' })
+  rerender()
+  expect(result.current).toBe(first)
 })

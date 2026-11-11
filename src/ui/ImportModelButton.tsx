@@ -29,7 +29,10 @@ export function ImportModelButton({ onImport }: { onImport: ((file: File) => Pro
             setMessage(null)
             onImport(file)
               .then((r) => setMessage(r.ok ? null : r.message))
-              .catch(() => setMessage('That file could not be read as a 3D model.'))
+              .catch((e: unknown) => {
+                console.error(e)
+                setMessage('That file could not be read as a 3D model.')
+              })
               .finally(() => setBusy(false))
           }}
         />
