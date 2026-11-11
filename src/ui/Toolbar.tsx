@@ -9,6 +9,7 @@ import { addProp, SHAPE_LABELS } from './actions'
 import { Button } from './components/ui/button'
 import { ImportModelButton } from './ImportModelButton'
 import type { ImportResult } from './importModel'
+import { ViewControls } from './ViewControls'
 
 const MODES: [GizmoMode, string][] = [
   ['translate', 'Move'],
@@ -76,6 +77,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
           </option>
         ))}
       </select>
+      <ViewControls />
       <Button aria-label="Undo" disabled={readOnly || !canUndo} onClick={() => useDocumentStore.getState().undo()}>
         <Undo2 size={18} />
       </Button>

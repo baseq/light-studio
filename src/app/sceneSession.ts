@@ -27,6 +27,8 @@ export type SessionDeps = {
   createAutosave(storage: SceneStorage, sceneId: string): Autosave
   docs: { load(doc: SceneDocument): void; setReadOnly(on: boolean): void; isReadOnly(): boolean }
   resetEditor(): void
+  /** Called with the document of every scene that is entered, after the editor was reset. */
+  sceneEntered(doc: SceneDocument): void
   now(): number
 }
 
@@ -144,7 +146,9 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     }
     // Entry is the one moment undo cannot cross: nothing is editable yet and `load` clears history.
     // Dropping unused asset entries anywhere else would let an undo restore a node whose entry is gone.
-    docs.load(produce(result.doc, (d) => void pruneAssets(d)))
+    const entered = produce(result.doc, (d) => void pruneAssets(d))
+    docs.load(entered)
+    deps.sceneEntered(entered)
     const lock = await deps.acquireLock(result.sceneId)
     if (!lock.held) {
       docs.setReadOnly(true)
@@ -206,7 +210,9 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
           if (e instanceof StorageError && e.code === 'unavailable') {
             // Storage is absent or denied: nothing to lose and nothing to lock, so edit an in-memory scene.
             deps.resetEditor()
-            docs.load(createEmptyScene('Untitled scene', deps.now()))
+            const blank = createEmptyScene('Untitled scene', deps.now())
+            docs.load(blank)
+            deps.sceneEntered(blank)
             docs.setReadOnly(false)
             booted = true
             setView({ storage: null, assets: createMemoryAssets(), sceneId: null, autosave: null, recovery: null, bootFailed: false, banner: NO_STORAGE_BANNER })

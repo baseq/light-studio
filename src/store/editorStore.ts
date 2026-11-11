@@ -1,9 +1,11 @@
 import { create } from 'zustand';
 import { DEFAULT_ROTATE_STEP_DEG, DEFAULT_TRANSLATE_STEP } from '../core/math/snap';
-import type { Vec3 } from '../core/schema/types';
+import type { SceneDocument, Vec3 } from '../core/schema/types';
 import { useDocumentStore } from './documentStore';
 
 export type GizmoMode = 'translate' | 'rotate' | 'scale';
+
+export type ViewMode = 'layout' | 'lit';
 
 export type EditorState = {
   selectedId: string | null;
@@ -17,12 +19,18 @@ export type EditorState = {
    * matches the node's stored rotation, so the readback does not rewrite what was typed. Not saved, not undoable.
    */
   typedRotations: Record<string, Vec3>;
+  /** Layout shows the working view, Lit the lighting result. Not saved, not undoable. */
+  viewMode: ViewMode;
+  /** Neutral clay material override for judging light alone. Not saved, not undoable. */
+  clay: boolean;
   select(id: string | null): void;
   setGizmoMode(m: GizmoMode): void;
   setSnapEnabled(on: boolean): void;
   setTranslateStep(s: number): void;
   setRotateStepDeg(s: number): void;
   setTypedRotation(id: string, deg: Vec3): void;
+  setViewMode(m: ViewMode): void;
+  setClay(on: boolean): void;
 };
 
 export const EDITOR_DEFAULTS = {
@@ -33,6 +41,8 @@ export const EDITOR_DEFAULTS = {
   rotateStepDeg: DEFAULT_ROTATE_STEP_DEG,
   activeShotId: null,
   typedRotations: {},
+  viewMode: 'layout',
+  clay: false,
 } as const satisfies Partial<EditorState>;
 
 export const useEditorStore = create<EditorState>()((set) => ({
@@ -43,7 +53,14 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setTranslateStep: (s) => set({ translateStep: s }),
   setRotateStepDeg: (s) => set({ rotateStepDeg: s }),
   setTypedRotation: (id, deg) => set((s) => ({ typedRotations: { ...s.typedRotations, [id]: deg } })),
+  setViewMode: (m) => set({ viewMode: m }),
+  setClay: (on) => set({ clay: on }),
 }));
+
+/** The view a scene opens in: Lit when it has any light, otherwise Layout. */
+export function viewModeFor(doc: SceneDocument): ViewMode {
+  return Object.values(doc.nodes).some((n) => n.kind === 'light') ? 'lit' : 'layout';
+}
 
 useDocumentStore.subscribe((state) => {
   const { selectedId } = useEditorStore.getState();

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addNode } from '../core/scene/edit';
-import { createEmptyScene, createProp } from '../core/schema/factory';
+import { createEmptyScene, createLight, createProp } from '../core/schema/factory';
 import { useDocumentStore } from './documentStore';
-import { EDITOR_DEFAULTS, useEditorStore } from './editorStore';
+import { EDITOR_DEFAULTS, useEditorStore, viewModeFor } from './editorStore';
 
 const S = () => useDocumentStore.getState();
 const E = () => useEditorStore.getState();
@@ -45,5 +45,23 @@ describe('editor store', () => {
     E().select(p.id);
     S().apply((d) => addNode(d, createProp('box', 'Other')));
     expect(E().selectedId).toBe(p.id);
+  });
+  it('has Layout and no clay by default, and they are editor state only', () => {
+    expect(E()).toMatchObject({ viewMode: 'layout', clay: false });
+    E().setViewMode('lit');
+    E().setClay(true);
+    expect(E()).toMatchObject({ viewMode: 'lit', clay: true });
+    expect(S().canUndo).toBe(false);
+    useEditorStore.setState({ ...EDITOR_DEFAULTS });
+    expect(E()).toMatchObject({ viewMode: 'layout', clay: false });
+  });
+  it('opens a scene with lights in Lit view and one without in Layout view', () => {
+    const empty = createEmptyScene('t', 0);
+    expect(viewModeFor(empty)).toBe('layout');
+    S().load(empty);
+    S().apply((d) => addNode(d, createProp('box', 'Box')));
+    expect(viewModeFor(S().doc)).toBe('layout');
+    S().apply((d) => addNode(d, createLight('point', 'Key')));
+    expect(viewModeFor(S().doc)).toBe('lit');
   });
 });

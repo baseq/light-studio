@@ -95,3 +95,50 @@ it('stops after dispose', async () => {
   await vi.advanceTimersByTimeAsync(5000)
   expect(h.writes).toHaveLength(0)
 })
+
+describe('maxWaitMs', () => {
+  it('saves within maxWaitMs during continuous changes', async () => {
+    const h = harness()
+    h.change()
+    for (let t = 500; t <= 4500; t += 500) {
+      await vi.advanceTimersByTimeAsync(500)
+      h.change() // the debounce restarts every time and never fires
+    }
+    expect(h.writes).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(500) // 5000 ms after the first change
+    expect(h.writes).toHaveLength(1)
+    expect(h.autosave.getStatus()).toBe('saved')
+  })
+
+  it('keeps saving about every maxWaitMs while changes continue, and settles once they stop', async () => {
+    const h = harness()
+    for (let t = 0; t < 8000; t += 500) {
+      h.change()
+      await vi.advanceTimersByTimeAsync(500)
+    }
+    expect(h.writes).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(h.writes).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.writes).toHaveLength(2)
+    expect(h.autosave.getStatus()).toBe('saved')
+  })
+
+  it('a forced save failing reports the error like any other save', async () => {
+    const h = harness()
+    h.failNext(new StorageError('quota', 'full'))
+    for (let t = 0; t < 5000; t += 500) {
+      h.change()
+      await vi.advanceTimersByTimeAsync(500)
+    }
+    expect(h.autosave.getStatus()).toBe('error')
+  })
+
+  it('does not force a save when one has just happened', async () => {
+    const h = harness()
+    h.change()
+    await vi.advanceTimersByTimeAsync(1000) // saved by the debounce
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.writes).toHaveLength(1)
+  })
+})

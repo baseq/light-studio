@@ -17,12 +17,16 @@ export function createAutosave(opts: {
   subscribeDoc: (onChange: () => void) => () => void
   now: () => number
   delayMs?: number
+  /** A save is forced this long after the first unsaved change, however often the debounce restarts. */
+  maxWaitMs?: number
 }): Autosave {
   const delay = opts.delayMs ?? 1000
+  const maxWait = opts.maxWaitMs ?? 5000
   const listeners = new Set<(s: SaveStatus) => void>()
   let status: SaveStatus = 'saved'
   let dirty = false
   let timer: ReturnType<typeof setTimeout> | undefined
+  let maxTimer: ReturnType<typeof setTimeout> | undefined
   let current: Promise<void> | undefined
   let disposed = false
 
@@ -35,14 +39,20 @@ export function createAutosave(opts: {
     if (timer !== undefined) clearTimeout(timer)
     timer = undefined
   }
+  const clearMaxTimer = () => {
+    if (maxTimer !== undefined) clearTimeout(maxTimer)
+    maxTimer = undefined
+  }
   const schedule = () => {
     clearTimer()
     timer = setTimeout(() => void save(), delay)
+    maxTimer ??= setTimeout(() => void save(), maxWait)
   }
 
   function save(): Promise<void> {
     if (current) return current
     clearTimer()
+    clearMaxTimer()
     dirty = false
     setStatus('saving')
     const doc = opts.getDoc()
@@ -90,6 +100,7 @@ export function createAutosave(opts: {
     dispose() {
       disposed = true
       clearTimer()
+      clearMaxTimer()
       unsubscribe()
       listeners.clear()
     },

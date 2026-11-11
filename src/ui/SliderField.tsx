@@ -1,0 +1,92 @@
+import { useEffect, useRef } from 'react'
+import { parseFiniteNumber } from '../core/validate'
+import { bindGestureInput } from './gestureInput'
+import { NumberField } from './NumberField'
+
+type Scale = 'linear' | 'log'
+
+const RANGE_STEPS = 1000 // log scale: the range input runs 0..1 in this many steps
+
+/** Range-input position (0 to 1) to the real value on a log scale between `min` and `max`. */
+export function positionToValue(position: number, min: number, max: number): number {
+  const p = Math.min(1, Math.max(0, position))
+  return min * Math.pow(max / min, p)
+}
+
+export function valueToPosition(value: number, min: number, max: number): number {
+  const v = Math.min(max, Math.max(min, value))
+  return Math.log(v / min) / Math.log(max / min)
+}
+
+const decimals = (step: number): number => {
+  const [mantissa = '', exp] = String(step).split('e')
+  const fraction = (mantissa.split('.')[1] ?? '').length
+  return Math.max(0, fraction - Number(exp ?? 0))
+}
+
+type Range = { min: number; max: number; step: number; scale: Scale }
+
+/** Clamps to the range and snaps: to `step` when linear, to 3 significant figures when log. */
+function normalise(v: number, { min, max, step, scale }: Range): number {
+  const clamped = Math.min(max, Math.max(min, v))
+  const snapped = scale === 'log' ? Number(clamped.toPrecision(3)) : Number((Math.round((clamped - min) / step) * step + min).toFixed(decimals(step)))
+  return Math.min(max, Math.max(min, snapped))
+}
+
+/** The value a range input position stands for. */
+function fromRangeValue(raw: string, r: Range): number {
+  const n = Number(raw)
+  return normalise(r.scale === 'log' ? positionToValue(n, r.min, r.max) : n, r)
+}
+
+const toRangeValue = (value: number, r: Range): string => String(r.scale === 'log' ? valueToPosition(value, r.min, r.max) : value)
+
+/**
+ * A range input and a number field showing one value. It does not touch the document: `onChange` gets each
+ * previewed value inside the store gesture that `bindGestureInput` opens (so a drag is one history entry),
+ * and each value typed into the number field (one entry per commit).
+ */
+export function SliderField(props: { label: string; value: number; min: number; max: number; step: number; unit?: string; disabled?: boolean; scale?: Scale; onChange(value: number): void }) {
+  const { label, value, min, max, step, unit, disabled, scale = 'linear' } = props
+  if (import.meta.env.DEV && scale === 'log' && !(min > 0)) throw new Error(`SliderField "${label}": a log scale needs min > 0, got ${min}`)
+  const range: Range = { min, max, step, scale }
+  const ref = useRef<HTMLInputElement>(null)
+  const latest = useRef({ range, onChange: props.onChange })
+  useEffect(() => {
+    latest.current = { range, onChange: props.onChange }
+  })
+  // Show the document's value (typed in the number field, undo, another node) without replacing the input.
+  // While dragging, the range already stands for this value; moving the thumb to it would make it jitter.
+  useEffect(() => {
+    const el = ref.current
+    if (el && fromRangeValue(el.value, range) !== value) el.value = toRangeValue(value, range)
+  })
+  useEffect(() => {
+    const el = ref.current
+    return el ? bindGestureInput(el, (raw) => latest.current.onChange(fromRangeValue(raw, latest.current.range))) : undefined
+  }, [])
+
+  const parse = (text: string): number | null => {
+    const n = parseFiniteNumber(text)
+    return n === null || n < min || n > max ? null : normalise(n, range)
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <input
+        ref={ref}
+        type="range"
+        aria-label={label}
+        disabled={disabled}
+        min={scale === 'log' ? 0 : min}
+        max={scale === 'log' ? 1 : max}
+        step={scale === 'log' ? 1 / RANGE_STEPS : step}
+        defaultValue={toRangeValue(value, range)}
+        className="h-11 min-w-0 flex-1 touch-none disabled:opacity-40"
+      />
+      <div className="w-28 shrink-0">
+        <NumberField label={`${label} value`} value={value} parse={parse} unit={unit} disabled={disabled} onCommit={props.onChange} />
+      </div>
+    </div>
+  )
+}

@@ -3,7 +3,7 @@ import { openStorage } from '../storage'
 import { createAutosave } from '../storage/autosave'
 import { acquireSceneLock } from '../storage/sceneLock'
 import { useDocumentStore } from '../store/documentStore'
-import { useEditorStore } from '../store/editorStore'
+import { useEditorStore, viewModeFor } from '../store/editorStore'
 import { createSceneSession, type SceneSession, type SessionView } from './sceneSession'
 
 export type { Recovery } from './sceneSession'
@@ -28,6 +28,7 @@ const session = createSceneSession({
     isReadOnly: () => useDocumentStore.getState().readOnly,
   },
   resetEditor: () => useEditorStore.setState({ selectedId: null, activeShotId: null, typedRotations: {} }),
+  sceneEntered: (doc) => useEditorStore.getState().setViewMode(viewModeFor(doc)),
   now: () => Date.now(),
 })
 

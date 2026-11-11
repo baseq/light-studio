@@ -23,6 +23,7 @@ const DAY = 24 * 60 * 60 * 1000
 function setup(opts: { lockHeld?: boolean } = {}) {
   const files = new Map<string, { summary: SceneSummary; text: string }>()
   const writes: { id: string; title: string }[] = []
+  const entered: SceneDocument[] = []
   const hooks: { failWrites: boolean; failRemove: boolean; failLock: boolean; gate?: Promise<void>; clock: number; listCalls: number } = {
     clock: T0,
     listCalls: 0,
@@ -88,6 +89,7 @@ function setup(opts: { lockHeld?: boolean } = {}) {
       isReadOnly: () => readOnly,
     },
     resetEditor: () => {},
+    sceneEntered: (d) => void entered.push(d),
     now: () => hooks.clock,
   }
   const edit = (title: string) => {
@@ -100,6 +102,7 @@ function setup(opts: { lockHeld?: boolean } = {}) {
     session: createSceneSession(deps),
     files,
     writes,
+    entered,
     hooks,
     locks,
     released,
@@ -128,6 +131,22 @@ it('boots editable only once the lock is held and autosave runs', async () => {
   expect(t.readOnly()).toBe(false)
   expect(t.session.getView().autosave).not.toBeNull()
   expect(t.locks.has(t.session.getView().sceneId!)).toBe(true)
+})
+
+it('tells the editor about each scene it enters, and not about a recovery', async () => {
+  const t = setup()
+  await t.session.boot()
+  expect(t.entered).toHaveLength(1)
+  expect(t.entered[0]).toEqual(t.doc())
+  await t.session.newScene()
+  expect(t.entered).toHaveLength(2)
+})
+
+it('tells the editor about the in-memory scene when storage is unavailable', async () => {
+  const t = setup()
+  const s = createSceneSession({ ...depsOf(t), openStorage: async () => Promise.reject(new StorageError('unavailable', 'no')) })
+  await s.boot()
+  expect(t.entered).toHaveLength(1)
 })
 
 it('boots read-only, without autosave, when another tab holds the scene', async () => {

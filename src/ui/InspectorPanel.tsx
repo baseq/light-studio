@@ -9,6 +9,7 @@ import { useModelStatus } from '../engine/assets/modelStatus'
 import { activeShot, useResolvedNode } from '../store/resolvedNode'
 import { deleteSelected, dropSelectedToFloor, duplicateSelected } from './actions'
 import { Button } from './components/ui/button'
+import { bindGestureInput } from './gestureInput'
 import { NumberField } from './NumberField'
 
 const AXES = ['x', 'y', 'z'] as const
@@ -90,32 +91,7 @@ function ColourField({ value, disabled, onCommit }: { value: string; disabled: b
   useEffect(() => {
     const el = ref.current
     if (!el) return
-    let picking = false
-    const preview = () => {
-      if (!picking) {
-        picking = true
-        useDocumentStore.getState().beginGesture()
-      }
-      commitRef.current(el.value)
-    }
-    const end = () => {
-      if (!picking) return
-      picking = false
-      useDocumentStore.getState().endGesture()
-    }
-    const done = () => {
-      preview()
-      end()
-    }
-    el.addEventListener('input', preview)
-    el.addEventListener('change', done)
-    el.addEventListener('blur', end)
-    return () => {
-      el.removeEventListener('input', preview)
-      el.removeEventListener('change', done)
-      el.removeEventListener('blur', end)
-      end()
-    }
+    return bindGestureInput(el, (v) => commitRef.current(v))
   }, [])
   return <input ref={ref} type="color" aria-label="Colour" disabled={disabled} defaultValue={value} className="h-11 w-16 rounded-md border border-input bg-background p-1 disabled:opacity-40" />
 }

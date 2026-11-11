@@ -135,3 +135,23 @@ test('changing the colour repaints the object, on every pick', async ({ page }) 
     )
     .toBe(true)
 })
+
+test('the view controls exist, toggle by tap or click and are at least 44 px', async ({ page }) => {
+  await page.goto('/?e2e')
+  const names = ['Layout', 'Lit', 'Clay']
+  for (const name of names) {
+    const b = await page.getByRole('button', { name, exact: true }).boundingBox()
+    expect(b).not.toBeNull()
+    expect(Math.min(b!.width, b!.height)).toBeGreaterThanOrEqual(44)
+  }
+  const pressed = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(pressed('Layout')).toHaveAttribute('aria-pressed', 'true')
+  await press(page, 'Lit')
+  await expect(pressed('Lit')).toHaveAttribute('aria-pressed', 'true')
+  await expect(pressed('Layout')).toHaveAttribute('aria-pressed', 'false')
+  await press(page, 'Clay')
+  await expect(pressed('Clay')).toHaveAttribute('aria-pressed', 'true')
+  await press(page, 'Clay')
+  await expect(pressed('Clay')).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled() // view state is not undoable
+})
