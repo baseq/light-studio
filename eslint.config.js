@@ -6,9 +6,10 @@ import tseslint from 'typescript-eslint'
 // Each package is listed bare and with a subpath wildcard so imports like `three/examples/...` are caught too.
 const external = ['three', 'react', 'react-dom', 'zustand', '@react-three'].flatMap((p) => [p, `${p}/**`])
 
-// Layer rules: which src/ layers each layer must NOT import.
-const layer = (name) => `**/${name}/**`
-const forbidLayers = (layers) => layers.map(layer)
+// Layer rules: which src/ layers each layer must NOT import. Each layer is matched bare (`../storage`, which
+// resolves to its index) and with a subpath, both relative and through the `@/` alias.
+const layer = (name) => [`**/${name}`, `**/${name}/**`, `@/${name}`, `@/${name}/**`]
+const forbidLayers = (layers) => layers.flatMap(layer)
 const rule = (extPatterns, layers, message) => ({
   'no-restricted-imports': [
     'error',
