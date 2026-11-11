@@ -124,3 +124,26 @@ it('listIds() ignores the index entirely', async () => {
   files.set('x.scene.json', 'tx')
   expect(await storage.listIds()).toEqual(['x'])
 })
+
+it('a first write needs as few directory round trips as it can: one handle lookup per file written, plus the index probe', async () => {
+  // Each lookup is an IPC to the browser process; under load every one costs hundreds of ms, and boot waits for them in a row.
+  const fake = fakeOpfsRoot()
+  const dirHandle = await fake.root.getDirectoryHandle('scenes')
+  const spy = vi.spyOn(dirHandle, 'getFileHandle')
+  fake.root.getDirectoryHandle.mockImplementation(async () => dirHandle)
+  await createOpfsStorage(fake.handle).write({ id: 'a', title: 'A', modified: 1 }, 'ta')
+  expect(spy.mock.calls.map((c) => c[0])).toEqual(['a.scene.json', 'index.json', 'index.json'])
+})
+
+it('a write while index.json is missing or corrupt does not scan the scenes, and list() still shows every scene with its summary kept', async () => {
+  const { storage, files } = setup()
+  files.set('old.scene.json', sceneTextWith('Old', []))
+  await storage.write({ id: 'new', title: 'New', modified: 1000 }, sceneTextWith('Ignored title', []))
+  expect(JSON.parse(files.get('index.json') as string)).toEqual([{ id: 'new', title: 'New', modified: 1000 }])
+  expect((await storage.list()).map((s) => [s.id, s.title])).toEqual([['new', 'New'], ['old', 'Old']])
+  files.set('index.json', '{corrupt')
+  await storage.write({ id: 'new2', title: 'New2', modified: 2000 }, sceneTextWith('New2', []))
+  const ids = (await storage.list()).map((s) => s.id)
+  expect(ids[0]).toBe('new2')
+  expect([...ids].sort()).toEqual(['new', 'new2', 'old'])
+})

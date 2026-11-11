@@ -51,8 +51,7 @@ function opfsSupported(): boolean {
 async function openOpfs(): Promise<AppStorage> {
   const root = await navigator.storage.getDirectory()
   const storage = { scenes: createOpfsStorage(root), assets: createOpfsAssets(root) }
-  await storage.scenes.list()
-  await storage.assets.list()
+  await Promise.all([storage.scenes.list(), storage.assets.list()])
   return storage
 }
 
@@ -62,14 +61,21 @@ async function openOpfs(): Promise<AppStorage> {
  */
 async function copyIdbInto(opfs: AppStorage): Promise<void> {
   if (typeof indexedDB === 'undefined') return
+  // Opening a database that does not exist creates it, which costs a round trip and disk work on every fresh
+  // browser's first boot: ask which ones exist (where the browser can say) and open only those.
+  const existing = await indexedDB.databases?.().then((all) => new Set(all.map((d) => d.name))).catch(() => undefined)
+  const hasScenes = !existing || existing.has('light-studio')
+  const hasAssets = !existing || existing.has('light-studio-assets')
   const idbAssets = createIdbAssets()
-  for (const id of await idbAssets.list()) {
+  const idb = createIdbStorage()
+  const [blobIds, summaries] = await Promise.all([hasAssets ? idbAssets.list() : [], hasScenes ? idb.list() : []])
+  if (blobIds.length === 0 && summaries.length === 0) return // nothing to copy: spare OPFS the listing
+  for (const id of blobIds) {
     if (await opfs.assets.has(id)) continue
     await opfs.assets.put(id, await idbAssets.get(id))
   }
-  const idb = createIdbStorage()
   const have = new Set((await opfs.scenes.list()).map((s) => s.id))
-  for (const summary of await idb.list()) {
+  for (const summary of summaries) {
     if (have.has(summary.id)) continue
     await opfs.scenes.write(summary, await idb.read(summary.id))
   }
@@ -79,8 +85,7 @@ async function openIdb(): Promise<AppStorage> {
   if (typeof indexedDB === 'undefined') throw new StorageError('unavailable', 'No supported storage is available')
   const storage = { scenes: createIdbStorage(), assets: createIdbAssets() }
   try {
-    await storage.scenes.list()
-    await storage.assets.list()
+    await Promise.all([storage.scenes.list(), storage.assets.list()])
   } catch (e) {
     if (isDenial(e)) throw new StorageError('unavailable', 'This browser is not allowing storage')
     throw new StorageError('failed', `Could not open IndexedDB: ${String(e)}`)

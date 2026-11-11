@@ -116,6 +116,7 @@ it('migration never overwrites an OPFS scene with the same id', async () => {
 })
 
 it('a failed migration still opens OPFS but does not record it, so the copy is retried', async () => {
+  await createIdbStorage().write(summary('old'), 'told') // something to copy, so the copy has to open IndexedDB
   const opfs = fakeOpfsRoot()
   stubOpfs(async () => opfs.root)
   vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(() => {
@@ -176,6 +177,31 @@ it('survives persist() throwing, navigator.storage missing and localStorage thro
     },
   })
   await expect(openStorage()).resolves.toBeDefined()
+})
+
+it('a first boot with nothing in IndexedDB opens the OPFS folders once each, not again to look for scenes to copy', async () => {
+  const opfs = fakeOpfsRoot()
+  stubOpfs(async () => opfs.root)
+  await openStorage()
+  expect(opfs.root.getDirectoryHandle).toHaveBeenCalledTimes(2) // scenes and assets, from the open probe
+  expect(local.get(BACKEND_KEY)).toBe('opfs')
+})
+
+it('a first boot on a fresh browser does not create the IndexedDB databases just to find them empty', async () => {
+  const opfs = fakeOpfsRoot()
+  stubOpfs(async () => opfs.root)
+  await openStorage()
+  expect(await indexedDB.databases()).toEqual([])
+  expect(local.get(BACKEND_KEY)).toBe('opfs')
+})
+
+it('an IndexedDB that cannot list its databases is still checked by opening it', async () => {
+  local.set(BACKEND_KEY, 'idb')
+  await createIdbStorage().write(summary('a'), 'ta')
+  vi.spyOn(IDBFactory.prototype, 'databases').mockRejectedValue(new Error('unsupported'))
+  const opfs = fakeOpfsRoot()
+  stubOpfs(async () => opfs.root)
+  expect(await (await openStorage()).scenes.read('a')).toBe('ta')
 })
 
 describe('asset blobs', () => {

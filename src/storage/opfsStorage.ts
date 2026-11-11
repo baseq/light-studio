@@ -26,12 +26,8 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
   const dir = () => root.getDirectoryHandle('scenes', { create: true })
 
   async function writeFile(d: FileSystemDirectoryHandle, name: string, text: string) {
-    let existed = true
-    const handle = await d.getFileHandle(name).catch(async (e: unknown) => {
-      if (!isNotFound(e)) throw e
-      existed = false
-      return d.getFileHandle(name, { create: true })
-    })
+    // One lookup, creating the file if needed: every extra call is a round trip to the browser process.
+    const handle = await d.getFileHandle(name, { create: true })
     try {
       const w = await handle.createWritable()
       try {
@@ -42,12 +38,10 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
         throw e
       }
     } catch (e) {
-      // A file this call created and could not fill would otherwise be listed as an empty scene. Never remove one
-      // that another tab has meanwhile completed.
-      if (!existed) {
-        const size = await d.getFileHandle(name).then((h) => h.getFile()).then((f) => f.size).catch(() => -1)
-        if (size === 0) await d.removeEntry(name).catch(() => undefined)
-      }
+      // A file this call created and could not fill would otherwise be listed as an empty scene. Only a still-empty
+      // file is removed: an overwrite keeps its old text (writes land on close()) and another tab's completed file stays.
+      const size = await d.getFileHandle(name).then((h) => h.getFile()).then((f) => f.size).catch(() => -1)
+      if (size === 0) await d.removeEntry(name).catch(() => undefined)
       throw e
     }
   }
@@ -97,15 +91,20 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
     return healed
   }
 
-  async function loadIndex(d: FileSystemDirectoryHandle): Promise<SceneSummary[]> {
+  /** The saved index, or null when it is missing or unusable. */
+  async function readIndex(d: FileSystemDirectoryHandle): Promise<SceneSummary[] | null> {
     try {
       const file = await (await d.getFileHandle(INDEX)).getFile()
       const parsed: unknown = JSON.parse(await file.text())
       if (Array.isArray(parsed) && parsed.every(isSummary)) return parsed
     } catch {
-      // missing or unparsable: rebuild below
+      // missing or unparsable
     }
-    return rebuildIndex(d)
+    return null
+  }
+
+  async function loadIndex(d: FileSystemDirectoryHandle): Promise<SceneSummary[]> {
+    return (await readIndex(d)) ?? rebuildIndex(d)
   }
 
   const saveIndex = (d: FileSystemDirectoryHandle, list: SceneSummary[]) =>
@@ -118,7 +117,8 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
         return (
           await exclusive(async () => {
             const d = await dir()
-            return healIndex(d, await loadIndex(d))
+            const saved = await readIndex(d)
+            return saved ? healIndex(d, saved) : rebuildIndex(d)
           })
         ).sort(byNewest)
       } catch (e) {
@@ -148,9 +148,10 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
         try {
           const d = await dir()
           await writeFile(d, summary.id + SUFFIX, text)
-          const list = (await loadIndex(d)).filter((s) => s.id !== summary.id)
-          list.push(summary)
-          await saveIndex(d, list)
+          // A missing or unusable index is not rebuilt by scanning every scene (boot waits for this write): it starts
+          // from this summary, and list() adds the scene files it lacks.
+          const saved = (await readIndex(d)) ?? []
+          await saveIndex(d, [...saved.filter((s) => s.id !== summary.id), summary])
         } catch (e) {
           throw toStorageError(e)
         }
