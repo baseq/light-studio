@@ -28,6 +28,8 @@ export function AppShell(props: {
   saveIndicator?: ReactNode
   /** Text for a notice shown under the toolbar. */
   banner?: string | null
+  /** A control shown with the banner, such as Retry. */
+  bannerAction?: ReactNode
   /** Modal dialogs, rendered last. */
   dialog?: ReactNode
 }) {
@@ -55,8 +57,9 @@ export function AppShell(props: {
       </header>
       <Toolbar drawerButtons={drawerButtons} sceneMenu={props.sceneMenu} saveIndicator={props.saveIndicator} />
       {props.banner && (
-        <div role="status" className="border-b border-border bg-accent px-3 py-2 text-sm">
-          {props.banner}
+        <div className="flex items-center gap-3 border-b border-border bg-accent px-3 py-2 text-sm">
+          <span role="status">{props.banner}</span>
+          {props.bannerAction}
         </div>
       )}
       <div className="relative flex min-h-0 flex-1">

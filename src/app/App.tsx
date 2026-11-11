@@ -1,5 +1,6 @@
 import { Viewport } from '../engine/Viewport'
 import { AppShell } from '../ui/AppShell'
+import { Button } from '../ui/components/ui/button'
 import { RecoveryDialog } from '../ui/RecoveryDialog'
 import { SaveIndicator } from '../ui/SaveIndicator'
 import { SceneMenu } from '../ui/SceneMenu'
@@ -16,6 +17,7 @@ function SceneApp() {
       }
       saveIndicator={session.autosave && <SaveIndicator autosave={session.autosave} />}
       banner={session.banner}
+      bannerAction={session.bootFailed && <Button onClick={() => void session.retryBoot()}>Retry</Button>}
       dialog={session.recovery && <RecoveryDialog recovery={session.recovery} onStartNew={session.startNewFromRecovery} />}
     />
   )

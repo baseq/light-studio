@@ -1,5 +1,6 @@
 export type SceneSummary = { id: string; title: string; modified: number }
-export type StorageErrorCode = 'quota' | 'unavailable' | 'not-found'
+/** `unavailable`: storage is absent or denied. `failed`: storage exists but could not be opened. */
+export type StorageErrorCode = 'quota' | 'unavailable' | 'not-found' | 'failed'
 
 export class StorageError extends Error {
   code: StorageErrorCode

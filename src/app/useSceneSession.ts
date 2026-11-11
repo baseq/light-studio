@@ -34,7 +34,7 @@ const session = createSceneSession({
 let booted = false
 
 /** The page's one scene session, booted on first use. */
-export function useSceneSession(): SessionView & Pick<SceneSession, 'newScene' | 'openById' | 'deleteCurrent'> & { startNewFromRecovery(): Promise<void> } {
+export function useSceneSession(): SessionView & Pick<SceneSession, 'newScene' | 'openById' | 'deleteCurrent'> & { startNewFromRecovery(): Promise<void>; retryBoot(): Promise<void> } {
   const view = useSyncExternalStore(session.subscribe, session.getView)
   useEffect(() => {
     if (booted) return
@@ -44,5 +44,5 @@ export function useSceneSession(): SessionView & Pick<SceneSession, 'newScene' |
     document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush())
     window.addEventListener('pagehide', flush)
   }, [])
-  return { ...view, newScene: session.newScene, openById: session.openById, deleteCurrent: session.deleteCurrent, startNewFromRecovery: session.newScene }
+  return { ...view, newScene: session.newScene, openById: session.openById, deleteCurrent: session.deleteCurrent, startNewFromRecovery: session.newScene, retryBoot: session.boot }
 }

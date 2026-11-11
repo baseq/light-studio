@@ -6,6 +6,7 @@ import { StorageError, type SceneStorage, type SceneSummary } from '../storage'
 import { createAutosave } from '../storage/autosave'
 import { LAST_SCENE_KEY } from './boot'
 import {
+  BOOT_FAILED_BANNER,
   createSceneSession,
   NOT_SAVING_BANNER,
   NO_STORAGE_BANNER,
@@ -124,13 +125,34 @@ it('boots read-only, without autosave, when another tab holds the scene', async 
   expect(t.session.getView()).toMatchObject({ autosave: null, banner: READ_ONLY_BANNER })
 })
 
-it('boots read-only with the no-storage banner when openStorage fails unexpectedly', async () => {
+it.each([
+  ['an unexpected error', new Error('boom')],
+  ['a storage that exists but failed to open', new StorageError('failed', 'opfs broke')],
+])('boots read-only with "Could not open your scene" and Retry when openStorage rejects with %s', async (_, error) => {
   const t = setup()
-  const failing = createSceneSession({ ...depsOf(t), openStorage: async () => Promise.reject(new Error('boom')) })
-  await failing.boot()
+  let fail = true
+  const s = createSceneSession({ ...depsOf(t), openStorage: async () => (fail ? Promise.reject(error) : t.deps.openStorage()) })
+  await s.boot()
   expect(t.readOnly()).toBe(true)
-  expect(failing.getView()).toMatchObject({ banner: NO_STORAGE_BANNER, autosave: null })
-  expect(console.error).toHaveBeenCalled()
+  expect(s.getView()).toMatchObject({ banner: BOOT_FAILED_BANNER, bootFailed: true, autosave: null, storage: null })
+  expect(console.error).toHaveBeenCalledWith(error)
+  expect(t.files.size).toBe(0)
+
+  fail = false
+  await s.boot() // Retry
+  expect(t.readOnly()).toBe(false)
+  expect(s.getView()).toMatchObject({ banner: null, bootFailed: false })
+  expect(s.getView().autosave).not.toBeNull()
+})
+
+it('boots read-only with Retry when reading the last scene fails', async () => {
+  const t = setup()
+  localStorage.setItem(LAST_SCENE_KEY, 'x')
+  const base = await t.deps.openStorage()
+  const s = createSceneSession({ ...t.deps, openStorage: async () => ({ ...base, read: async () => Promise.reject(new Error('io')) }) })
+  await s.boot()
+  expect(t.readOnly()).toBe(true)
+  expect(s.getView()).toMatchObject({ banner: BOOT_FAILED_BANNER, bootFailed: true })
 })
 
 it('runs an editable in-memory scene when storage is unavailable', async () => {
@@ -138,15 +160,17 @@ it('runs an editable in-memory scene when storage is unavailable', async () => {
   const s = createSceneSession({ ...depsOf(t), openStorage: async () => Promise.reject(new StorageError('unavailable', 'no')) })
   await s.boot()
   expect(t.readOnly()).toBe(false)
-  expect(s.getView().banner).toBe(NO_STORAGE_BANNER)
+  expect(s.getView()).toMatchObject({ banner: NO_STORAGE_BANNER, bootFailed: false, autosave: null })
+  expect(t.doc().metadata.title).toBe('Untitled scene')
+  expect(console.error).not.toHaveBeenCalled()
 })
 
-it('boot ends read-only when the lock request fails', async () => {
+it('boot ends read-only with Retry when the lock request fails', async () => {
   const t = setup()
   t.hooks.failLock = true
   await t.session.boot()
   expect(t.readOnly()).toBe(true)
-  expect(t.session.getView()).toMatchObject({ autosave: null, banner: NO_STORAGE_BANNER })
+  expect(t.session.getView()).toMatchObject({ autosave: null, banner: BOOT_FAILED_BANNER, bootFailed: true })
 })
 
 it('a switch saves the old scene under its id and starts autosave for the new one', async () => {

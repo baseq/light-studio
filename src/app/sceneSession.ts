@@ -11,6 +11,8 @@ export type SessionView = {
   sceneId: string | null
   autosave: Autosave | null
   banner: string | null
+  /** Boot failed for a reason other than missing storage: the banner offers Retry, which calls `boot()` again. */
+  bootFailed: boolean
   recovery: Recovery | null
 }
 
@@ -25,6 +27,7 @@ export type SessionDeps = {
 
 export const READ_ONLY_BANNER = 'This scene is open in another tab. This tab is read-only.'
 export const NO_STORAGE_BANNER = 'This browser is not allowing storage. Your work will not be saved.'
+export const BOOT_FAILED_BANNER = 'Could not open your scene.'
 export const NOT_CHANGED_BANNER = 'That did not work. Your current scene was not changed.'
 export const UNSAVED_BANNER = 'Your latest changes are not saved yet. Retry saving, then try again.'
 export const NOT_SAVING_BANNER = 'Something went wrong. This scene is not being saved and can no longer be edited. Open or create a scene to continue.'
@@ -47,11 +50,11 @@ export type SceneSession = {
 /**
  * Owns the open scene's lifecycle: lock, autosave, recovery, switching. React-free.
  * Invariant: the document is editable only while a scene is entered (loaded, lock held,
- * autosave running) or when the browser has no storage at all.
+ * autosave running) or when storage is absent or denied (an in-memory scene with nothing to lose).
  */
 export function createSceneSession(deps: SessionDeps): SceneSession {
   const { docs } = deps
-  let view: SessionView = { storage: null, sceneId: null, autosave: null, banner: null, recovery: null }
+  let view: SessionView = { storage: null, sceneId: null, autosave: null, banner: null, bootFailed: false, recovery: null }
   const listeners = new Set<() => void>()
   const setView = (next: Partial<SessionView>) => {
     view = { ...view, ...next }
@@ -155,26 +158,26 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     boot() {
       return enqueue(async () => {
         docs.setReadOnly(true)
-        let storage: SceneStorage
         try {
-          storage = await deps.openStorage()
-        } catch (e) {
-          if (e instanceof StorageError && e.code === 'unavailable') {
-            docs.setReadOnly(false) // nothing to lose and nothing to lock: an in-memory scene
-          } else {
-            console.error(e)
-          }
-          setView({ banner: NO_STORAGE_BANNER })
-          return
-        }
-        try {
+          const storage = await deps.openStorage()
           await enter(storage, await bootScene(storage, deps.now))
+          setView({ bootFailed: false })
         } catch (e) {
-          console.error(e)
-          docs.setReadOnly(true)
           dropAutosave()
           release()
-          setView({ storage: null, sceneId: null, autosave: null, recovery: null, banner: NO_STORAGE_BANNER })
+          live = { autosave: null, release: () => {}, sceneId: null }
+          if (e instanceof StorageError && e.code === 'unavailable') {
+            // Storage is absent or denied: nothing to lose and nothing to lock, so edit an in-memory scene.
+            deps.resetEditor()
+            docs.load(createEmptyScene('Untitled scene', deps.now()))
+            docs.setReadOnly(false)
+            setView({ storage: null, sceneId: null, autosave: null, recovery: null, bootFailed: false, banner: NO_STORAGE_BANNER })
+            return
+          }
+          // Anything else may be transient or a bug: keep the stored scene safe and offer Retry.
+          console.error(e)
+          docs.setReadOnly(true)
+          setView({ storage: null, sceneId: null, autosave: null, recovery: null, bootFailed: true, banner: BOOT_FAILED_BANNER })
         }
       })
     },
