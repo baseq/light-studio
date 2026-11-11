@@ -10,7 +10,25 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      manifest: { name: 'Light Studio', short_name: 'Light Studio', display: 'standalone' },
+      manifest: {
+        name: 'Light Studio',
+        short_name: 'Light Studio',
+        display: 'standalone',
+        orientation: 'any',
+        start_url: '/',
+        background_color: '#111111',
+        theme_color: '#111111',
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2,wasm}'],
+        navigateFallback: 'index.html',
+        cleanupOutdatedCaches: true,
+      },
     }),
   ],
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
