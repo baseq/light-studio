@@ -1,9 +1,11 @@
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import * as THREE from 'three'
 import { createEmptyScene, createProp } from '../core/schema/factory'
-import { removeNode, setVisible, addNode } from '../core/scene/edit'
+import { addNode, addShot, removeNode, removeShot, setTransform, setVisible } from '../core/scene/edit'
 import { useDocumentStore } from '../store/documentStore'
-import { getObject } from './objectRegistry'
+import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
+import { getObject, subscribeRegistry } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
 
 function loadAB() {
@@ -40,5 +42,65 @@ it('hides invisible nodes and removes deleted ones', async () => {
   await ReactThreeTestRenderer.act(async () => useDocumentStore.getState().apply((d) => removeNode(d, 'A')))
   expect(getObject('A')).toBeUndefined()
   expect(getObject('B')).toBeUndefined()
+  await r.unmount()
+})
+
+const moved = (x: number) => ({
+  position: { x, y: 0, z: 0 },
+  rotation: { x: 0, y: 0, z: 0, w: 1 },
+  scale: { x: 1, y: 1, z: 1 },
+})
+const doc = () => useDocumentStore.getState()
+
+describe('active shot overrides', () => {
+  let errors: ReturnType<typeof vi.spyOn>
+  let warns: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    errors = vi.spyOn(console, 'error')
+    warns = vi.spyOn(console, 'warn')
+  })
+  afterEach(() => {
+    useEditorStore.setState({ ...EDITOR_DEFAULTS })
+    errors.mockRestore()
+    warns.mockRestore()
+  })
+
+  it('shows overridden transform and visibility, follows edits, and falls back when the shot is removed', async () => {
+    loadAB()
+    doc().apply((d) => {
+      addShot(d, { id: 's1', name: 'S', notes: '', cameraId: null, overrides: {} }, null)
+      setTransform(d, 's1', 'A', moved(7))
+      setVisible(d, 's1', 'A', false)
+    })
+    useEditorStore.setState({ activeShotId: 's1' })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    expect(getObject('A')!.position.x).toBeCloseTo(7)
+    expect(getObject('A')!.visible).toBe(false)
+
+    await ReactThreeTestRenderer.act(async () => doc().apply((d) => setTransform(d, 's1', 'A', moved(9))))
+    expect(getObject('A')!.position.x).toBeCloseTo(9)
+
+    // The shot disappears while still active: base node is shown, nothing throws.
+    await ReactThreeTestRenderer.act(async () => doc().apply((d) => removeShot(d, 's1')))
+    expect(getObject('A')!.position.x).toBeCloseTo(2)
+    expect(getObject('A')!.visible).toBe(true)
+    expect(errors).not.toHaveBeenCalled()
+    // THREE.Clock deprecation comes from the renderer libraries, not from our code.
+    expect(warns.mock.calls.filter(([m]: unknown[]) => !String(m).includes('THREE.Clock'))).toEqual([])
+    await r.unmount()
+  })
+})
+
+it('keeps the registered object when a node is edited', async () => {
+  loadAB()
+  const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+  const before = getObject('A')
+  const listener = vi.fn()
+  const off = subscribeRegistry(listener)
+  await ReactThreeTestRenderer.act(async () => doc().apply((d) => setTransform(d, null, 'A', moved(5))))
+  expect(getObject('A')!.position.x).toBeCloseTo(5)
+  expect(getObject('A')).toBe(before)
+  expect(listener).not.toHaveBeenCalled()
+  off()
   await r.unmount()
 })

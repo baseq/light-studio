@@ -1,3 +1,4 @@
+import { DoubleSide, FrontSide } from 'three'
 import type { PropNode } from '../core/schema/types'
 
 export function PropMesh({ node }: { node: PropNode }) {
@@ -11,7 +12,7 @@ export function PropMesh({ node }: { node: PropNode }) {
         color={node.color}
         roughness={0.6}
         metalness={0}
-        side={node.shape === 'plane' ? 2 : 0}
+        side={node.shape === 'plane' ? DoubleSide : FrontSide}
       />
     </mesh>
   )
