@@ -15,6 +15,8 @@ const LAN_SPEC = '**/lan.spec.ts'
 export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.spec.ts',
+  // Headless software WebGL is slow: the default 30 s left too little headroom for the longer specs.
+  timeout: 60_000,
   webServer: {
     // --host also serves on the LAN address, which the `lan` project loads.
     command: 'npm run build && npm run preview -- --port 4173 --strictPort --host',

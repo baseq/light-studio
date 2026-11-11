@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { activate, dragFromNode, fill, nodeIdOf, press } from './helpers.js'
+import { activate, dragFromNode, fill, nodeIdOf, press, storedNodes } from './helpers.js'
 
 const item = (page: Page, name: string) => page.getByRole('treeitem', { name, exact: true })
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
@@ -76,9 +76,11 @@ test('M0 journey', async ({ page }) => {
   await expect(item(page, 'Box 1 copy')).toBeVisible()
   await expect(page.getByRole('treeitem')).toHaveCount(4)
 
-  // Wait for the autosave to catch up with the last edit, then reload.
-  await expect(status(page, 'Unsaved changes')).toBeVisible()
-  await expect(status(page, 'Saved')).toBeVisible({ timeout: 15_000 })
+  // Wait for the autosave to catch up with the last edit (the restored copy is stored), then reload.
+  await expect
+    .poll(async () => (await storedNodes(page)).map((n) => n.name).sort(), { timeout: 15_000 })
+    .toEqual(['Box 1', 'Box 1 copy', 'Plane 1', 'Sphere 1'])
+  await expect(status(page, 'Saved')).toBeVisible()
   await page.reload()
 
   await expect(page.getByRole('treeitem')).toHaveCount(4)

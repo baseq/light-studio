@@ -10,9 +10,8 @@ test('loads and keeps work with the network off', async ({ page, context }) => {
   await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 })
   await press(page, 'Add')
   await press(page, 'Cylinder')
-  await expect(page.getByText('Unsaved changes', { exact: true })).toBeVisible()
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 })
-  expect(await readStoredScene(page)).toContain('Cylinder 1')
+  await expect.poll(() => readStoredScene(page).catch(() => ''), { timeout: 15_000 }).toContain('Cylinder 1')
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
 
   await context.setOffline(true)
   await page.reload()

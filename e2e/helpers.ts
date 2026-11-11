@@ -134,14 +134,33 @@ export async function readStoredScene(page: Page): Promise<string> {
   }, id)
 }
 
+export type StoredNode = { name: string; visible: boolean; transform: { position: { x: number; y: number; z: number } } }
+
+/** The nodes of the last opened scene as stored in OPFS, or [] while it cannot be read yet. */
+export async function storedNodes(page: Page): Promise<StoredNode[]> {
+  try {
+    return Object.values(JSON.parse(await readStoredScene(page)).nodes as Record<string, StoredNode>)
+  } catch {
+    return []
+  }
+}
+
 /** While on, every write to a file in OPFS rejects with a QuotaExceededError. */
 export async function failStorageWrites(page: Page, on: boolean): Promise<void> {
   await page.evaluate((fail) => {
     const proto = FileSystemFileHandle.prototype as unknown as { createWritable: (...a: unknown[]) => Promise<unknown> }
-    const w = window as unknown as { __realCreateWritable?: typeof proto.createWritable }
+    const w = window as unknown as { __realCreateWritable?: typeof proto.createWritable; __failedWrites?: number }
     w.__realCreateWritable ??= proto.createWritable
     proto.createWritable = fail
-      ? () => Promise.reject(new DOMException('The quota has been exceeded.', 'QuotaExceededError'))
+      ? () => {
+          w.__failedWrites = (w.__failedWrites ?? 0) + 1
+          return Promise.reject(new DOMException('The quota has been exceeded.', 'QuotaExceededError'))
+        }
       : w.__realCreateWritable
   }, on)
+}
+
+/** How many writes `failStorageWrites` has refused so far. */
+export function failedWrites(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { __failedWrites?: number }).__failedWrites ?? 0)
 }

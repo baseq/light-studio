@@ -1,12 +1,15 @@
 import { expect, test, type Page } from '@playwright/test'
-import { corruptStoredScene, failStorageWrites, fill, press, readStoredScene } from './helpers.js'
+import { corruptStoredScene, failedWrites, failStorageWrites, fill, press, readStoredScene, storedNodes } from './helpers.js'
 
 const status = (page: Page, text: string) => page.getByText(text, { exact: true })
 
-/** After an edit: the indicator leaves "Saved" (so a stale "Saved" cannot satisfy the test), then returns. */
-async function expectSavedAfterEdit(page: Page) {
-  await expect(status(page, 'Unsaved changes')).toBeVisible()
-  await expect(status(page, 'Saved')).toBeVisible({ timeout: 15_000 })
+/**
+ * After an edit: the stored scene reaches the expected content (so a stale "Saved" cannot satisfy the test,
+ * and the brief "Unsaved changes" state need not be caught), then the indicator says "Saved".
+ */
+async function expectSavedAfterEdit(page: Page, stored: (nodes: Awaited<ReturnType<typeof storedNodes>>) => boolean) {
+  await expect.poll(async () => stored(await storedNodes(page)), { timeout: 15_000 }).toBe(true)
+  await expect(status(page, 'Saved')).toBeVisible()
 }
 
 test('work survives a reload', async ({ page }) => {
@@ -15,7 +18,7 @@ test('work survives a reload', async ({ page }) => {
   await press(page, 'Add')
   await press(page, 'Sphere')
   await fill(page, 'Position X', '2')
-  await expectSavedAfterEdit(page)
+  await expectSavedAfterEdit(page, (nodes) => nodes.some((n) => n.name === 'Sphere 1' && n.transform.position.x === 2))
   await page.reload()
   await page.getByRole('treeitem', { name: 'Sphere 1' }).click()
   await expect(page.getByLabel('Position X')).toHaveValue('2')
@@ -44,10 +47,11 @@ test('a failed save is reported and can be retried', async ({ page }) => {
   await press(page, 'Add')
   await press(page, 'Box')
   await expect(status(page, 'Not saved')).toBeVisible({ timeout: 15_000 })
+  const refused = await failedWrites(page)
   await fill(page, 'Position X', '1') // editing still works
   await expect(page.getByLabel('Position X')).toHaveValue('1')
-  await expect(status(page, 'Unsaved changes')).toBeVisible()
-  await expect(status(page, 'Not saved')).toBeVisible({ timeout: 15_000 })
+  await expect.poll(() => failedWrites(page), { timeout: 15_000 }).toBeGreaterThan(refused) // the edit was tried and refused
+  await expect(status(page, 'Not saved')).toBeVisible()
   await failStorageWrites(page, false)
   await press(page, 'Retry')
   await expect(status(page, 'Saved')).toBeVisible({ timeout: 15_000 })
