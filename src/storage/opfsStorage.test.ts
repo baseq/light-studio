@@ -1,4 +1,4 @@
-import { fakeOpfsRoot, type FakeOpfsOptions } from './fakeOpfs'
+import { fakeOpfsRoot, type FakeOpfsOptions } from './testing/fakeOpfs'
 import { createOpfsStorage } from './opfsStorage'
 
 function setup(opts?: FakeOpfsOptions) {
@@ -73,4 +73,34 @@ it('a first write that fails leaves no empty scene file behind, but an overwrite
   err = new Error('disk error')
   await expect(storage.write({ id: 'a', title: 'A', modified: 2 }, 'new')).rejects.toThrow('disk error')
   expect(await storage.read('a')).toBe('old')
+})
+
+it('a zero-size scene file (a write interrupted before close) is skipped by the index rebuild and cannot be read', async () => {
+  const { storage, files } = setup()
+  files.set('x.scene.json', 'tx')
+  files.set('half.scene.json', '')
+  expect((await storage.list()).map((s) => s.id)).toEqual(['x'])
+  await expect(storage.read('half')).rejects.toMatchObject({ code: 'not-found' })
+  await storage.write({ id: 'half', title: 'H', modified: 3 }, 'whole')
+  expect(await storage.read('half')).toBe('whole')
+})
+
+it('a failed first write removes its file only while it is still empty', async () => {
+  const fake = fakeOpfsRoot({
+    failWrite: () => {
+      fake.files.set('a.scene.json', 'completed by another tab')
+      return new Error('disk error')
+    },
+  })
+  const storage = createOpfsStorage(fake.handle)
+  await expect(storage.write({ id: 'a', title: 'A', modified: 1 }, 't')).rejects.toThrow('disk error')
+  expect(fake.files.get('a.scene.json')).toBe('completed by another tab')
+})
+
+it('summaries that carry extra fields from an earlier version are read without error', async () => {
+  const { storage, files } = setup()
+  files.set('index.json', JSON.stringify([{ id: 'a', title: 'A', modified: 1, assetIds: ['x'] }, { id: 'b', title: 'B', modified: 2, assetIds: 5 }]))
+  files.set('a.scene.json', 'ta')
+  files.set('b.scene.json', 'tb')
+  expect((await storage.list()).map((s) => s.id)).toEqual(['b', 'a'])
 })

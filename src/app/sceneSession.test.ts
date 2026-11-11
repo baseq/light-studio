@@ -3,7 +3,7 @@ import { createEmptyScene } from '../core/schema/factory'
 import { parseScene } from '../core/schema/parse'
 import type { SceneDocument } from '../core/schema/types'
 import { createMemoryAssets, StorageError, type AppStorage, type SceneStorage, type SceneSummary } from '../storage'
-import { sceneTextWith, sceneWith } from '../storage/testScene'
+import { sceneTextWith, sceneWith } from '../storage/testing/testScene'
 import { removeNode, referencedAssetIds } from '../core/scene/edit'
 import { createAutosave } from '../storage/autosave'
 import { LAST_SCENE_KEY } from './boot'
@@ -17,16 +17,21 @@ import {
   type SessionDeps,
 } from './sceneSession'
 
+const T0 = 1_000_000_000_000
+const DAY = 24 * 60 * 60 * 1000
+
 function setup(opts: { lockHeld?: boolean } = {}) {
   const files = new Map<string, { summary: SceneSummary; text: string }>()
   const writes: { id: string; title: string }[] = []
-  const hooks: { failWrites: boolean; failRemove: boolean; failLock: boolean; gate?: Promise<void> } = {
+  const hooks: { failWrites: boolean; failRemove: boolean; failLock: boolean; gate?: Promise<void>; clock: number; listCalls: number } = {
+    clock: T0,
+    listCalls: 0,
     failWrites: false,
     failRemove: false,
     failLock: false,
   }
   const storage: SceneStorage = {
-    list: async () => [...files.values()].map((v) => v.summary).sort((a, b) => b.modified - a.modified),
+    list: async () => (hooks.listCalls++, [...files.values()]).map((v) => v.summary).sort((a, b) => b.modified - a.modified),
     read: async (id) => {
       const f = files.get(id)
       if (!f) throw new StorageError('not-found', id)
@@ -43,7 +48,7 @@ function setup(opts: { lockHeld?: boolean } = {}) {
       files.delete(id)
     },
   }
-  const assets = createMemoryAssets()
+  const assets = createMemoryAssets(() => hooks.clock)
   const app: AppStorage = { scenes: storage, assets }
   let doc: SceneDocument = createEmptyScene('placeholder', 0)
   let readOnly = true
@@ -82,7 +87,7 @@ function setup(opts: { lockHeld?: boolean } = {}) {
       isReadOnly: () => readOnly,
     },
     resetEditor: () => {},
-    now: () => 5,
+    now: () => hooks.clock,
   }
   const edit = (title: string) => {
     doc = { ...doc, metadata: { ...doc.metadata, title } }
@@ -315,79 +320,87 @@ describe('asset blobs', () => {
   const C = 'c'.repeat(64)
 
   /** Stores a scene as an earlier session would have saved it. */
-  function seed(t: ReturnType<typeof setup>, id: string, ids: string[], modified: number, summaryIds: string[] | null = ids) {
-    const doc = sceneWith(id, ids)
-    t.files.set(id, { summary: { id, title: id, modified, ...(summaryIds ? { assetIds: summaryIds } : {}) }, text: sceneTextWith(id, ids) })
-    return doc
+  function seed(t: ReturnType<typeof setup>, id: string, ids: string[], modified: number) {
+    t.files.set(id, { summary: { id, title: id, modified }, text: sceneTextWith(id, ids) })
   }
   const blob = (id: string) => new Blob([id])
+  const bootOn = (t: ReturnType<typeof setup>, last: string) => {
+    localStorage.setItem(LAST_SCENE_KEY, last)
+    return t.session.boot()
+  }
 
-  it('after boot, removes blobs nothing refers to', async () => {
+  it('after boot, marks unreferenced blobs and removes them on a boot a day later', async () => {
     const t = setup()
     seed(t, 's1', [A], 2)
     for (const id of [A, C]) await t.assets.put(id, blob(id))
-    localStorage.setItem(LAST_SCENE_KEY, 's1')
-    await t.session.boot()
+    await bootOn(t, 's1')
+    expect(await t.assets.list()).toEqual([A, C]) // first sight only marks
+    t.hooks.clock += DAY + 1000
+    const again = createSceneSession(t.deps)
+    await again.boot()
     expect(await t.assets.list()).toEqual([A])
   })
 
-  it('deleting the last scene that uses an asset removes its blob; a shared asset stays', async () => {
+  it('boot collects at most once per period', async () => {
+    const t = setup()
+    seed(t, 's1', [], 2)
+    await bootOn(t, 's1')
+    expect(t.hooks.listCalls).toBe(1)
+    t.hooks.clock += DAY - 1000
+    await createSceneSession(t.deps).boot()
+    expect(t.hooks.listCalls).toBe(1)
+    t.hooks.clock += 2000
+    await createSceneSession(t.deps).boot()
+    expect(t.hooks.listCalls).toBe(2)
+  })
+
+  it('deleting a scene collects at once, even inside the period, and a shared asset stays', async () => {
     const t = setup()
     seed(t, 's1', [A, B], 2)
     seed(t, 's2', [A], 1)
     for (const id of [A, B]) await t.assets.put(id, blob(id))
-    localStorage.setItem(LAST_SCENE_KEY, 's1')
-    await t.session.boot()
-    expect((await t.assets.list()).sort()).toEqual([A, B])
+    await bootOn(t, 's1')
+    t.hooks.clock += DAY + 1000 // blobs are old enough; the boot run was less than a period ago
     await t.session.deleteCurrent()
     expect(t.session.getView().sceneId).toBe('s2')
+    expect((await t.assets.list()).sort()).toEqual([A, B]) // B marked now
+    t.hooks.clock += DAY + 1000
+    await t.session.newScene()
+    await t.session.deleteCurrent()
     expect(await t.assets.list()).toEqual([A])
-  })
-
-  it('a scene whose summary lacks assetIds (M0) keeps the blobs it uses', async () => {
-    const t = setup()
-    seed(t, 's1', [A], 2, null)
-    seed(t, 's2', [B], 1, [])
-    for (const id of [A, B]) await t.assets.put(id, blob(id))
-    localStorage.setItem(LAST_SCENE_KEY, 's2')
-    await t.session.boot()
-    expect(await t.assets.list()).toEqual([A])
-  })
-
-  it('removes nothing when a scene cannot be read to learn what it uses, and still boots editable', async () => {
-    const t = setup()
-    seed(t, 's1', [A], 2, null)
-    t.files.get('s1')!.text = '{ broken'
-    seed(t, 's2', [], 1)
-    await t.assets.put(C, blob(C))
-    localStorage.setItem(LAST_SCENE_KEY, 's2')
-    await t.session.boot()
-    expect(t.readOnly()).toBe(false)
-    expect(await t.assets.list()).toEqual([C])
   })
 
   it('does not collect while this tab is read-only', async () => {
     const t = setup({ lockHeld: false })
     seed(t, 's1', [], 1)
     await t.assets.put(C, blob(C))
-    localStorage.setItem(LAST_SCENE_KEY, 's1')
-    await t.session.boot()
+    await bootOn(t, 's1')
     expect(t.readOnly()).toBe(true)
-    expect(await t.assets.list()).toEqual([C])
+    expect(t.hooks.listCalls).toBe(0)
+    expect(localStorage.getItem('light-studio:assetGcMarks')).toBeNull()
+  })
+
+  it('does not collect while its autosave has unsaved changes', async () => {
+    const t = setup()
+    seed(t, 's1', [], 1)
+    const s = createSceneSession({
+      ...t.deps,
+      createAutosave: (st, id) => ({ ...t.deps.createAutosave(st, id), getStatus: () => 'dirty' as const }),
+    })
+    localStorage.setItem(LAST_SCENE_KEY, 's1')
+    await s.boot()
+    expect(t.hooks.listCalls).toBe(0)
   })
 
   it('a scene with a missing blob boots editable and keeps its reference when saved', async () => {
     const t = setup()
     seed(t, 's1', [A], 1)
-    localStorage.setItem(LAST_SCENE_KEY, 's1')
-    await t.session.boot()
+    await bootOn(t, 's1')
     expect(t.readOnly()).toBe(false)
     expect(referencedAssetIds(t.doc())).toEqual([A])
     t.edit('Renamed')
     await t.session.getView().autosave!.flush()
-    const saved = t.files.get('s1')!
-    expect(saved.summary.assetIds).toEqual([A])
-    expect(referencedAssetIds((parseScene(saved.text) as { doc: SceneDocument }).doc)).toEqual([A])
+    expect(referencedAssetIds((parseScene(t.files.get('s1')!.text) as { doc: SceneDocument }).doc)).toEqual([A])
   })
 
   it('drops asset entries nothing refers to when a scene is entered, and keeps the ones in use', async () => {
@@ -395,26 +408,26 @@ describe('asset blobs', () => {
     const doc = sceneWith('s1', [A, B])
     const modelOfB = Object.values(doc.nodes).find((n) => n.kind === 'model' && n.assetId === B)!
     removeNode(doc, modelOfB.id)
-    t.files.set('s1', { summary: { id: 's1', title: 's1', modified: 1, assetIds: [A] }, text: JSON.stringify(doc) })
-    localStorage.setItem(LAST_SCENE_KEY, 's1')
+    t.files.set('s1', { summary: { id: 's1', title: 's1', modified: 1 }, text: JSON.stringify(doc) })
     expect(Object.keys(doc.assets)).toEqual([A, B])
-    await t.session.boot()
+    await bootOn(t, 's1')
     expect(Object.keys(t.doc().assets)).toEqual([A])
   })
 
-  it('does not collect when listing scenes fails', async () => {
+  it('a failing scene listing leaves the blobs and the marks alone and the tab editable', async () => {
     const t = setup()
     seed(t, 's1', [], 1)
     await t.assets.put(C, blob(C))
-    localStorage.setItem(LAST_SCENE_KEY, 's1')
     const base = await t.deps.openStorage()
-    let listCalls = 0
     const s = createSceneSession({
       ...t.deps,
-      openStorage: async () => ({ ...base, scenes: { ...base.scenes, list: async () => (++listCalls > 0 ? Promise.reject(new Error('io')) : []) } }),
+      openStorage: async () => ({ ...base, scenes: { ...base.scenes, list: async () => Promise.reject(new Error('io')) } }),
     })
+    localStorage.setItem(LAST_SCENE_KEY, 's1')
     await s.boot()
     expect(t.readOnly()).toBe(false)
+    expect(console.error).toHaveBeenCalled()
     expect(await t.assets.list()).toEqual([C])
+    expect(localStorage.getItem('light-studio:assetGcMarks')).toBeNull()
   })
 })

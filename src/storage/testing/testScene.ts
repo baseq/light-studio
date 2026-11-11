@@ -1,7 +1,7 @@
-import { createEmptyScene, createModel } from '../core/schema/factory'
-import { addAsset, addNode } from '../core/scene/edit'
-import { serializeScene } from '../core/schema/parse'
-import type { SceneDocument } from '../core/schema/types'
+import { createEmptyScene, createModel } from '../../core/schema/factory'
+import { addAsset, addNode } from '../../core/scene/edit'
+import { serializeScene } from '../../core/schema/parse'
+import type { SceneDocument } from '../../core/schema/types'
 
 /** Test helper: a scene with one model node per asset id. */
 export function sceneWith(title: string, assetIds: string[]): SceneDocument {

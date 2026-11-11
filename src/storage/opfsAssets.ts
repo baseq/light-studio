@@ -1,44 +1,54 @@
-import { ASSET_ID, StorageError, toStorageError, type AssetStorage } from './types'
+import { assertAssetId, ASSET_ID, EMPTY_ASSET_ID, StorageError, toStorageError, type AssetStorage } from './types'
 
 function isNotFound(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'NotFoundError'
 }
 
-/** Blobs live at `assets/<id>` under the OPFS root. */
+/**
+ * Blobs live at `assets/<id>`. Creating a file makes a zero-byte file at once and the data lands only on close(),
+ * so a zero-size file is an interrupted put: it counts as absent (except for the empty input's own id).
+ */
 export function createOpfsAssets(root: FileSystemDirectoryHandle): AssetStorage {
   let queue: Promise<unknown> = Promise.resolve()
-  // Serialises puts and removes of the same store so a remove never lands inside a put.
+  // Serialises this tab's puts and removes so a remove never lands inside a put.
   const exclusive = <T>(task: () => Promise<T>): Promise<T> => {
     const run = queue.then(task, task)
     queue = run.catch(() => undefined)
     return run
   }
   const dir = () => root.getDirectoryHandle('assets', { create: true })
-  const checked = (id: string) => {
-    if (!ASSET_ID.test(id)) throw new StorageError('not-found', `Not an asset id: ${id}`)
-    return id
-  }
+  const present = (id: string, file: File) => file.size > 0 || id === EMPTY_ASSET_ID
 
-  async function exists(id: string): Promise<boolean> {
+  /** The stored file, or null when absent, interrupted or not an asset id. */
+  async function find(id: string): Promise<File | null> {
+    if (!ASSET_ID.test(id)) return null
     try {
-      await (await dir()).getFileHandle(checked(id))
-      return true
+      const file = await (await (await dir()).getFileHandle(id)).getFile()
+      return present(id, file) ? file : null
     } catch (e) {
-      if (isNotFound(e) || (e instanceof StorageError && e.code === 'not-found')) return false
+      if (isNotFound(e)) return null
       throw toStorageError(e)
     }
   }
+  const mustFind = async (id: string) => {
+    const f = await find(id)
+    if (!f) throw new StorageError('not-found', `Asset ${id} not found`)
+    return f
+  }
 
   return {
-    has: exists,
+    async has(id) {
+      return (await find(id)) !== null
+    },
     put(id, data) {
       return exclusive(async () => {
+        assertAssetId(id)
         let created = false
+        let handle: FileSystemFileHandle | undefined
         try {
-          checked(id)
-          if (await exists(id)) return
+          if (await find(id)) return
           const d = await dir()
-          const handle = await d.getFileHandle(id, { create: true })
+          handle = await d.getFileHandle(id, { create: true })
           created = true
           // The browser keeps the old (empty) file until close() succeeds, so a failed write leaves no partial blob.
           const w = await handle.createWritable()
@@ -50,26 +60,24 @@ export function createOpfsAssets(root: FileSystemDirectoryHandle): AssetStorage 
             throw e
           }
         } catch (e) {
-          // The empty file this call created must not make has() true.
-          if (created) await (await dir()).removeEntry(id).catch(() => undefined)
+          // Remove the empty file this call created, but never one another tab has meanwhile completed.
+          if (created && id !== EMPTY_ASSET_ID) {
+            const d = await dir()
+            const size = await d.getFileHandle(id).then((h) => h.getFile()).then((f) => f.size).catch(() => -1)
+            if (size === 0) await d.removeEntry(id).catch(() => undefined)
+          }
           throw toStorageError(e)
         }
       })
     },
-    async get(id) {
-      try {
-        return await (await (await dir()).getFileHandle(checked(id))).getFile()
-      } catch (e) {
-        if (isNotFound(e) || (e instanceof StorageError && e.code === 'not-found')) throw new StorageError('not-found', `Asset ${id} not found`)
-        throw toStorageError(e)
-      }
-    },
+    get: mustFind,
     remove(id) {
       return exclusive(async () => {
+        if (!ASSET_ID.test(id)) return
         try {
-          await (await dir()).removeEntry(checked(id))
+          await (await dir()).removeEntry(id)
         } catch (e) {
-          if (isNotFound(e) || (e instanceof StorageError && e.code === 'not-found')) return
+          if (isNotFound(e)) return
           throw toStorageError(e)
         }
       })
@@ -78,11 +86,17 @@ export function createOpfsAssets(root: FileSystemDirectoryHandle): AssetStorage 
       try {
         const out: string[] = []
         const iter = (await dir()) as unknown as AsyncIterable<[string, FileSystemHandle]>
-        for await (const [name, handle] of iter) if (handle.kind === 'file' && ASSET_ID.test(name)) out.push(name)
+        for await (const [name, handle] of iter) {
+          if (handle.kind !== 'file' || !ASSET_ID.test(name)) continue
+          if (present(name, await (handle as FileSystemFileHandle).getFile())) out.push(name)
+        }
         return out
       } catch (e) {
         throw toStorageError(e)
       }
+    },
+    async storedAt(id) {
+      return (await mustFind(id)).lastModified
     },
   }
 }

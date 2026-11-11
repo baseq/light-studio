@@ -10,13 +10,7 @@ function isNotFound(e: unknown): boolean {
 function isSummary(v: unknown): v is SceneSummary {
   if (typeof v !== 'object' || v === null) return false
   const s = v as Record<string, unknown>
-  const ids = s.assetIds
-  return (
-    typeof s.id === 'string' &&
-    typeof s.title === 'string' &&
-    typeof s.modified === 'number' &&
-    (ids === undefined || (Array.isArray(ids) && ids.every((i) => typeof i === 'string')))
-  )
+  return typeof s.id === 'string' && typeof s.title === 'string' && typeof s.modified === 'number'
 }
 
 export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage {
@@ -47,8 +41,12 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
         throw e
       }
     } catch (e) {
-      // A file this call created and could not fill would otherwise be listed as an empty scene.
-      if (!existed) await d.removeEntry(name).catch(() => undefined)
+      // A file this call created and could not fill would otherwise be listed as an empty scene. Never remove one
+      // that another tab has meanwhile completed.
+      if (!existed) {
+        const size = await d.getFileHandle(name).then((h) => h.getFile()).then((f) => f.size).catch(() => -1)
+        if (size === 0) await d.removeEntry(name).catch(() => undefined)
+      }
       throw e
     }
   }
@@ -61,7 +59,9 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
       const id = name.slice(0, -SUFFIX.length)
       let modified = 0
       try {
-        modified = (await (handle as FileSystemFileHandle).getFile()).lastModified
+        const file = await (handle as FileSystemFileHandle).getFile()
+        if (file.size === 0) continue // a write interrupted before close: not a scene
+        modified = file.lastModified
       } catch {
         // unknown modified time
       }
@@ -96,7 +96,9 @@ export function createOpfsStorage(root: FileSystemDirectoryHandle): SceneStorage
     async read(id) {
       try {
         const d = await dir()
-        return await (await d.getFileHandle(id + SUFFIX)).getFile().then((f) => f.text())
+        const file = await (await d.getFileHandle(id + SUFFIX)).getFile()
+        if (file.size === 0) throw new StorageError('not-found', `Scene ${id} not found`)
+        return await file.text()
       } catch (e) {
         if (isNotFound(e)) throw new StorageError('not-found', `Scene ${id} not found`)
         throw toStorageError(e)

@@ -2,6 +2,7 @@ import { produce } from 'immer'
 import { createEmptyScene } from '../core/schema/factory'
 import type { SceneDocument } from '../core/schema/types'
 import { pruneAssets } from '../core/scene/edit'
+import { ASSET_GC_LAST_RUN_KEY, ASSET_GC_WAIT_MS } from '../storage/assetGc'
 import { createMemoryAssets, removeUnreferencedAssets, StorageError, type AppStorage, type AssetStorage, type SceneStorage } from '../storage'
 import type { Autosave } from '../storage/autosave'
 import { bootScene, createScene, openScene, rememberScene, type BootResult } from './boot'
@@ -113,15 +114,22 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
   }
 
   /**
-   * Deletes stored blobs no scene refers to. Runs only in the queue (so never during a switch, delete or boot),
-   * only when this tab can write, and only when nothing of this tab's is waiting to be saved.
+   * Deletes stored blobs no scene has referred to for a day (see removeUnreferencedAssets). Runs only in the queue
+   * (so never during a switch, delete or boot), only when this tab can write, and only when nothing of this tab's
+   * is waiting to be saved. After boot it runs at most once per wait period; after a scene delete, always.
    */
-  async function collectAssets() {
+  async function collectAssets(afterBoot: boolean) {
     if (!app || docs.isReadOnly() || live.autosave?.getStatus() !== 'saved') return
     try {
-      await removeUnreferencedAssets(app)
+      const now = deps.now()
+      if (afterBoot) {
+        const last = Number(localStorage.getItem(ASSET_GC_LAST_RUN_KEY))
+        if (Number.isFinite(last) && last > 0 && now - last < ASSET_GC_WAIT_MS) return
+      }
+      await removeUnreferencedAssets(app, now)
+      localStorage.setItem(ASSET_GC_LAST_RUN_KEY, String(now))
     } catch (e) {
-      console.error(e) // storage is left as it was; the next boot tries again
+      console.error(e) // storage is left as it was; a later run tries again
     }
   }
 
@@ -189,7 +197,7 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
           await enter(storage, await bootScene(storage.scenes, deps.now))
           booted = true
           setView({ bootFailed: false })
-          await collectAssets()
+          await collectAssets(true)
         } catch (e) {
           dropAutosave()
           release()
@@ -232,7 +240,7 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
         release()
         const [newest] = await a.scenes.list()
         await enter(a, newest ? await openScene(a.scenes, newest.id) : await createScene(a.scenes, deps.now))
-        await collectAssets()
+        await collectAssets(false)
       })
     },
     flushNow() {

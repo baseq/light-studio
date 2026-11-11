@@ -1,6 +1,5 @@
 import { createEmptyScene } from '../core/schema/factory'
 import { createAutosave } from './autosave'
-import { sceneWith } from './testScene'
 import { StorageError, type SceneStorage, type SceneSummary } from './types'
 
 type Write = { summary: SceneSummary; text: string }
@@ -94,27 +93,4 @@ it('stops after dispose', async () => {
   h.change()
   await vi.advanceTimersByTimeAsync(5000)
   expect(h.writes).toHaveLength(0)
-})
-
-it('writes the ids of the assets the document refers to in the summary, without changing the document', async () => {
-  const A = 'a'.repeat(64)
-  const doc = sceneWith('T', [A])
-  const before = structuredClone(doc)
-  const writes: SceneSummary[] = []
-  let change = () => {}
-  const autosave = createAutosave({
-    storage: { list: async () => [], read: async () => '', remove: async () => {}, write: async (s) => void writes.push(s) },
-    sceneId: 's',
-    getDoc: () => doc,
-    subscribeDoc: (cb) => {
-      change = cb
-      return () => {}
-    },
-    now: () => 5,
-  })
-  change()
-  await autosave.flush()
-  autosave.dispose()
-  expect(writes[0]?.assetIds).toEqual([A])
-  expect(doc).toEqual(before)
 })

@@ -1,8 +1,4 @@
-/**
- * `assetIds` lists the assets the scene refers to. It is absent in summaries written by M0 (or by a tab still
- * running older code): that means "unknown", not "none". Display code may treat it as empty; garbage collection must not.
- */
-export type SceneSummary = { id: string; title: string; modified: number; assetIds?: string[] }
+export type SceneSummary = { id: string; title: string; modified: number }
 /** `unavailable`: storage is absent or denied. `failed`: storage exists but could not be opened. */
 export type StorageErrorCode = 'quota' | 'unavailable' | 'not-found' | 'failed'
 
@@ -36,12 +32,22 @@ export interface AssetStorage {
   /** No error if absent. */
   remove(id: string): Promise<void>
   list(): Promise<string[]>
+  /** When the blob was stored, in ms since the epoch. Rejects StorageError('not-found'). */
+  storedAt(id: string): Promise<number>
 }
 
 export type AppStorage = { scenes: SceneStorage; assets: AssetStorage }
 
 /** Asset ids are lowercase hex SHA-256 digests; anything else is never a stored blob (and never a path). */
 export const ASSET_ID = /^[0-9a-f]{64}$/
+
+/** SHA-256 of no bytes: the one asset whose file is legitimately zero-size. */
+export const EMPTY_ASSET_ID = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+
+/** Every backend's `put` refuses anything that is not a digest. */
+export function assertAssetId(id: string): void {
+  if (!ASSET_ID.test(id)) throw new StorageError('failed', `Not a valid asset id: ${id}`)
+}
 
 export function isQuotaError(e: unknown): boolean {
   return (

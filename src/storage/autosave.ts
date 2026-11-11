@@ -1,5 +1,4 @@
 import type { SceneDocument } from '../core/schema/types'
-import { referencedAssetIds } from '../core/scene/edit'
 import { serializeScene } from '../core/schema/parse'
 import type { SceneStorage } from './types'
 
@@ -51,7 +50,7 @@ export function createAutosave(opts: {
     const run = (async () => {
       try {
         await opts.storage.write(
-          { id: opts.sceneId, title: doc.metadata.title, modified, assetIds: referencedAssetIds(doc) },
+          { id: opts.sceneId, title: doc.metadata.title, modified },
           serializeScene(doc, modified),
         )
         if (dirty) {

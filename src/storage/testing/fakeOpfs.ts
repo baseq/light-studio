@@ -1,3 +1,4 @@
+import { vi } from 'vitest'
 /** Test double: an in-memory OPFS root with named sub-directories, enough of the File System Access API for the storage code. */
 export type Stored = string | Blob
 
@@ -24,9 +25,7 @@ export function fakeOpfsRoot(opts: FakeOpfsOptions = {}) {
     name,
     async getFile() {
       await tick()
-      const data = files.get(name) ?? ''
-      const lastModified = opts.lastModified ?? 1
-      return typeof data === 'string' ? { lastModified, text: async () => data } : new File([data], name, { lastModified })
+      return new File([files.get(name) ?? ''], name, { lastModified: opts.lastModified ?? 1 })
     },
     async createWritable() {
       await tick()

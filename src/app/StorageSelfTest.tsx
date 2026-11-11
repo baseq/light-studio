@@ -36,6 +36,7 @@ async function run(backend: 'opfs' | 'idb'): Promise<void> {
   await a.put(assetId, new Blob([bytes]))
   await a.put(assetId, new Blob(['ignored: already stored']))
   check(await a.has(assetId), 'has after put')
+  check(Math.abs((await a.storedAt(assetId)) - Date.now()) < 60_000, 'storedAt after put')
   check((await a.list()).includes(assetId), 'asset listed')
   const back = new Uint8Array(await (await a.get(assetId)).arrayBuffer())
   check(back.length === bytes.length && back.every((v, i) => v === bytes[i]), 'asset bytes after put')

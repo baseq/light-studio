@@ -2,7 +2,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import 'fake-indexeddb/auto'
 import { createIdbAssets } from './idbAssets'
 import { createIdbStorage } from './idbStorage'
-import { fakeOpfsRoot } from './fakeOpfs'
+import { fakeOpfsRoot } from './testing/fakeOpfs'
 import { BACKEND_KEY, openStorage } from './index'
 
 function stubOpfs(getDirectory: () => Promise<unknown>, writable = true) {
@@ -236,5 +236,16 @@ describe('asset blobs', () => {
     const second = await openStorage()
     expect(local.get(BACKEND_KEY)).toBe('opfs')
     expect(await second.scenes.read('a')).toBe('ta')
+  })
+
+  it('the copy retry repairs an empty blob left in OPFS by an interrupted put', async () => {
+    local.set(BACKEND_KEY, 'idb')
+    await createIdbAssets().put(A, blob('good copy'))
+    const opfs = fakeOpfsRoot()
+    opfs.blobs.set(A, '') // interrupted put: zero bytes
+    stubOpfs(async () => opfs.root)
+    const s = await openStorage()
+    expect(await text(await s.assets.get(A))).toBe('good copy')
+    expect(local.get(BACKEND_KEY)).toBe('opfs')
   })
 })
