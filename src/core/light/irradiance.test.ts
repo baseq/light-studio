@@ -53,4 +53,20 @@ describe("upIrradianceOfEquirect", () => {
     const odd = new Float32Array(8 * 5 * 3).fill(1);
     expect(upIrradianceOfEquirect(odd, 8, 5, 3)).toBeGreaterThan(0);
   });
+  it("weights green by 0.7152 and blue by 0.0722", () => {
+    const sky = (channel: number) => {
+      const rgb = new Float32Array(w * h * 3);
+      for (let i = 0; i < w * h; i++) rgb[i * 3 + channel] = 2;
+      return upIrradianceOfEquirect(rgb, w, h, 3);
+    };
+    expect(sky(0)).toBeCloseTo(Math.PI * 2 * 0.2126, 2);
+    expect(sky(1)).toBeCloseTo(Math.PI * 2 * 0.7152, 2);
+    expect(sky(2)).toBeCloseTo(Math.PI * 2 * 0.0722, 2);
+  });
+  it("samples pixel centres: a 4 x 2 sky of luminance 1 has an exact analytic value", () => {
+    // One upper row, polar = pi/4 at its centre: 4 pixels * (2pi/4) * (pi/2) * sin * cos = pi^2 / 2.
+    expect(
+      upIrradianceOfEquirect(new Float32Array(4 * 2 * 3).fill(1), 4, 2, 3),
+    ).toBeCloseTo(Math.PI ** 2 / 2, 9);
+  });
 });

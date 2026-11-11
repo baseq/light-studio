@@ -55,8 +55,8 @@ describe("kelvinToLinearRgb", () => {
     for (const k of [2222, 4000]) {
       const a = kelvinToXy(k - 0.001);
       const b = kelvinToXy(k + 0.001);
-      expect(Math.abs(a.x - b.x)).toBeLessThan(2e-3);
-      expect(Math.abs(a.y - b.y)).toBeLessThan(2e-3);
+      expect(Math.abs(a.x - b.x)).toBeLessThan(2e-4);
+      expect(Math.abs(a.y - b.y)).toBeLessThan(2e-4);
     }
   });
   it("matches the chromaticity of the source formula at 6500 K", () => {
@@ -69,5 +69,26 @@ describe("kelvinToLinearRgb", () => {
     expect(c.r).toBeGreaterThan(0.9);
     expect(c.g).toBeGreaterThan(0.9);
     expect(c.b).toBeGreaterThan(0.9);
+  });
+  it("pins the 1667-4000 K x_c cubic and the y_c cubics numerically", () => {
+    const warm = kelvinToXy(3200); // x_c low segment, y_c 2222-4000 K segment
+    expect(warm.x).toBeCloseTo(0.4232, 4);
+    expect(warm.y).toBeCloseTo(0.3991, 4);
+    const tungsten = kelvinToXy(2000); // x_c low segment, y_c 1667-2222 K segment
+    expect(tungsten.x).toBeCloseTo(0.5269, 4);
+    expect(tungsten.y).toBeCloseTo(0.4133, 4);
+  });
+  it("pins the linear sRGB conversion numerically", () => {
+    const expected: Array<[number, number, number, number]> = [
+      [3200, 1, 0.5168, 0.1943],
+      [6500, 1, 0.944, 0.993],
+      [10000, 0.6099, 0.6951, 1],
+    ];
+    for (const [k, r, g, b] of expected) {
+      const c = kelvinToLinearRgb(k);
+      expect(c.r, `${k} K r`).toBeCloseTo(r, 3);
+      expect(c.g, `${k} K g`).toBeCloseTo(g, 3);
+      expect(c.b, `${k} K b`).toBeCloseTo(b, 3);
+    }
   });
 });
