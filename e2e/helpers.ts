@@ -92,6 +92,42 @@ export async function dragFromNode(page: Page, nodeId: string, d: { dx: number; 
   await dragBetween(page, from, { x: from.x + d.dx, y: from.y + d.dy })
 }
 
+type E2EHook = {
+  gizmoHandlePoint(id: string, handle: string): Point | null
+  screenAxisOf(id: string, axis: 'x' | 'y' | 'z'): Point | null
+}
+
+/** Drags a gizmo handle (for example 'Y' in Rotate mode, 'X' in Scale mode) of the selected node by d. */
+export async function dragGizmoHandle(page: Page, nodeId: string, handle: string, d: { dx: number; dy: number }): Promise<void> {
+  const from = (await (
+    await page.waitForFunction(
+      ([id, h]) => (window as unknown as { __lightStudioE2E?: E2EHook }).__lightStudioE2E?.gizmoHandlePoint(id!, h!) ?? null,
+      [nodeId, handle],
+    )
+  ).jsonValue()) as Point
+  await dragBetween(page, from, { x: from.x + d.dx, y: from.y + d.dy })
+}
+
+/** The on-page unit direction of a node's local axis. */
+export async function screenAxisOf(page: Page, nodeId: string, axis: 'x' | 'y' | 'z'): Promise<Point> {
+  return (await (await page.waitForFunction(([id, a]) => (window as unknown as { __lightStudioE2E?: E2EHook }).__lightStudioE2E?.screenAxisOf(id!, a as 'x') ?? null, [nodeId, axis])).jsonValue()) as Point
+}
+
+/** The RGB colour of the page pixel at p, from a real screenshot. */
+export async function pixelColour(page: Page, p: Point): Promise<[number, number, number]> {
+  const base64 = (await page.screenshot({ clip: { x: Math.round(p.x), y: Math.round(p.y), width: 1, height: 1 } })).toString('base64')
+  return page.evaluate(async (b64) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
+    const c = document.createElement('canvas')
+    c.width = 1
+    c.height = 1
+    const ctx = c.getContext('2d')!
+    ctx.drawImage(bmp, 0, 0)
+    const d = ctx.getImageData(0, 0, 1, 1).data
+    return [d[0]!, d[1]!, d[2]!] as [number, number, number]
+  }, base64)
+}
+
 /** Drags across empty canvas (an orbit). */
 export async function dragEmptyArea(page: Page, d: { dx: number; dy: number }): Promise<void> {
   const b = (await page.locator('canvas').boundingBox())!

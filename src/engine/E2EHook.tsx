@@ -3,29 +3,88 @@ import { useEffect } from 'react'
 import * as THREE from 'three'
 import { getObject } from './objectRegistry'
 
+type Point = { x: number; y: number }
+
+/** The transform gizmo's pick meshes, as three-stdlib builds them: one group per mode, one mesh per handle name. */
+type GizmoLike = THREE.Object3D & { isTransformControlsGizmo: true; mode: string; picker: Record<string, THREE.Object3D> }
+
+function findGizmo(scene: THREE.Scene): GizmoLike | undefined {
+  let found: GizmoLike | undefined
+  scene.traverse((o) => {
+    if ((o as Partial<GizmoLike>).isTransformControlsGizmo) found = o as GizmoLike
+  })
+  return found
+}
+
 /**
- * Test-only: with `?e2e` in the URL, exposes where a node's origin is on the page so browser tests
- * can aim at the object and its gizmo. Exposes nothing without the parameter.
+ * Test-only: with `?e2e` in the URL, exposes where a node's origin is on the page, and where a gizmo
+ * handle can be grabbed, so browser tests can aim real pointer drags. Exposes nothing without the parameter.
  */
 export function E2EHook() {
   const camera = useThree((s) => s.camera)
   const canvas = useThree((s) => s.gl.domElement)
+  const scene = useThree((s) => s.scene)
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).has('e2e')) return
+    const rect = () => canvas.getBoundingClientRect()
+    const toScreen = (world: THREE.Vector3): Point => {
+      const v = world.clone().project(camera)
+      const r = rect()
+      return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height }
+    }
     const hook = {
-      screenPointOf(nodeId: string): { x: number; y: number } | null {
+      screenPointOf(nodeId: string): Point | null {
         const object = getObject(nodeId)
         if (!object) return null
         camera.updateMatrixWorld()
-        const v = object.getWorldPosition(new THREE.Vector3()).project(camera)
-        const r = canvas.getBoundingClientRect()
-        return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height }
+        return toScreen(object.getWorldPosition(new THREE.Vector3()))
+      },
+      /**
+       * A page point where the gizmo would pick `handle` (for example 'Y' or 'X') in its current mode, found the
+       * way the gizmo picks: the first visible pick mesh under the pointer. Searches outward from the node's origin.
+       */
+      gizmoHandlePoint(nodeId: string, handle: string): Point | null {
+        const object = getObject(nodeId)
+        const gizmo = findGizmo(scene)
+        const picker = gizmo?.picker[gizmo.mode]
+        if (!object || !picker) return null
+        camera.updateMatrixWorld()
+        scene.updateMatrixWorld()
+        const origin = toScreen(object.getWorldPosition(new THREE.Vector3()))
+        const r = rect()
+        const raycaster = new THREE.Raycaster()
+        const hits = (p: Point) => {
+          raycaster.setFromCamera(new THREE.Vector2(((p.x - r.left) / r.width) * 2 - 1, -((p.y - r.top) / r.height) * 2 + 1), camera)
+          return raycaster.intersectObject(picker, true).find((i) => i.object.visible)?.object.name === handle
+        }
+        for (let radius = 0; radius <= 400; radius += 3) {
+          const steps = Math.max(1, Math.round((2 * Math.PI * radius) / 3))
+          for (let i = 0; i < steps; i++) {
+            const a = (2 * Math.PI * i) / steps
+            const p = { x: origin.x + radius * Math.cos(a), y: origin.y + radius * Math.sin(a) }
+            if (hits(p)) return p
+          }
+        }
+        return null
+      },
+      /** The on-page direction (unit length) in which the node's local `axis` points. */
+      screenAxisOf(nodeId: string, axis: 'x' | 'y' | 'z'): Point | null {
+        const object = getObject(nodeId)
+        if (!object) return null
+        camera.updateMatrixWorld()
+        object.updateWorldMatrix(true, false)
+        const a = toScreen(object.localToWorld(new THREE.Vector3()))
+        const unit = new THREE.Vector3()
+        unit[axis] = 1 / Math.max(object.scale[axis], 1e-6)
+        const b = toScreen(object.localToWorld(unit))
+        const len = Math.hypot(b.x - a.x, b.y - a.y) || 1
+        return { x: (b.x - a.x) / len, y: (b.y - a.y) / len }
       },
     }
     ;(window as unknown as { __lightStudioE2E?: typeof hook }).__lightStudioE2E = hook
     return () => {
       delete (window as unknown as { __lightStudioE2E?: typeof hook }).__lightStudioE2E
     }
-  }, [camera, canvas])
+  }, [camera, canvas, scene])
   return null
 }
