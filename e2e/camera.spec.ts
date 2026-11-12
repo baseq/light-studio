@@ -381,8 +381,8 @@ test('side by side at 1024 px of viewport width and wider, stacked below', async
 
 /**
  * The camera view's horizontal field of view, measured on screen: two small dark squares, symmetric about the optical axis at 4 m, placed
- * where the lens should put them at 30% and 70% of the gate's width (40% of the half-width either side), found as centroids of dark pixels in a
- * screenshot of the gate against the plain grey background.
+ * where the lens should put them at 30% and 70% of the gate's width (40% of the half-width either side), found as centroids of bright pixels in
+ * a screenshot of the gate: sunlit white squares against the black the camera view shows where nothing is drawn (above the horizon).
  */
 // The presets' sizes (SENSOR_PRESETS in src/core/optics/sensors.ts, which the browser tests cannot import), in mm.
 for (const lens of [
@@ -400,10 +400,12 @@ for (const lens of [
     const lift = 0.3 * halfHeight // above the horizon, against the background
     await fresh(page)
     await entered(page)
+    await press(page, 'Add')
+    await press(page, 'Sun') // from the south-east: it lights the squares' +Z faces
     for (const side of [-1, 1]) {
       await press(page, 'Add')
       await press(page, 'Plane') // a square facing +Z, toward the camera: no depth to bias its centroid
-      await fill(page, 'Colour', '#000000')
+      await fill(page, 'Colour', '#ffffff')
       await place(page, { x: side * offset, y: 1.5 + lift, z: 0 })
       for (const axis of ['X', 'Y']) await fill(page, `Scale ${axis}`, String(size))
     }
@@ -416,24 +418,25 @@ for (const lens of [
     await expect.poll(async () => (await stats(page)).cameraImageWidth).toBe(Math.round(gate.width * r.pixelRatio))
     // Rows around the markers' height: 0.5 - lift / (2 * halfHeight) of the gate's height from the top.
     const rowFraction = 0.5 - lift / (2 * halfHeight)
-    const band = { x: gate.x, y: gate.y + gate.height * (rowFraction - 0.04), width: gate.width, height: gate.height * 0.08 }
+    // Kept 3 px inside the gate's sides, so a rounded clip cannot take in the page beside the canvas (a white panel would count as bright).
+    const left = Math.round(gate.x + 3)
+    const band = { x: left, y: gate.y + gate.height * (rowFraction - 0.04), width: Math.floor(gate.x + gate.width - 3) - left, height: gate.height * 0.08 }
     const px = await pagePixels(page, band)
-    const background = 0x22 // the plain Lit background, shown as the editor shows it
     const sum = [0, 0]
     const weight = [0, 0]
     for (let y = 0; y < px.height; y++) {
       for (let x = 0; x < px.width; x++) {
         const i = (y * px.width + x) * 4
         const v = Math.max(px.data[i]!, px.data[i + 1]!, px.data[i + 2]!)
-        const w = Math.max(0, Math.min(1, (background - v) / background))
+        const w = v / 255 // black where nothing is drawn, bright on the squares
         const side = x < px.width / 2 ? 0 : 1
-        sum[side]! += w * (x + 0.5)
+        sum[side]! += w * (left - gate.x + ((x + 0.5) * band.width) / px.width) // CSS px from the gate's left edge (screenshots are in device px)
         weight[side]! += w
       }
     }
     expect(weight[0]).toBeGreaterThan(4)
     expect(weight[1]).toBeGreaterThan(4)
-    const measured = [sum[0]! / weight[0]! / px.width, sum[1]! / weight[1]! / px.width]
+    const measured = [sum[0]! / weight[0]! / gate.width, sum[1]! / weight[1]! / gate.width]
     console.log(`${lens.name}: markers at ${measured.map((m) => m.toFixed(4)).join(' and ')} of the gate width (predicted 0.3 and 0.7), gate ${gate.width} x ${gate.height} css px`)
     expect(Math.abs(measured[0]! - 0.3)).toBeLessThan(0.01)
     expect(Math.abs(measured[1]! - 0.7)).toBeLessThan(0.01)

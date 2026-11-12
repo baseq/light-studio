@@ -5,6 +5,7 @@ import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { createMeter, setMeterProbe, type Meter } from './metering'
 import { activeCameraNode, prepareCineCamera } from './views/activeCamera'
+import { litSomewhere } from './views/litSomewhere'
 import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
 import { liveViews } from './views/viewState'
 
@@ -41,6 +42,9 @@ export function Exposure() {
           const editor = liveViews()?.device.editor
           return meter.capture(scene, camera, editor && editor.width > 0 && editor.height > 0 ? editor : undefined).averageLuminance()
         }
+        // Scene lights exist only while some view is Lit: with the editor alone and in Layout view, a camera reading would be of an unlit
+        // scene, so there is none (null) rather than a wrong one.
+        if (!litSomewhere()) return null
         const node = activeCameraNode()
         const cine = prepareCineCamera()
         if (!node || !cine) return null

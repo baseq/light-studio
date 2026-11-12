@@ -9,7 +9,8 @@ import { shadowFitCount } from './ShadowFitter'
 import { prepareCineCamera } from './views/activeCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
 import { liveViews } from './views/viewState'
-import { renderFrameNow, viewStats } from './views/viewStats'
+import { probePresent, renderFrameNow, viewStats } from './views/viewStats'
+import { cameraPipeline } from './views/cameraView'
 
 type Point = { x: number; y: number }
 type PageRect = { x: number; y: number; width: number; height: number }
@@ -34,6 +35,7 @@ export function E2EHook() {
   const canvas = useThree((s) => s.gl.domElement)
   const scene = useThree((s) => s.scene)
   const gl = useThree((s) => s.gl)
+  const get = useThree((s) => s.get)
   const cache = useAssetCache()
   const frames = useRef(0)
   useFrame(() => {
@@ -102,6 +104,26 @@ export function E2EHook() {
         } finally {
           leaveCameraLook(scene, saved)
         }
+      },
+      /**
+       * The camera view's present pass applied to one stored pixel (linear RGBA; 'Infinity' and 'NaN' allowed) at an exposure multiplier:
+       * the display RGB (0 to 255). Null without the linear pipeline. Asks for a frame afterwards, which redraws the probed pixel.
+       */
+      presentPixel(texel: (number | string)[], exposure: number): [number, number, number] | null {
+        const values = texel.map((v) => (typeof v === 'number' ? v : Number(v)))
+        const out = probePresent(values, exposure)
+        requestFrame()
+        return out
+      },
+      /** The editor camera's position and the point it orbits around, in the world. */
+      editorCamera(): { position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } } {
+        const p = camera.getWorldPosition(new THREE.Vector3())
+        const t = (get().controls as { target?: THREE.Vector3 } | null)?.target ?? new THREE.Vector3()
+        return { position: { x: p.x, y: p.y, z: p.z }, target: { x: t.x, y: t.y, z: t.z } }
+      },
+      /** 'linear' (offscreen image) or 'direct' (no half-float targets). */
+      cameraPipeline(): string {
+        return cameraPipeline()
       },
       /** Scene renders and shadow-map passes per frame, as the view renderer counted them. */
       viewStats(): typeof viewStats {
@@ -279,6 +301,6 @@ export function E2EHook() {
       delete (window as unknown as { __lightStudioE2E?: typeof hook }).__lightStudioE2E
       meter?.dispose()
     }
-  }, [camera, canvas, scene, gl, cache])
+  }, [camera, canvas, scene, gl, cache, get])
   return null
 }

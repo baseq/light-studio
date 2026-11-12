@@ -3,6 +3,7 @@ import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { useEffect } from 'react'
 import * as THREE from 'three'
+import { cameraEv100, cameraExposureScale } from '../../core/optics/exposure'
 import { addNode } from '../../core/scene/edit'
 import { createCamera, createEmptyScene } from '../../core/schema/factory'
 import { useDocumentStore } from '../../store/documentStore'
@@ -66,18 +67,22 @@ it('in split, draws the camera view then the editor view, each in its own rectan
   useEditorStore.setState({ viewLayout: 'split' })
   const r = await mount()
   const renderer = gl!
-  const renders: { target: THREE.RenderTarget | null; camera: THREE.Camera; toneMapping: THREE.ToneMapping; viewport: number[]; scissor: number[] }[] = []
+  const renders: { target: THREE.RenderTarget | null; camera: THREE.Camera; toneMapping: THREE.ToneMapping; exposure: number; viewport: number[]; scissor: number[] }[] = []
   const realRender = renderer.render.bind(renderer)
   renderer.render = (s, c) => {
     const v = new THREE.Vector4()
     const sc = new THREE.Vector4()
     renderer.getViewport(v)
     renderer.getScissor(sc)
-    renders.push({ target: renderer.getRenderTarget(), camera: c, toneMapping: renderer.toneMapping, viewport: v.toArray(), scissor: sc.toArray() })
+    renders.push({ target: renderer.getRenderTarget(), camera: c, toneMapping: renderer.toneMapping, exposure: renderer.toneMappingExposure, viewport: v.toArray(), scissor: sc.toArray() })
     realRender(s, c)
   }
+  renderer.toneMappingExposure = 0.0123 // the viewer's exposure, as the Exposure component sets it
   const exposure = renderer.toneMappingExposure
   const autoClear = renderer.autoClear
+  renderer.setClearColor(0x123456, 0.25)
+  const viewportBefore = renderer.getViewport(new THREE.Vector4()).toArray()
+  const scissorBefore = renderer.getScissor(new THREE.Vector4()).toArray()
   await r.advanceFrames(1, 16)
   const views = liveViews()!
   expect(views.arrangement).toBe('stacked')
@@ -96,6 +101,10 @@ it('in split, draws the camera view then the editor view, each in its own rectan
   // three.js counts viewports in CSS pixels from the bottom.
   expect(present!.viewport).toEqual([gate.x / ratio, (bufferHeight - gate.y - gate.height) / ratio, gate.width / ratio, gate.height / ratio])
   expect(present!.toneMapping).toBe(THREE.ACESFilmicToneMapping)
+  expect(image!.exposure).toBe(1)
+  // The camera's exposure for its own view (ISO 800, f/2.8, 1/48 s by default), and the viewer's for the editor view drawn after it.
+  expect(present!.exposure).toBeCloseTo(cameraExposureScale(cameraEv100(2.8, 1 / 48, 800, 0)), 12)
+  expect(editor!.exposure).toBe(0.0123)
   const e = views.device.editor!
   expect(editor!.target).toBeNull()
   expect(editor!.viewport).toEqual([0, 0, e.width / ratio, e.height / ratio])
@@ -105,6 +114,11 @@ it('in split, draws the camera view then the editor view, each in its own rectan
   expect(renderer.toneMappingExposure).toBe(exposure)
   expect(renderer.autoClear).toBe(autoClear)
   expect(renderer.getScissorTest()).toBe(false)
+  expect(renderer.getClearColor(new THREE.Color()).getHex()).toBe(0x123456)
+  expect(renderer.getClearAlpha()).toBe(0.25)
+  expect(renderer.getViewport(new THREE.Vector4()).toArray()).toEqual(viewportBefore)
+  expect(renderer.getScissor(new THREE.Vector4()).toArray()).toEqual(scissorBefore)
+  expect(renderer.toneMapping).toBe(THREE.ACESFilmicToneMapping)
   expect(viewStats.sceneRendersLastFrame).toBe(2)
   // The camera view is rendered by the active camera's lens: 35 mm on full frame by default.
   expect((image!.camera as THREE.PerspectiveCamera).aspect).toBeCloseTo(1.5, 9)

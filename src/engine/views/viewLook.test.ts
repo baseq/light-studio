@@ -44,13 +44,12 @@ it('puts the Lit environment, real materials and no editor objects on for the ca
   applyClay(mesh, false)
 })
 
-it('a plain-colour Lit background lights nothing: the scene gets no background and the colour is kept to show where nothing is drawn', () => {
+it('a plain-colour Lit background lights nothing: the scene gets no background (the camera view shows black there)', () => {
   const { s } = scene()
   setLitEnvironment({ environment: null, environmentIntensity: 1, background: new THREE.Color('#222222'), backgroundIntensity: 1 })
   const saved = createSavedLook()
   enterCameraLook(s, saved)
   expect(s.background).toBeNull()
-  expect(saved.plainBackground.getHexString()).toBe('222222')
   leaveCameraLook(s, saved)
   expect((s.background as THREE.Color).getHexString()).toBe('1f2328')
 })

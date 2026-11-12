@@ -11,7 +11,7 @@ import { createCameraView, type CameraView } from './cameraView'
 import { fitEditorCamera, showLitLayer, takeAspectFromRenderer } from './cineCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook, type SavedLook } from './viewLook'
 import { liveViews, liveViewsOf, sameRects, setLiveViews } from './viewState'
-import { setRenderNow, viewStats } from './viewStats'
+import { setPresentProbe, setRenderNow, viewStats } from './viewStats'
 
 /** Runs after every other frame callback (controls, shadow fitting, frame counting) and, being positive, replaces react-three-fiber's own render. */
 const RENDER_PRIORITY = 1
@@ -48,6 +48,17 @@ function setRect(gl: THREE.WebGLRenderer, r: Rect, bufferHeight: number, ratio: 
   const y = (bufferHeight - r.y - r.height) / ratio
   gl.setViewport(x, y, r.width / ratio, r.height / ratio)
   gl.setScissor(x, y, r.width / ratio, r.height / ratio)
+}
+
+/**
+ * The orbit controls pan by the canvas element's height (three-stdlib's OrbitControls divides by `clientHeight`), but the editor view may be
+ * shorter (stacked split): scale their pan speed so the scene under the finger follows the finger. Rotation is per pixel and unaffected.
+ */
+function matchPanToEditor(controls: RootState['controls'], elementHeight: number, editorHeight: number): void {
+  const c = controls as { panSpeed?: number } | null
+  if (!c || c.panSpeed === undefined || editorHeight <= 0) return
+  const speed = elementHeight / editorHeight
+  if (c.panSpeed !== speed) c.panSpeed = speed
 }
 
 const nonEmpty = (r: Rect | null): r is Rect => r !== null && r.width > 0 && r.height > 0
@@ -117,6 +128,7 @@ function renderViews(state: RootState, ctx: FrameContext): void {
     if (nonEmpty(rects.editor) && (camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
       const editorCamera = camera as THREE.PerspectiveCamera
       fitEditorCamera(editorCamera, rects.editor)
+      matchPanToEditor(state.controls, size.height, rects.editor.height / ratio)
       showLitLayer(editorCamera, useEditorStore.getState().viewMode === 'lit')
       gl.setRenderTarget(null)
       setRect(gl, rects.editor, bufferHeight, ratio)
@@ -146,6 +158,8 @@ function renderViews(state: RootState, ctx: FrameContext): void {
  */
 function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.PerspectiveCamera, gate: Rect, bufferHeight: number, ratio: number, editorToneMapping: THREE.ToneMapping): void {
   const { gl, scene } = state
+  // The editor view is drawn after this one, with the viewer's exposure: whatever is changed here is put back before returning.
+  const editorExposure = gl.toneMappingExposure
   const image = ctx.view.image(gate.width, gate.height)
   viewStats.cameraImageWidth = image ? image.width : 0
   viewStats.cameraImageHeight = image ? image.height : 0
@@ -164,7 +178,7 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
       setRect(gl, gate, bufferHeight, ratio)
       gl.toneMapping = editorToneMapping
       gl.toneMappingExposure = activeCameraExposure()
-      gl.setClearColor(ctx.saved.plainBackground, 1)
+      gl.setClearColor(BLACK, 1)
       gl.clear()
       renderScene(gl, scene, cine, ctx)
     }
@@ -172,11 +186,12 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
     leaveCameraLook(scene, ctx.saved)
     gl.setRenderTarget(null)
     gl.toneMapping = editorToneMapping
+    gl.toneMappingExposure = editorExposure
   }
   if (!image) return
   // Task 5 (depth of field) inserts its passes here, between the scene render and the presentation, on `image`.
   setRect(gl, gate, bufferHeight, ratio)
-  ctx.view.present(gl, image.texture, activeCameraExposure(), ctx.saved.plainBackground)
+  ctx.view.present(gl, image.texture, activeCameraExposure())
 }
 
 /**
@@ -197,8 +212,10 @@ export function ViewLayout() {
   useLayoutEffect(() => showLitLayer(camera, lit), [camera, lit])
   useEffect(() => {
     setRenderNow(() => renderViews(get(), ctx))
+    setPresentProbe(ctx.view.format.kind === 'half-float' ? (texel, exposure) => ctx.view.probe(get().gl, texel, exposure) : null)
     return () => {
       setRenderNow(null)
+      setPresentProbe(null)
       setLiveViews(null)
     }
   }, [get, ctx])

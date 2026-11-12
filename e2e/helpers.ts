@@ -375,7 +375,7 @@ export function frameCount(page: Page): Promise<number> {
 }
 
 /** Waits until the viewport stops rendering frames (a run of 60 display frames, about a second, in which none was rendered: the canvas can still be re-measured once after a layout change). */
-export async function settled(page: Page): Promise<number> {
+export async function settled(page: Page, timeout = 20_000): Promise<number> {
   await page.waitForFunction(() => '__lightStudioE2E' in window)
   let last = -1
   await expect
@@ -385,7 +385,7 @@ export async function settled(page: Page): Promise<number> {
       const same = (await frameCount(page)) === before
       last = before
       return same
-    }, { timeout: 20_000 })
+    }, { timeout })
     .toBe(true)
   return last
 }
@@ -665,4 +665,38 @@ export async function reddishNear(page: Page, p: Point, radius = 4): Promise<boo
     if (r >= 40 && r > 2 * g && r > 2 * b) return true
   }
   return false
+}
+
+/**
+ * Several fingers on a touch project, through the DevTools protocol (`Input.dispatchTouchEvent`). A press or a move sends every finger
+ * down; a lift sends `touchEnd` with that one finger (measured: Chromium then releases just it; leaving a finger out of a move does not).
+ */
+export async function fingers(page: Page): Promise<{ down(id: number, p: Point): Promise<void>; move(id: number, p: Point): Promise<void>; up(id: number): Promise<void>; done(): Promise<void> }> {
+  const cdp = await page.context().newCDPSession(page)
+  const active = new Map<number, Point>()
+  const points = () => [...active].map(([id, p]) => ({ x: p.x, y: p.y, id }))
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints }).then(() => undefined)
+  return {
+    async down(id, p) {
+      active.set(id, p)
+      await send('touchStart', points())
+    },
+    async move(id, p) {
+      active.set(id, p)
+      await send('touchMove', points())
+    },
+    async up(id) {
+      const p = active.get(id)
+      if (!p) return
+      active.delete(id)
+      await send('touchEnd', [{ x: p.x, y: p.y, id }])
+    },
+    async done() {
+      if (active.size) {
+        active.clear()
+        await send('touchEnd', [])
+      }
+      await cdp.detach()
+    },
+  }
 }

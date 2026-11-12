@@ -6,5 +6,10 @@ import { useEditorStore } from '../../store/editorStore'
  * on `LIT_LAYER`).
  */
 export function useLitSomewhere(): boolean {
-  return useEditorStore((s) => s.viewMode === 'lit' || s.viewLayout !== 'editor')
+  return useEditorStore(litSomewhere)
+}
+
+/** The same, read once (for code outside React). */
+export function litSomewhere(s: { viewMode: string; viewLayout: string } = useEditorStore.getState()): boolean {
+  return s.viewMode === 'lit' || s.viewLayout !== 'editor'
 }

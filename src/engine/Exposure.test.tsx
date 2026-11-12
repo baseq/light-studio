@@ -5,11 +5,14 @@ import { useEffect } from 'react'
 import type * as THREE from 'three'
 import { exposureScale } from '../core/optics/exposure'
 import { setEnvironment } from '../core/scene/edit'
-import { createEmptyScene } from '../core/schema/factory'
+import { createCamera, createEmptyScene } from '../core/schema/factory'
+import { Object3D } from 'three'
+import { registerObject } from './objectRegistry'
+import { setActiveCameraNode } from './views/activeCamera'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { Exposure } from './Exposure'
-import { hasMeterProbe } from './metering'
+import { hasMeterProbe, meterAverageLuminance } from './metering'
 
 const S = () => useDocumentStore.getState()
 
@@ -52,4 +55,17 @@ it('offers metering while mounted and withdraws it on unmount', async () => {
   expect(hasMeterProbe()).toBe(true)
   await r.unmount()
   expect(hasMeterProbe()).toBe(false)
+})
+
+it('gives no camera-view reading (null, never a dark one) while no view is Lit, so the scene lights are not in the scene', async () => {
+  // An active camera with its object in the scene: only the missing lights can make the reading null.
+  const camera = createCamera('C')
+  setActiveCameraNode(camera)
+  const unregister = registerObject(camera.id, new Object3D())
+  const r = await ReactThreeTestRenderer.create(<Exposure />)
+  useEditorStore.setState({ viewMode: 'layout', viewLayout: 'editor' })
+  expect(meterAverageLuminance('camera')).toBeNull()
+  await r.unmount()
+  unregister()
+  setActiveCameraNode(null)
 })

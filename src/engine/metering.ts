@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import { averageCoveredLuminance, luminanceOf } from '../core/light/luminance'
+import { hideEditorOnly, showHidden } from './editorOnly'
 
-/** Objects with this `userData` flag (editor helpers, the gizmo, the grid, the work light) are left out of a metered render. */
-export const EDITOR_ONLY = 'editorOnly'
+export { EDITOR_ONLY } from './editorOnly'
 
 /** One rendered frame of linear scene radiance, before exposure and tone mapping. */
 export type MeterFrame = {
@@ -24,27 +24,6 @@ export type Meter = {
    */
   capture(scene: THREE.Scene, camera: THREE.Camera, view?: { width: number; height: number }): MeterFrame
   dispose(): void
-}
-
-/**
- * Hides the visible editor-only subtrees under `root` (objects flagged `userData[EDITOR_ONLY]`) and records them in `hidden`, without
- * allocating (`hidden` is reused). The one way editor objects are left out: of a metered render and of the camera view. `showHidden` undoes it.
- */
-export function hideEditorOnly(root: THREE.Object3D, hidden: THREE.Object3D[]): void {
-  if (!root.visible) return
-  if (root.userData[EDITOR_ONLY] === true) {
-    root.visible = false
-    hidden.push(root)
-    return
-  }
-  const children = root.children
-  for (let i = 0; i < children.length; i++) hideEditorOnly(children[i]!, hidden)
-}
-
-/** Shows again what `hideEditorOnly` hid, and empties the list. */
-export function showHidden(hidden: THREE.Object3D[]): void {
-  for (let i = 0; i < hidden.length; i++) hidden[i]!.visible = true
-  hidden.length = 0
 }
 
 export function floatTargetsSupported(gl: THREE.WebGLRenderer): boolean {
@@ -134,8 +113,9 @@ export type MeterView = 'editor' | 'camera'
 export type MeterProbe = {
   /**
    * Mean linear luminance of the covered part of `view` (scene geometry and an image background; editor objects and empty space against a
-   * plain-colour background are left out), or null when float targets are unavailable, nothing is covered, or (for the camera view) there
-   * is no active camera.
+   * plain-colour background are left out), or null when float targets are unavailable, nothing is covered, or, for the camera view, there
+   * is no active camera or the scene's lights are not in the scene (the editor layout in Layout view: no view is Lit). A null is never a
+   * reading; callers must not treat it as a dark scene.
    */
   average(view: MeterView): number | null
   /** Runs `callback` once, after the next frame is rendered, and asks for that frame. */

@@ -52,29 +52,40 @@ export function Viewport() {
     const restored = () => setPaused(false)
     el.addEventListener('webglcontextlost', lost, true)
     el.addEventListener('webglcontextrestored', restored, true)
-    // Interaction happens in the editor view only. A gesture that starts on the canvas outside it (in the camera view) is stopped here,
-    // in the capture phase, before react-three-fiber, the orbit controls or the gizmo see it: its press, its click and wheel turns over it.
-    // Moves and releases are not stopped, so a drag that started in the editor view carries on over the camera view.
+    // Interaction happens in the editor view only. A pointer that goes down on the canvas outside it (in the camera view) is ignored for its
+    // whole life: its press is stopped here in the capture phase, and its moves, release and cancel are stopped at the window in the capture
+    // phase, the first stop of every event, so neither react-three-fiber (on its container), nor the orbit controls and the gizmo (which
+    // follow moves and releases on the document, whatever the pointer id) ever see it. A finger resting in the camera view therefore cannot
+    // move, end or join a gesture made in the editor view. A click after an ignored primary press, and a wheel turn over the camera view,
+    // are stopped too. Moves of other pointers are not stopped, so a drag that starts in the editor view carries on over the camera view.
     const outsideEditor = (e: MouseEvent) => {
       const canvas = el.querySelector('canvas')
       return e.target === canvas && canvas !== null && !inEditorView(e.clientX, e.clientY, canvas.getBoundingClientRect())
     }
-    let ignoredGesture = false
+    const ignored = new Set<number>()
+    let ignoredClick = false
     // Deselect on a tap that nothing claimed. R3F's onPointerMissed has a fixed 2 px slop, so decide here
     // with the shared 4 px rule (`isTap`, which node clicks use too). The decision waits a task so node and gizmo handlers run first.
     const onDown = (e: PointerEvent) => {
       if (outsideEditor(e)) {
         e.stopPropagation()
-        ignoredGesture = true
+        ignored.add(e.pointerId)
+        if (e.isPrimary) ignoredClick = true
         return
       }
-      ignoredGesture = false
+      if (e.isPrimary) ignoredClick = false
       resetTapClaim()
       notePointerDown(e.clientX, e.clientY)
     }
     const onUp = (e: PointerEvent) => notePointerUp(e.clientX, e.clientY)
+    const swallow = (e: PointerEvent) => {
+      if (!ignored.has(e.pointerId)) return
+      e.stopPropagation()
+      if (e.type !== 'pointermove') ignored.delete(e.pointerId)
+    }
     const onClick = (e: MouseEvent) => {
-      if (ignoredGesture) {
+      if (ignoredClick) {
+        ignoredClick = false
         e.stopPropagation()
         return
       }
@@ -90,11 +101,13 @@ export function Viewport() {
     el.addEventListener('pointerup', onUp, true)
     el.addEventListener('click', onClick, true)
     el.addEventListener('wheel', onWheel, true)
+    for (const type of ['pointermove', 'pointerup', 'pointercancel'] as const) window.addEventListener(type, swallow, true)
     return () => {
       el.removeEventListener('pointerdown', onDown, true)
       el.removeEventListener('pointerup', onUp, true)
       el.removeEventListener('click', onClick, true)
       el.removeEventListener('wheel', onWheel, true)
+      for (const type of ['pointermove', 'pointerup', 'pointercancel'] as const) window.removeEventListener(type, swallow, true)
       el.removeEventListener('webglcontextlost', lost, true)
       el.removeEventListener('webglcontextrestored', restored, true)
     }

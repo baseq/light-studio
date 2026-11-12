@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { resumeClay, suspendClay } from '../clay'
-import { hideEditorOnly, showHidden } from '../metering'
+import { hideEditorOnly, showHidden } from '../editorOnly'
 
 /**
  * How the scene looks to the camera view, which is always Lit, shows real materials and no editor objects, whatever the editor view shows.
@@ -10,12 +10,12 @@ import { hideEditorOnly, showHidden } from '../metering'
  * - Lights and the ground: on `LIT_LAYER` (see cineCamera.ts), which the camera view's camera always enables.
  * - Environment and background: the Lit view's, published here by the Environment component (`setLitEnvironment`).
  * - Clay: suspended (clay.ts).
- * - Editor-only objects (helpers, gizmo, grid, work light): hidden by `hideEditorOnly` (metering.ts), the same mechanism metering uses.
+ * - Editor-only objects (helpers, gizmo, grid, work light): hidden by `hideEditorOnly` (editorOnly.ts), the same mechanism metering uses.
  */
 export type LitEnvironment = {
   environment: THREE.Texture | null
   environmentIntensity: number
-  /** An image (drawn by the scene) or a plain colour (not light: shown untouched where nothing is drawn). */
+  /** An image (drawn by the scene) or a plain colour (not light: the camera view shows black where nothing is drawn). */
   background: THREE.Texture | THREE.Color
   backgroundIntensity: number
 }
@@ -39,12 +39,10 @@ export type SavedLook = {
   environmentIntensity: number
   background: THREE.Scene['background']
   backgroundIntensity: number
-  /** The plain colour the camera view shows where nothing is drawn (copied from the Lit look). */
-  plainBackground: THREE.Color
 }
 
 export function createSavedLook(): SavedLook {
-  return { hidden: [], environment: null, environmentIntensity: 1, background: null, backgroundIntensity: 1, plainBackground: new THREE.Color() }
+  return { hidden: [], environment: null, environmentIntensity: 1, background: null, backgroundIntensity: 1 }
 }
 
 /** Puts the camera view's look on the scene; returns with `saved` holding what to restore. */
@@ -56,14 +54,8 @@ export function enterCameraLook(scene: THREE.Scene, saved: SavedLook): void {
   scene.environment = lit.environment
   scene.environmentIntensity = lit.environmentIntensity
   scene.backgroundIntensity = lit.backgroundIntensity
-  if ((lit.background as THREE.Texture).isTexture) {
-    scene.background = lit.background as THREE.Texture
-    saved.plainBackground.setRGB(0, 0, 0)
-  } else {
-    // A plain colour lights nothing: the scene draws over a transparent clear and the colour is put where nothing was drawn.
-    scene.background = null
-    saved.plainBackground.copy(lit.background as THREE.Color)
-  }
+  // A plain colour lights nothing: the scene draws over a transparent clear, and the camera view shows black where nothing was drawn.
+  scene.background = (lit.background as THREE.Texture).isTexture ? (lit.background as THREE.Texture) : null
   suspendClay()
   hideEditorOnly(scene, saved.hidden)
 }

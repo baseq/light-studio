@@ -9,7 +9,11 @@ import * as THREE from 'three'
  *         --present--> canvas (exposure, tone mapping, sRGB; Task 6 replaces this pass with the display pass)
  *
  * The target's alpha is coverage: what the scene draws (geometry, an image background) writes 1, empty space against a plain-colour
- * background stays 0 and is shown in that colour, untouched, as the editor view shows it.
+ * (or hidden) background stays 0. A camera sees nothing there: it is shown black.
+ *
+ * Half float holds at most 65504. A stored value at or above `CLIP_LEVEL` (or not finite: an overflow, or a NaN made from one) says the true
+ * radiance is unknown and at least that bright; such a pixel is shown as display white (see `CLIPPED_GLSL`, which later passes reuse to mark
+ * clipped pixels).
  */
 
 /** How the camera view's image is held. */
@@ -23,6 +27,19 @@ const MSAA_SAMPLES = 4
 let warned = false
 
 /**
+ * Which camera-view pipeline this device runs. `linear`: the offscreen scene-linear image with passes between the render and the
+ * presentation. `direct`: no half-float target, so the scene is drawn straight into the gate, exposed and tone-mapped by the renderer;
+ * passes that need the linear image (depth of field, the display pass) read this and switch themselves off.
+ */
+export type CameraPipeline = 'linear' | 'direct'
+let pipeline: CameraPipeline = 'linear'
+
+/** The camera-view pipeline of the mounted canvas ('linear' until one has chosen). */
+export function cameraPipeline(): CameraPipeline {
+  return pipeline
+}
+
+/**
  * The best image format this renderer offers: half float when a half-float colour attachment is renderable (EXT_color_buffer_half_float or
  * EXT_color_buffer_float), with 4 samples when the GPU can multisample RGBA16F; otherwise none (rendered directly), with one console warning.
  */
@@ -31,7 +48,7 @@ export function chooseImageFormat(gl: THREE.WebGLRenderer): ImageFormat {
   if (!renderable) {
     if (!warned) {
       warned = true
-      console.warn('Light Studio: half-float render targets are not available; the camera view is drawn directly, without an offscreen image.')
+      console.warn('Light Studio: half-float render targets are not available; the camera view is drawn directly (exposed and tone-mapped only, without depth of field or the display pass).')
     }
     return { kind: 'direct' }
   }
@@ -54,8 +71,23 @@ function fullScreenTriangle(): THREE.BufferGeometry {
   return g
 }
 
-/** The largest finite half-float value: an overflowed (infinite) pixel is read as this. */
-const HALF_MAX = 65504
+/**
+ * A stored half-float value at or above this is clipped: half float's largest finite value is 65504, and values just under it are already
+ * rounded in steps of 32, so 65000 leaves a margin for that rounding (and for MSAA averaging a clipped sample with a slightly darker one).
+ */
+export const CLIP_LEVEL = 65000
+
+/**
+ * GLSL: `imageClipped(texel)` is true when a stored pixel of the camera view's linear image cannot be trusted as a radiance: a channel at or
+ * above `CLIP_LEVEL`, or not finite (an overflow to infinity, or the NaN an infinity makes under a transparent surface). Tested on the
+ * stored values, before anything divides or multiplies them. The display pass (Task 6) reuses it to mark these pixels as clipped.
+ */
+export const CLIPPED_GLSL = /* glsl */ `
+bool imageClipped(vec4 texel) {
+  bvec3 bad = bvec3(isnan(texel.r) || isinf(texel.r), isnan(texel.g) || isinf(texel.g), isnan(texel.b) || isinf(texel.b));
+  return any(bad) || isnan(texel.a) || any(greaterThanEqual(texel.rgb, vec3(${CLIP_LEVEL.toFixed(1)})));
+}
+`
 
 /**
  * The present pass's shader: exposure and tone mapping come from three's own chunks, through the renderer's `toneMapping` and
@@ -70,18 +102,22 @@ void main() {
 `
 const PRESENT_FRAGMENT = /* glsl */ `
 uniform sampler2D image;
-uniform vec3 background;
 varying vec2 vUv;
+${CLIPPED_GLSL}
 void main() {
   vec4 texel = texture2D(image, vUv);
+  if (imageClipped(texel)) {
+    gl_FragColor = vec4(1.0); // display white: brighter than the image can hold
+    return;
+  }
   float coverage = clamp(texel.a, 0.0, 1.0);
-  // Multisampled edges hold radiance times coverage: undo that before tone mapping, then blend over the background.
-  vec3 radiance = coverage > 0.0 ? min(texel.rgb / coverage, vec3(${HALF_MAX.toFixed(1)})) : vec3(0.0);
+  // Multisampled edges hold radiance times coverage: undo that before tone mapping, then blend over black (nothing seen).
+  vec3 radiance = coverage > 0.0 ? texel.rgb / coverage : vec3(0.0);
   vec3 shown = radiance;
 #ifdef TONE_MAPPING
   shown = toneMapping(shown);
 #endif
-  gl_FragColor = vec4(mix(background, shown, coverage), 1.0);
+  gl_FragColor = vec4(shown * coverage, 1.0);
   #include <colorspace_fragment>
 }
 `
@@ -92,19 +128,25 @@ export type CameraView = {
   image(width: number, height: number): THREE.WebGLRenderTarget | null
   /**
    * Draws the image into the current viewport (the gate rectangle) with `exposure` (a multiplier on radiance), the renderer's tone mapping
-   * and output colour space. `background` (linear, working space) shows where nothing was drawn.
+   * and output colour space. Where nothing was drawn it is black.
    */
-  present(gl: THREE.WebGLRenderer, image: THREE.Texture, exposure: number, background: THREE.Color): void
+  present(gl: THREE.WebGLRenderer, image: THREE.Texture, exposure: number): void
+  /**
+   * For the browser tests: presents a one-pixel image holding `texel` (stored linear RGBA, which may be infinite or NaN) at `exposure` into
+   * the canvas's bottom-left device pixel, reads that pixel back (display RGB, 0 to 255) and restores the renderer. The next frame redraws it.
+   */
+  probe(gl: THREE.WebGLRenderer, texel: readonly number[], exposure: number): [number, number, number]
   dispose(): void
 }
 
 /** The camera view's resources for one renderer. Nothing here is created per frame. */
 export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
   const format = chooseImageFormat(gl)
+  pipeline = format.kind === 'half-float' ? 'linear' : 'direct'
   let target: THREE.WebGLRenderTarget | null = null
   const material = new THREE.ShaderMaterial({
     name: 'camera-view-present',
-    uniforms: { image: { value: null }, background: { value: new THREE.Color() } },
+    uniforms: { image: { value: null } },
     vertexShader: PRESENT_VERTEX,
     fragmentShader: PRESENT_FRAGMENT,
     depthTest: false,
@@ -134,9 +176,8 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
       })
       return target
     },
-    present(renderer, image, exposure, background) {
+    present(renderer, image, exposure) {
       material.uniforms.image!.value = image
-      ;(material.uniforms.background!.value as THREE.Color).copy(background)
       const previous = renderer.toneMappingExposure
       renderer.toneMappingExposure = exposure
       try {
@@ -145,6 +186,35 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
         renderer.toneMappingExposure = previous
         material.uniforms.image!.value = null
       }
+    },
+    probe(renderer, texel, exposure) {
+      const data = new THREE.DataTexture(new Float32Array(texel.slice(0, 4)), 1, 1, THREE.RGBAFormat, THREE.FloatType)
+      data.minFilter = THREE.NearestFilter
+      data.magFilter = THREE.NearestFilter
+      data.needsUpdate = true
+      const ratio = renderer.getPixelRatio()
+      const viewport = renderer.getViewport(new THREE.Vector4())
+      const scissor = renderer.getScissor(new THREE.Vector4())
+      const scissorTest = renderer.getScissorTest()
+      const autoClear = renderer.autoClear
+      const out = new Uint8Array(4)
+      try {
+        renderer.setRenderTarget(null)
+        renderer.autoClear = false
+        renderer.setViewport(0, 0, 1 / ratio, 1 / ratio)
+        renderer.setScissor(0, 0, 1 / ratio, 1 / ratio)
+        renderer.setScissorTest(true)
+        this.present(renderer, data, exposure)
+        const context = renderer.getContext()
+        context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, out)
+      } finally {
+        renderer.setViewport(viewport)
+        renderer.setScissor(scissor)
+        renderer.setScissorTest(scissorTest)
+        renderer.autoClear = autoClear
+        data.dispose()
+      }
+      return [out[0]!, out[1]!, out[2]!]
     },
     dispose() {
       target?.dispose()

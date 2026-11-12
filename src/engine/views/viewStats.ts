@@ -27,3 +27,14 @@ export function renderFrameNow(): boolean {
   renderNow()
   return true
 }
+
+/** Presents one stored pixel through the camera view's present pass and reads the display value back (see `CameraView.probe`). */
+let presentProbe: ((texel: readonly number[], exposure: number) => [number, number, number]) | null = null
+
+export function setPresentProbe(fn: typeof presentProbe): void {
+  presentProbe = fn
+}
+
+export function probePresent(texel: readonly number[], exposure: number): [number, number, number] | null {
+  return presentProbe ? presentProbe(texel, exposure) : null
+}
