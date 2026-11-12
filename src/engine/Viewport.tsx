@@ -66,8 +66,9 @@ export function Viewport() {
   return (
     <div ref={root} className="light-studio-viewport" style={{ position: 'relative', width: '100%', height: '100%' }}>
       {/* three-stdlib's TransformControls resets the inline touch-action to "" on every pointer up (anywhere on the
-          page), after which the browser steals touch drags as pans (pointercancel). A stylesheet rule survives that. */}
-      <style>{'.light-studio-viewport, .light-studio-viewport * { touch-action: none; }'}</style>
+          page), after which the browser steals touch drags as pans (pointercancel). A stylesheet rule survives that.
+          The canvas also fills its box from the first paint: before react-three-fiber measures it, a canvas is 300 by 150. */}
+      <style>{'.light-studio-viewport, .light-studio-viewport * { touch-action: none; } .light-studio-viewport canvas { display: block; width: 100%; height: 100%; }'}</style>
       <Canvas
         dpr={[1, 2]}
         frameloop="demand"

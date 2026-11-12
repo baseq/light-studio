@@ -60,7 +60,9 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
   const editor = useEditorStore.getState
   return (
     <div role="toolbar" aria-label="Toolbar" className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-2 py-1">
-      <div data-slot="scene-menu">{props.sceneMenu}</div>
+      <div data-slot="scene-menu" className="flex min-h-11 w-44 shrink-0 items-center">
+        {props.sceneMenu}
+      </div>
       {props.drawerButtons}
       <div ref={addRoot} className="relative">
         <Button aria-label="Add" aria-expanded={addOpen} aria-haspopup="true" disabled={readOnly} onClick={() => setAddOpen((o) => !o)}>
@@ -140,7 +142,10 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
       <Button aria-label="Redo" disabled={readOnly || !canRedo} onClick={() => useDocumentStore.getState().redo()}>
         <Redo2 size={18} />
       </Button>
-      <div data-slot="save-indicator" className="ml-auto">{props.saveIndicator}</div>
+      {/* A fixed slot: the status text changing ("Opening your scene…", "Saved", "Unsaved changes") must not change how the toolbar wraps. */}
+      <div data-slot="save-indicator" className="ml-auto flex min-h-11 w-40 shrink-0 items-center justify-end whitespace-nowrap">
+        {props.saveIndicator}
+      </div>
     </div>
   )
 }

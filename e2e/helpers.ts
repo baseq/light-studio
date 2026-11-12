@@ -359,3 +359,50 @@ export async function framesRenderedDuring(page: Page, displayFrames = 60): Prom
   await page.evaluate((n) => new Promise<void>((r) => { let i = 0; const f = () => (++i >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }), displayFrames)
   return (await frameCount(page)) - before
 }
+
+// ---- Layout helpers ----
+
+/** Call before `page.goto`: from then on every distinct bounding rectangle of the canvas, seen on any display frame, is recorded. */
+export async function watchCanvasRect(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const seen: string[] = []
+    ;(window as unknown as { __canvasRects: string[] }).__canvasRects = seen
+    const frame = () => {
+      const canvas = document.querySelector('canvas')
+      if (canvas) {
+        const r = canvas.getBoundingClientRect()
+        const key = JSON.stringify([r.x, r.y, r.width, r.height])
+        if (seen[seen.length - 1] !== key) seen.push(key)
+      }
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  })
+}
+
+/** The distinct canvas rectangles `watchCanvasRect` has seen, as `[x, y, width, height]` in the order they occurred. */
+export async function canvasRectsSeen(page: Page): Promise<number[][]> {
+  const seen = await page.evaluate(() => (window as unknown as { __canvasRects: string[] }).__canvasRects)
+  return seen.map((s) => JSON.parse(s) as number[])
+}
+
+/** Lets `n` display frames pass. */
+export function displayFrames(page: Page, n: number): Promise<void> {
+  return page.evaluate((count) => new Promise<void>((r) => { let i = 0; const f = () => (++i >= count ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }), n)
+}
+
+/** File names in the stored `scenes` directory. */
+export function storedSceneFiles(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory()
+    const dir = await root.getDirectoryHandle('scenes', { create: true })
+    const names: string[] = []
+    for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name)
+    return names
+  })
+}
+
+/** The id of the scene the app last opened, from the page's local storage. */
+export function lastOpenedSceneId(page: Page): Promise<string | null> {
+  return page.evaluate(() => localStorage.getItem('light-studio:lastSceneId'))
+}

@@ -35,7 +35,7 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
   const closeMenu = useCallback(() => setView('closed'), [])
   useDismiss(view !== 'closed', root, closeMenu)
 
-  if (!storage) return <span className="px-2 text-sm font-medium">{title}</span>
+  if (!storage) return <span className="block w-full truncate px-2 text-sm font-medium">{title}</span>
 
   const close = () => setView('closed')
 
@@ -56,8 +56,8 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
   }
 
   return (
-    <div ref={root} className="relative">
-      <Button aria-label="Scene menu" aria-haspopup="true" aria-expanded={view !== 'closed'} className="max-w-56" onClick={() => setView(view === 'closed' ? 'menu' : 'closed')}>
+    <div ref={root} className="relative w-full">
+      <Button aria-label="Scene menu" aria-haspopup="true" aria-expanded={view !== 'closed'} className="w-full" onClick={() => setView(view === 'closed' ? 'menu' : 'closed')}>
         <span className="truncate">{title}</span>
       </Button>
       {view !== 'closed' && (
