@@ -28,6 +28,13 @@ export async function activate(page: Page, locator: Locator): Promise<void> {
   else await locator.click()
 }
 
+/** Unchecks a checkbox with a tap or click, and waits until it reads as unchecked. */
+export async function uncheck(page: Page, label: string): Promise<void> {
+  const box = page.getByLabel(label, { exact: true })
+  await activate(page, box)
+  await expect(box).not.toBeChecked()
+}
+
 export async function press(page: Page, name: string): Promise<void> {
   await activate(page, page.getByRole('button', { name, exact: true }))
 }
@@ -405,4 +412,55 @@ export function storedSceneFiles(page: Page): Promise<string[]> {
 /** The id of the scene the app last opened, from the page's local storage. */
 export function lastOpenedSceneId(page: Page): Promise<string | null> {
   return page.evaluate(() => localStorage.getItem('light-studio:lastSceneId'))
+}
+
+// ---- Held drags ----
+
+export type HeldDrag = { moveTo(p: Point): Promise<void>; release(): Promise<void> }
+
+/** Presses at `from` (a finger on touch projects, the mouse on desktop) and returns handles to move and release, so a test can look at the page while the pointer is still down. */
+export async function holdDrag(page: Page, from: Point): Promise<HeldDrag> {
+  if (await isTouch(page)) {
+    const cdp = await page.context().newCDPSession(page)
+    const send = async (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: Point): Promise<void> => void (await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] }))
+    await send('touchStart', from)
+    return {
+      moveTo: (p) => send('touchMove', p),
+      release: async () => {
+        await send('touchEnd')
+        await cdp.detach()
+      },
+    }
+  }
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  return { moveTo: (p) => page.mouse.move(p.x, p.y, { steps: 6 }), release: () => page.mouse.up() }
+}
+
+/** The page position of a gizmo handle of a node in the gizmo's current mode. */
+export async function gizmoHandleAt(page: Page, nodeId: string, handle: string): Promise<Point> {
+  return (await (
+    await page.waitForFunction(
+      ([id, h]) => (window as unknown as { __lightStudioE2E?: E2EHook }).__lightStudioE2E?.gizmoHandlePoint(id!, h!) ?? null,
+      [nodeId, handle],
+    )
+  ).jsonValue()) as Point
+}
+
+/** True when some pixel within `radius` of the page point is clearly red (a red wireframe line, which is one pixel wide), from a real screenshot. */
+export async function redPixelNear(page: Page, p: Point, radius = 4): Promise<boolean> {
+  const x = Math.max(0, Math.round(p.x) - radius)
+  const y = Math.max(0, Math.round(p.y) - radius)
+  const base64 = (await page.screenshot({ clip: { x, y, width: radius * 2 + 1, height: radius * 2 + 1 } })).toString('base64')
+  return page.evaluate(async (b64) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
+    const c = document.createElement('canvas')
+    c.width = bmp.width
+    c.height = bmp.height
+    const ctx = c.getContext('2d')!
+    ctx.drawImage(bmp, 0, 0)
+    const d = ctx.getImageData(0, 0, c.width, c.height).data
+    for (let i = 0; i < d.length; i += 4) if (d[i]! - Math.max(d[i + 1]!, d[i + 2]!) > 60) return true
+    return false
+  }, base64)
 }

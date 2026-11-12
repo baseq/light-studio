@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { activate, deselect, distinctPixelColours, fill, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, tapNode } from './helpers.js'
+import { activate, deselect, distinctPixelColours, fill, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, tapNode, uncheck } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -114,7 +114,7 @@ test('extreme spot values never blank the frame', async ({ page }) => {
     await fill(page, label, value)
     await intact(page)
   }
-  await page.getByLabel('On', { exact: true }).uncheck()
+  await uncheck(page, 'On')
   await intact(page)
   expect(errors).toEqual([])
 })
@@ -146,7 +146,7 @@ test('a light is selected by tapping its helper, and has no scale mode', async (
   await expect(pressed(page, 'Scale')).toBeDisabled()
   await expect(field(page, 'Scale X')).toHaveCount(0)
   // Hiding the light leaves it in the hierarchy.
-  await page.getByLabel('Visible', { exact: true }).uncheck()
+  await uncheck(page, 'Visible')
   await expect(page.getByRole('treeitem', { name: 'Practical bulb 1', exact: true })).toBeVisible()
 })
 
@@ -178,7 +178,7 @@ test('light edits are one undo step each and survive a reload', async ({ page })
     .toEqual([5000, 25, 6500])
   await page.reload()
   await expect(pressed(page, 'Lit')).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('treeitem', { name: 'Fresnel spot 1' }).click()
+  await activate(page, page.getByRole('treeitem', { name: 'Fresnel spot 1' }))
   await expect(field(page, 'Output (lumens) value')).toHaveValue('5000')
   await expect(field(page, 'Cone angle value')).toHaveValue('25')
   await expect(field(page, 'Colour temperature value')).toHaveValue('6500')
@@ -607,7 +607,7 @@ async function maskQuadUnderSun(page: Page, castShadow: boolean): Promise<void> 
   await emptyScene(page)
   await importModel(page, MASK_QUAD)
   await expect(page.getByRole('treeitem', { name: 'mask-quad', exact: true })).toBeVisible()
-  if (!castShadow) await page.getByLabel('Cast shadow', { exact: true }).uncheck()
+  if (!castShadow) await uncheck(page, 'Cast shadow')
   await press(page, 'Add')
   await press(page, 'Sun')
   await fill(page, 'Elevation value', '30')
@@ -629,7 +629,7 @@ test('in clay mode a cut-out stays cut out: the solid part is grey and the hole 
   const withModel = await reading(page, hole)
   const solidShown = await reading(page, solid)
   await activate(page, page.getByRole('treeitem', { name: 'mask-quad', exact: true }))
-  await page.getByLabel('Visible', { exact: true }).uncheck()
+  await uncheck(page, 'Visible')
   await deselect(page)
   await expect(page.getByRole('treeitem', { name: 'mask-quad', exact: true })).toBeVisible()
   // The same pixel with the model hidden: that is the hole. (Once the hide has been drawn the two agree.)

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { corruptStoredScene, failedWrites, failStorageWrites, fill, press, readStoredScene, storedNodes } from './helpers.js'
+import { activate, corruptStoredScene, failedWrites, failStorageWrites, fill, press, readStoredScene, storedNodes } from './helpers.js'
 
 const status = (page: Page, text: string) => page.getByText(text, { exact: true })
 
@@ -20,7 +20,7 @@ test('work survives a reload', async ({ page }) => {
   await fill(page, 'Position X', '2')
   await expectSavedAfterEdit(page, (nodes) => nodes.some((n) => n.name === 'Sphere 1' && n.transform.position.x === 2))
   await page.reload()
-  await page.getByRole('treeitem', { name: 'Sphere 1' }).click()
+  await activate(page, page.getByRole('treeitem', { name: 'Sphere 1' }))
   await expect(page.getByLabel('Position X')).toHaveValue('2')
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled() // history is not saved
 })
