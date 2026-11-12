@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { evForAverageLuminance } from '../src/core/light/exposure.js'
 import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
-import { activate, tapUntilOpened, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointOf, storedAssetIds } from './helpers.js'
+import { activate, tapUntilOpened, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointAtWorld, screenPointOf, storedAssetIds } from './helpers.js'
 
 const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
@@ -331,6 +331,44 @@ for (const [a, b] of ORBIT_PAIRS) {
     expect(Math.max(...evs) - Math.min(...evs)).toBeLessThan(0.5)
   })
 }
+
+/** The RGB colours of the page pixels in a square of side 2r + 1 around p, row by row, from a real screenshot. */
+async function pixelsAround(page: Page, p: { x: number; y: number }, r: number): Promise<[number, number, number][]> {
+  const base64 = (await page.screenshot({ clip: { x: Math.round(p.x) - r, y: Math.round(p.y) - r, width: 2 * r + 1, height: 2 * r + 1 } })).toString('base64')
+  return page.evaluate(async (b64) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
+    const c = document.createElement('canvas')
+    c.width = bmp.width
+    c.height = bmp.height
+    const ctx = c.getContext('2d')!
+    ctx.drawImage(bmp, 0, 0)
+    const d = ctx.getImageData(0, 0, c.width, c.height).data
+    const out: [number, number, number][] = []
+    for (let i = 0; i < d.length; i += 4) out.push([d[i]!, d[i + 1]!, d[i + 2]!])
+    return out
+  }, base64)
+}
+
+test('the grid looks the same at any exposure in Lit view', async ({ page }) => {
+  await fresh(page)
+  await press(page, 'Lit') // source none and no lights: the ground is black at every exposure, so only the grid can change
+  const setEv = async (ev: number) => {
+    await openPanel(page)
+    await fill(page, 'Exposure value', String(ev))
+    await closePanel(page)
+    await settled(page)
+  }
+  // A point on the section line along x = 0, in front of the default camera.
+  const at = await screenPointAtWorld(page, { x: 0, y: 0, z: 2 })
+  await setEv(2)
+  const low = await pixelsAround(page, at, 5)
+  const brightness = (c: [number, number, number]) => c[0] + c[1] + c[2]
+  const line = low.reduce((best, c, i) => (brightness(c) > brightness(low[best]!) ? i : best), 0) // the brightest pixel is on the line
+  expect(brightness(low[line]!), 'a grid line is drawn there').toBeGreaterThan(60)
+  await setEv(14)
+  const high = await pixelsAround(page, at, 5)
+  for (let c = 0; c < 3; c++) expect(Math.abs(high[line]![c]! - low[line]![c]!), `channel ${c}: EV 2 ${low[line]}, EV 14 ${high[line]}`).toBeLessThanOrEqual(2)
+})
 
 test('Auto says so when there is nothing to meter, and changes nothing', async ({ page }) => {
   await fresh(page)
