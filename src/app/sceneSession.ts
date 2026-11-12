@@ -42,6 +42,7 @@ export type SessionDeps = {
 export const READ_ONLY_BANNER = 'This scene is open in another tab. This tab is read-only.'
 export const NO_STORAGE_BANNER = 'This browser is not allowing storage. Your work will not be saved.'
 export const BOOT_FAILED_BANNER = 'Could not open your scene.'
+export const COPY_FAILED_BANNER = "Your scenes could not be moved to this browser's file storage. Free some space, then retry."
 export const NOT_CHANGED_BANNER = 'That did not work. Your current scene was not changed.'
 export const UNSAVED_BANNER = 'Your latest changes are not saved yet. Retry saving, then try again.'
 export const NOT_SAVING_BANNER = 'Something went wrong. This scene is not being saved and can no longer be edited. Open or create a scene to continue.'
@@ -235,10 +236,12 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
             setView({ storage: null, assets: createMemoryAssets(), sceneId: null, autosave: null, recovery: null, bootFailed: false, banner: NO_STORAGE_BANNER, booting: false })
             return
           }
-          // Anything else may be transient or a bug: keep the stored scene safe and offer Retry.
+          // Anything else may be transient or a bug: keep the stored scene safe and offer Retry. A copy into OPFS that did not finish (most
+          // likely a full disk) says so: Retry resumes it.
           console.error(e)
           docs.setReadOnly(true)
-          setView({ storage: null, assets: null, sceneId: null, autosave: null, recovery: null, bootFailed: true, banner: BOOT_FAILED_BANNER, booting: false })
+          const banner = e instanceof StorageError && e.reason === 'copy-incomplete' ? COPY_FAILED_BANNER : BOOT_FAILED_BANNER
+          setView({ storage: null, assets: null, sceneId: null, autosave: null, recovery: null, bootFailed: true, banner, booting: false })
         }
       })
     },

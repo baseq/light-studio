@@ -57,7 +57,7 @@ async function openOpfs(): Promise<AppStorage> {
 
 /**
  * Copies IndexedDB scenes and asset blobs that OPFS does not have (by id). The IndexedDB copies are kept.
- * Blobs go first, so a copied scene never lacks its blobs. Any failure rejects and the caller retries next boot.
+ * Blobs go first, so a copied scene never lacks its blobs. Any failure rejects; what was copied stays, so the next attempt resumes.
  */
 async function copyIdbInto(opfs: AppStorage): Promise<void> {
   if (typeof indexedDB === 'undefined') return
@@ -96,7 +96,8 @@ async function openIdb(): Promise<AppStorage> {
 /**
  * Opens the scene and asset storage: OPFS where the browser supports it, else IndexedDB.
  * Rejects StorageError('unavailable') when storage is absent or denied, and StorageError('failed')
- * for any other failure, including OPFS failing after it was used before (falling back would hide every scene).
+ * for any other failure, including OPFS failing after it was used before (falling back would hide every scene) and, with reason
+ * 'copy-incomplete', a copy of the IndexedDB scenes into OPFS that did not finish (opening without them would hide them).
  */
 export async function openStorage(): Promise<AppStorage> {
   const remembered = rememberedBackend()
@@ -111,10 +112,12 @@ export async function openStorage(): Promise<AppStorage> {
     if (storage && remembered !== 'opfs') {
       try {
         await copyIdbInto(storage)
-        rememberBackend('opfs')
-      } catch {
-        // Not recorded, so the copy is tried again on the next boot. OPFS itself works.
+      } catch (e) {
+        // Opening OPFS without every scene would show an empty list (and a new scene would take the last-scene pointer): fail instead,
+        // with nothing recorded, so the next open (Retry, or a later boot) resumes the copy where it stopped.
+        throw new StorageError('failed', `Could not copy the scenes from IndexedDB to OPFS: ${String(e)}`, 'copy-incomplete')
       }
+      rememberBackend('opfs')
     }
   } else if (remembered === 'opfs') {
     throw new StorageError('failed', 'OPFS was used before but is no longer available')

@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { createIdbAssets } from './idbAssets'
 import { createIdbStorage } from './idbStorage'
 import { fakeOpfsRoot } from './testing/fakeOpfs'
-import { BACKEND_KEY, openStorage } from './index'
+import { BACKEND_KEY, openStorage, StorageError } from './index'
 
 function stubOpfs(getDirectory: () => Promise<unknown>, writable = true) {
   vi.stubGlobal('navigator', { storage: { getDirectory, persist: vi.fn(async () => true) } })
@@ -115,16 +115,15 @@ it('migration never overwrites an OPFS scene with the same id', async () => {
   expect((await s.list()).find((x) => x.id === 'a')).toEqual(summary('a', 5))
 })
 
-it('a failed migration still opens OPFS but does not record it, so the copy is retried', async () => {
+it('a copy that cannot read IndexedDB fails the open with the copy reason, records nothing, and writes no scene to OPFS', async () => {
   await createIdbStorage().write(summary('old'), 'told') // something to copy, so the copy has to open IndexedDB
   const opfs = fakeOpfsRoot()
   stubOpfs(async () => opfs.root)
   vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(() => {
     throw new Error('idb broken')
   })
-  const s = (await openStorage()).scenes
-  await s.write(summary('a'), 't')
-  expect(opfs.files.get('a.scene.json')).toBe('t')
+  await expect(openStorage()).rejects.toMatchObject({ name: 'StorageError', code: 'failed', reason: 'copy-incomplete' })
+  expect(opfs.files.size).toBe(0)
   expect(local.get(BACKEND_KEY)).toBeUndefined()
 })
 
@@ -252,16 +251,42 @@ describe('asset blobs', () => {
     // The blob copies; writing the scene text (a string) then fails.
     const opfs = fakeOpfsRoot({ failWrite: (data) => (failScenes && typeof data === 'string' && data === 'ta' ? new Error('disk error') : undefined) })
     stubOpfs(async () => opfs.root)
-    const first = await openStorage()
+    // An incomplete copy is a failed open, not an empty OPFS: the scenes stay where they are and nothing is recorded.
+    await expect(openStorage()).rejects.toMatchObject({ code: 'failed', reason: 'copy-incomplete' })
     expect(local.get(BACKEND_KEY)).toBe('idb')
-    expect(opfs.blobs.has(A)).toBe(true)
+    expect(opfs.blobs.has(A)).toBe(true) // what was copied stays, and is not copied again
     expect(opfs.files.has('a.scene.json')).toBe(false)
-    expect(await first.assets.has(A)).toBe(true)
 
     failScenes = false
     const second = await openStorage()
     expect(local.get(BACKEND_KEY)).toBe('opfs')
     expect(await second.scenes.read('a')).toBe('ta')
+  })
+
+  it('a full disk part-way through the blobs fails the open with the copy reason, and a later open with space completes the copy', async () => {
+    local.set(BACKEND_KEY, 'idb')
+    await createIdbAssets().put(A, blob('idb a'))
+    await createIdbAssets().put(B, blob('idb b'))
+    await createIdbStorage().write(summary('a'), 'ta')
+    await createIdbStorage().write(summary('b'), 'tb')
+    let full = true
+    let puts = 0
+    // The first blob fits; the second does not.
+    const opfs = fakeOpfsRoot({ failWrite: (data) => (typeof data !== 'string' && full && ++puts > 1 ? new DOMException('full', 'QuotaExceededError') : undefined) })
+    stubOpfs(async () => opfs.root)
+    const error = await openStorage().then(() => null, (e: unknown) => e)
+    expect(error).toBeInstanceOf(StorageError)
+    expect(error).toMatchObject({ code: 'failed', reason: 'copy-incomplete' })
+    expect(opfs.blobs.size).toBe(1)
+    expect(opfs.files.size).toBe(0) // no scene was copied ahead of its blobs
+    expect(local.get(BACKEND_KEY)).toBe('idb')
+
+    full = false
+    const later = await openStorage()
+    expect((await later.scenes.list()).map((x) => x.id).sort()).toEqual(['a', 'b'])
+    expect((await later.assets.list()).sort()).toEqual([A, B])
+    expect(local.get(BACKEND_KEY)).toBe('opfs')
+    expect(await createIdbStorage().read('a')).toBe('ta') // the IndexedDB copies are kept
   })
 
   it('the copy retry repairs an empty blob left in OPFS by an interrupted put', async () => {

@@ -1,14 +1,18 @@
 // @vitest-environment jsdom
+import { IDBFactory } from 'fake-indexeddb'
+import 'fake-indexeddb/auto'
 import { createEmptyScene } from '../core/schema/factory'
 import { parseScene } from '../core/schema/parse'
 import type { SceneDocument } from '../core/schema/types'
-import { createMemoryAssets, StorageError, type AppStorage, type SceneStorage, type SceneSummary } from '../storage'
+import { BACKEND_KEY, createIdbAssets, createIdbStorage, createMemoryAssets, openStorage, StorageError, type AppStorage, type SceneStorage, type SceneSummary } from '../storage'
+import { fakeOpfsRoot } from '../storage/testing/fakeOpfs'
 import { sceneTextWith, sceneWith } from '../storage/testing/testScene'
 import { removeNode, referencedAssetIds } from '../core/scene/edit'
 import { createAutosave } from '../storage/autosave'
 import { LAST_SCENE_KEY } from './boot'
 import {
   BOOT_FAILED_BANNER,
+  COPY_FAILED_BANNER,
   createSceneSession,
   NOT_SAVING_BANNER,
   NO_STORAGE_BANNER,
@@ -617,5 +621,48 @@ describe('deleting the damaged scene from the recovery dialog', () => {
     const t = await bootedScene()
     await t.session.deleteRecovered()
     expect(t.files.has(t.firstId)).toBe(true)
+  })
+})
+
+describe('a copy of the IndexedDB scenes into OPFS that does not finish (a tablet moving to file storage)', () => {
+  const BLOB = 'd'.repeat(64)
+  beforeEach(() => {
+    globalThis.indexedDB = new IDBFactory()
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is a boot failure with its own banner and Retry: nothing is created, nothing is listed, the last-scene pointer stays; with space, Retry opens the last scene', async () => {
+    // What the IndexedDB fallback holds: the user's scene and its model file, and the pointer to it.
+    await createIdbAssets().put(BLOB, new Blob(['model bytes']))
+    await createIdbStorage().write({ id: 'mine', title: 'My set', modified: 7 }, sceneTextWith('My set', [BLOB]))
+    localStorage.setItem(LAST_SCENE_KEY, 'mine')
+    localStorage.setItem(BACKEND_KEY, 'idb')
+    let full = true
+    const opfs = fakeOpfsRoot({ failWrite: (data) => (full && typeof data !== 'string' ? new DOMException('full', 'QuotaExceededError') : undefined) })
+    class WritableHandle {}
+    ;(WritableHandle.prototype as unknown as Record<string, unknown>).createWritable = () => {}
+    vi.stubGlobal('FileSystemFileHandle', WritableHandle)
+    vi.stubGlobal('navigator', { storage: { getDirectory: async () => opfs.root, persist: async () => true } })
+
+    const t = setup()
+    const s = createSceneSession({ ...depsOf(t), openStorage })
+    await s.boot()
+    expect(t.readOnly()).toBe(true)
+    expect(s.getView()).toMatchObject({ banner: COPY_FAILED_BANNER, bootFailed: true, storage: null, assets: null, sceneId: null, autosave: null, booting: false })
+    expect(COPY_FAILED_BANNER).toBe("Your scenes could not be moved to this browser's file storage. Free some space, then retry.")
+    expect(t.entered).toHaveLength(0) // no scene, new or old, was entered
+    expect(opfs.files.size).toBe(0) // and none was written to OPFS
+    expect(localStorage.getItem(LAST_SCENE_KEY)).toBe('mine')
+    expect(localStorage.getItem(BACKEND_KEY)).toBe('idb')
+
+    full = false // the user freed some space
+    await s.boot() // Retry
+    expect(s.getView()).toMatchObject({ banner: null, bootFailed: false, sceneId: 'mine' })
+    expect(t.readOnly()).toBe(false)
+    expect(t.doc().metadata.title).toBe('My set')
+    expect(Object.keys(t.doc().assets)).toEqual([BLOB])
+    expect(opfs.blobs.has(BLOB)).toBe(true)
+    expect(localStorage.getItem(LAST_SCENE_KEY)).toBe('mine')
+    expect(localStorage.getItem(BACKEND_KEY)).toBe('opfs')
   })
 })
