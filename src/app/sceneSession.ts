@@ -3,7 +3,7 @@ import { createEmptyScene } from '../core/schema/factory'
 import type { SceneDocument } from '../core/schema/types'
 import { pruneAssets } from '../core/scene/edit'
 import { ASSET_GC_LAST_RUN_KEY, ASSET_GC_WAIT_MS } from '../storage/assetGc'
-import { createMemoryAssets, removeUnreferencedAssets, StorageError, type AppStorage, type AssetStorage, type SceneStorage } from '../storage'
+import { createMemoryAssets, removeUnreferencedAssets, StorageError, type AppStorage, type AssetStorage, type OpenedStorage, type SceneStorage } from '../storage'
 import type { Autosave } from '../storage/autosave'
 import { bootScene, createScene, openScene, rememberScene, type BootResult } from './boot'
 
@@ -29,7 +29,7 @@ export type SessionView = {
 }
 
 export type SessionDeps = {
-  openStorage(): Promise<AppStorage>
+  openStorage(): Promise<OpenedStorage>
   acquireLock(sceneId: string): Promise<{ held: boolean; release(): void }>
   createAutosave(storage: SceneStorage, sceneId: string): Autosave
   docs: { load(doc: SceneDocument): void; setReadOnly(on: boolean): void; isReadOnly(): boolean }
@@ -42,7 +42,7 @@ export type SessionDeps = {
 export const READ_ONLY_BANNER = 'This scene is open in another tab. This tab is read-only.'
 export const NO_STORAGE_BANNER = 'This browser is not allowing storage. Your work will not be saved.'
 export const BOOT_FAILED_BANNER = 'Could not open your scene.'
-export const COPY_FAILED_BANNER = "Your scenes could not be moved to this browser's file storage. Free some space, then retry."
+export const MOVE_PENDING_BANNER = "Your scenes are still in this browser's older storage. Moving them will be tried again next time."
 export const NOT_CHANGED_BANNER = 'That did not work. Your current scene was not changed.'
 export const UNSAVED_BANNER = 'Your latest changes are not saved yet. Retry saving, then try again.'
 export const NOT_SAVING_BANNER = 'Something went wrong. This scene is not being saved and can no longer be edited. Open or create a scene to continue.'
@@ -79,8 +79,10 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
   }
 
   let live: { autosave: Autosave | null; release: () => void; sceneId: string | null } = { autosave: null, release: () => {}, sceneId: null }
-  /** Opened by boot; used for garbage collection. */
+  /** Opened by boot; used for garbage collection (only ever on this store: another store's blobs are never touched). */
   let app: AppStorage | null = null
+  /** Shown while a scene is open for editing and nothing more urgent is: the move of the scenes into OPFS is still pending. */
+  let notice: string | null = null
   let queue: Promise<void> = Promise.resolve()
   /** True once a boot has ended in any state other than "failed, offer Retry". Further boots are no-ops. */
   let booted = false
@@ -178,7 +180,7 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     live = { ...live, autosave }
     rememberScene(result.sceneId)
     docs.setReadOnly(false)
-    setView({ storage: scenes, assets, sceneId: result.sceneId, autosave, banner: null, recovery: null, booting: false })
+    setView({ storage: scenes, assets, sceneId: result.sceneId, autosave, banner: notice, recovery: null, booting: false })
   }
 
   /** Saves the open scene, produces the next one, then swaps. A refusal changes nothing. */
@@ -216,6 +218,7 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
         try {
           const storage = await deps.openStorage()
           app = storage
+          notice = storage.movePending ? MOVE_PENDING_BANNER : null
           await enter(storage, await bootScene(storage.scenes, deps.now))
           booted = true
           setView({ bootFailed: false })
@@ -236,12 +239,10 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
             setView({ storage: null, assets: createMemoryAssets(), sceneId: null, autosave: null, recovery: null, bootFailed: false, banner: NO_STORAGE_BANNER, booting: false })
             return
           }
-          // Anything else may be transient or a bug: keep the stored scene safe and offer Retry. A copy into OPFS that did not finish (most
-          // likely a full disk) says so: Retry resumes it.
+          // Anything else may be transient or a bug: keep the stored scene safe and offer Retry.
           console.error(e)
           docs.setReadOnly(true)
-          const banner = e instanceof StorageError && e.reason === 'copy-incomplete' ? COPY_FAILED_BANNER : BOOT_FAILED_BANNER
-          setView({ storage: null, assets: null, sceneId: null, autosave: null, recovery: null, bootFailed: true, banner, booting: false })
+          setView({ storage: null, assets: null, sceneId: null, autosave: null, recovery: null, bootFailed: true, banner: BOOT_FAILED_BANNER, booting: false })
         }
       })
     },

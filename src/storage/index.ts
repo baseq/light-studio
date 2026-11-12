@@ -58,6 +58,8 @@ async function openOpfs(): Promise<AppStorage> {
 /**
  * Copies IndexedDB scenes and asset blobs that OPFS does not have (by id). The IndexedDB copies are kept.
  * Blobs go first, so a copied scene never lacks its blobs. Any failure rejects; what was copied stays, so the next attempt resumes.
+ * An OPFS scene is replaced only by a newer IndexedDB one: after a failed copy the user works on IndexedDB, and an edit made
+ * there to a scene copied before the failure must not be lost to the stale copy. A blob is never replaced (its id is its content).
  */
 async function copyIdbInto(opfs: AppStorage): Promise<void> {
   if (typeof indexedDB === 'undefined') return
@@ -74,9 +76,10 @@ async function copyIdbInto(opfs: AppStorage): Promise<void> {
     if (await opfs.assets.has(id)) continue
     await opfs.assets.put(id, await idbAssets.get(id))
   }
-  const have = new Set((await opfs.scenes.list()).map((s) => s.id))
+  const have = new Map((await opfs.scenes.list()).map((s) => [s.id, s.modified]))
   for (const summary of summaries) {
-    if (have.has(summary.id)) continue
+    const opfsModified = have.get(summary.id)
+    if (opfsModified !== undefined && opfsModified >= summary.modified) continue
     await opfs.scenes.write(summary, await idb.read(summary.id))
   }
 }
@@ -94,30 +97,48 @@ async function openIdb(): Promise<AppStorage> {
 }
 
 /**
+ * The opened storage. `movePending`: the scenes kept in IndexedDB could not all be copied to OPFS this time; the copy is tried
+ * again at the next open. The storage is then IndexedDB (where every scene is) or, when IndexedDB itself cannot be opened, OPFS.
+ */
+export type OpenedStorage = AppStorage & { movePending?: boolean }
+
+/**
  * Opens the scene and asset storage: OPFS where the browser supports it, else IndexedDB.
  * Rejects StorageError('unavailable') when storage is absent or denied, and StorageError('failed')
- * for any other failure, including OPFS failing after it was used before (falling back would hide every scene) and, with reason
- * 'copy-incomplete', a copy of the IndexedDB scenes into OPFS that did not finish (opening without them would hide them).
+ * for any other failure, including OPFS failing after it was used before (falling back would hide every scene).
+ * A copy of the IndexedDB scenes into OPFS that does not finish (a full disk, an unreadable record) opens IndexedDB instead,
+ * with `movePending`, and records nothing new, so the next open resumes the copy where it stopped.
  */
-export async function openStorage(): Promise<AppStorage> {
+export async function openStorage(): Promise<OpenedStorage> {
   const remembered = rememberedBackend()
-  let storage: AppStorage | undefined
+  let storage: OpenedStorage | undefined
   if (opfsSupported()) {
+    let opfs: AppStorage | undefined
     try {
-      storage = await openOpfs()
+      opfs = await openOpfs()
     } catch (e) {
       if (remembered === 'opfs') throw new StorageError('failed', `Could not open OPFS: ${String(e)}`)
       // First use, or IndexedDB was used before: fall back to IndexedDB.
     }
-    if (storage && remembered !== 'opfs') {
+    if (opfs && remembered === 'opfs') storage = opfs
+    else if (opfs) {
       try {
-        await copyIdbInto(storage)
-      } catch (e) {
-        // Opening OPFS without every scene would show an empty list (and a new scene would take the last-scene pointer): fail instead,
-        // with nothing recorded, so the next open (Retry, or a later boot) resumes the copy where it stopped.
-        throw new StorageError('failed', `Could not copy the scenes from IndexedDB to OPFS: ${String(e)}`, 'copy-incomplete')
+        await copyIdbInto(opfs)
+        rememberBackend('opfs')
+        storage = opfs
+      } catch (copyError) {
+        // Opening OPFS without every scene would hide them: work on IndexedDB, where every scene is, and try again next time.
+        console.warn(`Could not copy the scenes from IndexedDB to OPFS: ${String(copyError)}`)
+        try {
+          storage = { ...(await openIdb()), movePending: true }
+          rememberBackend('idb')
+        } catch (idbError) {
+          // IndexedDB cannot be opened at all, so nothing can be copied from it: OPFS is the only usable store. Nothing is recorded,
+          // so the copy is tried again next time. Scenes are known to be waiting only when IndexedDB was the backend before.
+          console.warn(`Could not open IndexedDB: ${String(idbError)}`)
+          storage = remembered === 'idb' ? { ...opfs, movePending: true } : opfs
+        }
       }
-      rememberBackend('opfs')
     }
   } else if (remembered === 'opfs') {
     throw new StorageError('failed', 'OPFS was used before but is no longer available')

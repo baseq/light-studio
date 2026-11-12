@@ -2,16 +2,11 @@ export type SceneSummary = { id: string; title: string; modified: number }
 /** `unavailable`: storage is absent or denied. `failed`: storage exists but could not be opened. */
 export type StorageErrorCode = 'quota' | 'unavailable' | 'not-found' | 'failed'
 
-/** Why a 'failed' open failed, where the app shows something specific: 'copy-incomplete', the scenes kept in IndexedDB could not all be copied to OPFS. */
-export type StorageFailureReason = 'copy-incomplete'
-
 export class StorageError extends Error {
   code: StorageErrorCode
-  reason: StorageFailureReason | undefined
-  constructor(code: StorageErrorCode, message: string, reason?: StorageFailureReason) {
+  constructor(code: StorageErrorCode, message: string) {
     super(message)
     this.code = code
-    this.reason = reason
     this.name = 'StorageError'
   }
 }

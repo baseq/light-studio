@@ -12,8 +12,8 @@ import { createAutosave } from '../storage/autosave'
 import { LAST_SCENE_KEY } from './boot'
 import {
   BOOT_FAILED_BANNER,
-  COPY_FAILED_BANNER,
   createSceneSession,
+  MOVE_PENDING_BANNER,
   NOT_SAVING_BANNER,
   NO_STORAGE_BANNER,
   READ_ONLY_BANNER,
@@ -626,43 +626,133 @@ describe('deleting the damaged scene from the recovery dialog', () => {
 
 describe('a copy of the IndexedDB scenes into OPFS that does not finish (a tablet moving to file storage)', () => {
   const BLOB = 'd'.repeat(64)
+  const UNUSED = 'e'.repeat(64)
   beforeEach(() => {
     globalThis.indexedDB = new IDBFactory()
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('is a boot failure with its own banner and Retry: nothing is created, nothing is listed, the last-scene pointer stays; with space, Retry opens the last scene', async () => {
-    // What the IndexedDB fallback holds: the user's scene and its model file, and the pointer to it.
-    await createIdbAssets().put(BLOB, new Blob(['model bytes']))
-    await createIdbStorage().write({ id: 'mine', title: 'My set', modified: 7 }, sceneTextWith('My set', [BLOB]))
-    localStorage.setItem(LAST_SCENE_KEY, 'mine')
-    localStorage.setItem(BACKEND_KEY, 'idb')
-    let full = true
-    const opfs = fakeOpfsRoot({ failWrite: (data) => (full && typeof data !== 'string' ? new DOMException('full', 'QuotaExceededError') : undefined) })
+  function stubOpfs(opts: Parameters<typeof fakeOpfsRoot>[0] = {}) {
+    const opfs = fakeOpfsRoot(opts)
     class WritableHandle {}
     ;(WritableHandle.prototype as unknown as Record<string, unknown>).createWritable = () => {}
     vi.stubGlobal('FileSystemFileHandle', WritableHandle)
     vi.stubGlobal('navigator', { storage: { getDirectory: async () => opfs.root, persist: async () => true } })
+    return opfs
+  }
 
-    const t = setup()
+  /** What the IndexedDB backend holds: the user's scene and its model file, and the pointer to it. */
+  async function userScenesInIdb() {
+    await createIdbAssets().put(BLOB, new Blob(['model bytes']))
+    await createIdbStorage().write({ id: 'mine', title: 'My set', modified: 7 }, sceneTextWith('My set', [BLOB]))
+    localStorage.setItem(LAST_SCENE_KEY, 'mine')
+    localStorage.setItem(BACKEND_KEY, 'idb')
+  }
+
+  async function bootOn(t: ReturnType<typeof setup>) {
     const s = createSceneSession({ ...depsOf(t), openStorage })
     await s.boot()
-    expect(t.readOnly()).toBe(true)
-    expect(s.getView()).toMatchObject({ banner: COPY_FAILED_BANNER, bootFailed: true, storage: null, assets: null, sceneId: null, autosave: null, booting: false })
-    expect(COPY_FAILED_BANNER).toBe("Your scenes could not be moved to this browser's file storage. Free some space, then retry.")
-    expect(t.entered).toHaveLength(0) // no scene, new or old, was entered
-    expect(opfs.files.size).toBe(0) // and none was written to OPFS
-    expect(localStorage.getItem(LAST_SCENE_KEY)).toBe('mine')
-    expect(localStorage.getItem(BACKEND_KEY)).toBe('idb')
+    return s
+  }
 
-    full = false // the user freed some space
-    await s.boot() // Retry
-    expect(s.getView()).toMatchObject({ banner: null, bootFailed: false, sceneId: 'mine' })
+  it('a full disk: the user works on IndexedDB with every scene and is told the move will be tried again; a later boot with space completes it, records OPFS and opens the last scene', async () => {
+    await userScenesInIdb()
+    let full = true
+    const opfs = stubOpfs({ failWrite: (data) => (full && typeof data !== 'string' ? new DOMException('full', 'QuotaExceededError') : undefined) })
+
+    const t = setup()
+    const s = await bootOn(t)
+    expect(s.getView()).toMatchObject({ banner: MOVE_PENDING_BANNER, bootFailed: false, sceneId: 'mine', booting: false })
+    expect(MOVE_PENDING_BANNER).toBe("Your scenes are still in this browser's older storage. Moving them will be tried again next time.")
     expect(t.readOnly()).toBe(false)
     expect(t.doc().metadata.title).toBe('My set')
     expect(Object.keys(t.doc().assets)).toEqual([BLOB])
+    expect(await s.getView().assets!.has(BLOB)).toBe(true)
+    expect(opfs.files.size).toBe(0)
+    expect(localStorage.getItem(BACKEND_KEY)).toBe('idb')
+    expect((await s.getView().storage!.list()).map((x) => x.id)).toEqual(['mine'])
+
+    // An edit is saved where the scene is: in IndexedDB.
+    t.edit('My set, lit')
+    s.flushNow()
+    await vi.waitFor(async () => expect(parseScene(await createIdbStorage().read('mine'))).toMatchObject({ ok: true, doc: { metadata: { title: 'My set, lit' } } }))
+
+    full = false // the user freed some space; the next start moves the scenes
+    const t2 = setup()
+    const s2 = await bootOn(t2)
+    expect(s2.getView()).toMatchObject({ banner: null, bootFailed: false, sceneId: 'mine' })
+    expect(t2.readOnly()).toBe(false)
+    expect(t2.doc().metadata.title).toBe('My set, lit')
+    expect(opfs.files.has('mine.scene.json')).toBe(true)
     expect(opfs.blobs.has(BLOB)).toBe(true)
     expect(localStorage.getItem(LAST_SCENE_KEY)).toBe('mine')
     expect(localStorage.getItem(BACKEND_KEY)).toBe('opfs')
+  })
+
+  it('an unreadable IndexedDB blob: the user opens their scenes on IndexedDB and is told the move will be tried again', async () => {
+    await userScenesInIdb()
+    await createIdbStorage().write({ id: 'other', title: 'Other set', modified: 3 }, sceneTextWith('Other set', []))
+    const realGet = IDBObjectStore.prototype.get
+    vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementation(function (this: IDBObjectStore, key: IDBValidKey | IDBKeyRange) {
+      if (key === BLOB) throw new DOMException('The file could not be read', 'NotReadableError')
+      return realGet.call(this, key)
+    })
+    stubOpfs()
+    const t = setup()
+    const s = await bootOn(t)
+    expect(s.getView()).toMatchObject({ banner: MOVE_PENDING_BANNER, bootFailed: false, sceneId: 'mine' })
+    expect(t.readOnly()).toBe(false)
+    expect(t.doc().metadata.title).toBe('My set')
+    await s.openById('other')
+    expect(s.getView()).toMatchObject({ banner: MOVE_PENDING_BANNER, sceneId: 'other' }) // still true after a switch
+    expect(t.doc().metadata.title).toBe('Other set')
+    expect(localStorage.getItem(BACKEND_KEY)).toBe('idb')
+  })
+
+  it('IndexedDB failing to open while OPFS works: with IndexedDB used before, the user works on OPFS and is told their scenes are still in the older storage', async () => {
+    await userScenesInIdb()
+    stubOpfs()
+    vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(() => {
+      throw new Error('idb broken')
+    })
+    const t = setup()
+    const s = await bootOn(t)
+    expect(s.getView()).toMatchObject({ banner: MOVE_PENDING_BANNER, bootFailed: false, booting: false })
+    expect(s.getView().sceneId).not.toBeNull()
+    expect(t.readOnly()).toBe(false)
+    expect(localStorage.getItem(BACKEND_KEY)).toBe('idb')
+  })
+
+  it('IndexedDB failing to open while OPFS works, with no backend remembered: the app runs on OPFS with no banner', async () => {
+    await createIdbStorage().write({ id: 'stray', title: 'Stray', modified: 1 }, sceneTextWith('Stray', []))
+    const opfs = stubOpfs()
+    vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(() => {
+      throw new Error('idb broken')
+    })
+    const t = setup()
+    const s = await bootOn(t)
+    expect(s.getView()).toMatchObject({ banner: null, bootFailed: false })
+    expect(t.readOnly()).toBe(false)
+    expect(opfs.files.has(`${s.getView().sceneId}.scene.json`)).toBe(true)
+    expect(localStorage.getItem(BACKEND_KEY)).toBeNull()
+  })
+
+  it('asset collection while the move is pending runs on IndexedDB only: an unused IndexedDB blob goes, the OPFS copies are untouched', async () => {
+    await userScenesInIdb()
+    await createIdbAssets().put(UNUSED, new Blob(['unused']))
+    const opfs = stubOpfs({ failWrite: (data) => (typeof data === 'string' && data.includes('My set') ? new Error('disk error') : undefined) })
+    const t = setup()
+    t.hooks.clock = Date.now() + 2 * DAY // blobs were stored just now, in real time
+    const s = await bootOn(t)
+    expect(s.getView()).toMatchObject({ banner: MOVE_PENDING_BANNER, sceneId: 'mine' })
+    expect(opfs.blobs.has(BLOB) && opfs.blobs.has(UNUSED)).toBe(true) // blobs go first, then the scene failed
+    const t2 = setup()
+    t2.hooks.clock = t.hooks.clock + DAY + 1000
+    const s2 = await bootOn(t2)
+    expect(s2.getView()).toMatchObject({ banner: MOVE_PENDING_BANNER, sceneId: 'mine' })
+    await vi.waitFor(async () => expect(await createIdbAssets().has(UNUSED)).toBe(false))
+    expect(await createIdbAssets().has(BLOB)).toBe(true)
+    expect(opfs.blobs.has(UNUSED)).toBe(true)
+    expect(opfs.blobs.has(BLOB)).toBe(true)
   })
 })
