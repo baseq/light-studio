@@ -208,12 +208,20 @@ test('Auto exposure brings a lit scene to mid grey, with the sky shown: the sky 
   expect(Math.max(...sky)).toBeLessThan(240)
 })
 
-/** Auto's exposure at three camera positions one orbit pixel apart, with the sky shown and the camera at the horizon. */
-async function autoAcrossSmallOrbits(page: Page): Promise<number[]> {
+/** The three camera positions one orbit pixel apart, with the sky shown and the camera at the horizon; a test measures two of them, and the three pairs together are the three-way comparison. */
+const ORBIT_PAIRS: [number, number][] = [
+  [0, 1],
+  [1, 2],
+  [0, 2],
+]
+
+/** Auto's exposure at the given camera positions (0, 1 or 2 orbit pixels from the first), in order. */
+async function autoAtOrbits(page: Page, positions: number[]): Promise<number[]> {
   await dragEmptyArea(page, { dx: 0, dy: -400 })
   const evs: number[] = []
-  for (let i = 0; i < 3; i++) {
-    if (i > 0) await dragEmptyArea(page, { dx: 1, dy: 0 })
+  for (let at = 0; at <= Math.max(...positions); at++) {
+    if (at > 0) await dragEmptyArea(page, { dx: 1, dy: 0 })
+    if (!positions.includes(at)) continue
     await settled(page)
     await openPanel(page)
     await fill(page, 'Exposure value', '20')
@@ -225,20 +233,22 @@ async function autoAcrossSmallOrbits(page: Page): Promise<number[]> {
   return evs
 }
 
-test('Auto does not jump when the camera moves a pixel with a small bright sun in view', async ({ page }) => {
-  await fresh(page)
-  await press(page, 'Add')
-  await press(page, 'Box')
-  await press(page, 'Lit')
-  // A 2048 x 1024 sky with a one-pixel sun (0.18 degrees, a few screen pixels) 8 degrees above the horizon, straight ahead of the default camera
-  // (column 320 is its azimuth): smaller than a cell of a 64 x 64 meter, so point sampling would hit or miss it.
-  const sky = makeHdr(2048, 1024, (x, y) => (x === 320 && y === 466 ? [3e5, 3e5, 3e5] : [0.5, 0.5, 0.5]))
-  await importHdri(page, { name: 'sun.hdr', mimeType: 'application/octet-stream', buffer: Buffer.from(sky) })
-  await closePanel(page)
-  await environmentLit(page)
-  const evs = await autoAcrossSmallOrbits(page)
-  expect(Math.max(...evs) - Math.min(...evs)).toBeLessThan(0.5)
-})
+for (const [a, b] of ORBIT_PAIRS) {
+  test(`Auto does not jump when the camera moves a pixel with a small bright sun in view (positions ${a} and ${b})`, async ({ page }) => {
+    await fresh(page)
+    await press(page, 'Add')
+    await press(page, 'Box')
+    await press(page, 'Lit')
+    // A 2048 x 1024 sky with a one-pixel sun (0.18 degrees, a few screen pixels) 8 degrees above the horizon, straight ahead of the default camera
+    // (column 320 is its azimuth): smaller than a cell of a 64 x 64 meter, so point sampling would hit or miss it.
+    const sky = makeHdr(2048, 1024, (x, y) => (x === 320 && y === 466 ? [3e5, 3e5, 3e5] : [0.5, 0.5, 0.5]))
+    await importHdri(page, { name: 'sun.hdr', mimeType: 'application/octet-stream', buffer: Buffer.from(sky) })
+    await closePanel(page)
+    await environmentLit(page)
+    const evs = await autoAtOrbits(page, [a, b])
+    expect(Math.max(...evs) - Math.min(...evs)).toBeLessThan(0.5)
+  })
+}
 
 test('Auto sees a small sun: its exposure is within half a stop of the full-resolution average of the same view', async ({ page }) => {
   await fresh(page)
@@ -266,16 +276,18 @@ test('Auto sees a small sun: its exposure is within half a stop of the full-reso
   expect(Math.abs(autoEv - referenceEv)).toBeLessThan(0.5)
 })
 
-test('Auto does not jump between small orbits under the bundled sunny sky (its sun, 48 degrees up, is above the view)', async ({ page }) => {
-  await fresh(page)
-  await press(page, 'Add')
-  await press(page, 'Box')
-  await press(page, 'Lit')
-  await chooseSource(page, 'Sunny sky')
-  await environmentLit(page)
-  const evs = await autoAcrossSmallOrbits(page)
-  expect(Math.max(...evs) - Math.min(...evs)).toBeLessThan(0.5)
-})
+for (const [a, b] of ORBIT_PAIRS) {
+  test(`Auto does not jump between small orbits under the bundled sunny sky, its sun 48 degrees up above the view (positions ${a} and ${b})`, async ({ page }) => {
+    await fresh(page)
+    await press(page, 'Add')
+    await press(page, 'Box')
+    await press(page, 'Lit')
+    await chooseSource(page, 'Sunny sky')
+    await environmentLit(page)
+    const evs = await autoAtOrbits(page, [a, b])
+    expect(Math.max(...evs) - Math.min(...evs)).toBeLessThan(0.5)
+  })
+}
 
 test('Auto says so when there is nothing to meter, and changes nothing', async ({ page }) => {
   await fresh(page)
