@@ -151,6 +151,19 @@ describe('IndexedDB failing to open while OPFS works', () => {
   })
 })
 
+it('with no backend remembered, the copy never overwrites an OPFS scene, even with a newer IndexedDB one (a clock set back could make a frozen copy look newer)', async () => {
+  // Without a remembered backend (localStorage not writable, say) the copy runs at every start, so IndexedDB is not known to hold the newer work.
+  const idb = createIdbStorage()
+  await idb.write(summary('a', 50), 'idb text, stamped later')
+  const opfs = fakeOpfsRoot()
+  stubOpfs(async () => opfs.root)
+  const { createOpfsStorage } = await import('./opfsStorage')
+  await createOpfsStorage(opfs.root as unknown as FileSystemDirectoryHandle).write(summary('a', 10), 'opfs work')
+  const s = (await openStorage()).scenes
+  expect(await s.read('a')).toBe('opfs work')
+  expect((await s.list()).find((x) => x.id === 'a')).toEqual(summary('a', 10))
+})
+
 it('a copy that cannot read one IndexedDB blob opens IndexedDB instead, with every scene, and says the move is pending', async () => {
   local.set(BACKEND_KEY, 'idb')
   const A = 'a'.repeat(64)

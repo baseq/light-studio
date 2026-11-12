@@ -58,10 +58,12 @@ async function openOpfs(): Promise<AppStorage> {
 /**
  * Copies IndexedDB scenes and asset blobs that OPFS does not have (by id). The IndexedDB copies are kept.
  * Blobs go first, so a copied scene never lacks its blobs. Any failure rejects; what was copied stays, so the next attempt resumes.
- * An OPFS scene is replaced only by a newer IndexedDB one: after a failed copy the user works on IndexedDB, and an edit made
- * there to a scene copied before the failure must not be lost to the stale copy. A blob is never replaced (its id is its content).
+ * An OPFS scene is replaced only by a newer IndexedDB one, and only when IndexedDB is the remembered backend: after a failed copy the
+ * user works on IndexedDB, and an edit made there to a scene copied before the failure must not be lost to the stale copy. With nothing
+ * remembered (localStorage unwritable, say) the copy runs at every start and the comparison rests on the device clock, so an OPFS scene is
+ * never replaced. A blob is never replaced (its id is its content).
  */
-async function copyIdbInto(opfs: AppStorage): Promise<void> {
+async function copyIdbInto(opfs: AppStorage, idbIsCurrent: boolean): Promise<void> {
   if (typeof indexedDB === 'undefined') return
   // Opening a database that does not exist creates it, which costs a round trip and disk work on every fresh
   // browser's first boot: ask which ones exist (where the browser can say) and open only those.
@@ -79,7 +81,7 @@ async function copyIdbInto(opfs: AppStorage): Promise<void> {
   const have = new Map((await opfs.scenes.list()).map((s) => [s.id, s.modified]))
   for (const summary of summaries) {
     const opfsModified = have.get(summary.id)
-    if (opfsModified !== undefined && opfsModified >= summary.modified) continue
+    if (opfsModified !== undefined && (!idbIsCurrent || opfsModified >= summary.modified)) continue
     await opfs.scenes.write(summary, await idb.read(summary.id))
   }
 }
@@ -124,7 +126,7 @@ export async function openStorage(): Promise<OpenedStorage> {
     if (opfs && remembered === 'opfs') storage = opfs
     else if (opfs) {
       try {
-        await copyIdbInto(opfs)
+        await copyIdbInto(opfs, remembered === 'idb')
         rememberBackend('opfs')
         storage = opfs
       } catch (copyError) {
