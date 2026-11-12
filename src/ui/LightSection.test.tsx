@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { spotCandela } from '../core/light/photometry'
 import { sunAnglesOf, sunRotation } from '../core/light/sunAngles'
 import { addNode, addShot } from '../core/scene/edit'
 import { createEmptyScene, createLight } from '../core/schema/factory'
@@ -161,4 +162,28 @@ it('rejects a zero soft box width', async () => {
   await typeInto('Width value', '0')
   expect(light().width).toBe(1)
   expect(S().canUndo).toBe(false)
+})
+
+it('keeps the azimuth through elevation 90', async () => {
+  load('sun')
+  render(<InspectorPanel />)
+  await typeInto('Azimuth value', '200')
+  await typeInto('Elevation value', '90')
+  expect(screen.getByLabelText('Azimuth value')).toHaveValue('200')
+  await typeInto('Elevation value', '30')
+  expect(screen.getByLabelText('Azimuth value')).toHaveValue('200')
+  const a = sunAnglesOf(light().transform.rotation)
+  expect(a.elevationDeg).toBeCloseTo(30, 6)
+  expect(a.azimuthDeg).toBeCloseTo(200, 6)
+})
+
+it('shows the spot beam centre in candela and follows cone and edge softness', async () => {
+  load('spot')
+  render(<InspectorPanel />)
+  const shown = () => screen.getByLabelText('Beam centre').textContent
+  expect(shown()).toBe(`${Number(spotCandela(1000, 40, 0.2).toPrecision(3))} cd`)
+  await typeInto('Edge softness value', '1')
+  expect(shown()).toBe(`${Number(spotCandela(1000, 40, 1).toPrecision(3))} cd`)
+  await typeInto('Cone angle value', '20')
+  expect(shown()).toBe(`${Number(spotCandela(1000, 20, 1).toPrecision(3))} cd`)
 })

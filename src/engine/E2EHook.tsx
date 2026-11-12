@@ -58,6 +58,21 @@ export function E2EHook() {
         const r = rect()
         return frame.luminanceAt(((p.x - r.left) / r.width) * frame.width, ((p.y - r.top) / r.height) * frame.height)
       },
+      /**
+       * Like `luminanceAt`, at a node's origin, located with the camera the frame was rendered with, so a canvas that is
+       * still resizing cannot put the reading off the node.
+       */
+      luminanceOfNode(nodeId: string): number | null {
+        const object = getObject(nodeId)
+        if (!object) return null
+        if (meter === undefined) meter = createMeter(gl)
+        if (!meter) return null
+        camera.updateMatrixWorld()
+        scene.updateMatrixWorld()
+        const ndc = object.getWorldPosition(new THREE.Vector3()).project(camera)
+        const frame = meter.capture(scene, camera)
+        return frame.luminanceAt(((ndc.x + 1) / 2) * frame.width, ((1 - ndc.y) / 2) * frame.height)
+      },
       screenPointOf(nodeId: string): Point | null {
         const object = getObject(nodeId)
         if (!object) return null

@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { spotCandela } from '../core/light/photometry'
 import { sunAnglesOf, sunRotation } from '../core/light/sunAngles'
 import { updateNode } from '../core/scene/edit'
 import type { LightNode } from '../core/schema/types'
@@ -22,9 +24,16 @@ export function LightSection({ node }: { node: LightNode }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
   const id = node.id
   const sun = node.lightType === 'sun'
-  const { elevationDeg, azimuthDeg } = sunAnglesOf(node.transform.rotation)
-  const setSunAngles = (elevation: number, azimuth: number) =>
+  // The azimuth the user last set per light: a sun pointing straight down has no readable azimuth, and without
+  // this the sun would swing to north when the elevation leaves 90. Not saved, not undoable.
+  const [azimuths, setAzimuths] = useState<Record<string, number>>({})
+  const read = sunAnglesOf(node.transform.rotation)
+  const elevationDeg = read.elevationDeg
+  const azimuthDeg = elevationDeg > 90 - 1e-6 ? (Object.hasOwn(azimuths, id) ? (azimuths[id] ?? 0) : 0) : read.azimuthDeg
+  const setSunAngles = (elevation: number, azimuth: number) => {
+    setAzimuths((m) => ({ ...m, [id]: azimuth }))
     commit(id, { transform: { ...node.transform, rotation: sunRotation(elevation, azimuth) } })
+  }
 
   return (
     <div role="group" aria-label="Light" className="flex flex-col gap-3">
@@ -56,6 +65,12 @@ export function LightSection({ node }: { node: LightNode }) {
         <>
           <SliderField label="Cone angle" value={node.coneDeg} min={2} max={160} step={1} unit="°" disabled={readOnly} onChange={(coneDeg) => commit(id, { coneDeg })} />
           <SliderField label="Edge softness" value={node.penumbra} min={0} max={1} step={0.01} disabled={readOnly} onChange={(penumbra) => commit(id, { penumbra })} />
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-xs font-medium text-muted-foreground">Beam centre</span>
+            <output aria-label="Beam centre" className="tabular-nums">
+              {Number(spotCandela(node.intensity, node.coneDeg, node.penumbra).toPrecision(3))} cd
+            </output>
+          </div>
         </>
       )}
       {node.lightType === 'softbox' && (
