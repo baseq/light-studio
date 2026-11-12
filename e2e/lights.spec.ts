@@ -668,10 +668,17 @@ async function threeImpreciseClicks(page: Page, ball: string): Promise<void> {
   await deselect(page) // as reported: nothing selected, so a click lands on the ball and not on its gizmo
   await settledFrames(page)
   const start = await screenPointOf(page, ball)
+  // A floor point 2.8 m from the orbit pivot (the origin): it moves on screen when the camera turns.
+  const reference = { x: 2, y: 0, z: -2 }
   // Three clicks that each move 3 px diagonally between press and release: past the tap slop, so each is a small orbit.
   for (let i = 0; i < 3; i++) {
+    const before = await screenPointAtWorld(page, reference)
     await dragFromNode(page, ball, { dx: 3, dy: 3 })
     await settledFrames(page)
+    // Each click was an orbit, not a tap: nothing got selected, and the camera turned.
+    await expect(page.locator('[role="treeitem"][aria-selected="true"]')).toHaveCount(0)
+    const after = await screenPointAtWorld(page, reference)
+    expect(Math.hypot(after.x - before.x, after.y - before.y), `click ${i + 1} turned the camera`).toBeGreaterThanOrEqual(1)
   }
   const end = await screenPointOf(page, ball)
   console.log('reference ball on screen before and after three 3 px clicks', start, end)
