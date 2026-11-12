@@ -33,3 +33,15 @@ it('has empty bounds when nothing casts', () => {
   root.add(mesh(0, { cast: false }))
   expect(collectShadowScene(root).bounds.isEmpty()).toBe(true)
 })
+
+it('bounds a mesh by its own geometry, not by its children', () => {
+  const root = new THREE.Group()
+  const parent = mesh(0)
+  parent.add(mesh(40, { cast: false })) // a non-casting child far away
+  const hidden = mesh(-40, { visible: false })
+  parent.add(hidden)
+  root.add(parent)
+  const { bounds } = collectShadowScene(root)
+  expect(bounds.min.toArray()).toEqual([-0.5, 0, -0.5])
+  expect(bounds.max.toArray()).toEqual([0.5, 1, 0.5])
+})

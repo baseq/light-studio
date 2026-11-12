@@ -6,7 +6,22 @@ import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { liveShotId } from '../store/resolvedNode'
 
-/** Every light of the scene as seen in the shot (null: the base scene), in document order. */
+/** True when no node above `id` is hidden in the shot (a hidden parent hides what is under it). */
+function ancestorsVisible(doc: SceneDocument, overrides: SceneDocument['shots'][string]['overrides'] | undefined, id: string): boolean {
+  const seen = new Set<string>([id])
+  let parentId = doc.nodes[id]?.parentId ?? null
+  while (parentId !== null && !seen.has(parentId) && Object.hasOwn(doc.nodes, parentId)) {
+    seen.add(parentId)
+    const parent = doc.nodes[parentId]
+    if (!parent) break
+    const override = overrides && Object.hasOwn(overrides, parentId) ? overrides[parentId] : undefined
+    if (!(override?.visible ?? parent.visible)) return false
+    parentId = parent.parentId
+  }
+  return true
+}
+
+/** Every light of the scene as seen in the shot (null: the base scene), in document order. `visible` is effective: a hidden parent hides it. */
 export function resolvedLights(doc: SceneDocument, shotId: string | null): LightNode[] {
   const live = liveShotId(doc, shotId)
   const overrides = live === null ? undefined : doc.shots[live]?.overrides
@@ -15,7 +30,8 @@ export function resolvedLights(doc: SceneDocument, shotId: string | null): Light
     const node = Object.hasOwn(doc.nodes, id) ? doc.nodes[id] : undefined
     if (node?.kind !== 'light') continue
     const resolved = applyOverride(node, overrides && Object.hasOwn(overrides, id) ? overrides[id] : undefined)
-    if (resolved.kind === 'light') out.push(resolved)
+    if (resolved.kind !== 'light') continue
+    out.push(resolved.visible && !ancestorsVisible(doc, overrides, id) ? { ...resolved, visible: false } : resolved)
   }
   return out
 }

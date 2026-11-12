@@ -12,6 +12,9 @@ const SIDE_MARGIN = 0.02
 /** Shadows of tall objects at a low sun can land far away; the floor is only followed this far (metres). */
 const MAX_FLOOR_REACH = 100
 const SPOT_NEAR_MIN = 0.05
+/** A point light's six cube faces look every way, so no box depth applies to all of them. */
+const POINT_NEAR = 0.1
+const POINT_MAX_FACE = 1024
 const FLOOR_Y = 0
 
 function usable(bounds: THREE.Box3): THREE.Box3 {
@@ -86,10 +89,16 @@ export function fitDirectionalShadow(light: THREE.DirectionalLight, bounds: THRE
   camera.updateProjectionMatrix()
 }
 
+/** Size of the shadow map per face for a point light: half the selected size, at most 1024, since a cube map is six faces plus a depth cube. */
+export function pointShadowMapSize(selected: number): number {
+  return Math.min(POINT_MAX_FACE, selected / 2)
+}
+
 /**
- * Fits the spot's shadow camera depth to `bounds`: `near` is the distance to the nearest point of the box (at least 0.05 m) and `far`
+ * Fits the spot's shadow camera depth to `bounds`: `near` is the smallest depth of a box corner along the light's axis (at least 0.05 m;
+ * the camera clips on depth, not distance) and `far`
  * the distance to the farthest corner, or to where the ray through a corner meets the floor, plus 5%. The field of view is the cone's,
- * which three.js keeps in step with the light. A point light's six cube faces share the same near and far, so it is fitted the same way. An empty box leaves a 10 m box around the origin.
+ * which three.js keeps in step with the light. A point light's six cube faces share one near (a fixed 0.1 m) and far. An empty box leaves a 10 m box around the origin.
  */
 export function fitSpotShadow(light: THREE.SpotLight | THREE.PointLight, bounds: THREE.Box3): void {
   const box = usable(bounds)
@@ -104,7 +113,13 @@ export function fitSpotShadow(light: THREE.SpotLight | THREE.PointLight, bounds:
       far = Math.max(far, reach)
     }
   }
-  const near = Math.max(SPOT_NEAR_MIN, box.distanceToPoint(position))
+  let near = POINT_NEAR
+  if (!(light as THREE.PointLight).isPointLight) {
+    const axis = worldPosition((light as THREE.SpotLight).target).sub(position)
+    if (axis.lengthSq() < 1e-12) axis.set(0, -1, 0)
+    axis.normalize()
+    near = Math.max(SPOT_NEAR_MIN, Math.min(...cornersOf(box).map((c) => c.clone().sub(position).dot(axis))) * (1 - DEPTH_MARGIN))
+  }
   camera.near = near
   camera.far = Math.max(far * (1 + DEPTH_MARGIN), near + 0.01)
   camera.updateProjectionMatrix()

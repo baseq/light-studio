@@ -35,8 +35,12 @@ export function collectShadowScene(root: THREE.Object3D): { bounds: THREE.Box3; 
     if (!o.visible || o.userData[EDITOR_ONLY] === true) return
     const mesh = o as THREE.Mesh
     if (mesh.isMesh && mesh.castShadow && mesh.geometry) {
-      meshBox.setFromObject(mesh)
-      if (!meshBox.isEmpty()) bounds.union(meshBox)
+      // The mesh's own box: its children are visited (and judged) on their own.
+      if (mesh.geometry.boundingBox === null) mesh.geometry.computeBoundingBox()
+      if (mesh.geometry.boundingBox) {
+        meshBox.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld)
+        if (!meshBox.isEmpty()) bounds.union(meshBox)
+      }
     }
     const light = o as ShadowLight & { isDirectionalLight?: boolean; isSpotLight?: boolean; isPointLight?: boolean }
     if ((light.isDirectionalLight || light.isSpotLight || light.isPointLight) && light.castShadow) lights.push(light)

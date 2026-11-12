@@ -212,6 +212,17 @@ describe('shadows', () => {
     expect(light().shadowMapSize).toBe(size)
   })
 
+  it('a point light explains its smaller shadow maps; the other lights do not', () => {
+    const NOTE = 'Point lights use smaller shadow maps: they render six directions.'
+    load('point')
+    const r = render(<InspectorPanel />)
+    expect(screen.getByText(NOTE)).toBeInTheDocument()
+    r.unmount()
+    load('spot')
+    render(<InspectorPanel />)
+    expect(screen.queryByText(NOTE)).toBeNull()
+  })
+
   it('a soft box has no toggle and keeps its note', () => {
     load('softbox')
     render(<InspectorPanel />)

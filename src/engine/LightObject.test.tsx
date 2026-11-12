@@ -255,9 +255,19 @@ describe('shadows', () => {
     expect(threeLight('S').castShadow).toBe(true)
     expect(threeLight('S').shadow.mapSize.toArray()).toEqual([512, 512])
     expect(threeLight('P').castShadow).toBe(true)
+    expect(threeLight('P').shadow.mapSize.toArray()).toEqual([512, 512])
     expect(lightsOf('B')[0]!.castShadow).toBe(false)
     expect(threeLight('L').shadow.bias).toBe(SHADOW_BIAS)
     expect(threeLight('L').shadow.normalBias).toBe(SHADOW_NORMAL_BIAS)
+    await r.unmount()
+  })
+
+  it('a point light uses half the selected size per cube face, at most 1024', async () => {
+    load('point', { shadowMapSize: 4096 })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    expect(threeLight('L').shadow.mapSize.toArray()).toEqual([1024, 1024])
+    await act(async () => S().apply((d) => updateNode(d, null, 'L', { shadowMapSize: 1024 })))
+    expect(threeLight('L').shadow.mapSize.toArray()).toEqual([512, 512])
     await r.unmount()
   })
 

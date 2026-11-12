@@ -9,7 +9,7 @@ import { useEditorStore } from '../store/editorStore'
 import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
 import { useShadowCasterIds } from './shadowCasters'
-import { SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
+import { pointShadowMapSize, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
 
 let areaLightsReady = false
 /** RectAreaLight needs the renderer's uniform library extended once, before the first one is drawn. */
@@ -93,7 +93,7 @@ function Spot({ node, colour, casts }: { node: LightNode; colour: THREE.Color; c
 
 function Point({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new THREE.PointLight())
-  useShadow(light, casts, node.shadowMapSize)
+  useShadow(light, casts, pointShadowMapSize(node.shadowMapSize))
   return <primitive object={light} color={colour} intensity={pointCandela(node.intensity)} decay={2} distance={0} />
 }
 

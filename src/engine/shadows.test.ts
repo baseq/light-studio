@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { fitDirectionalShadow, fitSpotShadow, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
+import { fitDirectionalShadow, fitSpotShadow, pointShadowMapSize, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
 
 const box = new THREE.Box3(new THREE.Vector3(-2, 0, -3), new THREE.Vector3(2, 1, 3))
 
@@ -80,9 +80,40 @@ it('reaches the floor where the shadow of a raised box falls', () => {
   expect(clip(light.shadow.camera, landing).z).toBeLessThanOrEqual(1)
 })
 
-it('fits a spot near and far to the scene', () => {
+/** A spot at `position` aimed at `target`, with its shadow camera set up as three does at render time. */
+function spot(position: [number, number, number], target: [number, number, number], angleDeg = 60): THREE.SpotLight {
   const light = new THREE.SpotLight()
-  light.position.set(0, 0, 0)
+  light.angle = (angleDeg * Math.PI) / 180
+  light.position.set(...position)
+  light.target.position.set(...target)
+  return light
+}
+
+/** The corners of `b` that lie inside the spot's cone, which the shadow map has to hold. */
+function cornersInCone(light: THREE.SpotLight, b: THREE.Box3): THREE.Vector3[] {
+  const axis = light.target.position.clone().sub(light.position).normalize()
+  return corners(b).filter((c) => {
+    const to = c.clone().sub(light.position)
+    return to.dot(axis) > 0 && to.angleTo(axis) < light.angle
+  })
+}
+
+function expectSpotDepthContained(light: THREE.SpotLight, b: THREE.Box3) {
+  fitSpotShadow(light, b)
+  light.updateMatrixWorld(true)
+  light.target.updateMatrixWorld(true)
+  light.shadow.updateMatrices(light)
+  const inside = cornersInCone(light, b)
+  expect(inside.length).toBeGreaterThan(0)
+  for (const c of inside) {
+    const z = clip(light.shadow.camera, c).z
+    expect(z, `depth of ${c.toArray()}`).toBeGreaterThanOrEqual(-1)
+    expect(z, `depth of ${c.toArray()}`).toBeLessThanOrEqual(1)
+  }
+}
+
+it('fits a spot near and far to the scene', () => {
+  const light = spot([0, 0, 0], [0, 0, -1])
   const bounds = new THREE.Box3(new THREE.Vector3(-1, -0.5, -5), new THREE.Vector3(1, 0.5, -3))
   fitSpotShadow(light, bounds)
   const far = Math.max(...corners(bounds).map((c) => c.length()))
@@ -90,6 +121,35 @@ it('fits a spot near and far to the scene', () => {
   expect(light.shadow.camera.near).toBeGreaterThanOrEqual(0.05)
   expect(light.shadow.camera.far).toBeGreaterThanOrEqual(far)
   expect(light.shadow.camera.far).toBeLessThan(far * 1.1)
+})
+
+it('keeps every corner of an off-axis box inside the spot shadow depth range', () => {
+  // The nearest point of the box is 2.5 m away, but its depth along the axis is 2 m: the near plane clips on depth.
+  const light = spot([0, 3, 0], [0, 2, 0], 120)
+  const bounds = new THREE.Box3(new THREE.Vector3(1.5, 0, -0.5), new THREE.Vector3(2.5, 1, 0.5))
+  expectSpotDepthContained(light, bounds)
+  expect(light.shadow.camera.near).toBeLessThanOrEqual(2)
+})
+
+it('keeps the corners in front of the light inside the depth range when part of the box is behind it', () => {
+  const light = spot([0, 1, 0], [0, 0, 0], 90)
+  const bounds = new THREE.Box3(new THREE.Vector3(-1, 0.2, -1), new THREE.Vector3(1, 1.8, 1))
+  expectSpotDepthContained(light, bounds)
+  expect(light.shadow.camera.near).toBeGreaterThanOrEqual(0.05)
+})
+
+it('gives a point light a fixed 0.1 m near plane and a far plane past the farthest corner', () => {
+  const light = new THREE.PointLight()
+  light.position.set(0, 3, 0)
+  const bounds = new THREE.Box3(new THREE.Vector3(1.5, 0, -0.5), new THREE.Vector3(2.5, 1, 0.5))
+  fitSpotShadow(light, bounds)
+  expect(light.shadow.camera.near).toBe(0.1)
+  const far = Math.max(...corners(bounds).map((c) => c.distanceTo(light.position)))
+  expect(light.shadow.camera.far).toBeGreaterThanOrEqual(far)
+})
+
+it('uses half the selected size per point-light cube face, at most 1024', () => {
+  expect([512, 1024, 2048, 4096].map(pointShadowMapSize)).toEqual([256, 512, 1024, 1024])
 })
 
 it('keeps a spot\'s near plane at 0.05 m when the light is inside the bounds', () => {

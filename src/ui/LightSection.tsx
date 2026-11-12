@@ -57,6 +57,7 @@ function ShadowControls({ node, readOnly }: { node: LightNode; readOnly: boolean
             </Button>
           ))}
         </div>
+        {node.lightType === 'point' && <p className="text-xs text-muted-foreground">Point lights use smaller shadow maps: they render six directions.</p>}
       </div>
     </div>
   )
