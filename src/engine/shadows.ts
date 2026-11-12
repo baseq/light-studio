@@ -12,6 +12,8 @@ const SIDE_MARGIN = 0.02
 /** Shadows of tall objects at a low sun can land far away; the floor is only followed this far (metres). */
 const MAX_FLOOR_REACH = 100
 const SPOT_NEAR_MIN = 0.05
+/** Bounds whose top is this close below a spot or point light count as reaching its height (metres). */
+const LEVEL_EPSILON = 1e-6
 /** A point light's six cube faces look every way, so no box depth applies to all of them. */
 const POINT_NEAR = 0.1
 const POINT_MAX_FACE = 1024
@@ -97,7 +99,8 @@ export function pointShadowMapSize(selected: number): number {
 /**
  * Fits the spot's shadow camera depth to `bounds`: `near` is the smallest depth of a box corner along the light's axis (at least 0.05 m;
  * the camera clips on depth, not distance) and `far`
- * the distance to the farthest corner, or to where the ray through a corner meets the floor, plus 5%. The field of view is the cone's,
+ * the distance to the farthest corner, or to where the ray through a corner meets the floor, plus 5%; when the bounds reach the light's height
+ * with part of them below it, the floor shadow of that part can land anywhere, so `far` is the farthest the floor is followed (100 m), plus 5%. The field of view is the cone's,
  * which three.js keeps in step with the light. A point light's six cube faces share one near (a fixed 0.1 m) and far. An empty box leaves a 10 m box around the origin.
  */
 export function fitSpotShadow(light: THREE.SpotLight | THREE.PointLight, bounds: THREE.Box3): void {
@@ -113,6 +116,9 @@ export function fitSpotShadow(light: THREE.SpotLight | THREE.PointLight, bounds:
       far = Math.max(far, reach)
     }
   }
+  // A part of the bounds just below the light's height shadows the floor arbitrarily far away: when the bounds reach the light's height
+  // and something lies below it, the floor is followed as far as it is followed at all.
+  if (position.y > FLOOR_Y && box.min.y < position.y && box.max.y >= position.y - LEVEL_EPSILON) far = Math.max(far, MAX_FLOOR_REACH)
   let near = POINT_NEAR
   if (!(light as THREE.PointLight).isPointLight) {
     const axis = worldPosition((light as THREE.SpotLight).target).sub(position)

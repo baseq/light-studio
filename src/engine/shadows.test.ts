@@ -170,3 +170,35 @@ it('uses a default 10 m box when there is nothing to shadow', () => {
   expect(spot.shadow.camera.far).toBeGreaterThanOrEqual(new THREE.Vector3(5, 5, 5).distanceTo(spot.position))
   expect(Number.isFinite(spot.shadow.camera.near)).toBe(true)
 })
+
+describe('a spot\'s far plane follows the floor shadow of objects as tall as the light', () => {
+  // The owner's scene: a spot at (3, 0.6, 0) aimed along -X at a 1 m box and a 1 m sphere standing on the floor.
+  const bounds = new THREE.Box3(new THREE.Vector3(-0.8, 0, -1.8), new THREE.Vector3(1.1, 1, 0.5))
+
+  it('keeps a floor point 6 m behind the objects, on the light\'s axis, inside the depth range', () => {
+    const light = spot([3, 0.6, 0], [2, 0.6, 0])
+    fitSpotShadow(light, bounds)
+    light.updateMatrixWorld(true)
+    light.target.updateMatrixWorld(true)
+    light.shadow.updateMatrices(light)
+    const z = clip(light.shadow.camera, new THREE.Vector3(-6, 0, 0)).z
+    expect(z).toBeGreaterThanOrEqual(-1)
+    expect(z).toBeLessThanOrEqual(1)
+  })
+
+  it('does the same for a point light', () => {
+    const light = new THREE.PointLight()
+    light.position.set(3, 0.6, 0)
+    fitSpotShadow(light, bounds)
+    expect(light.shadow.camera.far).toBeGreaterThanOrEqual(new THREE.Vector3(-6, 0, 0).distanceTo(light.position))
+  })
+
+  it('still fits far tightly to the corners when the bounds\' top is below the light', () => {
+    const light = spot([0, 3, 0], [0, 2, 0], 120)
+    const low = new THREE.Box3(new THREE.Vector3(1.5, 0, -0.5), new THREE.Vector3(2.5, 1, 0.5))
+    fitSpotShadow(light, low)
+    // The farthest floor landing is the ray through a top corner: its distance scaled by 3 / (3 - 1).
+    const reach = Math.max(...corners(low).filter((c) => c.y === 1).map((c) => (c.distanceTo(light.position) * 3) / 2))
+    expect(light.shadow.camera.far).toBeCloseTo(reach * 1.05, 6)
+  })
+})

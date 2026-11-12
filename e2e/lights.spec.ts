@@ -462,6 +462,42 @@ test('a spot lights the whole shadow of a box standing to one side of it', async
   expect(shadowed as number).toBeLessThan(lit * 0.1)
 })
 
+test('a spot level with the tops of the objects shadows the floor far behind them', async ({ page }) => {
+  await page.goto('/?e2e')
+  await page.evaluate(async () => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+  })
+  await page.goto('/?e2e')
+  // The owner's scene: a 1 m sphere on the light's axis and a 1 m box beside it, both taller than the light is high.
+  await press(page, 'Add')
+  await press(page, 'Sphere')
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await fill(page, 'Position X', '0.6')
+  await fill(page, 'Position Z', '-1.3')
+  await press(page, 'Add')
+  await press(page, 'Fresnel spot')
+  await fill(page, 'Position X', '3')
+  await fill(page, 'Position Y', '0.6')
+  await fill(page, 'Position Z', '0')
+  await fill(page, 'Rotation Y', '90') // aims along -X, at the sphere
+  await fill(page, 'Cone angle value', '60')
+  // 3 m behind the sphere on the light's axis: the ray from the light to it passes through the sphere, 0.3 m above the floor at x = 0.
+  const behind = { x: -3, y: 0, z: 0 }
+  // The same distance from the light, 15 degrees to the +Z side: inside the cone, clear of both shadows.
+  const turn = (15 * Math.PI) / 180
+  const reach = 6 // horizontally, as for the point behind; both are on the floor, so they are equally far from the light
+  const aside = { x: 3 - reach * Math.cos(turn), y: 0, z: reach * Math.sin(turn) }
+  const shadowed = await luminanceAtWorld(page, behind)
+  requireFloatTargets(shadowed === null)
+  const lit = (await luminanceAtWorld(page, aside)) as number
+  console.log('spot shadow far behind tall objects: behind', shadowed, 'aside', lit)
+  expect(lit).toBeGreaterThan(0)
+  expect(shadowed as number).toBeLessThan(lit * 0.1)
+})
+
 // ---- Clay and reference spheres ----
 
 /** An empty scene (storage cleared), opened for e2e. */
