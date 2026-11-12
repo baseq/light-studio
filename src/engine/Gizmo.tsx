@@ -1,4 +1,5 @@
 import { TransformControls } from '@react-three/drei'
+import { useThree } from '@react-three/fiber'
 import { useCallback, useState, useSyncExternalStore, type ComponentRef } from 'react'
 import { degToRad, SCALE_STEP } from '../core/math/snap'
 import { useDocumentStore } from '../store/documentStore'
@@ -9,6 +10,7 @@ import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
 import { claimTap } from './tap'
 import { useDisposeControls } from './useDisposeControls'
+import { editorGizmoPointer } from './views/pointer'
 
 function useSelectedObject() {
   const selectedId = useEditorStore((s) => s.selectedId)
@@ -20,11 +22,19 @@ const coarsePointer = () => typeof window.matchMedia === 'function' && window.ma
 
 export function Gizmo() {
   const [controls, setControls] = useState<ComponentRef<typeof TransformControls> | null>(null)
-  // The gizmo is an editor aid: a metered render leaves it out.
-  const setEditorControls = useCallback((c: ComponentRef<typeof TransformControls> | null) => {
-    if (c) c.userData[EDITOR_ONLY] = true
-    setControls(c)
-  }, [])
+  const canvas = useThree((s) => s.gl.domElement)
+  // The gizmo is an editor aid: a metered render and the camera view leave it out. It is grabbed in the editor view's coordinates, not the
+  // whole canvas's (three-stdlib calls its own `getPointer` for every press, hover and move).
+  const setEditorControls = useCallback(
+    (c: ComponentRef<typeof TransformControls> | null) => {
+      if (c) {
+        c.userData[EDITOR_ONLY] = true
+        ;(c as unknown as { getPointer: (e: PointerEvent) => { x: number; y: number; button: number } }).getPointer = editorGizmoPointer(canvas)
+      }
+      setControls(c)
+    },
+    [canvas],
+  )
   useDisposeControls(controls)
   const { selectedId, object } = useSelectedObject()
   const mode = useEditorStore((s) => s.gizmoMode)

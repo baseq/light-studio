@@ -2,11 +2,17 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useAssetCache } from './assets/AssetCacheProvider'
-import { createMeter, floatTargetsSupported, type Meter } from './metering'
+import { requestFrame } from './frames'
+import { createMeter, floatTargetsSupported, meterAverageLuminance, type Meter } from './metering'
 import { getObject } from './objectRegistry'
 import { shadowFitCount } from './ShadowFitter'
+import { prepareCineCamera } from './views/activeCamera'
+import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
+import { liveViews } from './views/viewState'
+import { renderFrameNow, viewStats } from './views/viewStats'
 
 type Point = { x: number; y: number }
+type PageRect = { x: number; y: number; width: number; height: number }
 
 /** The transform gizmo's pick meshes, as three-stdlib builds them: one group per mode, one mesh per handle name. */
 type GizmoLike = THREE.Object3D & { isTransformControlsGizmo: true; mode: string; picker: Record<string, THREE.Object3D> }
@@ -35,14 +41,96 @@ export function E2EHook() {
   })
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).has('e2e')) return
-    const rect = () => canvas.getBoundingClientRect()
+    // A view's rectangle on the page. The editor view is the whole canvas until the first frame has measured the views.
+    const pageRect = (which: 'editor' | 'gate' | 'camera'): (PageRect & { left: number; top: number }) | null => {
+      const c = canvas.getBoundingClientRect()
+      const views = liveViews()
+      const r = views ? views.css[which] : which === 'editor' ? { x: 0, y: 0, width: c.width, height: c.height } : null
+      return r ? { x: c.left + r.x, y: c.top + r.y, width: r.width, height: r.height, left: c.left + r.x, top: c.top + r.y } : null
+    }
+    // The editor view's rectangle: where `screenPointOf` and the luminance reads are measured. With no editor view (camera layout), the canvas.
+    const rect = () => pageRect('editor') ?? pageRect('camera')!
     const toScreen = (world: THREE.Vector3): Point => {
       const v = world.clone().project(camera)
       const r = rect()
       return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height }
     }
+    // The editor view's size in device pixels, which a full-resolution luminance read renders at.
+    const editorPixels = () => {
+      const e = liveViews()?.device.editor
+      return e && e.width > 0 && e.height > 0 ? e : undefined
+    }
+    const saved = createSavedLook()
     let meter: Meter | null | undefined
     const hook = {
+      /** The editor view's and the camera view's rectangles (and the sensor gate inside the latter) on the page, in CSS pixels; null for a view the layout does not show. */
+      viewRects(): { editor: PageRect | null; camera: PageRect | null; gate: PageRect | null; arrangement: string | null; pixelRatio: number } {
+        const strip = (r: (PageRect & { left: number; top: number }) | null) => (r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null)
+        const views = liveViews()
+        return { editor: views ? strip(pageRect('editor')) : null, camera: strip(pageRect('camera')), gate: strip(pageRect('gate')), arrangement: views?.arrangement ?? null, pixelRatio: gl.getPixelRatio() }
+      },
+      /** The canvas's drawing buffer and CSS size: the views are sharp when the buffer is the CSS size times the pixel ratio. */
+      canvasBuffer(): { width: number; height: number; cssWidth: number; cssHeight: number; pixelRatio: number } {
+        const c = canvas.getBoundingClientRect()
+        return { width: canvas.width, height: canvas.height, cssWidth: c.width, cssHeight: c.height, pixelRatio: gl.getPixelRatio() }
+      },
+      /** Where a world point lands in the camera view, on the page, from the camera the camera view is rendered with; null without a camera view or camera. */
+      cameraScreenPointAtWorld(world: { x: number; y: number; z: number }): Point | null {
+        const gate = pageRect('gate')
+        const cine = prepareCineCamera()
+        if (!gate || !cine) return null
+        const v = new THREE.Vector3(world.x, world.y, world.z).project(cine)
+        return { x: gate.left + ((v.x + 1) / 2) * gate.width, y: gate.top + ((1 - v.y) / 2) * gate.height }
+      },
+      /** The mean linear luminance of the covered part of a view, as Auto meters it (256 px on the long side); null when it cannot be metered. */
+      meterAverage(view: 'editor' | 'camera'): number | null {
+        return meterAverageLuminance(view)
+      },
+      /** The linear scene luminance at a page point inside the camera view's gate, in the camera view's look, at the gate's full resolution. */
+      cameraLuminanceAt(p: Point): number | null {
+        const gate = pageRect('gate')
+        const device = liveViews()?.device.gate
+        const cine = prepareCineCamera()
+        if (!gate || !device || !cine) return null
+        if (meter === undefined) meter = createMeter(gl)
+        if (!meter) return null
+        scene.updateMatrixWorld()
+        enterCameraLook(scene, saved)
+        try {
+          const frame = meter.capture(scene, cine, device)
+          return frame.luminanceAt(((p.x - gate.left) / gate.width) * frame.width, ((p.y - gate.top) / gate.height) * frame.height)
+        } finally {
+          leaveCameraLook(scene, saved)
+        }
+      },
+      /** Scene renders and shadow-map passes per frame, as the view renderer counted them. */
+      viewStats(): typeof viewStats {
+        return { ...viewStats }
+      },
+      /** How many shader programs the renderer holds: steady once every view has drawn every material. */
+      programs(): number {
+        return gl.info.programs?.length ?? 0
+      },
+      /** Asks for one frame (as any change would). */
+      requestFrame(): void {
+        requestFrame()
+      },
+      /**
+       * Renders `n` frames synchronously and returns each one's time in milliseconds, including the GPU's work (a one-pixel read waits for
+       * it). These frames are not counted by `frameCount`.
+       */
+      timeFrames(n: number): number[] {
+        const ctx = gl.getContext()
+        const pixel = new Uint8Array(4)
+        const times: number[] = []
+        for (let i = 0; i < n; i++) {
+          const t0 = performance.now()
+          if (!renderFrameNow()) break
+          ctx.readPixels(0, 0, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, pixel)
+          times.push(performance.now() - t0)
+        }
+        return times
+      },
       /** The renderer's live GPU resource counts. */
       rendererMemory(): { geometries: number; textures: number } {
         const { geometries, textures } = gl.info.memory
@@ -81,7 +169,7 @@ export function E2EHook() {
         if (meter === undefined) meter = createMeter(gl)
         if (!meter) return null
         camera.updateMatrixWorld()
-        const frame = meter.capture(scene, camera)
+        const frame = meter.capture(scene, camera, editorPixels())
         const r = rect()
         return frame.luminanceAt(((p.x - r.left) / r.width) * frame.width, ((p.y - r.top) / r.height) * frame.height)
       },
@@ -97,7 +185,7 @@ export function E2EHook() {
         camera.updateMatrixWorld()
         scene.updateMatrixWorld()
         const ndc = object.getWorldPosition(new THREE.Vector3()).project(camera)
-        const frame = meter.capture(scene, camera)
+        const frame = meter.capture(scene, camera, editorPixels())
         return frame.luminanceAt(((ndc.x + 1) / 2) * frame.width, ((1 - ndc.y) / 2) * frame.height)
       },
       /**
@@ -109,7 +197,7 @@ export function E2EHook() {
         if (!meter) return null
         camera.updateMatrixWorld()
         scene.updateMatrixWorld()
-        return meter.capture(scene, camera).averageLuminance()
+        return meter.capture(scene, camera, editorPixels()).averageLuminance()
       },
       /** Whether this renderer can render to float targets, which every luminance reading (and Auto) needs. */
       floatRenderTargets(): boolean {
@@ -135,7 +223,7 @@ export function E2EHook() {
         camera.updateMatrixWorld()
         scene.updateMatrixWorld()
         const ndc = new THREE.Vector3(world.x, world.y, world.z).project(camera)
-        const frame = meter.capture(scene, camera)
+        const frame = meter.capture(scene, camera, editorPixels())
         return frame.luminanceAt(((ndc.x + 1) / 2) * frame.width, ((1 - ndc.y) / 2) * frame.height)
       },
       screenPointOf(nodeId: string): Point | null {

@@ -9,7 +9,7 @@ import type { CameraNode, FrameGuide, SensorPreset } from '../core/schema/types'
 import { parseFiniteNumber } from '../core/validate'
 import { useDocumentStore } from '../store/documentStore'
 import { activeShot } from '../store/resolvedNode'
-import { makeCameraActive, setCameraFromView } from './actions'
+import { lookThrough, makeCameraActive, setCameraFromView } from './actions'
 import { Button } from './components/ui/button'
 import { NumberField } from './NumberField'
 import { SliderField } from './SliderField'
@@ -200,11 +200,11 @@ export function CameraSection({ node }: { node: CameraNode }) {
         <Button disabled={readOnly} onClick={() => setCameraFromView(id, node.transform)}>
           Set from view
         </Button>
-        <Button aria-describedby="look-through-help" disabled={readOnly} onClick={() => makeCameraActive(id)}>
+        <Button aria-describedby="look-through-help" disabled={readOnly} onClick={() => lookThrough(id)}>
           Look through
         </Button>
         <span id="look-through-help" className="sr-only">
-          Makes this the active camera
+          Makes this the active camera and shows its view
         </span>
       </div>
     </div>

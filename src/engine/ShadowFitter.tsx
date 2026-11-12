@@ -63,7 +63,7 @@ export function ShadowFitter() {
     const mark = () => invalidateShadows()
     const unsubscribers = [
       useDocumentStore.subscribe((state, prev) => state.doc !== prev.doc && mark()),
-      useEditorStore.subscribe((state, prev) => (state.viewMode !== prev.viewMode || state.activeShotId !== prev.activeShotId) && mark()),
+      useEditorStore.subscribe((state, prev) => (state.viewMode !== prev.viewMode || state.viewLayout !== prev.viewLayout || state.activeShotId !== prev.activeShotId) && mark()),
       subscribeRegistry(mark),
     ]
     gl.domElement.addEventListener('webglcontextrestored', mark)

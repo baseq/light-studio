@@ -115,7 +115,7 @@ function meterFirstLight(lightId: string, stillOwn: () => boolean, done: () => v
     unsubscribe()
     clearTimeout(timer)
     try {
-      const average = commit ? meterAverageLuminance() : null
+      const average = commit ? meterAverageLuminance('editor') : null
       if (average !== null && average > 0 && !doc().readOnly && stillOwn()) {
         const ev = evForAverageLuminance(average)
         doc().apply((d) => setEnvironment(d, { exposureEv: ev }))
@@ -192,6 +192,16 @@ export function addCamera(): void {
 export function makeCameraActive(id: string): void {
   if (doc().readOnly) return
   doc().apply((draft) => setActiveCamera(draft, id))
+}
+
+/**
+ * "Look through": makes the camera active (one undo step, none when it already is) and shows the camera view: the editor layout becomes
+ * split, the camera and split layouts stay as they are (the layout is editor state, not undoable).
+ */
+export function lookThrough(id: string): void {
+  if (doc().readOnly) return
+  if (doc().doc.activeCameraId !== id) makeCameraActive(id)
+  if (editor().viewLayout === 'editor') editor().setViewLayout('split')
 }
 
 const worldQuat = new THREE.Quaternion()

@@ -85,7 +85,7 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
       done = true
       clearTimeout(timer)
       if (useDocumentStore.getState().loadGeneration() !== loaded) return
-      const average = meterAverageLuminance()
+      const average = meterAverageLuminance('editor')
       if (average === null || !(average > 0)) {
         setNothingAt(env)
         return

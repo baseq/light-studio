@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { horizontalFovDeg, verticalFovDeg } from '../src/core/optics/lens.js'
-import { activate, deselect, colourPixelNear, holdDrag, press, readStoredScene, screenPointAtWorld, screenPointOf, tapNode, nodeIdOf, fill } from './helpers.js'
+import { activate, deselect, colourPixelNear, holdDrag, press, readStoredScene, screenPointAtWorld, screenPointOf, tapNode, nodeIdOf, fill, cameraScreenPointAtWorld, chooseLayout, pagePixels, reddishNear, settled, framesRenderedDuring, displayFrames, viewRects, tapAt, rendererMemory, type PageRect, type ViewRects } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -235,4 +235,374 @@ test('Set from view moves a camera in one undo step', async ({ page }) => {
   await expect.poll(async () => (await storedCamera(page))?.transform.position.z).not.toBe(before.position.z)
   await press(page, 'Undo')
   await expect(field(page, 'Position Z')).toHaveValue(String(before.position.z))
+})
+
+
+// ---- Two views on one canvas ----
+
+type Hook = {
+  viewStats(): { frames: number; sceneRendersLastFrame: number; shadowPassesLastFrame: number; maxShadowPassesInAFrame: number; shadowPasses: number; cameraImageWidth: number; cameraImageHeight: number }
+  canvasBuffer(): { width: number; height: number; cssWidth: number; cssHeight: number; pixelRatio: number }
+  programs(): number
+  requestFrame(): void
+  timeFrames(n: number): number[]
+  cameraLuminanceAt(p: { x: number; y: number }): number | null
+  luminanceAtWorld(w: Vec): number | null
+}
+const programs = (page: Page) => page.evaluate(() => (window as unknown as { __lightStudioE2E: Hook }).__lightStudioE2E.programs())
+const stats = (page: Page) => page.evaluate(() => (window as unknown as { __lightStudioE2E: Hook }).__lightStudioE2E.viewStats())
+const canvasBuffer = (page: Page) => page.evaluate(() => (window as unknown as { __lightStudioE2E: Hook }).__lightStudioE2E.canvasBuffer())
+
+/** Waits until storage has opened and the scene has been entered (entering sets the view, which would undo an earlier press). */
+async function entered(page: Page) {
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+}
+
+/** Fills a transform: position in metres and rotation in degrees of the selected node. */
+async function place(page: Page, p: Vec, r: Vec = { x: 0, y: 0, z: 0 }) {
+  for (const [k, v] of Object.entries(p)) await fill(page, `Position ${k.toUpperCase()}`, String(v))
+  for (const [k, v] of Object.entries(r)) await fill(page, `Rotation ${k.toUpperCase()}`, String(v))
+}
+
+/**
+ * Waits until both views are sharp: the canvas's buffer is its CSS size times the pixel ratio, the views tile the canvas, and the camera
+ * image is the gate's size in device pixels. Returns the rectangles.
+ */
+async function expectSharp(page: Page): Promise<ViewRects> {
+  let last = ''
+  await expect
+    .poll(
+      async () => {
+        const b = await canvasBuffer(page)
+        const c = (await page.locator('canvas').boundingBox())!
+        const r = await viewRects(page)
+        const s = await stats(page)
+        last = JSON.stringify({ b, c, r, image: [s.cameraImageWidth, s.cameraImageHeight] })
+        const views = [r.editor, r.camera].filter((v) => v !== null)
+        const tiled = r.arrangement === 'stacked' ? views.reduce((t, v) => t + v.height, 0) : r.arrangement === 'side-by-side' ? views.reduce((t, v) => t + v.width, 0) : null
+        return (
+          Math.abs(b.cssWidth - c.width) < 0.5 &&
+          Math.abs(b.cssHeight - c.height) < 0.5 &&
+          Math.abs(b.width - b.cssWidth * b.pixelRatio) < 1 &&
+          Math.abs(b.height - b.cssHeight * b.pixelRatio) < 1 &&
+          (tiled === null || Math.abs(tiled - (r.arrangement === 'stacked' ? c.height : c.width)) < 1) &&
+          (r.gate === null || (s.cameraImageWidth === Math.round(r.gate.width * b.pixelRatio) && s.cameraImageHeight === Math.round(r.gate.height * b.pixelRatio)))
+        )
+      },
+      { timeout: 10_000, message: 'views not sharp: ' + last },
+    )
+    .toBe(true)
+  return viewRects(page)
+}
+
+const inside = (p: { x: number; y: number }, r: PageRect, margin = 0) => p.x >= r.x + margin && p.x <= r.x + r.width - margin && p.y >= r.y + margin && p.y <= r.y + r.height - margin
+
+/** A red box at the origin under an overcast sky of 100 lux, a camera aimed at it (as Add places it), nothing selected. */
+async function redBoxAndCamera(page: Page) {
+  await fresh(page)
+  await entered(page)
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await fill(page, 'Colour', '#ff0000')
+  await press(page, 'Environment')
+  await activate(page, page.getByRole('radio', { name: 'Overcast sky', exact: true }))
+  await expect(page.getByRole('radio', { name: 'Overcast sky', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await fill(page, 'Illuminance value', '100')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
+  await press(page, 'Layout') // the editor view in Layout, lit by the work light; the camera view is always Lit
+  await addCamera(page)
+  await deselect(page)
+}
+
+test('the three layouts: one view or both, the box in both views where the two cameras put it, both views sharp', async ({ page }) => {
+  await redBoxAndCamera(page)
+  const box = { x: 0, y: 0.5, z: 0 }
+  // Editor: the editor view fills the canvas.
+  const canvas = (await page.locator('canvas').boundingBox())!
+  let r = await viewRects(page)
+  expect(r.camera).toBeNull()
+  expect(r.editor!.width).toBeCloseTo(canvas.width, 0)
+  expect(r.editor!.height).toBeCloseTo(canvas.height, 0)
+  expect(await reddishNear(page, await screenPointAtWorld(page, box))).toBe(true)
+  // Split: two halves (stacked below 1024 px, camera on top), the box red in both, each where its own camera puts it.
+  r = await chooseLayout(page, 'Split view')
+  const { editor, camera, gate } = { editor: r.editor!, camera: r.camera!, gate: r.gate! }
+  if (canvas.width >= 1024) {
+    expect(r.arrangement).toBe('side-by-side')
+    expect(camera.x).toBeCloseTo(editor.x + editor.width, 0)
+  } else {
+    expect(r.arrangement).toBe('stacked')
+    expect(camera.y + camera.height).toBeCloseTo(editor.y, 0)
+  }
+  expect(Math.abs(gate.width / gate.height - 1.5)).toBeLessThan(2 / Math.min(gate.width, gate.height))
+  expect(inside(gate, camera)).toBe(true)
+  const inEditor = await screenPointAtWorld(page, box)
+  const inCamera = (await cameraScreenPointAtWorld(page, box))!
+  expect(inside(inEditor, editor, 5)).toBe(true)
+  expect(inside(inCamera, gate, 5)).toBe(true)
+  // A new camera aims at what the editor view looks at: the box is near the middle of the picture.
+  expect(Math.abs(inCamera.x - (gate.x + gate.width / 2))).toBeLessThan(gate.width * 0.1)
+  await expect.poll(() => reddishNear(page, inEditor)).toBe(true)
+  await expect.poll(() => reddishNear(page, inCamera)).toBe(true)
+  // The bars beside the gate are black.
+  const bar = await pagePixels(page, { x: camera.x + 2, y: camera.y + camera.height / 2, width: 4, height: 4 })
+  if (gate.x - camera.x > 6) expect(Math.max(...bar.data.filter((_, i) => i % 4 !== 3))).toBeLessThanOrEqual(2)
+  await expectSharp(page)
+  // Camera: the camera view fills the canvas, no editor view.
+  r = await chooseLayout(page, 'Camera view')
+  expect(r.editor).toBeNull()
+  expect(r.camera!.width).toBeCloseTo(canvas.width, 0)
+  const big = (await cameraScreenPointAtWorld(page, box))!
+  expect(inside(big, r.gate!, 5)).toBe(true)
+  await expect.poll(() => reddishNear(page, big)).toBe(true)
+  await expectSharp(page)
+  r = await chooseLayout(page, 'Editor view')
+  expect(r.camera).toBeNull()
+})
+
+test('side by side at 1024 px of viewport width and wider, stacked below', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'the window is resized on the desktop project')
+  await page.setViewportSize({ width: 1900, height: 1000 })
+  await redBoxAndCamera(page)
+  let r = await chooseLayout(page, 'Split view')
+  const canvas = (await page.locator('canvas').boundingBox())!
+  expect(canvas.width).toBeGreaterThanOrEqual(1024)
+  expect(r.arrangement).toBe('side-by-side')
+  expect(r.editor!.x).toBeCloseTo(canvas.x, 0)
+  expect(r.camera!.x).toBeCloseTo(canvas.x + canvas.width / 2, 0)
+  await expectSharp(page)
+  await page.setViewportSize({ width: 1500, height: 1000 })
+  await expect.poll(async () => (await viewRects(page)).arrangement).toBe('stacked')
+  r = await viewRects(page)
+  expect(r.camera!.y).toBeCloseTo((await page.locator('canvas').boundingBox())!.y, 0)
+  await expectSharp(page)
+})
+
+/**
+ * The camera view's horizontal field of view, measured on screen: two small dark squares, symmetric about the optical axis at 4 m, placed
+ * where the lens should put them at 30% and 70% of the gate's width (40% of the half-width either side), found as centroids of dark pixels in a
+ * screenshot of the gate against the plain grey background.
+ */
+// The presets' sizes (SENSOR_PRESETS in src/core/optics/sensors.ts, which the browser tests cannot import), in mm.
+for (const lens of [
+  { name: '50 mm on full frame', preset: 'full-frame', sensor: { width: 36, height: 24 }, focal: 50 },
+  { name: '18 mm on Super 35', preset: 'super-35', sensor: { width: 24.89, height: 18.66 }, focal: 18 },
+] as const) {
+  test(`the camera view's field of view on screen: ${lens.name}`, async ({ page }) => {
+    const sensor = lens.sensor
+    const distance = 4
+    // Optics written out: the half-width of the picture at a distance is distance * sensorWidth / (2 * focalLength).
+    const halfWidth = (distance * sensor.width) / (2 * lens.focal)
+    const halfHeight = (distance * sensor.height) / (2 * lens.focal)
+    const offset = 0.4 * halfWidth
+    const size = 0.04 * halfWidth
+    const lift = 0.3 * halfHeight // above the horizon, against the background
+    await fresh(page)
+    await entered(page)
+    for (const side of [-1, 1]) {
+      await press(page, 'Add')
+      await press(page, 'Plane') // a square facing +Z, toward the camera: no depth to bias its centroid
+      await fill(page, 'Colour', '#000000')
+      await place(page, { x: side * offset, y: 1.5 + lift, z: 0 })
+      for (const axis of ['X', 'Y']) await fill(page, `Scale ${axis}`, String(size))
+    }
+    await addCamera(page)
+    await page.getByLabel('Sensor', { exact: true }).selectOption(lens.preset)
+    await fill(page, 'Focal length value', String(lens.focal))
+    await place(page, { x: 0, y: 1.5, z: distance })
+    const r = await chooseLayout(page, 'Camera view')
+    const gate = r.gate!
+    await expect.poll(async () => (await stats(page)).cameraImageWidth).toBe(Math.round(gate.width * r.pixelRatio))
+    // Rows around the markers' height: 0.5 - lift / (2 * halfHeight) of the gate's height from the top.
+    const rowFraction = 0.5 - lift / (2 * halfHeight)
+    const band = { x: gate.x, y: gate.y + gate.height * (rowFraction - 0.04), width: gate.width, height: gate.height * 0.08 }
+    const px = await pagePixels(page, band)
+    const background = 0x22 // the plain Lit background, shown as the editor shows it
+    const sum = [0, 0]
+    const weight = [0, 0]
+    for (let y = 0; y < px.height; y++) {
+      for (let x = 0; x < px.width; x++) {
+        const i = (y * px.width + x) * 4
+        const v = Math.max(px.data[i]!, px.data[i + 1]!, px.data[i + 2]!)
+        const w = Math.max(0, Math.min(1, (background - v) / background))
+        const side = x < px.width / 2 ? 0 : 1
+        sum[side]! += w * (x + 0.5)
+        weight[side]! += w
+      }
+    }
+    expect(weight[0]).toBeGreaterThan(4)
+    expect(weight[1]).toBeGreaterThan(4)
+    const measured = [sum[0]! / weight[0]! / px.width, sum[1]! / weight[1]! / px.width]
+    console.log(`${lens.name}: markers at ${measured.map((m) => m.toFixed(4)).join(' and ')} of the gate width (predicted 0.3 and 0.7), gate ${gate.width} x ${gate.height} css px`)
+    expect(Math.abs(measured[0]! - 0.3)).toBeLessThan(0.01)
+    expect(Math.abs(measured[1]! - 0.7)).toBeLessThan(0.01)
+    // The spacing (0.4 of the width) within 1%: a field of view 1% off would move it by that much.
+    expect(Math.abs((measured[1]! - measured[0]!) / 0.4 - 1)).toBeLessThan(0.01)
+    // And as an angle: the markers' spacing is 2 * offset at 4 m, which the gate's full width must match through the horizontal field of view.
+    const fovMeasured = (2 * Math.atan(((2 * offset) / (measured[1]! - measured[0]!) / 2) / distance) * 180) / Math.PI
+    expect(fovMeasured / horizontalFovDeg(sensor.width, lens.focal)).toBeCloseTo(1, 2)
+  })
+}
+
+test('taps and drags in the camera view select nothing, deselect nothing and do not orbit; a drag from the editor view carries on over it', async ({ page }) => {
+  await redBoxAndCamera(page)
+  const r = await chooseLayout(page, 'Split view')
+  const camId = await nodeIdOf(page, 'Camera 1')
+  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await expect(field(page, 'Name')).toHaveValue('Camera 1')
+  // A tap on the box in the camera view: the camera stays selected (no select, no deselect).
+  const boxInCamera = (await cameraScreenPointAtWorld(page, { x: 0, y: 0.5, z: 0 }))!
+  await tapAt(page, boxInCamera)
+  await tapAt(page, { x: r.camera!.x + 10, y: r.camera!.y + 10 }) // empty bars
+  await page.evaluate(() => new Promise((res) => setTimeout(res, 50))) // the deselect decision waits a task
+  await expect(field(page, 'Name')).toHaveValue('Camera 1')
+  // A drag across the camera view does not orbit: the editor view's picture of the origin stays put.
+  const before = await screenPointAtWorld(page, { x: 0, y: 0, z: 0 })
+  const from = { x: r.camera!.x + r.camera!.width * 0.3, y: r.camera!.y + r.camera!.height * 0.5 }
+  await dragPage(page, from, { x: from.x + 150, y: from.y + 20 })
+  await displayFrames(page, 30)
+  const after = await screenPointAtWorld(page, { x: 0, y: 0, z: 0 })
+  expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(0.5)
+  // The gizmo is not grabbed from the camera view either: the camera has not moved.
+  const camBefore = await screenPointOf(page, camId)
+  await dragPage(page, boxInCamera, { x: boxInCamera.x + 60, y: boxInCamera.y })
+  const camAfter = await screenPointOf(page, camId)
+  expect(Math.hypot(camAfter.x - camBefore.x, camAfter.y - camBefore.y)).toBeLessThan(0.5)
+  // A drag from the editor view that ends over the camera view orbits.
+  const unorbited = await screenPointAtWorld(page, { x: 1, y: 0, z: 0 })
+  const start = { x: r.editor!.x + 40, y: r.editor!.y + r.editor!.height - 30 }
+  const end = r.arrangement === 'stacked' ? { x: start.x + 60, y: r.camera!.y + r.camera!.height / 2 } : { x: r.camera!.x + 60, y: start.y - 10 }
+  await dragPage(page, start, end)
+  // (Not waited to settle: the orbit's damping runs on for many frames, slow under software WebGL.)
+  await expect.poll(async () => { const o = await screenPointAtWorld(page, { x: 1, y: 0, z: 0 }); return Math.hypot(o.x - unorbited.x, o.y - unorbited.y) }).toBeGreaterThan(5)
+  // In the editor view a tap still selects.
+  await chooseLayout(page, 'Split view')
+  await tapNode(page, await nodeIdOf(page, 'Box 1'))
+  await expect(field(page, 'Name')).toHaveValue('Box 1')
+})
+
+/** A real drag (mouse on desktop, touch on tablets) between two page points. */
+async function dragPage(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  const drag = await holdDrag(page, from)
+  for (let i = 1; i <= 10; i++) await drag.moveTo({ x: from.x + ((to.x - from.x) * i) / 10, y: from.y + ((to.y - from.y) * i) / 10 })
+  await drag.release()
+}
+
+test('deleting the active camera while looking through it shows No camera, and Add camera brings one back as the active camera', async ({ page }) => {
+  await redBoxAndCamera(page)
+  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await press(page, 'Look through')
+  await expect(page.getByRole('button', { name: 'Split view', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await chooseLayout(page, 'Camera view')
+  await press(page, 'Delete')
+  const region = page.getByRole('region', { name: 'Camera view', exact: true })
+  await expect(region.getByText('No camera', { exact: true })).toBeVisible()
+  // It covers the camera view (the whole canvas in the camera layout).
+  const canvas = (await page.locator('canvas').boundingBox())!
+  const box = (await region.boundingBox())!
+  expect(box.width).toBeCloseTo(canvas.width, 0)
+  expect(box.height).toBeCloseTo(canvas.height, 0)
+  expect((await viewRects(page)).gate).toBeNull()
+  await chooseLayout(page, 'Split view')
+  await expect(region.getByText('No camera', { exact: true })).toBeVisible()
+  const add = region.getByRole('button', { name: 'Add camera', exact: true })
+  const addBox = (await add.boundingBox())!
+  expect(addBox.width).toBeGreaterThanOrEqual(44)
+  expect(addBox.height).toBeGreaterThanOrEqual(44)
+  await activate(page, add)
+  await expect(page.getByRole('treeitem', { name: 'Camera 1', exact: true }).getByRole('img', { name: 'Active camera' })).toBeVisible()
+  await expect(region).toHaveCount(0)
+  await expect.poll(async () => (await viewRects(page)).gate !== null).toBe(true)
+})
+
+test('resizing and turning the device re-measure both views and keep them sharp', async ({ page }) => {
+  await redBoxAndCamera(page)
+  await chooseLayout(page, 'Split view')
+  const start = page.viewportSize()!
+  const sizes = [
+    { width: start.height, height: start.width }, // turned
+    { width: start.width, height: start.height }, // and back
+    { width: Math.round(start.width * 0.8), height: Math.round(start.height * 0.9) },
+  ]
+  for (const size of sizes) {
+    await page.setViewportSize(size)
+    const r = await expectSharp(page)
+    expect(inside(r.gate!, r.camera!)).toBe(true)
+    await expect.poll(async () => reddishNear(page, (await cameraScreenPointAtWorld(page, { x: 0, y: 0.5, z: 0 }))!)).toBe(true)
+  }
+})
+
+test('an idle scene renders no frames in any layout, with a shadow-casting light and a camera', async ({ page }) => {
+  await redBoxAndCamera(page)
+  await press(page, 'Add')
+  await press(page, 'Fresnel spot')
+  await expect(field(page, 'Cast shadows')).toBeChecked()
+  for (const layout of ['Split view', 'Camera view', 'Editor view', 'Split view'] as const) {
+    await chooseLayout(page, layout)
+    await settled(page)
+    expect(await framesRenderedDuring(page)).toBe(0)
+  }
+})
+
+test('split: shadow maps drawn once per frame for both views, both show the shadow; no new programs or GPU resources per frame', async ({ page }, testInfo) => {
+  await fresh(page)
+  await entered(page)
+  await press(page, 'Add')
+  await press(page, 'Box') // 1 m, on the floor at the origin
+  await press(page, 'Add')
+  await press(page, 'Fresnel spot')
+  // From (2, 2, 0) toward -X and 35 degrees down: the box's shadow falls on the floor at x = -0.5 to -3.
+  await place(page, { x: 2, y: 2, z: 0 }, { x: -35, y: 90, z: 0 })
+  await addCamera(page)
+  await place(page, { x: 0, y: 1.6, z: 5 }, { x: -15, y: 0, z: 0 })
+  await deselect(page)
+  await chooseLayout(page, 'Split view')
+  const shade = { x: -1.5, y: 0, z: 0 }
+  type H = { __lightStudioE2E: Hook & { cameraScreenPointAtWorld(w: Vec): { x: number; y: number } | null } }
+  const readBoth = () =>
+    page.evaluate(async (w) => {
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r))
+      const h = (window as unknown as H).__lightStudioE2E
+      const p = h.cameraScreenPointAtWorld(w)
+      return { editor: h.luminanceAtWorld(w), camera: p ? h.cameraLuminanceAt(p) : null }
+    }, shade)
+  await settled(page)
+  const shadowed = await readBoth()
+  const s = await stats(page)
+  expect(s.shadowPasses).toBeGreaterThan(0)
+  expect(s.maxShadowPassesInAFrame).toBe(1)
+  // Both views see the same shadow: switch it off and the same floor point is brighter in both.
+  await activate(page, page.getByRole('treeitem', { name: 'Fresnel spot 1', exact: true }))
+  await activate(page, field(page, 'Cast shadows'))
+  await expect(field(page, 'Cast shadows')).not.toBeChecked()
+  await deselect(page)
+  await settled(page)
+  const open = await readBoth()
+  if (shadowed.editor !== null && shadowed.camera !== null && open.editor !== null && open.camera !== null) {
+    expect(open.editor).toBeGreaterThan(shadowed.editor * 5)
+    expect(open.camera).toBeGreaterThan(shadowed.camera * 5)
+  } else if (testInfo.project.name === 'desktop') throw new Error('float render targets are required on desktop')
+  expect((await stats(page)).maxShadowPassesInAFrame).toBe(1)
+  // Thirty frames in split, shadows on: the same programs and the same GPU resources after as before.
+  await activate(page, page.getByRole('treeitem', { name: 'Fresnel spot 1', exact: true }))
+  await activate(page, field(page, 'Cast shadows'))
+  await expect(field(page, 'Cast shadows')).toBeChecked()
+  await deselect(page)
+  await settled(page)
+  const programsBefore = await programs(page)
+  const memory = await rendererMemory(page)
+  const scenesBefore = (await stats(page)).frames
+  for (let i = 0; i < 30; i++) await page.evaluate(() => new Promise<void>((r) => { (window as unknown as { __lightStudioE2E: Hook }).__lightStudioE2E.requestFrame(); requestAnimationFrame(() => r()) }))
+  await settled(page)
+  expect((await stats(page)).frames - scenesBefore).toBeGreaterThanOrEqual(25)
+  expect(await programs(page)).toBe(programsBefore)
+  expect(await rendererMemory(page)).toEqual(memory)
+  expect((await stats(page)).sceneRendersLastFrame).toBe(2)
+  // The time of one split frame, CPU and GPU (a one-pixel read waits for the GPU): reported, not asserted.
+  const times = await page.evaluate(() => (window as unknown as { __lightStudioE2E: Hook }).__lightStudioE2E.timeFrames(15))
+  const sorted = [...times].sort((a, b) => a - b)
+  const median = sorted[Math.floor(sorted.length / 2)]!
+  testInfo.annotations.push({ type: 'split-frame-ms', description: `median ${median.toFixed(2)} ms of ${times.length} (min ${sorted[0]!.toFixed(2)}, max ${sorted.at(-1)!.toFixed(2)})` })
+  console.log(`split frame on ${testInfo.project.name}: median ${median.toFixed(2)} ms`)
 })

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { createMeter } from './metering'
+import { createMeter, EDITOR_ONLY } from './metering'
 
 /** Just enough renderer for `capture`: a drawing buffer of the given size, no real drawing. */
 function fakeRenderer(width: number, height: number, pixels?: (x: number, y: number) => [number, number, number, number]) {
@@ -71,6 +71,28 @@ describe('the averaging meter target', () => {
     expect([frame.width, frame.height]).toEqual([expectW, expectH])
     expect(calls[0]?.target).toMatchObject({ width: expectW, height: expectH })
     expect(Math.abs(frame.width / frame.height - w / h)).toBeLessThan(0.01)
+  })
+
+  it("given a view's size, keeps that view's aspect (the editor view in split, or the camera's sensor), not the canvas's", () => {
+    const { gl, calls } = fakeRenderer(1600, 900)
+    const frame = createMeter(gl, 256)!.capture(new THREE.Scene(), new THREE.PerspectiveCamera(), { width: 1600, height: 450 })
+    expect([frame.width, frame.height]).toEqual([256, 72])
+    expect(calls[0]?.target).toMatchObject({ width: 256, height: 72 })
+    const full = createMeter(gl)!.capture(new THREE.Scene(), new THREE.PerspectiveCamera(), { width: 900, height: 600 })
+    expect([full.width, full.height]).toEqual([900, 600])
+  })
+
+  it('leaves editor-only objects out of the render and shows them again after', () => {
+    const { gl } = fakeRenderer(16, 16)
+    const scene = new THREE.Scene()
+    const helper = new THREE.Group()
+    helper.userData[EDITOR_ONLY] = true
+    scene.add(helper)
+    let seen: boolean | undefined
+    ;(gl as unknown as { render: () => void }).render = () => void (seen = helper.visible)
+    createMeter(gl, 16)!.capture(scene, new THREE.PerspectiveCamera())
+    expect(seen).toBe(false)
+    expect(helper.visible).toBe(true)
   })
 
   it('without a long side it follows the drawing buffer, for the per-point reads', () => {

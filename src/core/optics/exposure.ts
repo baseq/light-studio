@@ -23,6 +23,20 @@ export function exposureScale(ev: number): number {
   return 1 / (EXPOSURE_CONSTANT * 2 ** e);
 }
 
+/** How far from EV 0 `cameraExposureScale` lets an exposure value be, so its result stays finite and positive in double precision. */
+const MAX_CAMERA_STOPS = 128;
+
+/**
+ * Exposure multiplier of a camera at exposure value `ev100` (from {@link cameraEv100}): 1 / (0.694 * 2^EV100), the same convention as
+ * {@link exposureScale} but not clamped to the viewer's range: a camera's settings span EV100 from about -8.2 to +36.4, and realistic
+ * daylight settings already lie above the viewer's 20.8. NaN reads as 0; anything beyond 128 stops either way (only infinities) is held
+ * there, so the result is always finite and positive.
+ */
+export function cameraExposureScale(ev100: number): number {
+  const e = Number.isNaN(ev100) ? 0 : Math.min(MAX_CAMERA_STOPS, Math.max(-MAX_CAMERA_STOPS, ev100));
+  return 1 / (EXPOSURE_CONSTANT * 2 ** e);
+}
+
 /**
  * The EV that lands an average scene luminance of `nits` on 18% grey: log2(nits / (0.18 * 0.694)),
  * clamped to MIN_EV..MAX_EV. Zero, negative and NaN luminance give MIN_EV; +Infinity gives MAX_EV.

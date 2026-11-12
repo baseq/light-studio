@@ -4,13 +4,17 @@ import { exposureScale } from '../core/optics/exposure'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { createMeter, setMeterProbe, type Meter } from './metering'
+import { activeCameraNode, prepareCineCamera } from './views/activeCamera'
+import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
+import { liveViews } from './views/viewState'
 
 /** Pixels on the long side of the float target a frame average is metered in (the canvas's aspect is kept). */
 const METER_SIZE = 256
 
 /**
- * The one owner of the renderer's tone-mapping exposure: Lit view shows the scene at the document's exposure, Layout view at the fixed
- * work-light exposure of 1. It also offers metering of the frame (see `meterAverageLuminance`).
+ * The one owner of the renderer's tone-mapping exposure for the editor view: Lit view shows the scene at the document's (viewer) exposure,
+ * Layout view at the fixed work-light exposure of 1 (the camera view has its own: see views/ViewLayout.tsx). It also offers metering of
+ * either view (see `meterAverageLuminance`).
  */
 export function Exposure() {
   const get = useThree((s) => s.get)
@@ -24,14 +28,29 @@ export function Exposure() {
 
   useEffect(() => {
     let meter: Meter | null | undefined
+    const saved = createSavedLook()
     setMeterProbe({
-      average() {
+      average(view) {
         const { gl, scene, camera } = get()
         if (meter === undefined) meter = createMeter(gl, METER_SIZE)
         if (!meter) return null
-        camera.updateMatrixWorld()
         scene.updateMatrixWorld()
-        return meter.capture(scene, camera).averageLuminance()
+        if (view === 'editor') {
+          camera.updateMatrixWorld()
+          // The editor view's shape (its rectangle in the layout); the whole canvas before the first frame.
+          const editor = liveViews()?.device.editor
+          return meter.capture(scene, camera, editor && editor.width > 0 && editor.height > 0 ? editor : undefined).averageLuminance()
+        }
+        const node = activeCameraNode()
+        const cine = prepareCineCamera()
+        if (!node || !cine) return null
+        enterCameraLook(scene, saved)
+        try {
+          // The sensor's shape: only the aspect matters, the meter target has a fixed long side.
+          return meter.capture(scene, cine, { width: node.sensorWidth * 100, height: node.sensorHeight * 100 }).averageLuminance()
+        } finally {
+          leaveCameraLook(scene, saved)
+        }
       },
       afterNextFrame(callback) {
         const remove = addAfterEffect(() => {

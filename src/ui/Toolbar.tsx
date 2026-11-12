@@ -16,6 +16,7 @@ import { MenuBackdrop } from './MenuBackdrop'
 import { Popup } from './Popup'
 import { useDismiss } from './useDismiss'
 import { ViewControls } from './ViewControls'
+import { ViewLayoutControls } from './ViewLayoutControls'
 
 const MODES: [GizmoMode, string][] = [
   ['translate', 'Move'],
@@ -184,6 +185,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
         ))}
       </select>
       <ViewControls />
+      <ViewLayoutControls />
       <Button aria-label="Undo" disabled={readOnly || !canUndo} onClick={() => useDocumentStore.getState().undo()}>
         <Undo2 size={18} />
       </Button>

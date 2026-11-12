@@ -24,6 +24,16 @@ describe('editor store', () => {
       activeShotId: null,
     });
   });
+  it('opens in the editor layout and switches layouts without touching the document or its history', () => {
+    expect(E().viewLayout).toBe('editor');
+    const doc = S().doc;
+    for (const l of ['camera', 'split', 'editor'] as const) {
+      E().setViewLayout(l);
+      expect(E().viewLayout).toBe(l);
+    }
+    expect(S().doc).toBe(doc);
+    expect(S().canUndo).toBe(false);
+  });
   it('setters update state', () => {
     E().setGizmoMode('rotate');
     E().setSnapEnabled(false);

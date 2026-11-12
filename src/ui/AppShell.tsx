@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button } from './components/ui/button'
+import { CameraViewOverlay } from './CameraViewOverlay'
 import { HierarchyPanel } from './HierarchyPanel'
 import { InspectorPanel } from './InspectorPanel'
 import type { BundledHdri } from './EnvironmentPanel'
@@ -77,6 +78,7 @@ export function AppShell(props: {
         )}
         <main className="relative min-w-0 flex-1">
           {viewport}
+          <CameraViewOverlay />
           {/* Over the viewport only, never in the flow (a notice that arrives after boot must not move the canvas) and never over the side panels. */}
           {props.banner && (
             <div className="absolute inset-x-0 top-0 z-10 flex flex-wrap items-center gap-x-3 border-b border-border bg-accent px-3 py-2 text-sm shadow-md">

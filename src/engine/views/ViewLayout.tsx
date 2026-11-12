@@ -1,0 +1,207 @@
+import { useFrame, useThree, type RootState } from '@react-three/fiber'
+import { useEffect, useLayoutEffect, useMemo } from 'react'
+import * as THREE from 'three'
+import type { CameraNode } from '../../core/schema/types'
+import { viewRects, type Rect, type ViewRects } from '../../core/view/viewRects'
+import { useDocumentStore } from '../../store/documentStore'
+import { useEditorStore } from '../../store/editorStore'
+import { useResolvedNode } from '../../store/resolvedNode'
+import { activeCameraExposure, activeCameraNode, prepareCineCamera, setActiveCameraNode } from './activeCamera'
+import { createCameraView, type CameraView } from './cameraView'
+import { fitEditorCamera, showLitLayer, takeAspectFromRenderer } from './cineCamera'
+import { createSavedLook, enterCameraLook, leaveCameraLook, type SavedLook } from './viewLook'
+import { liveViews, liveViewsOf, sameRects, setLiveViews } from './viewState'
+import { setRenderNow, viewStats } from './viewStats'
+
+/** Runs after every other frame callback (controls, shadow fitting, frame counting) and, being positive, replaces react-three-fiber's own render. */
+const RENDER_PRIORITY = 1
+
+/** Keeps the active camera node, resolved for the active shot, where the render loop reads it. */
+function ActiveCameraNode() {
+  const id = useDocumentStore((s) => s.doc.activeCameraId)
+  const resolved = useResolvedNode(id ?? '')
+  const node = resolved?.kind === 'camera' ? (resolved as CameraNode) : null
+  useLayoutEffect(() => {
+    setActiveCameraNode(node)
+    return () => setActiveCameraNode(null)
+  }, [node])
+  return null
+}
+
+/** Everything one frame needs that is made once: nothing is allocated while drawing. */
+type FrameContext = {
+  view: CameraView
+  saved: SavedLook
+  clearColour: THREE.Color
+  /** The inputs the rectangles were last computed from, so they are recomputed (and published) only when one changes. */
+  key: number[]
+  rects: ViewRects | null
+  shadowPasses: number
+  sceneRenders: number
+}
+
+const BLACK = new THREE.Color(0x000000)
+
+/** Sets viewport and scissor to a device-pixel rectangle counted from the top (three.js wants CSS pixels counted from the bottom). */
+function setRect(gl: THREE.WebGLRenderer, r: Rect, bufferHeight: number, ratio: number): void {
+  const x = r.x / ratio
+  const y = (bufferHeight - r.y - r.height) / ratio
+  gl.setViewport(x, y, r.width / ratio, r.height / ratio)
+  gl.setScissor(x, y, r.width / ratio, r.height / ratio)
+}
+
+const nonEmpty = (r: Rect | null): r is Rect => r !== null && r.width > 0 && r.height > 0
+
+/** One scene render, counting a shadow-map pass when this render drew the maps. */
+function renderScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, ctx: FrameContext): void {
+  const due = gl.shadowMap.enabled && gl.shadowMap.needsUpdate
+  gl.render(scene, camera)
+  ctx.sceneRenders++
+  if (due && !gl.shadowMap.needsUpdate) ctx.shadowPasses++
+}
+
+function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | null): ViewRects {
+  const { gl, size } = state
+  const layout = useEditorStore.getState().viewLayout
+  const ratio = gl.getPixelRatio()
+  const bufferWidth = gl.domElement.width
+  const bufferHeight = gl.domElement.height
+  const aspect = node ? node.sensorWidth / node.sensorHeight : -1
+  const layoutCode = layout === 'editor' ? 0 : layout === 'camera' ? 1 : 2
+  const k = ctx.key
+  if (ctx.rects && k[0] === layoutCode && k[1] === size.width && k[2] === size.height && k[3] === ratio && k[4] === bufferWidth && k[5] === bufferHeight && k[6] === aspect) return ctx.rects
+  k[0] = layoutCode
+  k[1] = size.width
+  k[2] = size.height
+  k[3] = ratio
+  k[4] = bufferWidth
+  k[5] = bufferHeight
+  k[6] = aspect
+  const rects = viewRects({ layout, cssWidth: size.width, cssHeight: size.height, pixelRatio: ratio, bufferWidth, bufferHeight, sensorAspect: node ? aspect : null })
+  ctx.rects = rects
+  const live = liveViews()
+  if (!live || live.pixelRatio !== ratio || !sameRects(live.device, rects)) setLiveViews(liveViewsOf(rects, ratio))
+  return rects
+}
+
+/**
+ * Draws one frame: the editor view into its rectangle, then the camera view into its own (black bars, the image in the sensor gate).
+ * Scene renders: at most two (metering is done outside frames). The renderer's state is put back as it was found.
+ */
+function renderViews(state: RootState, ctx: FrameContext): void {
+  const { gl, scene, camera, size } = state
+  const node = activeCameraNode()
+  const rects = updateRects(state, ctx, node)
+  const bufferHeight = gl.domElement.height
+  const ratio = gl.getPixelRatio()
+  const autoClear = gl.autoClear
+  const toneMapping = gl.toneMapping
+  const exposure = gl.toneMappingExposure
+  const clearAlpha = gl.getClearAlpha()
+  gl.getClearColor(ctx.clearColour)
+  ctx.shadowPasses = 0
+  ctx.sceneRenders = 0
+  // Each rectangle is cleared explicitly; three.js would otherwise clear the whole canvas before every render.
+  gl.autoClear = false
+  gl.setScissorTest(true)
+  try {
+    // The camera view first, so its passes run before the editor view is drawn (and a frame never ends on a bare clear).
+    if (nonEmpty(rects.camera)) {
+      gl.setRenderTarget(null)
+      setRect(gl, rects.camera, bufferHeight, ratio)
+      gl.setClearColor(BLACK, 1)
+      gl.clear() // the bars
+      const cine = nonEmpty(rects.gate) ? prepareCineCamera() : null
+      if (cine && rects.gate) renderCameraView(state, ctx, cine, rects.gate, bufferHeight, ratio, toneMapping)
+    }
+    if (nonEmpty(rects.editor) && (camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
+      const editorCamera = camera as THREE.PerspectiveCamera
+      fitEditorCamera(editorCamera, rects.editor)
+      showLitLayer(editorCamera, useEditorStore.getState().viewMode === 'lit')
+      gl.setRenderTarget(null)
+      setRect(gl, rects.editor, bufferHeight, ratio)
+      gl.clear()
+      renderScene(gl, scene, camera, ctx)
+    }
+  } finally {
+    gl.setRenderTarget(null)
+    gl.setScissorTest(false)
+    gl.setViewport(0, 0, size.width, size.height)
+    gl.setScissor(0, 0, size.width, size.height)
+    gl.autoClear = autoClear
+    gl.toneMapping = toneMapping
+    gl.toneMappingExposure = exposure
+    gl.setClearColor(ctx.clearColour, clearAlpha)
+  }
+  viewStats.frames++
+  viewStats.sceneRendersLastFrame = ctx.sceneRenders
+  viewStats.shadowPassesLastFrame = ctx.shadowPasses
+  viewStats.shadowPasses += ctx.shadowPasses
+  viewStats.maxShadowPassesInAFrame = Math.max(viewStats.maxShadowPassesInAFrame, ctx.shadowPasses)
+}
+
+/**
+ * The camera view: the scene through the active camera, in the camera's look (Lit, real materials, no editor objects), into the offscreen
+ * image of scene-linear radiance (no exposure, no tone mapping), then presented into the gate rectangle.
+ */
+function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.PerspectiveCamera, gate: Rect, bufferHeight: number, ratio: number, editorToneMapping: THREE.ToneMapping): void {
+  const { gl, scene } = state
+  const image = ctx.view.image(gate.width, gate.height)
+  viewStats.cameraImageWidth = image ? image.width : 0
+  viewStats.cameraImageHeight = image ? image.height : 0
+  enterCameraLook(scene, ctx.saved)
+  try {
+    if (image) {
+      gl.toneMapping = THREE.NoToneMapping
+      gl.toneMappingExposure = 1
+      gl.setRenderTarget(image)
+      gl.setClearColor(BLACK, 0) // alpha 0: what the scene draws writes coverage 1
+      gl.clear()
+      renderScene(gl, scene, cine, ctx)
+      gl.setRenderTarget(null)
+    } else {
+      // No half-float target here: drawn straight into the gate, exposed and tone-mapped by the renderer as the editor view is.
+      setRect(gl, gate, bufferHeight, ratio)
+      gl.toneMapping = editorToneMapping
+      gl.toneMappingExposure = activeCameraExposure()
+      gl.setClearColor(ctx.saved.plainBackground, 1)
+      gl.clear()
+      renderScene(gl, scene, cine, ctx)
+    }
+  } finally {
+    leaveCameraLook(scene, ctx.saved)
+    gl.setRenderTarget(null)
+    gl.toneMapping = editorToneMapping
+  }
+  if (!image) return
+  // Task 5 (depth of field) inserts its passes here, between the scene render and the presentation, on `image`.
+  setRect(gl, gate, bufferHeight, ratio)
+  ctx.view.present(gl, image.texture, activeCameraExposure(), ctx.saved.plainBackground)
+}
+
+/**
+ * Owns the frame: draws the editor view, the camera view, or both, on the one canvas, according to the editor's `viewLayout`, and keeps the
+ * rectangles it drew in published for pointer input, overlays and tests. Mounted once inside the canvas.
+ */
+export function ViewLayout() {
+  const gl = useThree((s) => s.gl)
+  const camera = useThree((s) => s.camera)
+  const get = useThree((s) => s.get)
+  const lit = useEditorStore((s) => s.viewMode === 'lit')
+  const ctx = useMemo<FrameContext>(() => ({ view: createCameraView(gl), saved: createSavedLook(), clearColour: new THREE.Color(), key: [], rects: null, shadowPasses: 0, sceneRenders: 0 }), [gl])
+  useEffect(() => () => ctx.view.dispose(), [ctx])
+  // The editor camera's aspect is the editor rectangle's, set here each frame: react-three-fiber must not set it to the canvas's.
+  useLayoutEffect(() => takeAspectFromRenderer(camera), [camera])
+  // Lights and the Lit ground are on their own layer: the editor view sees them in Lit view only (set here too, not only in a frame, so a
+  // metering read right after a view change sees the right lights).
+  useLayoutEffect(() => showLitLayer(camera, lit), [camera, lit])
+  useEffect(() => {
+    setRenderNow(() => renderViews(get(), ctx))
+    return () => {
+      setRenderNow(null)
+      setLiveViews(null)
+    }
+  }, [get, ctx])
+  useFrame((state) => renderViews(state, ctx), RENDER_PRIORITY)
+  return <ActiveCameraNode />
+}

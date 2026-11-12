@@ -5,12 +5,13 @@ import { kelvinToLightRgb, kelvinToLinearRgb } from '../core/light/kelvin'
 import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
 import { degToRad } from '../core/math/snap'
 import type { LightNode, LightType } from '../core/schema/types'
-import { useEditorStore } from '../store/editorStore'
 import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
 import { useShadowCasterIds } from './shadowCasters'
 import { pointShadowMapSize, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
 import { SunLight } from './sunLight'
+import { LIT_LAYER } from './views/cineCamera'
+import { useLitSomewhere } from './views/litSomewhere'
 
 let areaLightsReady = false
 /** RectAreaLight needs the renderer's uniform library extended once, before the first one is drawn. */
@@ -36,9 +37,13 @@ function useTintColour(kelvin: number): THREE.Color {
   }, [kelvin])
 }
 
-/** A three.js light that is disposed with its component. */
+/** A three.js light that is disposed with its component. It is on the Lit layer only: Lit views see it, the editor view in Layout does not. */
 function useThreeLight<T extends THREE.Light>(make: () => T): T {
-  const [light] = useState(make)
+  const [light] = useState(() => {
+    const l = make()
+    l.layers.set(LIT_LAYER)
+    return l
+  })
   useEffect(() => () => light.dispose(), [light])
   return light
 }
@@ -197,11 +202,11 @@ function LightHelper({ node, colour }: { node: LightNode; colour: THREE.Color })
 }
 
 /**
- * A light node: its helper always, and the three.js light only while the node is enabled and visible and the view is Lit.
- * `node` is already resolved for the active shot.
+ * A light node: its helper always, and the three.js light only while the node is enabled and visible and some view is Lit (the editor view
+ * in Lit view, or the camera view). `node` is already resolved for the active shot.
  */
 export function LightObject({ node }: { node: LightNode }) {
-  const lit = useEditorStore((s) => s.viewMode === 'lit')
+  const lit = useLitSomewhere()
   const colour = useLightColour(node.colorKelvin)
   const tint = useTintColour(node.colorKelvin)
   const casts = useShadowCasterIds().includes(node.id)

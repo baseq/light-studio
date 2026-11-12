@@ -607,3 +607,62 @@ export async function tapUntilOpened(page: Page, target: Locator, opened: Locato
   log = await attempt()
   if (!(await opened.isVisible())) throw new Error(`Tapped again after a long-press signature and it still did not open. Events: ${describe(log)}`)
 }
+
+// ---- Views (editor, camera, split) ----
+
+export type PageRect = { x: number; y: number; width: number; height: number }
+export type ViewRects = { editor: PageRect | null; camera: PageRect | null; gate: PageRect | null; arrangement: string | null; pixelRatio: number }
+
+/** The views' rectangles on the page (CSS px) as the last frame drew them; waits for the first frame. */
+export async function viewRects(page: Page): Promise<ViewRects> {
+  const handle = await page.waitForFunction(() => {
+    const hook = (window as unknown as { __lightStudioE2E?: { viewRects(): ViewRects } }).__lightStudioE2E
+    const r = hook?.viewRects()
+    return r && r.arrangement !== null ? r : null
+  })
+  return (await handle.jsonValue()) as ViewRects
+}
+
+/** Chooses a view layout with the toolbar and waits until a frame has drawn it. */
+export async function chooseLayout(page: Page, layout: 'Editor view' | 'Camera view' | 'Split view'): Promise<ViewRects> {
+  await press(page, layout)
+  await expect(page.getByRole('button', { name: layout, exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const want = layout === 'Editor view' ? 'editor' : layout === 'Camera view' ? 'camera' : 'split'
+  await expect
+    .poll(async () => {
+      const r = await viewRects(page)
+      return want === 'editor' ? r.camera === null : want === 'camera' ? r.editor === null && r.camera !== null : r.editor !== null && r.camera !== null
+    })
+    .toBe(true)
+  return viewRects(page)
+}
+
+/** Where a world point lands in the camera view on the page, or null without a camera view. */
+export async function cameraScreenPointAtWorld(page: Page, world: { x: number; y: number; z: number }): Promise<Point | null> {
+  return page.evaluate((w) => (window as unknown as { __lightStudioE2E: { cameraScreenPointAtWorld(w: unknown): Point | null } }).__lightStudioE2E.cameraScreenPointAtWorld(w), world)
+}
+
+/** The page's pixels in a rectangle (whole CSS px), from a real screenshot, as RGBA rows from the top. */
+export async function pagePixels(page: Page, r: PageRect): Promise<{ width: number; height: number; data: number[] }> {
+  const clip = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
+  const base64 = (await page.screenshot({ clip })).toString('base64')
+  return page.evaluate(async (b64) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
+    const c = document.createElement('canvas')
+    c.width = bmp.width
+    c.height = bmp.height
+    const ctx = c.getContext('2d')!
+    ctx.drawImage(bmp, 0, 0)
+    return { width: c.width, height: c.height, data: Array.from(ctx.getImageData(0, 0, c.width, c.height).data) }
+  }, base64)
+}
+
+/** True when some pixel within `radius` of p is clearly red (red well above green and blue). */
+export async function reddishNear(page: Page, p: Point, radius = 4): Promise<boolean> {
+  const px = await pagePixels(page, { x: p.x - radius, y: p.y - radius, width: radius * 2 + 1, height: radius * 2 + 1 })
+  for (let i = 0; i < px.data.length; i += 4) {
+    const [r, g, b] = [px.data[i]!, px.data[i + 1]!, px.data[i + 2]!]
+    if (r >= 40 && r > 2 * g && r > 2 * b) return true
+  }
+  return false
+}

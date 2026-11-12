@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { EXPOSURE_CONSTANT, MAX_EV, MIN_EV, cameraEv100, evForAverageLuminance, exposureScale, isoForEv, shutterSeconds } from "./exposure";
+import { EXPOSURE_CONSTANT, MAX_EV, MIN_EV, cameraEv100, cameraExposureScale, evForAverageLuminance, exposureScale, isoForEv, shutterSeconds } from "./exposure";
 
 describe("exposure", () => {
   it("uses the handheld-meter constant 0.694", () => {
@@ -95,5 +95,36 @@ describe("camera exposure", () => {
             expect(Number.isFinite(r.iso)).toBe(true);
             expect(r.iso).toBeCloseTo(iso, 4);
           }
+  });
+  it("cameraExposureScale is 1 / (0.694 * 2^EV100) and is not clamped to the viewer's range", () => {
+    expect(cameraExposureScale(0)).toBeCloseTo(1 / 0.694, 12);
+    expect(cameraExposureScale(10)).toBeCloseTo(1 / (0.694 * 1024), 15);
+    // Sunny daylight settings (f/16, 1/50 s, ISO 100: EV100 13.6) are inside the viewer's range; f/32 at 1/8000 s ISO 50 is EV100 24 and is not.
+    const bright = cameraEv100(32, 1 / 8000, 50, 0);
+    expect(bright).toBeGreaterThan(MAX_EV);
+    expect(cameraExposureScale(bright)).toBeCloseTo(1 / (0.694 * 2 ** bright), 20);
+    expect(cameraExposureScale(bright)).toBeLessThan(exposureScale(bright));
+    const dark = cameraEv100(0.95, 1, 25600, 0);
+    expect(dark).toBeLessThan(MIN_EV);
+    expect(cameraExposureScale(dark) / (1 / (0.694 * 2 ** dark))).toBeCloseTo(1, 12);
+    expect(cameraExposureScale(dark)).toBeGreaterThan(exposureScale(dark));
+  });
+  it("cameraExposureScale is finite and positive over the schema's whole range (EV100 about -8.2 to +36.4)", () => {
+    const lo = cameraEv100(0.95, shutterSeconds(360, 1), 25600, 0);
+    const hi = cameraEv100(32, shutterSeconds(1, 120), 50, 10);
+    expect(lo).toBeCloseTo(-8.15, 1);
+    expect(hi).toBeCloseTo(36.4, 1);
+    for (const ev of [lo, hi]) {
+      const s = cameraExposureScale(ev);
+      expect(Number.isFinite(s)).toBe(true);
+      expect(s).toBeGreaterThan(0);
+    }
+  });
+  it("cameraExposureScale reads NaN as EV 0 and keeps infinities finite (bounded at 128 stops either way)", () => {
+    expect(cameraExposureScale(NaN)).toBe(cameraExposureScale(0));
+    expect(cameraExposureScale(Infinity)).toBe(cameraExposureScale(128));
+    expect(cameraExposureScale(-Infinity)).toBe(cameraExposureScale(-128));
+    expect(cameraExposureScale(Infinity)).toBeGreaterThan(0);
+    expect(Number.isFinite(cameraExposureScale(-Infinity))).toBe(true);
   });
 });

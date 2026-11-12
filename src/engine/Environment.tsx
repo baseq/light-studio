@@ -7,6 +7,7 @@ import { useEditorStore } from '../store/editorStore'
 import { useAssetCache } from './assets/AssetCacheProvider'
 import { setEnvironmentStatus, type EnvironmentStatus } from './assets/environmentStatus'
 import { useEnvironmentImage } from './assets/useEnvironmentImage'
+import { setLitEnvironment } from './views/viewLook'
 
 /** Layout view's background (the M0 look). */
 const LAYOUT_BACKGROUND = '#1f2328'
@@ -52,18 +53,21 @@ export function Environment() {
 
   useEffect(() => {
     const { scene } = get()
+    // The Lit look, which the camera view always has (whatever the editor view shows) and the editor view has in Lit view.
+    const litLook = image
+      ? { environment: image.texture, environmentIntensity: lux, background: showBackground ? image.texture : new THREE.Color(NEUTRAL_BACKGROUND), backgroundIntensity: lux }
+      : { environment: null, environmentIntensity: 1, background: new THREE.Color(NEUTRAL_BACKGROUND), backgroundIntensity: 1 }
+    setLitEnvironment(litLook)
     if (!lit) {
       scene.environment = null
       scene.background = new THREE.Color(LAYOUT_BACKGROUND)
-    } else if (image) {
-      const intensity = lux
-      scene.environment = image.texture
-      scene.environmentIntensity = intensity
-      scene.backgroundIntensity = intensity
-      scene.background = showBackground ? image.texture : new THREE.Color(NEUTRAL_BACKGROUND)
     } else {
-      scene.environment = null
-      scene.background = new THREE.Color(NEUTRAL_BACKGROUND)
+      scene.environment = litLook.environment
+      if (image) {
+        scene.environmentIntensity = litLook.environmentIntensity
+        scene.backgroundIntensity = litLook.backgroundIntensity
+      }
+      scene.background = litLook.background
     }
     const angle = -THREE.MathUtils.degToRad(rotationDeg)
     scene.environmentRotation.set(0, angle, 0)
@@ -77,6 +81,7 @@ export function Environment() {
       const { scene } = get()
       scene.environment = null
       scene.background = null
+      setLitEnvironment({ environment: null, environmentIntensity: 1, background: new THREE.Color(NEUTRAL_BACKGROUND), backgroundIntensity: 1 })
     },
     [get],
   )

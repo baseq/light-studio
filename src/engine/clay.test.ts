@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { applyClay, CLAY, clayMaterialFor, disposeClayFor } from './clay'
+import { applyClay, CLAY, clayMaterialFor, disposeClayFor, resumeClay, suspendClay } from './clay'
 
 describe('clay materials', () => {
   it('builds one clay material per original and keeps its normal map and side', () => {
@@ -55,6 +55,15 @@ describe('clay materials', () => {
     expect((clayMaterialFor(new THREE.MeshStandardMaterial({ map, transparent: true, opacity: 0.5 })) as THREE.MeshStandardMaterial).map).toBeNull()
   })
 
+  it('disposes the clay twin when its original is disposed', () => {
+    const original = new THREE.MeshStandardMaterial()
+    const twin = clayMaterialFor(original)
+    const dispose = vi.spyOn(twin, 'dispose')
+    original.dispose()
+    expect(dispose).toHaveBeenCalledTimes(1)
+    expect(clayMaterialFor(original)).not.toBe(twin)
+  })
+
   it('returns the same clay material for the same original', () => {
     const original = new THREE.MeshStandardMaterial()
     expect(clayMaterialFor(original)).toBe(clayMaterialFor(original))
@@ -90,5 +99,55 @@ describe('applyClay', () => {
     expect(single.material).toBe(a)
     expect(multi.material).toEqual([b, c])
     expect(a.color.getHexString()).toBe('ff0000')
+  })
+})
+
+describe('clay for one view only', () => {
+  it('suspendClay puts every clayed mesh\'s originals back and resumeClay puts the clay back, without new materials', () => {
+    const a = new THREE.MeshStandardMaterial({ color: 'red' })
+    const b = new THREE.MeshStandardMaterial({ color: 'green' })
+    const single = new THREE.Mesh(new THREE.BufferGeometry(), a)
+    const multi = new THREE.Mesh(new THREE.BufferGeometry(), [a, b])
+    const untouched = new THREE.Mesh(new THREE.BufferGeometry(), b)
+    applyClay(new THREE.Group().add(single, multi), true)
+    const clayArray = multi.material
+    suspendClay()
+    expect(single.material).toBe(a)
+    expect(multi.material).toEqual([a, b])
+    expect(untouched.material).toBe(b)
+    resumeClay()
+    expect(single.material).toBe(clayMaterialFor(a))
+    expect(multi.material).toBe(clayArray) // the same array: nothing is built per frame
+    applyClay(single, false)
+    applyClay(multi, false)
+  })
+
+  it('leaves alone a mesh whose material someone else replaced while clay was on, and forgets it', () => {
+    const a = new THREE.MeshStandardMaterial()
+    const replacement = new THREE.MeshStandardMaterial()
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), a)
+    applyClay(mesh, true)
+    mesh.material = replacement // e.g. React swapped the material
+    suspendClay()
+    expect(mesh.material).toBe(replacement)
+    resumeClay()
+    expect(mesh.material).toBe(replacement)
+    applyClay(mesh, false)
+    expect(mesh.material).toBe(replacement)
+    applyClay(mesh, true) // and clay can go on again over the new material
+    expect(mesh.material).toBe(clayMaterialFor(replacement))
+    applyClay(mesh, false)
+    expect(mesh.material).toBe(replacement)
+  })
+
+  it('follows the original\'s side when it changes (a prop that becomes a plane)', () => {
+    const a = new THREE.MeshStandardMaterial({ side: THREE.FrontSide })
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), a)
+    applyClay(mesh, true)
+    applyClay(mesh, false)
+    a.side = THREE.DoubleSide
+    applyClay(mesh, true)
+    expect((mesh.material as THREE.Material).side).toBe(THREE.DoubleSide)
+    applyClay(mesh, false)
   })
 })

@@ -1,11 +1,14 @@
 import { create } from 'zustand';
 import { DEFAULT_ROTATE_STEP_DEG, DEFAULT_TRANSLATE_STEP } from '../core/math/snap';
 import type { SceneDocument, Vec3 } from '../core/schema/types';
+import type { ViewLayout } from '../core/view/viewRects';
 import { useDocumentStore } from './documentStore';
 
 export type GizmoMode = 'translate' | 'rotate' | 'scale';
 
 export type ViewMode = 'layout' | 'lit';
+
+export type { ViewLayout };
 
 export type EditorState = {
   selectedId: string | null;
@@ -21,8 +24,10 @@ export type EditorState = {
   typedRotations: Record<string, Vec3>;
   /** Layout shows the working view, Lit the lighting result. Not saved, not undoable. */
   viewMode: ViewMode;
-  /** Neutral clay material override for judging light alone. Not saved, not undoable. */
+  /** Neutral clay material override for judging light alone (the editor view only). Not saved, not undoable. */
   clay: boolean;
+  /** Which views the viewport shows: the editor view, the active camera's view, or both. Not saved, not undoable. */
+  viewLayout: ViewLayout;
   select(id: string | null): void;
   setGizmoMode(m: GizmoMode): void;
   setSnapEnabled(on: boolean): void;
@@ -31,6 +36,7 @@ export type EditorState = {
   setTypedRotation(id: string, deg: Vec3): void;
   setViewMode(m: ViewMode): void;
   setClay(on: boolean): void;
+  setViewLayout(l: ViewLayout): void;
 };
 
 export const EDITOR_DEFAULTS = {
@@ -43,6 +49,7 @@ export const EDITOR_DEFAULTS = {
   typedRotations: {},
   viewMode: 'layout',
   clay: false,
+  viewLayout: 'editor',
 } as const satisfies Partial<EditorState>;
 
 export const useEditorStore = create<EditorState>()((set) => ({
@@ -55,6 +62,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setTypedRotation: (id, deg) => set((s) => ({ typedRotations: { ...s.typedRotations, [id]: deg } })),
   setViewMode: (m) => set({ viewMode: m }),
   setClay: (on) => set({ clay: on }),
+  setViewLayout: (l) => set({ viewLayout: l }),
 }));
 
 /** The view a scene opens in: Lit when it has any light or an environment source other than none, otherwise Layout. */

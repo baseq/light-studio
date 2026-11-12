@@ -45,6 +45,8 @@ export function clayMaterialFor(original: THREE.Material): THREE.Material {
   if (src.flatShading) m.flatShading = true
   m.name = `clay:${original.name}`
   clays.set(original, m)
+  // The twin goes with its original (a prop's paint material is disposed by React when the prop goes).
+  original.addEventListener('dispose', () => disposeClayFor(original))
   return m
 }
 
@@ -56,25 +58,63 @@ export function disposeClayFor(original: THREE.Material): void {
   clay.dispose()
 }
 
-/** The materials a mesh had before clay replaced them. */
-const originals = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>()
+type Applied = { original: THREE.Material | THREE.Material[]; clay: THREE.Material | THREE.Material[] }
+
+/** Every mesh clay is on now, with the material(s) it had before and the clay it was given. */
+const applied = new Map<THREE.Mesh, Applied>()
+
+/** The clay twin of an original, its side brought up to date (a prop's material changes side when its shape becomes a plane). */
+function clayOf(original: THREE.Material): THREE.Material {
+  const clay = clayMaterialFor(original)
+  if (clay.side !== original.side) {
+    clay.side = original.side
+    clay.needsUpdate = true
+  }
+  return clay
+}
 
 /**
  * Puts clay on, or the originals back, on every mesh under `root`. Works on the meshes' own `material` slot only: the originals (which
- * a model's clones share with the cached template) are never touched. Idempotent in both directions.
+ * a model's clones share with the cached template) are never touched. Idempotent in both directions. A mesh whose material someone else
+ * replaced while clay was on (React swapping a prop's material) keeps the new one when clay comes off.
  */
 export function applyClay(root: THREE.Object3D, on: boolean): void {
   root.traverse((o) => {
     const mesh = o as THREE.Mesh
     if (!mesh.isMesh) return
-    const original = originals.get(mesh)
-    if (on) {
-      if (original) return
-      originals.set(mesh, mesh.material)
-      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(clayMaterialFor) : clayMaterialFor(mesh.material)
-    } else if (original) {
-      mesh.material = original
-      originals.delete(mesh)
+    const entry = applied.get(mesh)
+    if (entry && entry.clay !== mesh.material) {
+      applied.delete(mesh) // replaced from outside: what is there now is the original
+    } else if (entry) {
+      if (on) return
+      mesh.material = entry.original
+      applied.delete(mesh)
+      return
     }
+    if (!on) return
+    const original = mesh.material
+    const clay = Array.isArray(original) ? original.map(clayOf) : clayOf(original)
+    applied.set(mesh, { original, clay })
+    mesh.material = clay
   })
+}
+
+const showOriginal = (entry: Applied, mesh: THREE.Mesh) => {
+  if (mesh.material === entry.clay) mesh.material = entry.original
+}
+const showClay = (entry: Applied, mesh: THREE.Mesh) => {
+  if (mesh.material === entry.original) mesh.material = entry.clay
+}
+
+/**
+ * Clay is a view of the editor only: the camera view shows the real materials. Puts every clayed mesh's own material(s) back, for one render;
+ * `resumeClay` puts the clay back. Builds nothing (the same material objects and arrays are swapped).
+ */
+export function suspendClay(): void {
+  applied.forEach(showOriginal)
+}
+
+/** Undoes `suspendClay`. */
+export function resumeClay(): void {
+  applied.forEach(showClay)
 }

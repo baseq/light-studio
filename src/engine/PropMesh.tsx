@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
-import { Color, DoubleSide, FrontSide, LinearSRGBColorSpace, MeshStandardMaterial } from 'three'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { Color, DoubleSide, FrontSide, LinearSRGBColorSpace, MeshStandardMaterial, type Mesh } from 'three'
 import type { PropNode } from '../core/schema/types'
 import { useEditorStore } from '../store/editorStore'
-import { CLAY } from './clay'
+import { applyClay } from './clay'
+import { requestFrame } from './frames'
 import { invalidateShadows } from './ShadowFitter'
 
 /**
@@ -24,25 +25,31 @@ function grey18Material(): MeshStandardMaterial {
 
 export function PropMesh({ node }: { node: PropNode }) {
   const clay = useEditorStore((s) => s.clay)
+  const mesh = useRef<Mesh>(null)
   useEffect(() => {
     invalidateShadows()
     return () => invalidateShadows()
   }, [node.shape, node.castShadow])
   const side = node.shape === 'plane' ? DoubleSide : FrontSide
+  // A painted prop turns clay grey in the editor view only (the camera view shows its paint): clay goes over the paint material on the
+  // mesh, the way a model's does (see clay.ts), rather than replacing it. Reference balls keep their surface.
+  const paint = node.surface === 'paint'
+  useLayoutEffect(() => {
+    const m = mesh.current
+    if (!m || !paint) return
+    applyClay(m, clay)
+    requestFrame()
+    return () => applyClay(m, false)
+  }, [clay, paint, side])
   return (
-    <mesh castShadow={node.castShadow} receiveShadow={node.receiveShadow}>
+    <mesh ref={mesh} castShadow={node.castShadow} receiveShadow={node.receiveShadow}>
       {node.shape === 'box' && <boxGeometry args={[1, 1, 1]} />}
       {node.shape === 'sphere' && <sphereGeometry args={[0.5, 32, 16]} />}
       {node.shape === 'cylinder' && <cylinderGeometry args={[0.5, 0.5, 1, 32]} />}
       {node.shape === 'plane' && <planeGeometry args={[1, 1]} />}
       {node.surface === 'chrome' && <primitive object={chromeMaterial()} attach="material" dispose={null} />}
       {node.surface === 'grey18' && <primitive object={grey18Material()} attach="material" dispose={null} />}
-      {node.surface === 'paint' &&
-        (clay ? (
-          <meshStandardMaterial key="clay" color={CLAY.color} roughness={CLAY.roughness} metalness={CLAY.metalness} side={side} />
-        ) : (
-          <meshStandardMaterial key="paint" color={node.color} roughness={0.6} metalness={0} side={side} />
-        ))}
+      {paint && <meshStandardMaterial color={node.color} roughness={0.6} metalness={0} side={side} />}
     </mesh>
   )
 }

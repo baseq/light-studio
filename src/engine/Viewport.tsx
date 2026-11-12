@@ -17,16 +17,27 @@ import { EDITOR_ONLY } from './metering'
 import { SceneNodes } from './SceneNodes'
 import { ShadowFitter } from './ShadowFitter'
 import { isTap, notePointerDown, notePointerUp, resetTapClaim, tapClaimed } from './tap'
+import { createEditorEvents } from './views/pointer'
+import { ViewLayout } from './views/ViewLayout'
+import { inEditorView } from './views/viewState'
+import { useLitSomewhere } from './views/litSomewhere'
 import { WorkLight } from './WorkLight'
 
 /**
- * Lit view only. three.js 0.187 removed PCFSoftShadowMap (it falls back to PCFShadowMap with a warning), so that is asked for directly.
- * The maps are drawn on request (`ShadowFitter` asks when something changed), not every frame.
+ * Whenever a view is Lit (the editor view in Lit view, or the camera view, which is always Lit). three.js 0.187 removed PCFSoftShadowMap (it
+ * falls back to PCFShadowMap with a warning), so that is asked for directly. The maps are drawn on request (`ShadowFitter` asks when something
+ * changed), not every frame, and once per frame however many views use them: the first render that has the lights draws them.
  */
 const LIT_SHADOWS = { type: PCFShadowMap, autoUpdate: false }
 
+/** The work light lights the editor view in Layout view only (it is editor-only, so the camera view never sees it). */
+function EditorViewObjects() {
+  const layout = useEditorStore((s) => s.viewMode === 'layout')
+  return layout ? <WorkLight /> : null
+}
+
 export function Viewport() {
-  const viewMode = useEditorStore((s) => s.viewMode)
+  const litSomewhere = useLitSomewhere()
   const [paused, setPaused] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   // Context events do not bubble, so listen in the capture phase on the wrapper. That is set up
@@ -41,26 +52,49 @@ export function Viewport() {
     const restored = () => setPaused(false)
     el.addEventListener('webglcontextlost', lost, true)
     el.addEventListener('webglcontextrestored', restored, true)
+    // Interaction happens in the editor view only. A gesture that starts on the canvas outside it (in the camera view) is stopped here,
+    // in the capture phase, before react-three-fiber, the orbit controls or the gizmo see it: its press, its click and wheel turns over it.
+    // Moves and releases are not stopped, so a drag that started in the editor view carries on over the camera view.
+    const outsideEditor = (e: MouseEvent) => {
+      const canvas = el.querySelector('canvas')
+      return e.target === canvas && canvas !== null && !inEditorView(e.clientX, e.clientY, canvas.getBoundingClientRect())
+    }
+    let ignoredGesture = false
     // Deselect on a tap that nothing claimed. R3F's onPointerMissed has a fixed 2 px slop, so decide here
     // with the shared 4 px rule (`isTap`, which node clicks use too). The decision waits a task so node and gizmo handlers run first.
     const onDown = (e: PointerEvent) => {
+      if (outsideEditor(e)) {
+        e.stopPropagation()
+        ignoredGesture = true
+        return
+      }
+      ignoredGesture = false
       resetTapClaim()
       notePointerDown(e.clientX, e.clientY)
     }
     const onUp = (e: PointerEvent) => notePointerUp(e.clientX, e.clientY)
-    const onClick = () => {
+    const onClick = (e: MouseEvent) => {
+      if (ignoredGesture) {
+        e.stopPropagation()
+        return
+      }
       if (!isTap()) return
       setTimeout(() => {
         if (!tapClaimed()) useEditorStore.getState().select(null)
       }, 0)
     }
+    const onWheel = (e: WheelEvent) => {
+      if (outsideEditor(e)) e.stopPropagation()
+    }
     el.addEventListener('pointerdown', onDown, true)
     el.addEventListener('pointerup', onUp, true)
     el.addEventListener('click', onClick, true)
+    el.addEventListener('wheel', onWheel, true)
     return () => {
       el.removeEventListener('pointerdown', onDown, true)
       el.removeEventListener('pointerup', onUp, true)
       el.removeEventListener('click', onClick, true)
+      el.removeEventListener('wheel', onWheel, true)
       el.removeEventListener('webglcontextlost', lost, true)
       el.removeEventListener('webglcontextrestored', restored, true)
     }
@@ -74,7 +108,8 @@ export function Viewport() {
       <Canvas
         dpr={[1, 2]}
         frameloop="demand"
-        shadows={viewMode === 'lit' ? LIT_SHADOWS : false}
+        events={createEditorEvents}
+        shadows={litSomewhere ? LIT_SHADOWS : false}
         camera={{ fov: 50, position: [4, 3, 6], near: 0.05, far: 500 }}
         onCreated={({ camera, gl, invalidate }) => {
           camera.lookAt(0, 0, 0)
@@ -82,14 +117,15 @@ export function Viewport() {
           configureKtx2(gl)
         }}
       >
-        {viewMode === 'layout' && <WorkLight />}
+        <ViewLayout />
+        <EditorViewObjects />
         <Exposure />
         <Environment />
         <FrameRequester />
         <CameraPoseRegistrar />
         <ObstacleBoxesRegistrar />
         <ShadowFitter />
-        {viewMode === 'lit' && <GroundPlane />}
+        {litSomewhere && <GroundPlane />}
         <group userData={{ [EDITOR_ONLY]: true }}>
           <GridFloor />
         </group>

@@ -18,9 +18,33 @@ export type MeterFrame = {
 }
 
 export type Meter = {
-  /** Renders `scene` as seen by `camera` into the float target (without editor objects) and returns the frame. */
-  capture(scene: THREE.Scene, camera: THREE.Camera): MeterFrame
+  /**
+   * Renders `scene` as seen by `camera` into the float target (without editor objects) and returns the frame. `view` is the size in pixels
+   * of the view being metered (its shape is kept); without it, the canvas's drawing buffer.
+   */
+  capture(scene: THREE.Scene, camera: THREE.Camera, view?: { width: number; height: number }): MeterFrame
   dispose(): void
+}
+
+/**
+ * Hides the visible editor-only subtrees under `root` (objects flagged `userData[EDITOR_ONLY]`) and records them in `hidden`, without
+ * allocating (`hidden` is reused). The one way editor objects are left out: of a metered render and of the camera view. `showHidden` undoes it.
+ */
+export function hideEditorOnly(root: THREE.Object3D, hidden: THREE.Object3D[]): void {
+  if (!root.visible) return
+  if (root.userData[EDITOR_ONLY] === true) {
+    root.visible = false
+    hidden.push(root)
+    return
+  }
+  const children = root.children
+  for (let i = 0; i < children.length; i++) hideEditorOnly(children[i]!, hidden)
+}
+
+/** Shows again what `hideEditorOnly` hid, and empties the list. */
+export function showHidden(hidden: THREE.Object3D[]): void {
+  for (let i = 0; i < hidden.length; i++) hidden[i]!.visible = true
+  hidden.length = 0
 }
 
 export function floatTargetsSupported(gl: THREE.WebGLRenderer): boolean {
@@ -42,11 +66,13 @@ export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter |
   const size = new THREE.Vector2()
   const one = new Float32Array(4)
   const clearColor = new THREE.Color()
+  const hidden: THREE.Object3D[] = []
 
   return {
-    capture(scene, camera) {
-      gl.getDrawingBufferSize(size)
-      // Given `longSide`, the target keeps the canvas's aspect (so every sample covers the same screen area) with that many pixels on its long side.
+    capture(scene, camera, view) {
+      if (view) size.set(view.width, view.height)
+      else gl.getDrawingBufferSize(size)
+      // Given `longSide`, the target keeps the view's aspect (so every sample covers the same screen area) with that many pixels on its long side.
       const scale = longSide ? longSide / Math.max(size.x, size.y, 1) : 1
       const width = Math.max(1, Math.round(size.x * scale))
       const height = Math.max(1, Math.round(size.y * scale))
@@ -55,13 +81,7 @@ export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter |
         target = new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: true, samples: 0 })
       }
       const rt = target
-      const hidden: THREE.Object3D[] = []
-      scene.traverse((o) => {
-        if (o.userData[EDITOR_ONLY] === true && o.visible) {
-          o.visible = false
-          hidden.push(o)
-        }
-      })
+      hideEditorOnly(scene, hidden)
       const previous = { rt: gl.getRenderTarget(), tone: gl.toneMapping, exposure: gl.toneMappingExposure, background: scene.background, clearAlpha: gl.getClearAlpha() }
       gl.getClearColor(clearColor)
       try {
@@ -81,7 +101,7 @@ export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter |
         gl.toneMapping = previous.tone
         gl.toneMappingExposure = previous.exposure
         scene.background = previous.background
-        for (const o of hidden) o.visible = true
+        showHidden(hidden)
       }
       return {
         width,
@@ -107,13 +127,17 @@ export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter |
   }
 }
 
+/** Which view a metering read is for: the editor view (at the viewer exposure) or the active camera's view (always Lit, real materials). */
+export type MeterView = 'editor' | 'camera'
+
 /** What the viewport offers to the rest of the app: metering the frame as it would be drawn, and a callback after a frame is. */
 export type MeterProbe = {
   /**
-   * Mean linear luminance of the covered part of the view (scene geometry and an image background; editor objects and empty space against a
-   * plain-colour background are left out), or null when float targets are unavailable or nothing is covered.
+   * Mean linear luminance of the covered part of `view` (scene geometry and an image background; editor objects and empty space against a
+   * plain-colour background are left out), or null when float targets are unavailable, nothing is covered, or (for the camera view) there
+   * is no active camera.
    */
-  average(): number | null
+  average(view: MeterView): number | null
   /** Runs `callback` once, after the next frame is rendered, and asks for that frame. */
   afterNextFrame(callback: () => void): void
 }
@@ -130,9 +154,12 @@ export function hasMeterProbe(): boolean {
   return probe !== null
 }
 
-/** The average luminance of the covered part of the current view (nits, linear, before exposure), or null when it cannot be metered (no canvas, no float targets, nothing covered). */
-export function meterAverageLuminance(): number | null {
-  return probe?.average() ?? null
+/**
+ * The average luminance of the covered part of a view (nits, linear, before exposure), or null when it cannot be metered (no canvas, no float
+ * targets, nothing covered, no active camera for the camera view).
+ */
+export function meterAverageLuminance(view: MeterView): number | null {
+  return probe?.average(view) ?? null
 }
 
 /** Runs `callback` after the next rendered frame and returns true; returns false (and does not run it) when there is no canvas. */
