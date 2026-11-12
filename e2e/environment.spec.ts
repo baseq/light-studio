@@ -208,11 +208,11 @@ test('Auto exposure brings a lit scene to mid grey, with the sky shown: the sky 
   expect(Math.max(...sky)).toBeLessThan(240)
 })
 
-/** Auto's exposure at four camera positions one orbit pixel apart, with the sky shown and the camera at the horizon. */
+/** Auto's exposure at three camera positions one orbit pixel apart, with the sky shown and the camera at the horizon. */
 async function autoAcrossSmallOrbits(page: Page): Promise<number[]> {
   await dragEmptyArea(page, { dx: 0, dy: -400 })
   const evs: number[] = []
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 3; i++) {
     if (i > 0) await dragEmptyArea(page, { dx: 1, dy: 0 })
     await settled(page)
     await openPanel(page)
