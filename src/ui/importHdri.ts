@@ -27,6 +27,7 @@ const MESSAGES = {
   noSpace: 'There is not enough storage space for that file.',
   notSaved: 'That file could not be saved.',
   readOnly: 'This scene cannot be changed right now.',
+  sceneChanged: 'The scene changed while the file was being read. Nothing was imported.',
 } as const
 
 const fail = (message: string): ImportHdriResult => ({ ok: false, message })
@@ -40,6 +41,8 @@ const isQuota = (e: unknown) => typeof e === 'object' && e !== null && ((e as { 
 export async function importHdriFile(file: File, deps: ImportHdriDeps): Promise<ImportHdriResult> {
   const docs = useDocumentStore.getState()
   if (docs.readOnly) return fail(MESSAGES.readOnly)
+  // The scene this import is for. If another one is loaded meanwhile, nothing is added to it (the stored blob, if any, is collected later).
+  const generation = docs.loadGeneration()
   if (file.size > MAX_HDRI_BYTES) return fail(MESSAGES.tooLarge)
 
   let data: ArrayBuffer
@@ -62,6 +65,7 @@ export async function importHdriFile(file: File, deps: ImportHdriDeps): Promise<
   } catch (e) {
     return fail(isQuota(e) ? MESSAGES.noSpace : MESSAGES.notSaved)
   }
+  if (useDocumentStore.getState().loadGeneration() !== generation) return fail(MESSAGES.sceneChanged)
   if (useDocumentStore.getState().readOnly) return fail(MESSAGES.readOnly)
   docs.apply((d) => {
     addAsset(d, { id, kind: 'hdri', name: file.name, ext: parsed.ext, bytes: file.size })

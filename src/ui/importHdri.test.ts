@@ -84,3 +84,32 @@ it('refuses a file over 100 MB, a read-only scene and a full disk', async () => 
   expect(await importHdriFile(new File(['sky'], 'a.hdr'), full.deps)).toEqual({ ok: false, message: 'There is not enough storage space for that file.' })
   expect(Object.keys(S().doc.assets)).toHaveLength(0)
 })
+
+it('changes nothing when another scene is loaded while the file is being read or stored', async () => {
+  const message = 'The scene changed while the file was being read. Nothing was imported.'
+  const duringParse = createEmptyScene('other', 0)
+  const a = setup({
+    parseHdri: async () => {
+      S().load(duringParse)
+      return { ext: 'hdr' }
+    },
+  })
+  expect(await importHdriFile(new File(['sky'], 'a.hdr'), a.deps)).toEqual({ ok: false, message })
+  expect(S().doc).toBe(duringParse)
+
+  S().load(createEmptyScene('t', 0))
+  const duringPut = createEmptyScene('other 2', 0)
+  const b = setup()
+  const put = b.deps.assets.put
+  b.deps.assets = {
+    async put(id, data) {
+      await put(id, data)
+      S().load(duringPut)
+    },
+  }
+  expect(await importHdriFile(new File(['sky'], 'a.hdr'), b.deps)).toEqual({ ok: false, message })
+  expect(S().doc).toBe(duringPut)
+  expect(S().doc.environment.source).toEqual({ kind: 'none' })
+  expect(S().doc.assets).toEqual({})
+  expect(S().canUndo).toBe(false)
+})

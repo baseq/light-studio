@@ -175,3 +175,33 @@ it('reports any other storage failure without adding anything', async () => {
   expect(r).toEqual({ ok: false, message: 'That file could not be saved.' })
   expect(S().doc.nodes).toEqual({})
 })
+
+it('adds nothing when another scene is loaded while the file is being read', async () => {
+  const { deps } = setup()
+  const other = createEmptyScene('other', 0)
+  deps.parseModel = async () => {
+    S().load(other)
+    return {}
+  }
+  const r = await importModelFile(good(), deps)
+  expect(r).toEqual({ ok: false, message: 'The scene changed while the file was being read. Nothing was imported.' })
+  expect(S().doc).toBe(other)
+  expect(S().canUndo).toBe(false)
+})
+
+it('adds nothing when another scene is loaded while the file is being stored', async () => {
+  const { deps, assets } = setup()
+  const other = createEmptyScene('other', 0)
+  const put = assets.put
+  deps.assets = {
+    async put(id, data) {
+      await put(id, data)
+      S().load(other)
+    },
+  }
+  const r = await importModelFile(good(), deps)
+  expect(r).toEqual({ ok: false, message: 'The scene changed while the file was being read. Nothing was imported.' })
+  expect(S().doc).toBe(other)
+  expect(S().doc.nodes).toEqual({})
+  expect(S().doc.assets).toEqual({})
+})

@@ -29,6 +29,7 @@ const MESSAGES = {
   noSpace: 'There is not enough storage space for that file.',
   notSaved: 'That file could not be saved.',
   readOnly: 'This scene cannot be changed right now.',
+  sceneChanged: 'The scene changed while the file was being read. Nothing was imported.',
 } as const
 
 const fail = (message: string): ImportResult => ({ ok: false, message })
@@ -79,6 +80,8 @@ const stripExtension = (name: string) => name.replace(/\.[^./\\]*$/, '').trim()
 export async function importModelFile(file: File, deps: ImportDeps): Promise<ImportResult> {
   const docs = useDocumentStore.getState()
   if (docs.readOnly) return fail(MESSAGES.readOnly)
+  // The scene this import is for. If another one is loaded meanwhile, nothing is added to it (the stored blob, if any, is collected later).
+  const generation = docs.loadGeneration()
   if (file.size > MAX_MODEL_BYTES) return fail(MESSAGES.tooLarge)
 
   let data: ArrayBuffer
@@ -115,6 +118,7 @@ export async function importModelFile(file: File, deps: ImportDeps): Promise<Imp
     return fail(isQuota(e) ? MESSAGES.noSpace : MESSAGES.notSaved)
   }
   // Back to back with the store: an orphan blob is collected after a day, but there is no reason to leave one.
+  if (useDocumentStore.getState().loadGeneration() !== generation) return fail(MESSAGES.sceneChanged)
   if (useDocumentStore.getState().readOnly) return fail(MESSAGES.readOnly)
   docs.apply((d) => {
     addAsset(d, { id, kind: 'model', name: file.name, ext: 'glb', bytes: file.size })
