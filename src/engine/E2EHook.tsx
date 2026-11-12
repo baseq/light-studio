@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useAssetCache } from './assets/AssetCacheProvider'
-import { createMeter, type Meter } from './metering'
+import { createMeter, floatTargetsSupported, type Meter } from './metering'
 import { getObject } from './objectRegistry'
 import { shadowFitCount } from './ShadowFitter'
 
@@ -110,6 +110,10 @@ export function E2EHook() {
         camera.updateMatrixWorld()
         scene.updateMatrixWorld()
         return meter.capture(scene, camera).averageLuminance()
+      },
+      /** Whether this renderer can render to float targets, which every luminance reading (and Auto) needs. */
+      floatRenderTargets(): boolean {
+        return floatTargetsSupported(gl)
       },
       /** How many frames the viewport has rendered: it renders on demand, so an idle scene does not advance it. */
       frameCount(): number {

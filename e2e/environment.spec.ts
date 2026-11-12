@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { evForAverageLuminance } from '../src/core/light/exposure.js'
 import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
-import { activate, tapUntilOpened, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointAtWorld, screenPointOf, storedAssetIds } from './helpers.js'
+import { activate, tapUntilOpened, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointAtWorld, screenPointOf, storedAssetIds, requireFloatTargets } from './helpers.js'
 
 const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
@@ -126,7 +126,7 @@ const groundNits = (lux: number) => (0.18 * lux) / Math.PI
 
 async function ground(page: Page): Promise<number> {
   const l = await luminanceAtWorld(page, GROUND)
-  test.skip(l === null, 'float render targets are unavailable in this browser')
+  requireFloatTargets(l === null)
   return l as number
 }
 
@@ -166,7 +166,7 @@ test('the sky turns clockwise seen from above as the rotation grows', async ({ p
   await fill(page, 'Rotation value', '0')
   await closePanel(page)
   const north = await luminanceAt(page, plane)
-  test.skip(north === null, 'float render targets are unavailable in this browser')
+  requireFloatTargets(north === null)
   await openPanel(page)
   await fill(page, 'Rotation value', '90') // the bright north moves to the east
   await closePanel(page)
@@ -238,7 +238,7 @@ test('Auto meters only what is covered: a lit ground filling the frame and filli
     const auto = Number(await field(page, 'Exposure value').inputValue())
     await closePanel(page)
     const l = await luminanceAtWorld(page, GROUND)
-    expect(l, 'float render targets are required for the accuracy tests').not.toBeNull()
+    requireFloatTargets(l === null)
     return { auto, ground: evForAverageLuminance(l as number) }
   }
   await dragEmptyArea(page, { dx: 0, dy: 100 }, 'middle') // looking steeply down: the ground fills the frame
@@ -314,7 +314,7 @@ test('Auto sees a small sun: its exposure is within half a stop of the full-reso
   // The reference: the same view rendered at the full drawing-buffer resolution by the float-target path that `luminanceAt` uses, averaged over
   // every pixel, then turned into an exposure by the same core function. (A 64 x 64 point-sampled meter misses the sun and reads 2.4 stops under.)
   const average = await page.evaluate(() => (window as unknown as { __lightStudioE2E: { frameAverage(): number | null } }).__lightStudioE2E.frameAverage())
-  test.skip(average === null, 'float render targets are unavailable in this browser')
+  requireFloatTargets(average === null)
   const referenceEv = evForAverageLuminance(average as number)
   expect(Math.abs(autoEv - referenceEv)).toBeLessThan(0.5)
 })
@@ -518,7 +518,7 @@ test('when the scene stops being saved nothing is called a missing file', async 
   const modelBefore = await pixelColour(page, modelPoint)
   const groundPoint = { x: 2, y: 0, z: 2 }
   const groundBefore = await luminanceAtWorld(page, groundPoint)
-  test.skip(groundBefore === null, 'float render targets are unavailable in this browser')
+  requireFloatTargets(groundBefore === null)
   expect(Math.abs((groundBefore as number) / groundNits(10000) - 1)).toBeLessThan(0.1)
   // Deleting the scene fails: the session gives up its storage (assets become unavailable) and the scene stays open, read-only.
   await page.evaluate(() => {
@@ -546,7 +546,7 @@ test('adding the first light is one undo step including its exposure', async ({ 
   await press(page, 'Sun')
   await expect(page.getByRole('treeitem', { name: 'Sun 1', exact: true })).toBeVisible()
   const probe = await luminanceAtWorld(page, GROUND)
-  test.skip(probe === null, 'float render targets are unavailable in this browser')
+  requireFloatTargets(probe === null)
   await expect.poll(() => exposureEv(page)).not.toBe(8)
   const metered = await exposureEv(page)
   // A sun at 45 degrees lighting an 18% ground: the exposure puts that on mid grey, near EV 11 to 12.

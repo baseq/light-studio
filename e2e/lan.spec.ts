@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { activate, luminanceAtWorld, press } from './helpers.js'
+import { activate, luminanceAtWorld, press, requireFloatTargets } from './helpers.js'
 
 // The tablets load the app over http://<machine-ip>, which is not a secure context: no crypto.randomUUID,
 // no navigator.storage (so no OPFS) and no navigator.locks. The app must still boot editable on IndexedDB.
@@ -28,7 +28,7 @@ test('a bundled sky lights the ground over a plain-HTTP LAN address', async ({ p
   await page.keyboard.press('Escape')
   await expect.poll(() => page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): { hasEnvironment: boolean } } }).__lightStudioE2E.sceneEnvironment().hasEnvironment), { timeout: 20_000 }).toBe(true)
   const ground = await luminanceAtWorld(page, { x: 0, y: 0, z: 0 })
-  test.skip(ground === null, 'float render targets are unavailable in this browser')
+  requireFloatTargets(ground === null)
   const expected = (0.18 * 10000) / Math.PI // the sky's default illuminance, 10000 lux
   expect(Math.abs((ground as number) / expected - 1)).toBeLessThan(0.1)
 })

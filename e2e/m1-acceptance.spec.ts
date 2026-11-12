@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { activate, dragGizmoHandle, fill, frameBrightness, importModel, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointOf, settled } from './helpers.js'
+import { activate, dragGizmoHandle, fill, frameBrightness, importModel, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointOf, settled, noteMissingFloatTargets } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const item = (page: Page, name: string) => page.getByRole('treeitem', { name, exact: true })
@@ -43,9 +43,9 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await fill(page, 'Cone angle value', '100') // wide, so every aim the drag can land on still reaches the cube
   const spot = await nodeIdOf(page, 'Fresnel spot 1')
   const litSide = { x: 0.2, y: 0.5, z: 0.5 } // on the cube's +Z face
-  // Without float render targets the luminance cannot be read: only those assertions are left out, and the rest of the journey runs.
+  // Without float render targets the luminance cannot be read: off desktop only those assertions are left out, and the rest of the journey runs.
   const before = await luminanceAtWorld(page, litSide)
-  if (before === null) test.info().annotations.push({ type: 'note', description: 'float render targets are unavailable: the luminance assertions were left out' })
+  noteMissingFloatTargets(before === null) // fails on desktop, where float render targets are required
   await expect(pressed(page, 'Lit')).toHaveAttribute('aria-pressed', 'true')
   await press(page, 'Rotate')
   await dragGizmoHandle(page, spot, 'Y', { dx: 40, dy: 0 })

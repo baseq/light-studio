@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { activate, deselect, distinctPixelColours, fill, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, tapNode, uncheck } from './helpers.js'
+import { activate, deselect, distinctPixelColours, fill, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, tapNode, uncheck, requireFloatTargets } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -31,7 +31,7 @@ async function stage(page: Page, preset: string, z: number, colour: string | nul
 /** The luminance at the centre of a plane, located with the render's own camera (the canvas can resize as panels fill in). */
 async function measure(page: Page, plane: string): Promise<number> {
   const l = await luminanceAt(page, plane)
-  test.skip(l === null, 'float render targets are unavailable in this browser')
+  requireFloatTargets(l === null)
   return l as number
 }
 
@@ -305,7 +305,7 @@ test('a box casts a shadow on the ground', async ({ page }) => {
   const { inShadow, inLight } = await boxAndSun(page)
   const read = async (p: { x: number; y: number; z: number }) => {
     const l = await luminanceAtWorld(page, p)
-    test.skip(l === null, 'float render targets are unavailable in this browser')
+    requireFloatTargets(l === null)
     return l as number
   }
   const lit = await read(inLight)
@@ -328,7 +328,7 @@ test('shadows are drawn on change, not every frame, and follow a light moving', 
   const { inShadow } = await boxAndSun(page)
   const read = async () => {
     const l = await luminanceAtWorld(page, inShadow)
-    test.skip(l === null, 'float render targets are unavailable in this browser')
+    requireFloatTargets(l === null)
     return l as number
   }
   await read()
@@ -419,7 +419,7 @@ test('a soft box lights the ground, like a white prop at the same place', async 
   const spot = { x: 0, y: 0, z: 0 }
   const unlit = 0 // nothing else lights the scene
   const ground = await luminanceAtWorld(page, spot)
-  test.skip(ground === null, 'float render targets are unavailable in this browser')
+  requireFloatTargets(ground === null)
   expect(ground as number).toBeGreaterThan(unlit + 1)
   // A white plane just above the ground at the same place gets the same light on albedo 1.
   await press(page, 'Add')
@@ -453,7 +453,7 @@ test('a spot lights the whole shadow of a box standing to one side of it', async
   // The floor point the top of the box shadows: the ray from the spot through the box's top face reaches the floor at x 3.5.
   const behind = { x: 3.5, y: 0, z: 0 }
   const shadowed = await luminanceAtWorld(page, behind)
-  test.skip(shadowed === null, 'float render targets are unavailable in this browser')
+  requireFloatTargets(shadowed === null)
   await activate(page, field(page, 'Cast shadows'))
   await expect(field(page, 'Cast shadows')).not.toBeChecked()
   const lit = (await luminanceAtWorld(page, behind)) as number
@@ -557,7 +557,7 @@ test('a chrome ball mirrors the environment, in clay mode too', async ({ page })
   const ball = await chromeBallUnderSunny(page)
   const read = async () => {
     const l = await luminanceAt(page, ball)
-    test.skip(l === null, 'float render targets are unavailable in this browser')
+    requireFloatTargets(l === null)
     return l as number
   }
   const before = await read()
@@ -591,7 +591,7 @@ test('a grey ball reflects 18% of the light: 0.18 E / pi, and 0.18 of a white ma
   // The point of the ball that faces the sun (+Z), 12.5 cm from its centre.
   const facing = { x: 1.5, y: 1, z: 0.125 }
   const l = await luminanceAtWorld(page, facing)
-  test.skip(l === null, 'float render targets are unavailable in this browser')
+  requireFloatTargets(l === null)
   const expected = (0.18 * LUX) / Math.PI
   console.log('grey ball', l, 'expected 0.18 E / pi', expected, 'ratio', (l as number) / expected, '| white plane', white, '0.18 x white', 0.18 * white, 'ratio', (l as number) / (0.18 * white))
   expect(Math.abs((l as number) / expected - 1)).toBeLessThan(0.1)
@@ -644,7 +644,7 @@ for (const clay of [false, true]) {
     if (clay) await activate(page, pressed(page, 'Clay'))
     const read = async (p: { x: number; y: number; z: number }) => {
       const l = await luminanceAtWorld(page, p)
-      test.skip(l === null, 'float render targets are unavailable in this browser')
+      requireFloatTargets(l === null)
       return l as number
     }
     // The sun shines toward -Z at 30 degrees: a point of the quad at height h shades the ground at z = -h / tan 30, so h = 0.5 gives z = -0.87.

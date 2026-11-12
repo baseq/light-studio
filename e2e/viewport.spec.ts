@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { activate, deselect, importModel, distinctPixelColours, fill, luminanceAtWorld, nodeIdOf, pixelColour, press, screenPointOf } from './helpers.js'
+import { activate, deselect, importModel, distinctPixelColours, fill, luminanceAtWorld, nodeIdOf, pixelColour, press, screenPointOf, requireFloatTargets } from './helpers.js'
 
 test('draws something other than the background', async ({ page }) => {
   await page.goto('/')
@@ -72,7 +72,7 @@ test('shadows come back after a lost WebGL context is restored', async ({ page }
   const litPoint = { x: 1, y: 0, z: 3 }
   const ratio = async () => {
     const [s, l] = [await luminanceAtWorld(page, shadowed), await luminanceAtWorld(page, litPoint)]
-    test.skip(s === null || l === null, 'float render targets are unavailable in this browser')
+    requireFloatTargets(s === null || l === null)
     return (s as number) / (l as number)
   }
   expect(await ratio()).toBeLessThan(0.5)
@@ -130,4 +130,13 @@ test('a model and an HDRI come back after a lost WebGL context', async ({ page }
   await expect(page.getByText('Graphics paused')).toBeHidden()
   await expect.poll(async () => close(await pixelColour(page, modelPoint), model), { timeout: 20_000 }).toBe(true)
   await expect.poll(async () => close(await pixelColour(page, skyPoint), sky), { timeout: 20_000 }).toBe(true)
+})
+
+test('float render targets are available on desktop, where the accuracy tests require them', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'the accuracy tests require float render targets on the desktop project only')
+  await page.goto('/?e2e')
+  await page.waitForFunction(() => '__lightStudioE2E' in window)
+  const supported = await page.evaluate(() => (window as unknown as { __lightStudioE2E: { floatRenderTargets(): boolean } }).__lightStudioE2E.floatRenderTargets())
+  expect(supported, 'EXT_color_buffer_float on WebGL2').toBe(true)
+  expect(await luminanceAtWorld(page, { x: 0, y: 0, z: 0 })).not.toBeNull()
 })

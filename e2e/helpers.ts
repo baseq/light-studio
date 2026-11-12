@@ -275,6 +275,33 @@ export async function environmentStats(page: Page): Promise<{ environments: numb
 
 // ---- Lighting helpers ----
 
+export const FLOAT_TARGETS_MISSING = 'float render targets are unavailable in this browser'
+
+/**
+ * For the photometric accuracy tests, given whether a luminance reading came back null (no float render targets). On the `desktop` project
+ * float render targets are required, so a missing reading fails the test with a clear message: a browser or CI change must not turn every
+ * proof into a green skip. On the other projects the test is skipped, with the reason recorded.
+ */
+export function requireFloatTargets(missing: boolean): void {
+  if (!missing) return
+  failOnDesktopWithoutFloatTargets()
+  test.skip(true, FLOAT_TARGETS_MISSING)
+}
+
+/**
+ * Like `requireFloatTargets` for a test that goes on without its luminance assertions where float render targets are missing: fails on
+ * `desktop`, and elsewhere records that those assertions were left out.
+ */
+export function noteMissingFloatTargets(missing: boolean): void {
+  if (!missing) return
+  failOnDesktopWithoutFloatTargets()
+  test.info().annotations.push({ type: 'note', description: `${FLOAT_TARGETS_MISSING}: the luminance assertions were left out` })
+}
+
+function failOnDesktopWithoutFloatTargets(): void {
+  if (test.info().project.name === 'desktop') throw new Error('Float render targets are required for the accuracy tests on the desktop project, and this browser has none.')
+}
+
 /**
  * The linear scene luminance (before exposure and tone mapping) at a page point, or at a node's origin when `at` is a node id, once
  * three consecutive readings agree so a pending React update cannot be caught half way. Null when the browser has no float render targets.
