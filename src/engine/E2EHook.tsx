@@ -91,6 +91,17 @@ export function E2EHook() {
         const frame = meter.capture(scene, camera)
         return frame.luminanceAt(((ndc.x + 1) / 2) * frame.width, ((1 - ndc.y) / 2) * frame.height)
       },
+      /**
+       * The mean linear luminance of the whole view, read at the full drawing-buffer resolution through the same float-target render as
+       * `luminanceAt` (no helpers, plain-colour background left out). Null when float render targets are unavailable.
+       */
+      frameAverage(): number | null {
+        if (meter === undefined) meter = createMeter(gl)
+        if (!meter) return null
+        camera.updateMatrixWorld()
+        scene.updateMatrixWorld()
+        return meter.capture(scene, camera).averageLuminance()
+      },
       /** How many frames the viewport has rendered: it renders on demand, so an idle scene does not advance it. */
       frameCount(): number {
         return frames.current
