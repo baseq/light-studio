@@ -434,6 +434,12 @@ describe('version 2 edits', () => {
     const d = lit();
     expect(() => addNode(d, createModel(HASH_B, 'x'))).toThrow();
   });
+  it('addNode refuses a model whose asset is an hdri, changing nothing', () => {
+    const d = lit();
+    const before = structuredClone(d);
+    expect(() => addNode(d, createModel(HASH_H, 'x'))).toThrow('Not a known model asset');
+    expect(d).toEqual(before);
+  });
   it('every edit leaves a document that still parses', () => {
     const d = lit();
     updateNode(d, 's', 'l', { intensity: 5, name: 'K' });

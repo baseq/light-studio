@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { evForAverageLuminance } from '../core/light/exposure'
-import { setEnvironment } from '../core/scene/edit'
+import { addAsset, setEnvironment } from '../core/scene/edit'
 import { createEmptyScene, DEFAULT_ENVIRONMENT } from '../core/schema/factory'
 import { setMeterProbe } from '../engine/metering'
 import { registerObject } from '../engine/objectRegistry'
@@ -103,6 +103,34 @@ describe('the first light sets the exposure', () => {
     expect(S().doc.environment.exposureEv).toBe(DEFAULT_ENVIRONMENT.exposureEv)
     S().undo()
     expect(lights()).toHaveLength(0)
+  })
+
+  it('meters when the scene had no light source at all: no light nodes and the environment source is none', () => {
+    expect(S().doc.environment.source).toEqual({ kind: 'none' })
+    addLight('fresnel')
+    unregister.push(registerObject(lightId(), new THREE.Object3D()))
+    expect(probe.pending).toHaveLength(1)
+    frame()
+    expect(S().doc.environment.exposureEv).toBe(evForAverageLuminance(40))
+  })
+
+  it.each([
+    ['a built-in sky', { kind: 'builtin' as const, name: 'sunny' }],
+    ['an imported image', { kind: 'asset' as const, assetId: 'a'.repeat(64) }],
+  ])('does not meter, and keeps a deliberate exposure, when the scene is already lit by %s', (_n, source) => {
+    S().apply((d) => {
+      addAsset(d, { id: 'a'.repeat(64), kind: 'hdri', name: 'sky.hdr', ext: 'hdr', bytes: 1 })
+      setEnvironment(d, { source, illuminanceLux: 10000, exposureEv: 12.5 })
+    })
+    addLight('sun')
+    unregister.push(registerObject(lightId(), new THREE.Object3D()))
+    expect(probe.pending).toHaveLength(0) // no metering was asked for
+    frame()
+    expect(lights()).toHaveLength(1)
+    expect(S().doc.environment.exposureEv).toBe(12.5)
+    S().undo()
+    expect(lights()).toHaveLength(0)
+    expect(S().doc.environment.exposureEv).toBe(12.5) // the undo took only the light
   })
 
   it('does not meter for a second light', () => {

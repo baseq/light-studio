@@ -77,7 +77,10 @@ export function addNode(doc: SceneDocument, node: SceneNode): void {
   requireFreeKey(doc.nodes, node.id, 'node');
   requireName(node.name);
   if (node.parentId !== null) requireNode(doc, node.parentId);
-  if (node.kind === 'model' && !Object.hasOwn(doc.assets, node.assetId)) throw new Error(`Unknown asset: ${node.assetId}`);
+  if (node.kind === 'model') {
+    const asset = Object.hasOwn(doc.assets, node.assetId) ? doc.assets[node.assetId] : undefined;
+    if (!asset || asset.kind !== 'model') throw new Error(`Not a known model asset: ${node.assetId}`);
+  }
   doc.nodes[node.id] = copyNode(node);
   doc.nodeOrder.push(node.id);
 }

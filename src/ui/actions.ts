@@ -52,7 +52,7 @@ const FIRST_LIGHT_METER_TIMEOUT_MS = 2000
  * Adds a light from a preset, named by its label with the next free counter, 2 m above the floor at the origin, selects it
  * and switches to Lit view. The document changes in one undo step; the view switch is editor state.
  *
- * The scene's first light also sets the exposure: the gesture stays open until the frame that shows the new light has been rendered, the
+ * The scene's first light source (no light nodes and no environment before the add) also sets the exposure: the gesture stays open until the frame that shows the new light has been rendered, the
  * view is metered, and the exposure committed inside the same gesture, so undo removes the light and the exposure together. When the view
  * cannot be metered (no canvas, no float render targets, nothing lit) the exposure is left alone.
  */
@@ -61,7 +61,8 @@ export function addLight(presetId: string): void {
   const preset = LIGHT_PRESETS.find((p) => p.id === presetId)
   if (!preset) throw new Error(`Unknown light preset: ${presetId}`)
   let created = ''
-  const first = !Object.values(doc().doc.nodes).some((n) => n.kind === 'light')
+  // "First" means the scene had no light source at all: no light nodes and no environment. A scene lit by a sky is already exposed.
+  const first = !Object.values(doc().doc.nodes).some((n) => n.kind === 'light') && doc().doc.environment.source.kind === 'none'
   // One gesture around everything the document gets, so anything added to this action later joins the same undo step.
   doc().beginGesture()
   // The gesture is the add's own only while this scene is still loaded and nothing else has touched the history (another gesture beginning
