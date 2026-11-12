@@ -22,8 +22,26 @@ export const viewStats = {
   dofLargestPx: 0,
   dofMaxDiameterPx: 0,
   blurLimited: false,
-  /** Render targets the depth of field holds (0 until it first runs). */
+  /** Render targets the depth of field holds (0 until it first runs, and after it is freed). */
   dofTargets: 0,
+  /** The image target over the gate (1, or less for a huge gate), its MSAA samples, depth of field's working size, and the budget's estimates (bytes). */
+  imageScale: 0,
+  imageSamples: 0,
+  dofWorkingWidth: 0,
+  dofWorkingHeight: 0,
+  estimatedImageBytes: 0,
+  estimatedDofBytes: 0,
+}
+
+/** Test only: a forced image scale for the camera view (null: the memory budget's). */
+let forcedScale: number | null = null
+
+export function setForcedImageScale(scale: number | null): void {
+  forcedScale = scale
+}
+
+export function forcedImageScale(): number | null {
+  return forcedScale
 }
 
 /** Renders one frame now, synchronously, outside react-three-fiber's loop (for timing it in the browser tests); null before the renderer is up. */

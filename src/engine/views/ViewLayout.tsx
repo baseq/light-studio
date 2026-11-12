@@ -5,7 +5,8 @@ import type { CameraNode } from '../../core/schema/types'
 import { viewRects, type Rect, type ViewRects } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
-import { createDepthOfField, planDepthOfField, type DepthOfField, type DofPlan, type DofPlanInput, type DofRun } from '../effects/dof'
+import { cameraViewBudget, type CameraBudget } from '../../core/view/cameraBudget'
+import { createDepthOfField, planDepthOfField, type DepthOfField, type DofLayers, type DofPlan, type DofPlanInput, type DofRun } from '../effects/dof'
 import { nearestContentM } from '../effects/nearestContent'
 import { dofQuality, MAX_BLUR_FRACTION } from '../quality'
 import { useResolvedNode } from '../../store/resolvedNode'
@@ -14,7 +15,7 @@ import { createCameraView, type CameraView } from './cameraView'
 import { fitEditorCamera, showLitLayer, takeAspectFromRenderer } from './cineCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook, type SavedLook } from './viewLook'
 import { liveViews, liveViewsOf, sameRects, setLiveViews } from './viewState'
-import { setCameraImageProbe, setPresentProbe, setRenderNow, viewStats } from './viewStats'
+import { forcedImageScale, setCameraImageProbe, setPresentProbe, setRenderNow, viewStats } from './viewStats'
 
 /** Runs after every other frame callback (controls, shadow fitting, frame counting) and, being positive, replaces react-three-fiber's own render. */
 const RENDER_PRIORITY = 1
@@ -50,7 +51,12 @@ type FrameContext = {
   planInput: DofPlanInput
   run: DofRun
   /** What the last camera-view frame presented, for the browser tests' reads (one object, updated in place). */
-  presented: { texture: THREE.Texture | null; width: number; height: number }
+  presented: { image: THREE.WebGLRenderTarget | null; layers: DofLayers | null }
+  /** The memory budget for the current gate, and what it was computed from. */
+  budget: CameraBudget | null
+  budgetKey: number[]
+  /** Pending release of depth of field's targets after it stayed skipped. */
+  releaseTimer: ReturnType<typeof setTimeout> | null
 }
 
 const BLACK = new THREE.Color(0x000000)
@@ -129,6 +135,8 @@ function renderViews(state: RootState, ctx: FrameContext): void {
   gl.autoClear = false
   gl.setScissorTest(true)
   try {
+    // No camera view shown: its image and depth of field hold no memory.
+    if (!nonEmpty(rects.camera) || !nonEmpty(rects.gate)) releaseCameraView(ctx)
     // The camera view first, so its passes run before the editor view is drawn (and a frame never ends on a bare clear).
     if (nonEmpty(rects.camera)) {
       gl.setRenderTarget(null)
@@ -169,19 +177,63 @@ function renderViews(state: RootState, ctx: FrameContext): void {
   viewStats.maxShadowPassesInAFrame = Math.max(viewStats.maxShadowPassesInAFrame, ctx.shadowPasses)
 }
 
+/** Frees the camera view's image and depth of field (nothing shows them). */
+function releaseCameraView(ctx: FrameContext): void {
+  releaseDepthOfField(ctx)
+  ctx.view.release()
+  ctx.presented.image = null
+  ctx.presented.layers = null
+  viewStats.cameraImageWidth = 0
+  viewStats.cameraImageHeight = 0
+  viewStats.estimatedImageBytes = 0
+}
+
+/** How long depth of field may stay skipped (blur under a pixel) before its targets are freed: a focus pull across the threshold keeps them. */
+export const DOF_RELEASE_DELAY_MS = 2000
+
+/** The image's and depth of field's sizes for a gate: recomputed only when the gate, the setting or the quality changes (no allocation per frame). */
+function budgetFor(ctx: FrameContext, gate: Rect, dofOn: boolean, half: boolean): CameraBudget {
+  const k = ctx.budgetKey
+  const forced = forcedImageScale()
+  if (ctx.budget && k[0] === gate.width && k[1] === gate.height && k[2] === (dofOn ? 1 : 0) && k[3] === (half ? 1 : 0) && k[4] === (forced ?? 0)) return ctx.budget
+  k[0] = gate.width
+  k[1] = gate.height
+  k[2] = dofOn ? 1 : 0
+  k[3] = half ? 1 : 0
+  k[4] = forced ?? 0
+  const maxSamples = ctx.view.format.kind === 'half-float' ? ctx.view.format.samples : 0
+  let b = cameraViewBudget({ gateWidth: gate.width, gateHeight: gate.height, depthOfField: dofOn, dofHalfResolution: half, maxSamples })
+  if (forced !== null) {
+    // Test only: a forced image scale (the budget's choice for a huge gate, on a small screen).
+    const w = Math.max(1, Math.round(gate.width * forced))
+    const h = Math.max(1, Math.round(gate.height * forced))
+    b = cameraViewBudget({ gateWidth: w, gateHeight: h, depthOfField: dofOn, dofHalfResolution: half, maxSamples })
+    b = { ...b, scale: forced }
+  }
+  ctx.budget = b
+  return b
+}
+
 /**
  * The camera view: the scene through the active camera, in the camera's look (Lit, real materials, no editor objects), into the offscreen
- * image of scene-linear radiance (no exposure, no tone mapping), then presented into the gate rectangle.
+ * image of scene-linear radiance (no exposure, no tone mapping; its size and MSAA from the memory budget), then presented into the gate
+ * rectangle (scaled up when the image is smaller), with depth of field composited when it ran.
  */
 function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.PerspectiveCamera, gate: Rect, bufferHeight: number, ratio: number, editorToneMapping: THREE.ToneMapping): void {
   const { gl, scene } = state
   const node = activeCameraNode()
-  const dofOn = useEditorStore.getState().depthOfField
+  const editor = useEditorStore.getState()
+  const dofOn = editor.depthOfField && ctx.view.format.kind === 'half-float'
+  const quality = dofQuality(editor.qualityTier)
+  const budget = budgetFor(ctx, gate, dofOn, quality.halfResolution)
   // The editor view is drawn after this one, with the viewer's exposure: whatever is changed here is put back before returning.
   const editorExposure = gl.toneMappingExposure
-  const image = ctx.view.image(gate.width, gate.height)
+  const image = ctx.view.image(budget.imageWidth, budget.imageHeight, budget.samples)
   viewStats.cameraImageWidth = image ? image.width : 0
   viewStats.cameraImageHeight = image ? image.height : 0
+  viewStats.imageScale = image ? image.width / gate.width : 0
+  viewStats.imageSamples = image ? image.samples : 0
+  viewStats.estimatedImageBytes = image ? budget.imageBytes : 0
   enterCameraLook(scene, ctx.saved)
   try {
     if (image) {
@@ -213,19 +265,20 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
     noteDepthOfField(ctx, null, 'unavailable')
     return
   }
-  const shown = node ? depthOfField(gl, ctx, image, node, cine, dofOn) : image.texture
-  ctx.presented.texture = shown
-  ctx.presented.width = image.width
-  ctx.presented.height = image.height
+  if (!node) releaseDepthOfField(ctx)
+  const layers = node ? depthOfField(gl, ctx, image, node, cine, dofOn, budget) : null
+  ctx.presented.image = image
+  ctx.presented.layers = layers
   setRect(gl, gate, bufferHeight, ratio)
-  ctx.view.present(gl, shown, activeCameraExposure())
+  ctx.view.present(gl, image.texture, activeCameraExposure(), layers)
 }
 
 /**
- * Depth of field between the scene render and the presentation: returns the image to present (the blurred one, or `image` itself when depth
- * of field is off, unavailable, or could not change any pixel by a whole pixel, in which case no pass runs and nothing is allocated).
+ * Depth of field between the scene render and the presentation: returns the layers the present pass composites, or null when depth of
+ * field is off, unavailable, or could not change any pixel by a whole pixel, in which case no pass runs. Its targets are freed when it is
+ * off, and when it has been skipped for DOF_RELEASE_DELAY_MS.
  */
-function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.WebGLRenderTarget, node: CameraNode, cine: THREE.PerspectiveCamera, on: boolean): THREE.Texture {
+function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.WebGLRenderTarget, node: CameraNode, cine: THREE.PerspectiveCamera, on: boolean, budget: CameraBudget): DofLayers | null {
   const input = ctx.planInput
   const lens = input.lens
   lens.focalLength = node.focalLength
@@ -240,9 +293,12 @@ function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.W
   viewStats.dofLargestPx = plan.largestPx
   viewStats.dofMaxDiameterPx = plan.maxDiameterPx
   if (!plan.run) {
+    if (plan.reason === 'off') releaseDepthOfField(ctx)
+    else scheduleDepthOfFieldRelease(ctx)
     noteDepthOfField(ctx, null, plan.reason)
-    return image.texture
+    return null
   }
+  cancelDepthOfFieldRelease(ctx)
   ctx.dof ??= createDepthOfField(gl)
   const run = ctx.run
   run.lens = lens
@@ -250,10 +306,38 @@ function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.W
   run.far = cine.far
   run.maxDiameterPx = plan.maxDiameterPx
   run.largestReachPx = Math.min(plan.largestPx, plan.maxDiameterPx) / 2 + 0.5
+  run.workingWidth = Math.min(budget.dofWidth, image.width)
+  run.workingHeight = Math.min(budget.dofHeight, image.height)
   run.quality = dofQuality(useEditorStore.getState().qualityTier)
-  const out = ctx.dof.apply(gl, image, run)
+  const layers = ctx.dof.apply(gl, image, run)
+  viewStats.dofWorkingWidth = run.workingWidth
+  viewStats.dofWorkingHeight = run.workingHeight
+  viewStats.estimatedDofBytes = budget.dofBytes
   noteDepthOfField(ctx, plan.limited, null)
-  return out
+  return layers
+}
+
+/** Frees depth of field's targets now. */
+function releaseDepthOfField(ctx: FrameContext): void {
+  cancelDepthOfFieldRelease(ctx)
+  ctx.dof?.release()
+  viewStats.dofTargets = 0
+  viewStats.estimatedDofBytes = 0
+}
+
+/** Frees depth of field's targets once it has stayed skipped for DOF_RELEASE_DELAY_MS (no frame needs to be drawn for it). */
+function scheduleDepthOfFieldRelease(ctx: FrameContext): void {
+  if (ctx.releaseTimer !== null || !ctx.dof || ctx.dof.targets() === 0) return
+  ctx.releaseTimer = setTimeout(() => {
+    ctx.releaseTimer = null
+    if (!viewStats.dofRan) releaseDepthOfField(ctx)
+  }, DOF_RELEASE_DELAY_MS)
+}
+
+function cancelDepthOfFieldRelease(ctx: FrameContext): void {
+  if (ctx.releaseTimer === null) return
+  clearTimeout(ctx.releaseTimer)
+  ctx.releaseTimer = null
 }
 
 /** Records what depth of field did this frame; tells the editor store when "Blur limited" changes (a DOM note shows it). */
@@ -271,12 +355,12 @@ function noteDepthOfField(ctx: FrameContext, limited: boolean | null, reason: st
 function cameraImageProbe(get: () => RootState, ctx: FrameContext) {
   const dof = () => (ctx.dof ??= createDepthOfField(get().gl))
   return {
-    blurCircleAt: (x: number, y: number) => (viewStats.dofRan && ctx.dof ? ctx.dof.blurCircleAt(get().gl, x, y) : null),
+    blurCircleAt: (x: number, y: number) => (viewStats.dofRan && ctx.dof ? ctx.dof.blurCircleAt(x, y) : null),
     probeBlurCircle: (lens: { focalLength: number; fNumber: number; focusDistance: number; sensorWidth: number }, objectM: number, imageWidthPx: number, maxDiameterPx: number) =>
-      dof().probeBlurCircle(get().gl, lens, objectM, imageWidthPx, maxDiameterPx),
+      dof().probeBlurCircle(lens, objectM, imageWidthPx, maxDiameterPx),
     readImage: (x: number, y: number, width: number, height: number) => {
       const p = ctx.presented
-      return p.texture ? dof().readTexture(get().gl, p.texture, p.height, x, y, width, height) : null
+      return p.image ? ctx.view.readLinear(get().gl, p.image, p.layers, x, y, width, height) : null
     },
   }
 }
@@ -303,8 +387,11 @@ export function ViewLayout() {
       nearestM: Infinity,
       plan: { run: false, reason: null, largestPx: 0, maxDiameterPx: 0, limited: false },
       planInput: { enabled: true, available: true, lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, nearestM: Infinity, imageWidthPx: 1, maxFraction: MAX_BLUR_FRACTION },
-      run: { lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, near: 0.05, far: 500, maxDiameterPx: 8, largestReachPx: 4.5, quality: dofQuality('high') },
-      presented: { texture: null, width: 0, height: 0 },
+      run: { lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, near: 0.05, far: 500, maxDiameterPx: 8, largestReachPx: 4.5, workingWidth: 1, workingHeight: 1, quality: dofQuality('high') },
+      presented: { image: null, layers: null },
+      budget: null,
+      budgetKey: [],
+      releaseTimer: null,
     }),
     [gl],
   )
@@ -312,9 +399,11 @@ export function ViewLayout() {
     useEditorStore.setState({ depthOfFieldUnavailable: ctx.view.format.kind !== 'half-float' })
     return () => {
       ctx.view.dispose()
+      cancelDepthOfFieldRelease(ctx)
       ctx.dof?.dispose()
       ctx.dof = null
-      ctx.presented.texture = null
+      ctx.presented.image = null
+      ctx.presented.layers = null
     }
   }, [ctx])
   // The editor camera's aspect is the editor rectangle's, set here each frame: react-three-fiber must not set it to the canvas's.

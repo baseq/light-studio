@@ -26,25 +26,24 @@ export function ViewLayoutControls() {
         </Button>
       ))}
       <Button
-        aria-label="Depth of field"
         aria-pressed={dof && !unavailable}
         aria-describedby={unavailable ? 'depth-of-field-help' : undefined}
         variant={dof && !unavailable ? 'active' : 'default'}
         disabled={unavailable}
         onClick={() => useEditorStore.getState().setDepthOfField(!dof)}
+        className="whitespace-nowrap"
       >
-        DoF
+        Depth of field
       </Button>
       {unavailable && (
-        <span id="depth-of-field-help" className="sr-only">
+        <span id="depth-of-field-help" className="whitespace-nowrap px-1 text-xs text-muted-foreground">
           Not available on this device
         </span>
       )}
-      {limited && dof && !unavailable && layout !== 'editor' && (
-        <span role="status" className="whitespace-nowrap px-1 text-xs text-muted-foreground">
-          Blur limited
-        </span>
-      )}
+      {/* Always mounted, so a screen reader announces the text when it appears. */}
+      <span role="status" className="whitespace-nowrap px-1 text-xs text-muted-foreground">
+        {limited && dof && !unavailable && layout !== 'editor' ? 'Blur limited' : ''}
+      </span>
     </div>
   )
 }

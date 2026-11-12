@@ -9,7 +9,7 @@ import { shadowFitCount } from './ShadowFitter'
 import { prepareCineCamera } from './views/activeCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
 import { liveViews } from './views/viewState'
-import { cameraImage, probePresent, renderFrameNow, viewStats } from './views/viewStats'
+import { cameraImage, probePresent, renderFrameNow, setForcedImageScale, viewStats } from './views/viewStats'
 import { luminanceOf } from '../core/light/luminance'
 import { useEditorStore, type QualityTier } from '../store/editorStore'
 import { cameraPipeline } from './views/cameraView'
@@ -123,10 +123,9 @@ export function E2EHook() {
        */
       blurCircleAt(p: Point): number | null {
         const gate = pageRect('gate')
-        const device = liveViews()?.device.gate
         const probe = cameraImage()
-        if (!gate || !device || !probe) return null
-        return probe.blurCircleAt(((p.x - gate.left) / gate.width) * device.width, ((p.y - gate.top) / gate.height) * device.height)
+        if (!gate || !probe || viewStats.cameraImageWidth === 0) return null
+        return probe.blurCircleAt(((p.x - gate.left) / gate.width) * viewStats.cameraImageWidth, ((p.y - gate.top) / gate.height) * viewStats.cameraImageHeight)
       },
       /** The blur-circle pass's GLSL formula for one object distance (metres; 'Infinity' allowed), for comparing with src/core/optics. */
       blurCircleOfDistance(lens: { focalLength: number; fNumber: number; focusDistance: number; sensorWidth: number }, objectM: number | string, imageWidthPx: number, maxDiameterPx: number): number | null {
@@ -135,26 +134,43 @@ export function E2EHook() {
         return probe ? probe.probeBlurCircle(lens, Number(objectM), imageWidthPx, maxDiameterPx) : null
       },
       /**
-       * The linear luminance (Rec. 709, before exposure) of the image the camera view last presented (after depth of field when it ran), over a
-       * page rectangle in the gate, one value per device pixel, rows from the top, with the rectangle's origin in the image's device pixels
-       * (from the gate's top left). Premultiplied: an uncovered pixel reads 0, as it is shown.
+       * The linear luminance (Rec. 709, before exposure) the camera view last presented (after depth of field when it ran), over a page
+       * rectangle in the gate, one value per pixel of the camera view's image (the gate's device pixels, unless the image is scaled), rows from
+       * the top, with the rectangle's origin in those pixels (from the gate's top left). Premultiplied: an uncovered pixel reads 0, as shown.
        */
       cameraImageLuminance(r: PageRect): { x: number; y: number; width: number; height: number; values: number[] } | null {
         const gate = pageRect('gate')
-        const device = liveViews()?.device.gate
         const probe = cameraImage()
-        if (!gate || !device || !probe) return null
-        const sx = device.width / gate.width
-        const sy = device.height / gate.height
+        const iw = viewStats.cameraImageWidth
+        const ih = viewStats.cameraImageHeight
+        if (!gate || !probe || iw === 0) return null
+        const sx = iw / gate.width
+        const sy = ih / gate.height
         const x = Math.max(0, Math.floor((r.x - gate.left) * sx))
         const y = Math.max(0, Math.floor((r.y - gate.top) * sy))
-        const width = Math.max(1, Math.min(device.width - x, Math.round(r.width * sx)))
-        const height = Math.max(1, Math.min(device.height - y, Math.round(r.height * sy)))
-        const rgba = probe.readImage(x, y, width, height) // copied through a target of its own: the canvas is untouched
+        const width = Math.max(1, Math.min(iw - x, Math.round(r.width * sx)))
+        const height = Math.max(1, Math.min(ih - y, Math.round(r.height * sy)))
+        const rgba = probe.readImage(x, y, width, height) // drawn into a target of its own: the canvas is untouched
         if (!rgba) return null
         const values: number[] = []
         for (let i = 0; i < rgba.length; i += 4) values.push(luminanceOf(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!))
         return { x, y, width, height, values }
+      },
+      /** The camera view's memory: the image target's scale and samples, depth of field's working size, the budget's estimates (bytes), and three's counts. */
+      cameraViewMemory() {
+        const { imageScale, imageSamples, cameraImageWidth, cameraImageHeight, dofWorkingWidth, dofWorkingHeight, estimatedImageBytes, estimatedDofBytes, dofTargets } = viewStats
+        const { geometries, textures } = gl.info.memory
+        return { imageScale, imageSamples, imageWidth: cameraImageWidth, imageHeight: cameraImageHeight, dofWorkingWidth, dofWorkingHeight, estimatedImageBytes, estimatedDofBytes, dofTargets, geometries, textures }
+      },
+      /** Test only: forces the camera view's image scale (null: the memory budget's). */
+      setForcedImageScale(scale: number | null): void {
+        setForcedImageScale(scale)
+        requestFrame()
+      },
+      /** Test only: the canvas's pixel ratio (to render a large gate on a small screen). */
+      setPixelRatio(ratio: number): void {
+        get().setDpr(ratio)
+        requestFrame()
       },
       /** Test only: the rendering quality tier (the user cannot choose it until Task 8). */
       setQualityTier(tier: QualityTier): void {

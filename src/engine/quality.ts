@@ -27,8 +27,11 @@ export function dofQuality(tier: QualityTier): Readonly<DofQuality> {
 }
 
 /**
- * The largest blur circle drawn, as a fraction of the image width (at least 8 px): a gather of a fixed number of samples gets noisier as its
- * disc grows (its cost does not: measured the same at 2%, 4% and 8%). 8% covers an 85 mm at f/1.4 focused at 2 m against infinity (7.5%).
- * Larger circles are drawn at this size and the camera view says "Blur limited" (docs/known-limitations.md).
+ * The largest blur circle drawn, as a fraction of the image width (at least 8 px). Chosen by image quality: at 16% a straight edge blurred
+ * that much is smooth, straight and as wide as a uniform disc makes it, on gates from 670 to 2640 px wide (e2e/dof.spec.ts), and small
+ * bright sources make round discs without blocks or speckle; the far gather's prefiltered levels reach 32 px blocks, the spacing of 64
+ * samples over a radius of 16% of the largest working image the memory budget allows. Its cost does not depend on it (the sample count
+ * does). It covers an 85 mm at f/1.4 focused at 2 m against infinity (7.5%), not a 135 mm at f/1.4 focused at 2 m (19%). Larger circles are
+ * drawn at this size and the camera view says "Blur limited" (docs/known-limitations.md).
  */
-export const MAX_BLUR_FRACTION = 0.08
+export const MAX_BLUR_FRACTION = 0.16

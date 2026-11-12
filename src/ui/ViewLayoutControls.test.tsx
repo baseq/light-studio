@@ -32,8 +32,10 @@ it('switches the layout without touching the document history', async () => {
 describe('depth of field', () => {
   const toggle = () => screen.getByRole('button', { name: 'Depth of field' })
 
-  it('a pressed toggle, on by default, a 44 px target, that switches it without touching the document history', async () => {
+  it('a pressed toggle named by its visible text, on by default, a 44 px target, that switches it without touching the document history', async () => {
     render(<ViewLayoutControls />)
+    expect(toggle()).toHaveTextContent('Depth of field')
+    expect(toggle()).not.toHaveAttribute('aria-label')
     expect(toggle()).toHaveAttribute('aria-pressed', 'true')
     expect(toggle().className).toContain('min-h-11')
     expect(toggle().className).toContain('min-w-11')
@@ -45,26 +47,30 @@ describe('depth of field', () => {
     expect(useDocumentStore.getState().canUndo).toBe(false)
   })
 
-  it('without the linear camera view: disabled, described as not available on this device', () => {
+  it('without the linear camera view: disabled, with the reason shown as text and as its description', () => {
     useEditorStore.setState({ depthOfFieldUnavailable: true })
     render(<ViewLayoutControls />)
     expect(toggle()).toBeDisabled()
     expect(toggle()).toHaveAttribute('aria-pressed', 'false')
     expect(toggle()).toHaveAccessibleDescription('Not available on this device')
+    const reason = screen.getByText('Not available on this device')
+    expect(reason).toBeVisible()
+    expect(reason.className).not.toContain('sr-only')
   })
 
-  it('"Blur limited" shows while the camera view is shown, depth of field is on and the camera view says so', () => {
+  it('"Blur limited" shows while the camera view is shown, depth of field is on and the camera view says so, in a status that stays mounted', () => {
     useEditorStore.setState({ blurLimited: true, viewLayout: 'split' })
     const { rerender } = render(<ViewLayoutControls />)
-    expect(screen.getByRole('status')).toHaveTextContent('Blur limited')
-    useEditorStore.setState({ viewLayout: 'editor' })
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('Blur limited')
+    for (const state of [{ viewLayout: 'editor' as const }, { viewLayout: 'camera' as const, depthOfField: false }, { depthOfField: true, blurLimited: false }]) {
+      useEditorStore.setState(state)
+      rerender(<ViewLayoutControls />)
+      expect(screen.getByRole('status')).toBe(status) // the same element: only its text changes
+      expect(status).toHaveTextContent('')
+    }
+    useEditorStore.setState({ blurLimited: true })
     rerender(<ViewLayoutControls />)
-    expect(screen.queryByText('Blur limited')).toBeNull()
-    useEditorStore.setState({ viewLayout: 'camera', depthOfField: false })
-    rerender(<ViewLayoutControls />)
-    expect(screen.queryByText('Blur limited')).toBeNull()
-    useEditorStore.setState({ depthOfField: true, blurLimited: false })
-    rerender(<ViewLayoutControls />)
-    expect(screen.queryByText('Blur limited')).toBeNull()
+    expect(status).toHaveTextContent('Blur limited')
   })
 })

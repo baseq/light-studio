@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { blurCircleMm, minFocusM } from '../src/core/optics/lens.js'
-import { cameraScreenPointAtWorld, chooseLayout, framesRenderedDuring, openSceneDocument, pagePixels, press, rendererMemory, settled, viewRects, type PageRect } from './helpers.js'
+import { activate, cameraScreenPointAtWorld, chooseLayout, deselect, fill, framesRenderedDuring, openSceneDocument, pagePixels, press, rendererMemory, settled, viewRects, type PageRect } from './helpers.js'
 import { dofScene, type Lens, type SceneBuilder } from './dofScenes.js'
 
 // Depth of field in the camera view (Task 5). Predictions come from src/core/optics; measurements from the linear image the camera view
@@ -26,6 +26,9 @@ type Hook = {
   blurCircleOfDistance(lens: object, objectM: number | string, imageWidthPx: number, maxDiameterPx: number): number | null
   cameraImageLuminance(r: PageRect): Luminance | null
   setQualityTier(tier: string): void
+  setPixelRatio(ratio: number): void
+  setForcedImageScale(scale: number | null): void
+  cameraViewMemory(): unknown
   cameraPipeline(): string
   requestFrame(): void
 }
@@ -329,12 +332,12 @@ test('a small bright square behind the focus renders as a disc of the predicted 
     const w = await radialFwhm(page, centre, Math.ceil(c / 2) + 12, Math.max(0.75, (c / 2 - a / Math.SQRT2) / 2))
     measured[n] = { w, c, a }
     const want = predictedFwhm(a, c)
-    console.log(`f/${n}: square ${a.toFixed(2)} px, blur circle ${c.toFixed(2)} px, width at half maximum measured ${w.toFixed(2)} px, predicted ${want.toFixed(2)} px`)
+    note(`f/${n}: square ${a.toFixed(2)} px, blur circle ${c.toFixed(2)} px, width at half maximum measured ${w.toFixed(2)} px, predicted ${want.toFixed(2)} px`)
     if (n !== 8) expect(Math.abs(w - want) / want, `f/${n}: measured ${w}, predicted ${want}`).toBeLessThan(0.1)
   }
   // The blur circles the measured widths imply (the square's own size taken out), f/2 against f/8: 4.
   const ratio = diameterFromFwhm(measured[2]!.a, measured[2]!.w) / diameterFromFwhm(measured[8]!.a, measured[8]!.w)
-  console.log(`f/2 to f/8: blur circle ${ratio.toFixed(3)} times smaller (predicted ${(measured[2]!.c / measured[8]!.c).toFixed(3)})`)
+  note(`f/2 to f/8: blur circle ${ratio.toFixed(3)} times smaller (predicted ${(measured[2]!.c / measured[8]!.c).toFixed(3)})`)
   expect(Math.abs(ratio - 4) / 4).toBeLessThan(0.1)
 })
 
@@ -364,7 +367,7 @@ test('sharp stays sharp: an edge at the focus distance has the same width with d
   const st = await stats(page)
   expect(st.dofRan).toBe(true)
   const [wOn, wOff, wHalf] = [riseWidth(on), riseWidth(off), riseWidth(half)]
-  console.log(`edge 10-90%: off ${wOff.toFixed(3)} px, on ${wOn.toFixed(3)} px, half resolution ${wHalf.toFixed(3)} px`)
+  note(`edge 10-90%: off ${wOff.toFixed(3)} px, on ${wOn.toFixed(3)} px, half resolution ${wHalf.toFixed(3)} px`)
   expect(Math.abs(wOn - wOff)).toBeLessThan(0.5)
   expect(Math.abs(wHalf - wOff)).toBeLessThan(0.5)
   // The in-focus side, pixel for pixel: the panel is passed through untouched, also when the gathers run at half resolution.
@@ -387,7 +390,7 @@ test('no halo: a sharp bright panel in focus does not brighten the blurred dark 
   expect(panel).toBeGreaterThan(5 * wallLevel)
   let worst = 0
   for (let i = 0; i < p.offset.length; i++) if (p.offset[i]! > 1) worst = Math.max(worst, p.value[i]! / wallLevel)
-  console.log(`wall level ${wallLevel.toExponential(3)}, panel ${panel.toExponential(3)}, brightest wall pixel beyond 1 px: ${worst.toFixed(4)} x the wall`)
+  note(`wall level ${wallLevel.toExponential(3)}, panel ${panel.toExponential(3)}, brightest wall pixel beyond 1 px: ${worst.toFixed(4)} x the wall`)
   expect(worst).toBeLessThan(1.02)
 })
 
@@ -413,7 +416,7 @@ test('a blurred foreground spreads over the sharp wall behind it: its edge is so
   }
   const wantRise = 2 * lo // from 90% at -x to 10% at +x
   const rise = riseWidth(p)
-  console.log(`blurred foreground edge: blur circle ${c.toFixed(2)} px, 10-90% ${rise.toFixed(2)} px, predicted ${wantRise.toFixed(2)} px`)
+  note(`blurred foreground edge: blur circle ${c.toFixed(2)} px, 10-90% ${rise.toFixed(2)} px, predicted ${wantRise.toFixed(2)} px`)
   expect(Math.abs(rise - wantRise) / wantRise).toBeLessThan(0.15)
   // Half way: on the silhouette (the foreground covers the wall beyond its edge, by its blur radius).
   const v = p.value
@@ -423,6 +426,274 @@ test('a blurred foreground spreads over the sharp wall behind it: its edge is so
   expect(Math.abs(half)).toBeLessThan(1.5)
   const quarter = v[p.offset.findIndex((o) => o >= r / 2)]!
   expect((quarter - wallLevel) / (panel - wallLevel)).toBeGreaterThan(0.1)
+})
+
+// ---- Smooth and exact blur over large areas ----
+
+/** Records a measurement in the test's annotations (read in the JSON report). */
+const note = (description: string) => test.info().annotations.push({ type: 'measured', description })
+
+/**
+ * The 10% to 90% width of the edge of a half-plane blurred by a uniform disc of diameter c. The disc's share beyond a straight line at
+ * signed distance x from its centre is the circular segment's area over the disc's: E(x) = (acos(x/R) - (x/R) sqrt(1 - (x/R)^2)) / pi,
+ * with R = c / 2. E falls from 1 at x = -R to 0 at x = R; solving E(x) = 0.1 by bisection gives x10, and by symmetry the width is 2 x10.
+ */
+function edgeWidth1090(c: number): number {
+  const r = c / 2
+  const e = (x: number) => (Math.acos(x / r) - (x / r) * Math.sqrt(1 - (x / r) ** 2)) / Math.PI
+  let lo = 0
+  let hi = r
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2
+    if (e(mid) > 0.1) lo = mid
+    else hi = mid
+  }
+  return 2 * lo
+}
+
+/** A quaternion turning by `deg` degrees about the camera's axis (world Z: the camera looks along -Z). */
+const turnZ = (deg: number) => ({ x: 0, y: 0, z: Math.sin((deg * Math.PI) / 360), w: Math.cos((deg * Math.PI) / 360) })
+
+type GateCase = { name: string; layout: 'Camera view' | 'Split view'; viewport?: { width: number; height: number }; ratio?: number }
+
+/** The gates each project measures at: about 670 and (forced pixel ratio 3) about 2600 px on desktop, about 1106 on the iPad. */
+function gateCases(project: string): GateCase[] {
+  if (project === 'desktop') {
+    return [
+      { name: 'split at 1900 x 1000', layout: 'Split view', viewport: { width: 1900, height: 1000 } },
+      { name: 'camera layout at pixel ratio 3', layout: 'Camera view', ratio: 3 },
+    ]
+  }
+  return [{ name: 'split', layout: 'Split view' }]
+}
+
+async function openAt(page: Page, s: SceneBuilder, g: GateCase): Promise<boolean> {
+  if (g.viewport) await page.setViewportSize(g.viewport)
+  if (!(await open(page, s, g.layout))) return false
+  if (g.ratio) {
+    await hook(page, 'setPixelRatio', g.ratio)
+    await expect.poll(async () => (await viewRects(page)).pixelRatio, { timeout: 20_000 }).toBe(g.ratio)
+    await settled(page, 60_000)
+  }
+  return true
+}
+
+/** One column of the image's luminance through page point `p`, `half` device pixels up and down, averaged over 3 columns. */
+async function column(page: Page, p: Point, half: number) {
+  return profile(page, p, half, 3, true)
+}
+
+test('a blurred slanted straight edge is smooth, straight and as wide as a uniform disc makes it, at gates of about 670, 1106 and 2600 px', async ({ page }, testInfo) => {
+  test.setTimeout(240_000)
+  // A bright plate whose top edge is turned 10 degrees off horizontal, 5 cm in front of a dark wall.
+  // Two blurs: 85 mm f/1.4 focused at 2 m, the wall at 20 m (6.7% of the width); and 135 mm f/1.4 focused at 2 m, the wall where the blur
+  // circle is 95% of the maximum (16%): the largest blur drawn.
+  const angle = 10
+  const cases: { lens: Lens; d: number }[] = [
+    { lens: { focalLength: 85, fNumber: 1.4, focusDistance: 2 }, d: 20 },
+    { lens: { focalLength: 135, fNumber: 1.4, focusDistance: 2 }, d: 2 / (1 - (0.16 * 0.95 * 36 * 1.4 * (2000 - 135)) / (135 * 135)) },
+  ]
+  for (const g of gateCases(testInfo.project.name)) for (const { lens, d } of cases) {
+    const s = level(lens, { x: 0, y: 3, z: 40 })
+    wall(s, d, '#202020', 200)
+    const up = { x: -Math.sin((angle * Math.PI) / 180), y: Math.cos((angle * Math.PI) / 180) }
+    const h = 40
+    s.prop('box', { x: -up.x * (h / 2), y: 1.5 - up.y * (h / 2), z: -(d - 0.05) - 0.01 }, { x: 60, y: h, z: 0.02 }, '#ffffff', 'paint', turnZ(angle))
+    if (!(await openAt(page, s, g))) return test.skip(true, 'no linear pipeline')
+    const st = await stats(page)
+    expect(st.dofRan).toBe(true)
+    const c = predictedPx(lens, d, st.cameraImageWidth)
+    expect(c).toBeLessThan(st.dofMaxDiameterPx)
+    const gate = (await viewRects(page)).gate!
+    const scale = st.cameraImageWidth / gate.width
+    // The edge on the page: through the axis point, turned by the angle.
+    // The plate's top edge runs along its turned x axis, (cos, sin): it rises to the right.
+    const a = (await cameraScreenPointAtWorld(page, { x: -2, y: 1.5 - 2 * Math.tan((angle * Math.PI) / 180), z: -(d - 0.05) }))!
+    const b = (await cameraScreenPointAtWorld(page, { x: 2, y: 1.5 + 2 * Math.tan((angle * Math.PI) / 180), z: -(d - 0.05) }))!
+    const half = Math.ceil(c * 0.8) + 12
+    const points: { x: number; y: number }[] = []
+    const widths: number[] = []
+    let worstReversal = 0
+    for (let i = 0; i < 20; i++) {
+      const fx = 0.2 + (0.6 * i) / 19
+      const x = gate.x + fx * gate.width
+      const y = a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y)
+      const p = await column(page, { x, y }, half)
+      const v = p.value
+      const bright = v.slice(-6).reduce((m, k) => m + k) / 6
+      const dark = v.slice(0, 6).reduce((m, k) => m + k) / 6
+      const contrast = bright - dark
+      // Dark above (the wall), bright below (the plate): rising downwards. A step against that is a reversal.
+      for (let k = 1; k < v.length; k++) worstReversal = Math.max(worstReversal, (v[k - 1]! - v[k]!) / contrast)
+      const n = { offset: p.offset, value: v.map((u) => (u - dark) / contrast) }
+      const at = (f: number) => crossings(n, f)[0]
+      points.push({ x: (x - gate.x) * scale, y: (y - gate.y) * scale + at(0.5) })
+      // Measured along the column; the edge is turned by the angle, so its width across is cos(angle) of that.
+      widths.push((at(0.9) - at(0.1)) * Math.cos((angle * Math.PI) / 180))
+    }
+    // Straight: a least-squares line through the 20 edge positions.
+    const n = points.length
+    const mx = points.reduce((m, q) => m + q.x, 0) / n
+    const my = points.reduce((m, q) => m + q.y, 0) / n
+    const slope = points.reduce((m, q) => m + (q.x - mx) * (q.y - my), 0) / points.reduce((m, q) => m + (q.x - mx) ** 2, 0)
+    const residual = Math.max(...points.map((q) => Math.abs(q.y - (my + slope * (q.x - mx)))))
+    const width = widths.reduce((m, w) => m + w, 0) / widths.length
+    const want = edgeWidth1090(c)
+    note(`${g.name}, ${lens.focalLength} mm: gate ${st.cameraImageWidth} px, blur circle ${c.toFixed(1)} px; 10-90% ${width.toFixed(2)} px against ${want.toFixed(2)}; straightness ${residual.toFixed(2)} px; worst reversal ${(worstReversal * 100).toFixed(2)}%`)
+    expect(worstReversal, `${g.name}: a step back along the profile`).toBeLessThanOrEqual(0.03)
+    expect(residual, `${g.name}: the edge is not straight`).toBeLessThanOrEqual(Math.max(1, 0.02 * c))
+    expect(Math.abs(width - want) / want, `${g.name}: width ${width} against ${want}`).toBeLessThan(0.1)
+  }
+})
+
+test('a moderately blurred object in front of a strongly blurred background keeps its own edge spread on both sides', async ({ page }) => {
+  const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 2 }
+  // The image width first (the camera layout's gate), then the plate's distance for a blur circle of 5 px: |d - s| / d = c N (s - f) / f^2.
+  const probe = level(lens, { x: 0, y: 3, z: 40 })
+  wall(probe, 20, '#202020', 200)
+  if (!(await open(page, probe))) return test.skip(true, 'no linear pipeline')
+  const width = (await stats(page)).cameraImageWidth
+  const k = ((5 * 36) / width) * 1.4 * (2000 - 85) / (85 * 85)
+  const d = 2 / (1 - k)
+  const s = level(lens, { x: 0, y: 3, z: 40 })
+  wall(s, 20, '#202020', 200)
+  // A bright plate whose right edge is on the axis.
+  s.prop('box', { x: -1.5, y: 1.5, z: -d - 0.01 }, { x: 3, y: 3, z: 0.02 }, '#ffffff')
+  await open(page, s)
+  const st = await stats(page)
+  const c = predictedPx(lens, d, st.cameraImageWidth)
+  const background = predictedPx(lens, 20, st.cameraImageWidth)
+  expect(c).toBeGreaterThan(3)
+  expect(c).toBeLessThan(6)
+  expect(background).toBeGreaterThan(40)
+  const edge = (await cameraScreenPointAtWorld(page, { x: 0, y: 1.5, z: -d }))!
+  const p = await profile(page, edge, 20, 40)
+  const v = p.value
+  const bright = v.slice(0, 5).reduce((m, q) => m + q) / 5
+  const dark = v.slice(-5).reduce((m, q) => m + q) / 5
+  const n = { offset: p.offset, value: v.map((u) => (u - dark) / (bright - dark)) }
+  const [, x50] = crossings(n, 0.5)
+  const [, x10] = crossings(n, 0.1)
+  const [, x90] = crossings(n, 0.9)
+  const want = edgeWidth1090(c) / 2
+  note(`plate blur circle ${c.toFixed(2)} px over a ${background.toFixed(1)} px background: object side ${(x50 - x90).toFixed(2)} px, background side ${(x10 - x50).toFixed(2)} px, predicted ${want.toFixed(2)} px each`)
+  expect(Math.abs(x50 - x90 - want) / want, 'object side').toBeLessThan(0.15)
+  expect(Math.abs(x10 - x50 - want) / want, 'background side').toBeLessThan(0.15)
+})
+
+// ---- Settings, thin objects, large and scaled images ----
+
+test('pulling focus with the image and its depth unchanged makes depth of field run again and changes the picture', async ({ page }) => {
+  const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 3 }
+  if (!(await open(page, edgeScene(lens, 3, 20)))) return test.skip(true, 'no linear pipeline')
+  // Across the panel's edge (sharp at 3 m, soft once focus is at 10 m).
+  const edge = (await cameraScreenPointAtWorld(page, { x: 0, y: 1.5, z: -3 }))!
+  const region = { x: edge.x - 20, y: edge.y - 5, width: 40, height: 10 }
+  const before = (await hook(page, 'cameraImageLuminance', region))!.values
+  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await fill(page, 'Focus distance value', '10')
+  await deselect(page)
+  await settled(page)
+  expect((await stats(page)).dofRan).toBe(true)
+  const after = (await hook(page, 'cameraImageLuminance', region))!.values
+  let changed = 0
+  for (let i = 0; i < after.length; i++) if (after[i] !== before[i]) changed++
+  expect(changed).toBeGreaterThan(after.length / 4)
+})
+
+test('a thin object in focus (2 px wide, edge-on) keeps its width and brightness with depth of field on', async ({ page }) => {
+  const lens = { focalLength: 50, fNumber: 1.4, focusDistance: 3 }
+  const probe = level(lens, { x: 1, y: 3, z: 10 })
+  wall(probe, 20, '#303030')
+  if (!(await open(page, probe))) return test.skip(true, 'no linear pipeline')
+  const width = (await stats(page)).cameraImageWidth
+  // Two image pixels at 3 m: a pixel spans 36 / width mm on the sensor, (36 / width) * 3000 / 50 mm at 3 m.
+  const thin = ((2 * 36) / width) * (3000 / 50) / 1000
+  const s = level(lens, { x: 1, y: 3, z: 10 })
+  s.prop('box', { x: 0, y: 1.5, z: -3 - 0.05 }, { x: thin, y: 1.5, z: 0.1 }, '#ffffff')
+  wall(s, 20, '#303030')
+  await open(page, s)
+  const centre = (await cameraScreenPointAtWorld(page, { x: 0, y: 1.5, z: -3 }))!
+  const read = async () => {
+    const p = await profile(page, centre, 10, 9)
+    const peak = Math.max(...p.value)
+    const floor = Math.min(...p.value)
+    const [l, r] = crossings({ offset: p.offset, value: p.value.map((v) => (v - floor) / (peak - floor)) }, 0.5)
+    return { peak, width: r - l }
+  }
+  const on = await read()
+  expect((await stats(page)).dofRan).toBe(true)
+  await setDof(page, false)
+  const off = await read()
+  note(`thin object: width ${off.width.toFixed(2)} px off, ${on.width.toFixed(2)} px on; peak ${off.peak.toExponential(3)} off, ${on.peak.toExponential(3)} on`)
+  expect(Math.abs(on.width - off.width)).toBeLessThan(0.5)
+  expect(Math.abs(on.peak / off.peak - 1)).toBeLessThan(0.1)
+})
+
+test('a large gate stays within the memory budget, its in-focus edges unchanged; the framing is exact at a forced image scale', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'a pixel ratio of 3 on the desktop window stands for a large tablet')
+  test.setTimeout(180_000)
+  const lens = { focalLength: 50, fNumber: 2, focusDistance: 3 }
+  const s = edgeScene(lens, 3, 20)
+  if (!(await openAt(page, s, { name: 'large', layout: 'Camera view', ratio: 3 }))) return test.skip(true, 'no linear pipeline')
+  const memory = (await hook(page, 'cameraViewMemory')) as unknown as Record<string, number>
+  note(`large gate: ${JSON.stringify(memory)}`)
+  expect(memory.imageWidth! * memory.imageHeight!).toBeGreaterThan(4e6)
+  expect(memory.imageSamples).toBe(0)
+  expect(memory.estimatedImageBytes).toBeLessThanOrEqual(128 * 1024 * 1024)
+  expect(memory.estimatedDofBytes).toBeLessThanOrEqual(64 * 1024 * 1024)
+  expect(memory.dofWorkingWidth).toBeLessThan(memory.imageWidth!)
+  // In focus: the same with depth of field on and off, although depth of field works below the image's resolution.
+  const edge = (await cameraScreenPointAtWorld(page, { x: 0, y: 1.5, z: -3 }))!
+  const on = await profile(page, edge, 12, 1)
+  await setDof(page, false)
+  const off = await profile(page, edge, 12, 1)
+  expect(Math.abs(riseWidth(on) - riseWidth(off))).toBeLessThan(0.5)
+  for (let i = 0; i < on.offset.length; i++) if (on.offset[i]! < -1.5) expect(on.value[i]).toBeCloseTo(off.value[i]!, 4)
+  await setDof(page, true)
+
+  // Back to a pixel ratio of 1: small white squares (their front faces 3.9 m away, before a black wall) land where the camera projects them,
+  // with the image at the gate's size and forced to 0.7 of it (drawn scaled up).
+  const marks = level({ focalLength: 50, fNumber: 16, focusDistance: 4 }, { x: 0, y: 3, z: 40 })
+  const spots = [-1.2, 1.2].flatMap((x) => [0.9, 2.1].map((y) => ({ x, y, z: -3.9 })))
+  for (const p of spots) marks.prop('box', { x: p.x, y: p.y, z: -3.95 }, { x: 0.08, y: 0.08, z: 0.1 }, '#ffffff')
+  wall(marks, 4.5, '#000000')
+  await open(page, marks)
+  const offsets = async () => {
+    const out: number[] = []
+    for (const p of spots) {
+      const want = (await cameraScreenPointAtWorld(page, p))!
+      const px = await pagePixels(page, { x: want.x - 12, y: want.y - 12, width: 25, height: 25 })
+      let sx = 0
+      let sy = 0
+      let sw = 0
+      for (let j = 0; j < px.height; j++) {
+        for (let i = 0; i < px.width; i++) {
+          const k = (j * px.width + i) * 4
+          const v = Math.max(0, px.data[k]! + px.data[k + 1]! + px.data[k + 2]! - 3 * 60)
+          sx += v * i
+          sy += v * j
+          sw += v
+        }
+      }
+      // pagePixels' rectangle starts at the rounded corner; pixel centres are at +0.5.
+      out.push(Math.hypot(Math.round(want.x - 12) + sx / sw + 0.5 - want.x, Math.round(want.y - 12) + sy / sw + 0.5 - want.y))
+    }
+    return out
+  }
+  const atFull = await offsets()
+  await hook(page, 'setForcedImageScale', 0.7)
+  await expect.poll(async () => (await stats(page)).cameraImageWidth).toBeLessThan((await viewRects(page)).gate!.width * 0.75)
+  await settled(page)
+  const st = await stats(page)
+  const g = (await viewRects(page)).gate!
+  expect(Math.abs(st.cameraImageWidth / st.cameraImageHeight - g.width / g.height) * st.cameraImageHeight).toBeLessThanOrEqual(1)
+  const atScaled = await offsets()
+  note(`marks from where they project: ${atFull.map((v) => v.toFixed(2)).join(', ')} px at scale 1; ${atScaled.map((v) => v.toFixed(2)).join(', ')} px at 0.7`)
+  // The centroid of a lit cube's face sits a little off its projected centre (its sides catch the light): the same at both scales.
+  for (const v of [...atFull, ...atScaled]) expect(v).toBeLessThan(1.5)
+  atFull.forEach((v, i) => expect(Math.abs(atScaled[i]! - v)).toBeLessThan(0.25))
+  await hook(page, 'setForcedImageScale', null)
 })
 
 // ---- Energy ----
@@ -446,7 +717,7 @@ test('a uniformly lit wall keeps its brightness with depth of field on, within 0
     const mean = (v: number[]) => v.reduce((a, b) => a + b) / v.length
     let worst = 0
     for (let i = 0; i < on.length; i++) worst = Math.max(worst, Math.abs(on[i]! / off[i]! - 1))
-    console.log(`wall at ${d} m: mean on/off ${(mean(on) / mean(off)).toFixed(5)}, worst pixel ${(worst * 100).toFixed(3)}%`)
+    note(`wall at ${d} m: mean on/off ${(mean(on) / mean(off)).toFixed(5)}, worst pixel ${(worst * 100).toFixed(3)}%`)
     expect(Math.abs(mean(on) / mean(off) - 1)).toBeLessThan(0.005)
     expect(worst).toBeLessThan(0.005)
   }
@@ -457,7 +728,8 @@ test('a uniformly lit wall keeps its brightness with depth of field on, within 0
 test('extremes: 400 mm at f/0.95 focused at 1000 m renders without NaN or a black frame, and says the blur is limited', async ({ page }) => {
   const s = dofScene({ x: 0, y: 1.5, z: 0 }, { x: 0, y: 1.2, z: -30 }, { focalLength: 400, fNumber: 0.95, focusDistance: 1000, ndStops: 10, iso: 50 })
   s.prop('box', { x: 0, y: 0.5, z: -30 }, { x: 1, y: 1, z: 1 }, '#d04040')
-  s.prop('sphere', { x: 0.3, y: 1.4, z: -5 }, { x: 0.05, y: 0.05, z: 0.05 }, '#ffffff', 'chrome')
+  // In view (400 mm sees 0.45 m across at 5 m): blurred far beyond the maximum.
+  s.prop('sphere', { x: 0.05, y: 1.45, z: -5 }, { x: 0.05, y: 0.05, z: 0.05 }, '#ffffff', 'chrome')
   if (!(await open(page, s))) return test.skip(true, 'no linear pipeline')
   const st = await stats(page)
   expect(st.dofRan).toBe(true)
@@ -474,7 +746,7 @@ test('extremes: 400 mm at f/0.95 focused at 1000 m renders without NaN or a blac
   expect(lit).toBeGreaterThan(100)
 })
 
-test('the toggle: off runs no pass (the targets are kept, nothing reallocated), on runs them again; an idle scene renders no frames with depth of field on', async ({ page }, testInfo) => {
+test('the toggle: off runs no pass and frees its targets, on runs them again; an idle scene renders no frames with depth of field on', async ({ page }) => {
   const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 3 }
   const s = edgeScene(lens, 3, 20)
   if (!(await open(page, s, 'Split view'))) return test.skip(true, 'no linear pipeline')
@@ -485,19 +757,21 @@ test('the toggle: off runs no pass (the targets are kept, nothing reallocated), 
   expect(box.height).toBeGreaterThanOrEqual(44)
   const on = await stats(page)
   expect(on.dofRan).toBe(true)
-  expect(on.dofPassesLastFrame).toBe(17)
+  // The change test (hash, rows, gate), the working image (colour, blur circles), tiles, dilation, 5 x 2 prefilter levels and the two
+  // gathers (the working image is the image's size here: no separate in-focus mask).
+  expect(on.dofPassesLastFrame).toBe(19)
+  expect(on.dofTargets).toBeGreaterThan(0)
   expect(await framesRenderedDuring(page, 60)).toBe(0)
   await setDof(page, false)
   const off = await stats(page)
   expect(off.dofRan).toBe(false)
   expect(off.dofSkipReason).toBe('off')
   expect(off.dofPassesLastFrame).toBe(0)
-  expect(off.dofTargets).toBe(on.dofTargets)
+  expect(off.dofTargets).toBe(0)
   expect(off.sceneRendersLastFrame).toBe(2)
   expect(await framesRenderedDuring(page, 60)).toBe(0)
   await setDof(page, true)
   expect((await stats(page)).dofRan).toBe(true)
-  void testInfo
 })
 
 test('the editor view is pixel for pixel the same with depth of field on and off', async ({ page }) => {
@@ -533,6 +807,8 @@ test('Low quality (16 samples, half resolution) renders a finite image whose blu
 })
 
 test('after a change, the camera view is the same, value for value, as when computed afresh; frames with no change keep it as it was', async ({ page }) => {
+  // Two scenes loaded and four settles at a pixel ratio of 2 on the tablets: more than the default minute on the software renderer.
+  test.setTimeout(120_000)
   // A row of boxes strongly out of focus. Frames in which nothing changed draw no depth-of-field fragment (they keep the last result);
   // hiding the nearest box must be seen, and give exactly what a fresh load of that scene gives.
   const build = (hidden: boolean) => {
@@ -566,14 +842,14 @@ test('after a change, the camera view is the same, value for value, as when comp
   expect(differing).toBe(0)
 })
 
-test('toggling depth of field 20 times does not grow GPU memory', async ({ page }, testInfo) => {
+test('toggling depth of field 20 times returns GPU memory to what it was with depth of field off', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'memory is measured on desktop')
   const s = edgeScene({ focalLength: 85, fNumber: 1.4, focusDistance: 3 }, 3, 20)
   if (!(await open(page, s, 'Split view'))) return test.skip(true, 'no linear pipeline')
-  // One round first: the first frame with depth of field on makes its targets.
   await setDof(page, false)
-  await setDof(page, true)
   const baseline = await rendererMemory(page)
+  await setDof(page, true)
+  expect((await rendererMemory(page)).textures).toBeGreaterThan(baseline.textures) // its targets while on
   // Each toggle waits for a frame drawn with the new setting (not for the scene to settle, which would take too long 40 times).
   const toggle = async (on: boolean) => {
     await press(page, 'Depth of field')
@@ -584,6 +860,7 @@ test('toggling depth of field 20 times does not grow GPU memory', async ({ page 
     await toggle(false)
     await toggle(true)
   }
+  await toggle(false)
   await settled(page)
   expect(await rendererMemory(page)).toEqual(baseline)
 })

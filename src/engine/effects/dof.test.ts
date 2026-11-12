@@ -1,5 +1,5 @@
 import { blurCirclePx } from '../../core/optics/depthOfField'
-import { planDepthOfField } from './dof'
+import { planDepthOfField, sameSettings, SETTINGS_FIELDS, writeSettings, type DofRun } from './dof'
 
 const lens = { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }
 const base = { enabled: true, available: true, lens, nearestM: 1, imageWidthPx: 1000, maxFraction: 0.02 }
@@ -24,4 +24,46 @@ it('nothing in view: the sky at infinity still bounds it', () => {
   const p = planDepthOfField({ ...base, nearestM: Infinity })
   expect(p.largestPx).toBeCloseTo(blurCirclePx(lens, Infinity, 1000), 12)
   expect(p.run).toBe(true)
+})
+
+describe('what a run depends on besides its image and depth', () => {
+  const run: DofRun = {
+    lens: { focalLength: 85, fNumber: 1.4, focusDistance: 2, sensorWidth: 36 },
+    near: 0.05,
+    far: 500,
+    maxDiameterPx: 50,
+    largestReachPx: 25,
+    workingWidth: 600,
+    workingHeight: 400,
+    quality: { samples: 64, halfResolution: false },
+  }
+  /** `run` with one setting changed. */
+  const changed = (field: (typeof SETTINGS_FIELDS)[number]): DofRun => {
+    switch (field) {
+      case 'focalLength':
+      case 'fNumber':
+      case 'focusDistance':
+      case 'sensorWidth':
+        return { ...run, lens: { ...run.lens, [field]: run.lens[field] * 1.01 } }
+      case 'samples':
+        return { ...run, quality: { ...run.quality, samples: 32 } }
+      case 'halfResolution':
+        return { ...run, quality: { ...run.quality, halfResolution: true } }
+      default:
+        return { ...run, [field]: run[field] + 1 }
+    }
+  }
+
+  it('the same settings compare equal', () => {
+    const kept = new Float64Array(SETTINGS_FIELDS.length)
+    writeSettings(kept, run)
+    expect(sameSettings(kept, { ...run, lens: { ...run.lens } })).toBe(true)
+  })
+
+  // A pulled focus leaves the image and its depth exactly as they were: only this comparison makes depth of field run again.
+  it.each(SETTINGS_FIELDS)('a change of %s is seen', (field) => {
+    const kept = new Float64Array(SETTINGS_FIELDS.length)
+    writeSettings(kept, run)
+    expect(sameSettings(kept, changed(field))).toBe(false)
+  })
 })

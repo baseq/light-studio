@@ -22,7 +22,7 @@ type Doc = { metadata: { title: string; [k: string]: unknown }; nodes: Record<st
 export type SceneBuilder = {
   doc: Doc
   /** Adds a prop centred at `at`, `size` metres along x, y and z. */
-  prop(shape: 'box' | 'sphere' | 'cylinder' | 'plane', at: Vec, size: Vec, colour: string, surface?: 'paint' | 'chrome' | 'grey18'): void
+  prop(shape: 'box' | 'sphere' | 'cylinder' | 'plane', at: Vec, size: Vec, colour: string, surface?: 'paint' | 'chrome' | 'grey18', rotation?: Quat): void
 }
 
 const transform = (position: Vec, rotation: Quat = { x: 0, y: 0, z: 0, w: 1 }, scale: Vec = { x: 1, y: 1, z: 1 }) => ({ position, rotation, scale })
@@ -60,8 +60,8 @@ export function dofScene(cameraAt: Vec, lookAt: Vec, lens: Lens, sunFrom: Vec | 
   let n = 0
   return {
     doc,
-    prop(shape, at, size, colour, surface = 'paint') {
-      add(`prop-${++n}`, { kind: 'prop', name: `${shape} ${n}`, transform: transform(at, undefined, size), shape, color: colour, surface, castShadow: true, receiveShadow: true })
+    prop(shape, at, size, colour, surface = 'paint', rotation) {
+      add(`prop-${++n}`, { kind: 'prop', name: `${shape} ${n}`, transform: transform(at, rotation, size), shape, color: colour, surface, castShadow: true, receiveShadow: true })
     },
   }
 }

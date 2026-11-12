@@ -2,55 +2,56 @@ import * as THREE from 'three'
 import { largestBlurCirclePx, maxBlurDiameterPx, type DofLens } from '../../core/optics/depthOfField'
 import type { DofQuality } from '../quality'
 import {
-  COC_FRAGMENT,
-  COMPOSITE_FRAGMENT,
   DILATE_FRAGMENT,
   FAR_FRAGMENT,
   FULLSCREEN_VERTEX,
   GATE_FRAGMENT,
   GATED_VERTEX,
-  KEEP_FRAGMENT,
+  HASH_FRAGMENT,
+  MASK_FRAGMENT,
   MAX_DILATE,
   NEAR_FRAGMENT,
   PREFILTER_FRAGMENT,
   PREFILTER_LEVELS,
+  PREP_COC_FRAGMENT,
+  PREP_COLOUR_FRAGMENT,
   PROBE_BLUR_FRAGMENT,
   PROBE_COPY_FRAGMENT,
+  ROWS_FRAGMENT,
   TILE,
   TILE_FRAGMENT,
 } from './dofShaders'
 
 /**
- * Depth of field of the camera view: thin-lens blur circles from the depth buffer, and a two-layer gather (in front of focus; at and behind
- * focus) composited premultiplied. It works on the camera view's linear image (scene-linear, premultiplied by coverage, alpha = coverage)
- * and returns another image of the same kind, which the present pass draws instead.
+ * Depth of field of the camera view: thin-lens blur circles from the depth buffer, and a layered gather (in front of focus; and, for each
+ * pixel, what is nearer, at its depth and behind it). It works on the camera view's linear image (scene-linear, premultiplied by coverage,
+ * alpha = coverage) and its depth texture, and produces layers the present pass composites (see COMPOSITE_GLSL).
  *
- *   image (MSAA resolved) + its resolved depth --blit--> depth texture; the image is kept sanitised (finite) for the later passes
- *   depth --coc--> signed blur-circle diameter per pixel (px)
- *   coc, image --tiles--> largest near radius and coverage per 16 px tile --dilate--> per tile, the largest that can reach it
- *   image, coc --prefilter--> far-layer sources averaged over blocks of 2, 4, 8 and 16 px (only those blurred at least that much)
- *   image, coc, tiles --near gather--> near layer (premultiplied; alpha = how much of the pixel it covers)
- *   image, coc, prefiltered levels --far gather--> far layer (in focus and behind; normalised)
- *   composite: near + (1 - near.a) * far, with in-focus pixels taken from the full-resolution image
+ *   image, depth --hash--> per 16 px tile, a hash of every stored bit --rows, gate--> one texel: did anything change since the last run?
+ *   (every pass below is gated by it: when nothing changed it draws no fragment and its target keeps the last run's values)
+ *   image --prep colour--> the working colour (the image sanitised, box-filtered to the working size)
+ *   depth --prep coc--> the working blur circles (signed, working px; nearest depth around each pixel)
+ *   working --tiles, dilate--> per tile, the largest near radius that can reach it, and whether anything is drawn there
+ *   working --prefilter--> far sources blurred at least 2, 4, 8, 16 px, averaged over such blocks (with their share)
+ *   working --near gather--> near layer; --far gather--> far layer (gather resolution: the working size, or half of it)
+ *   depth --mask--> at the image's size: in focus (0) or how much of the far layer to take (only when the working image is smaller:
+ *   at full size the working blur circles serve)
  *
- * Depth: the scene render's own depth (all materials as drawn: cut-outs leave holes, transparent surfaces that write depth have it), resolved
- * from the multisampled buffer by three.js and copied into a 24-bit depth texture only while depth of field runs. A resolved depth is one
- * sample where the colour is the average of four; the blur-circle pass takes the nearest depth around each pixel so a silhouette's mixed
- * pixels belong to the nearer object (see dofShaders.ts).
+ * Sizes: the working image is the image scaled to fit the memory budget (src/core/view/cameraBudget.ts); blur circles are measured in its
+ * pixels. In-focus pixels are taken from the image itself by the composite, so they stay exact at any working size.
  *
- * Nothing is allocated per frame. The targets are made on first use, sized with the gate, remade only when that size (or the gather
- * resolution) changes, kept while depth of field is off (toggling does not churn GPU memory), and freed by `dispose`.
+ * Depth: the image target's own depth texture, written by three.js's multisample resolve (one sample per pixel); the blur circles take the
+ * nearest depth around each pixel so a silhouette's mixed pixels belong to the nearer object (see dofShaders.ts).
  *
- * When neither the depth nor the image changed since the last run (with the same settings), every pass would compute what it
- * did then, so when nothing changed anywhere no pass after the test draws a fragment (see GATED_VERTEX): orbiting the editor view in split
- * redraws the camera view without running depth of field again.
+ * Nothing is allocated per frame. The targets are made on first use, sized with the image, remade when that size, the working size or the
+ * gather resolution changes, and freed by `release` (the view frees them when depth of field is off, skipped for a while, or not shown).
  */
 
 export type DofPlan = {
   /** Whether the passes run this frame. */
   run: boolean
   /** Why not, when they do not. */
-  reason: 'off' | 'unavailable' | 'no-content' | 'under-a-pixel' | null
+  reason: 'off' | 'unavailable' | 'under-a-pixel' | null
   /** The largest blur circle anything in view can have (px, from the nearest content and infinity). */
   largestPx: number
   /** The most a blur circle is drawn (px). */
@@ -59,14 +60,14 @@ export type DofPlan = {
   limited: boolean
 }
 
+export type DofPlanInput = { enabled: boolean; available: boolean; lens: DofLens; nearestM: number; imageWidthPx: number; maxFraction: number }
+
 /**
  * Whether depth of field runs this frame, decided on the CPU from the lens and the nearest content in view (no pixel is read). The blur
  * circle grows monotonically away from the focus on either side, so nothing in view can be blurred more than at the nearest content or at
  * infinity (the sky, and empty space, are at infinity): when that is under one pixel, nothing would change and nothing runs. Writes into
  * `out` when given (reused every frame).
  */
-export type DofPlanInput = { enabled: boolean; available: boolean; lens: DofLens; nearestM: number; imageWidthPx: number; maxFraction: number }
-
 export function planDepthOfField(input: DofPlanInput, out: DofPlan = { run: false, reason: null, largestPx: 0, maxDiameterPx: 0, limited: false }): DofPlan {
   out.maxDiameterPx = maxBlurDiameterPx(input.imageWidthPx, input.maxFraction)
   const nearest = Number.isFinite(input.nearestM) ? input.nearestM : Infinity
@@ -77,30 +78,39 @@ export function planDepthOfField(input: DofPlanInput, out: DofPlan = { run: fals
   return out
 }
 
-/** What one run needs besides the image. */
+/** What one run needs besides the image. Lengths in image pixels unless named working. */
 export type DofRun = {
   lens: DofLens
   near: number
   far: number
   maxDiameterPx: number
-  /** The largest radius any gather in this frame can sample (px): half the largest blur circle in view (at most the maximum) plus half a pixel. */
+  /** The largest radius any gather in this frame can sample (image px): half the largest blur circle in view (at most the maximum) plus half a pixel. */
   largestReachPx: number
+  /** The working image's size (from the budget); at most the image's. */
+  workingWidth: number
+  workingHeight: number
   quality: Readonly<DofQuality>
 }
 
+/**
+ * What the present pass composites: the in-focus mask (image size) and the two layers (gather size). At a working scale of 1 the mask is the
+ * working blur circles themselves (`maskIsCoc`: the present pass derives the blend from them), and no mask pass runs.
+ */
+export type DofLayers = { mask: THREE.Texture; maskIsCoc: boolean; near: THREE.Texture; far: THREE.Texture }
+
 export type DepthOfField = {
-  /** Runs every pass on `image` (whose resolved depth is read) and returns the blurred image; the renderer's target is null afterwards. */
-  apply(gl: THREE.WebGLRenderer, image: THREE.WebGLRenderTarget, run: DofRun): THREE.Texture
+  /** Runs every pass on `image` (and its depth texture) and returns the layers to composite; the renderer's target is null afterwards. */
+  apply(gl: THREE.WebGLRenderer, image: THREE.WebGLRenderTarget, run: DofRun): DofLayers
   /** Passes drawn by the last `apply` (0 before any). */
   readonly passes: number
   /** Render targets currently held. */
   targets(): number
-  /** For the browser tests: the last blur-circle pass's value (px, signed) at a full-resolution pixel counted from the top left; null when none ran. */
-  blurCircleAt(gl: THREE.WebGLRenderer, x: number, y: number): number | null
+  /** Frees every target (they are made again on the next run). */
+  release(): void
+  /** For the browser tests: the last blur circles (px of the image, signed) at an image pixel counted from the top left; null when none ran. */
+  blurCircleAt(x: number, y: number): number | null
   /** For the browser tests: `blurCirclePx` of the GLSL, for one object distance (Infinity allowed). */
-  probeBlurCircle(gl: THREE.WebGLRenderer, lens: DofLens, objectM: number, imageWidthPx: number, maxDiameterPx: number): number
-  /** For the browser tests: RGBA float pixels of `texture`'s rectangle (counted from the top left of an image `height` tall), rows from the top. */
-  readTexture(gl: THREE.WebGLRenderer, texture: THREE.Texture, height: number, x: number, y: number, width: number, rows: number): Float32Array
+  probeBlurCircle(lens: DofLens, objectM: number, imageWidthPx: number, maxDiameterPx: number): number
   dispose(): void
 }
 
@@ -123,70 +133,61 @@ function gated(name: string, fragmentShader: string, uniforms: Record<string, TH
 }
 
 function lensUniforms(): Record<string, THREE.IUniform> {
-  return { focalLengthMm: { value: 50 }, fNumber: { value: 2.8 }, focusM: { value: 3 }, sensorWidthMm: { value: 36 }, imageWidthPx: { value: 1 }, maxDiameterPx: { value: 8 } }
+  return { focalLengthMm: { value: 50 }, fNumber: { value: 2.8 }, focusM: { value: 3 }, sensorWidthMm: { value: 36 }, imageWidthPx: { value: 1 }, maxDiameterPx: { value: 8 }, near: { value: 0.05 }, far: { value: 500 } }
 }
 
-function setLens(u: Record<string, THREE.IUniform>, lens: DofLens, imageWidthPx: number, maxDiameterPx: number): void {
+function setLens(u: Record<string, THREE.IUniform>, lens: DofLens, imageWidthPx: number, maxDiameterPx: number, near = 0.05, far = 500): void {
   u.focalLengthMm!.value = lens.focalLength
   u.fNumber!.value = lens.fNumber
   u.focusM!.value = lens.focusDistance
   u.sensorWidthMm!.value = lens.sensorWidth
   u.imageWidthPx!.value = imageWidthPx
   u.maxDiameterPx!.value = maxDiameterPx
+  u.near!.value = near
+  u.far!.value = far
 }
+
+const uniforms = (p: Pass) => (p.mesh.material as THREE.ShaderMaterial).uniforms
 
 /** The far gather's uniform names of each prefiltered level. */
-const LEVEL_COLOUR = Array.from({ length: PREFILTER_LEVELS }, (_, i) => `colour${i + 1}`)
-const LEVEL_COC = Array.from({ length: PREFILTER_LEVELS }, (_, i) => `coc${i + 1}`)
+const LEVEL_COLOUR = Array.from({ length: PREFILTER_LEVELS }, (_, i) => `levelColour${i + 1}`)
+const LEVEL_SHARE = Array.from({ length: PREFILTER_LEVELS }, (_, i) => `levelShare${i + 1}`)
 
-function setPrefilterInputs(p: Pass, below: { colour: THREE.WebGLRenderTarget; coc: THREE.WebGLRenderTarget } | null, image: THREE.Texture, coc: THREE.Texture, index: number): void {
-  const u = (p.mesh.material as THREE.ShaderMaterial).uniforms
-  u.colourBelow!.value = below ? below.colour.texture : image
-  u.cocBelow!.value = below ? below.coc.texture : coc
-  u.fromFull!.value = below ? 0 : 1
-  u.block!.value = 2 ** (index + 1)
-}
+/**
+ * What a run's results depend on besides its inputs (the image and its depth, which the hashes compare): a change of any of these
+ * recomputes everything. Exported for its test: dropping a field must make a change of that field go unseen.
+ */
+export const SETTINGS_FIELDS = ['focalLength', 'fNumber', 'focusDistance', 'sensorWidth', 'maxDiameterPx', 'near', 'far', 'samples', 'halfResolution', 'workingWidth', 'workingHeight'] as const
 
-function setGatherInputs(p: Pass, image: THREE.Texture, coc: THREE.Texture, scale: number): void {
-  const u = (p.mesh.material as THREE.ShaderMaterial).uniforms
-  u.image!.value = image
-  u.coc!.value = coc
-  u.scale!.value = scale
-}
-
-/** What a run's results depend on besides its inputs (depth and image): a change of any of these recomputes everything. */
-const SETTINGS = 10
-function writeSettings(out: Float64Array, run: DofRun, width: number): void {
+export function writeSettings(out: Float64Array, run: DofRun): void {
   out[0] = run.lens.focalLength
   out[1] = run.lens.fNumber
   out[2] = run.lens.focusDistance
   out[3] = run.lens.sensorWidth
-  out[4] = width
-  out[5] = run.maxDiameterPx
-  out[6] = run.near
-  out[7] = run.far
-  out[8] = run.quality.samples
-  out[9] = run.quality.halfResolution ? 1 : 0
-}
-const scratchSettings = new Float64Array(SETTINGS)
-function sameSettings(kept: Float64Array, run: DofRun, width: number): boolean {
-  writeSettings(scratchSettings, run, width)
-  for (let i = 0; i < SETTINGS; i++) if (scratchSettings[i] !== kept[i]) return false
-  return true
-}
-function keepSettings(kept: Float64Array, run: DofRun, width: number): void {
-  writeSettings(kept, run, width)
+  out[4] = run.maxDiameterPx
+  out[5] = run.near
+  out[6] = run.far
+  out[7] = run.quality.samples
+  out[8] = run.quality.halfResolution ? 1 : 0
+  out[9] = run.workingWidth
+  out[10] = run.workingHeight
 }
 
-/** Internal three.js state the depth copy reads: the framebuffer a render target draws into (after a multisample resolve, the resolved one). */
-type TargetProperties = { __webglFramebuffer?: WebGLFramebuffer }
+const scratchSettings = new Float64Array(SETTINGS_FIELDS.length)
+
+/** Whether `kept` (written by `writeSettings` for the last run) equals `run`'s settings. */
+export function sameSettings(kept: Float64Array, run: DofRun): boolean {
+  writeSettings(scratchSettings, run)
+  for (let i = 0; i < SETTINGS_FIELDS.length; i++) if (scratchSettings[i] !== kept[i]) return false
+  return true
+}
 
 export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
   const geometry = fullScreenTriangle()
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
-  const ext = gl.extensions
-  // A one-channel float target needs EXT_color_buffer_float; with only half-float rendering, a four-channel one.
-  const scalarFormat = ext.has('EXT_color_buffer_float') ? THREE.RedFormat : THREE.RGBAFormat
+  // One- and four-channel float targets need EXT_color_buffer_float; with only half-float rendering, four-channel half float throughout.
+  const floats = gl.extensions.has('EXT_color_buffer_float')
+  const scalarFormat = floats ? THREE.RedFormat : THREE.RGBAFormat
 
   const pass = (material: THREE.ShaderMaterial): Pass => {
     const mesh = new THREE.Mesh(geometry, material)
@@ -196,153 +197,137 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
     return { scene, mesh }
   }
 
-  const coc = pass(gated('dof-coc', COC_FRAGMENT, { depthTexture: { value: null }, near: { value: 0.05 }, far: { value: 500 }, ...lensUniforms() }))
-  const tile = pass(
-    shader('dof-tiles', TILE_FRAGMENT, { depthNow: { value: null }, depthBefore: { value: null }, image: { value: null }, imageBefore: { value: null }, history: { value: 0 }, tile: { value: TILE }, near: { value: 0.05 }, far: { value: 500 }, ...lensUniforms() }),
-  )
-  const keep = pass(gated('dof-keep', KEEP_FRAGMENT, { image: { value: null } }))
-  const gate = pass(shader('dof-gate', GATE_FRAGMENT, { tiles: { value: null } }))
-  const dilate = pass(shader('dof-dilate', DILATE_FRAGMENT, { tiles: { value: null }, reach: { value: 1 } }))
-  const prefilterColour = pass(gated('dof-prefilter-colour', PREFILTER_FRAGMENT, { colourBelow: { value: null }, cocBelow: { value: null }, fromFull: { value: 1 }, block: { value: 2 } }, { COLOUR: 1 }))
-  const prefilterCoc = pass(gated('dof-prefilter-coc', PREFILTER_FRAGMENT, { colourBelow: { value: null }, cocBelow: { value: null }, fromFull: { value: 1 }, block: { value: 2 } }))
-  const composite = pass(gated('dof-composite', COMPOSITE_FRAGMENT, { image: { value: null }, coc: { value: null }, nearLayer: { value: null }, farLayer: { value: null } }))
+  const hash = pass(shader('dof-hash', HASH_FRAGMENT, { image: { value: null }, depthTexture: { value: null }, tile: { value: TILE } }, floats ? { WIDE: 1 } : {}))
+  const rows = pass(shader('dof-rows', ROWS_FRAGMENT, { now: { value: null }, before: { value: null }, history: { value: 0 } }))
+  const gate = pass(shader('dof-gate', GATE_FRAGMENT, { rows: { value: null } }))
+  const prepColour = pass(gated('dof-prep-colour', PREP_COLOUR_FRAGMENT, { image: { value: null }, ratio: { value: new THREE.Vector2(1, 1) } }))
+  const prepCoc = pass(gated('dof-prep-coc', PREP_COC_FRAGMENT, { depthTexture: { value: null }, ratio: { value: new THREE.Vector2(1, 1) }, workingScale: { value: 1 }, ...lensUniforms() }))
+  const tile = pass(gated('dof-tiles', TILE_FRAGMENT, { coc: { value: null }, image: { value: null }, tile: { value: TILE } }))
+  const dilate = pass(gated('dof-dilate', DILATE_FRAGMENT, { tiles: { value: null }, reach: { value: 1 } }))
+  const prefilterColour = pass(gated('dof-prefilter-colour', PREFILTER_FRAGMENT, { image: { value: null }, coc: { value: null }, block: { value: 2 } }, { COLOUR: 1 }))
+  const prefilterShare = pass(gated('dof-prefilter-share', PREFILTER_FRAGMENT, { image: { value: null }, coc: { value: null }, block: { value: 2 } }))
+  const mask = pass(gated('dof-mask', MASK_FRAGMENT, { depthTexture: { value: null }, ...lensUniforms() }))
   // One gather program per sample count, made when that count is first used (the loop bound is a compile-time constant).
-  const gathers = new Map<number, { near: Pass; far: Pass }>()
+  const gathers = new Map<number, { near: Pass; far: Pass; both: Pass[] }>()
   const gather = (samples: number) => {
     let g = gathers.get(samples)
     if (!g) {
-      const common = () => ({ image: { value: null }, coc: { value: null }, scale: { value: 1 } })
-      g = {
-        near: pass(gated(`dof-near-${samples}`, NEAR_FRAGMENT, { ...common(), nearTiles: { value: null } }, { SAMPLES: samples })),
-        far: pass(
-          gated(
-            `dof-far-${samples}`,
-            FAR_FRAGMENT,
-            { ...common(), nearTiles: { value: null }, colour1: { value: null }, coc1: { value: null }, colour2: { value: null }, coc2: { value: null }, colour3: { value: null }, coc3: { value: null }, colour4: { value: null }, coc4: { value: null } },
-            { SAMPLES: samples },
-          ),
-        ),
+      const common = () => ({ image: { value: null }, coc: { value: null }, scale: { value: 1 }, nearTiles: { value: null } })
+      const levels: Record<string, THREE.IUniform> = { levels: { value: 0 } }
+      for (let i = 0; i < PREFILTER_LEVELS; i++) {
+        levels[LEVEL_COLOUR[i]!] = { value: null }
+        levels[LEVEL_SHARE[i]!] = { value: null }
       }
+      const near = pass(gated(`dof-near-${samples}`, NEAR_FRAGMENT, common(), { SAMPLES: samples }))
+      const far = pass(gated(`dof-far-${samples}`, FAR_FRAGMENT, { ...common(), ...levels }, { SAMPLES: samples }))
+      g = { near, far, both: [near, far] }
       gathers.set(samples, g)
     }
     return g
   }
 
   type Targets = {
+    imageWidth: number
+    imageHeight: number
     width: number
     height: number
     half: boolean
-    /** The image's depth, this run's and the last run's, alternating (`current` is this run's). */
-    depth: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget]
+    /** This run's and the last run's tile hashes, alternating (`current` is this run's). */
+    hashes: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget]
     current: 0 | 1
     /** Whether the targets hold the last run's results, and the settings they were computed with. */
     history: boolean
     settings: Float64Array
-    /** The last run's image (sanitised), to find what changed. */
-    before: THREE.WebGLRenderTarget
+    rows: THREE.WebGLRenderTarget
+    gate: THREE.WebGLRenderTarget
+    colour: THREE.WebGLRenderTarget
     coc: THREE.WebGLRenderTarget
     tiles: THREE.WebGLRenderTarget
     dilated: THREE.WebGLRenderTarget
     near: THREE.WebGLRenderTarget
     far: THREE.WebGLRenderTarget
-    /** One texel: whether anything changed since the last run. */
-    gate: THREE.WebGLRenderTarget
-    out: THREE.WebGLRenderTarget
-    /** The prefiltered far sources, level 1 (2 px blocks) first: colour, and (blur circle, share, centroid). */
-    levels: { colour: THREE.WebGLRenderTarget; coc: THREE.WebGLRenderTarget }[]
+    /** Only when the working image is smaller than the image. */
+    mask: THREE.WebGLRenderTarget | null
+    /** The prefiltered far sources, level 1 (2 px blocks) first: colour (times share), and share. */
+    levels: { colour: THREE.WebGLRenderTarget; share: THREE.WebGLRenderTarget }[]
   }
   let t: Targets | null = null
   let ran = false
   let passes = 0
+  const layers: DofLayers = { mask: new THREE.Texture(), maskIsCoc: true, near: new THREE.Texture(), far: new THREE.Texture() }
 
-  const scalar = (w: number, h: number) =>
-    new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, format: scalarFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
-  const tileTarget = (w: number, h: number) =>
-    new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
-  const colour = (w: number, h: number) =>
-    new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, format: THREE.RGBAFormat, colorSpace: THREE.LinearSRGBColorSpace, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false })
+  const target = (w: number, h: number, format: THREE.PixelFormat, type: THREE.TextureDataType, linear: boolean) =>
+    new THREE.WebGLRenderTarget(w, h, {
+      type,
+      format,
+      depthBuffer: false,
+      minFilter: linear ? THREE.LinearFilter : THREE.NearestFilter,
+      magFilter: linear ? THREE.LinearFilter : THREE.NearestFilter,
+      generateMipmaps: false,
+    })
+  const colour = (w: number, h: number) => target(w, h, THREE.RGBAFormat, THREE.HalfFloatType, true)
+  const scalar = (w: number, h: number, linear = false) => target(w, h, scalarFormat, THREE.HalfFloatType, linear)
 
-  const freeTargets = () => {
+  const all = (x: Targets) => [...x.hashes, x.rows, x.gate, x.colour, x.coc, x.tiles, x.dilated, x.near, x.far, ...(x.mask ? [x.mask] : []), ...x.levels.flatMap((l) => [l.colour, l.share])]
+
+  const release = () => {
     if (!t) return
-    for (const r of [...t.depth, t.near, t.far, t.gate, t.before, t.coc, t.tiles, t.dilated, t.out]) r.dispose()
-    for (const l of t.levels) {
-      l.colour.dispose()
-      l.coc.dispose()
-    }
-    for (const d of t.depth) d.depthTexture?.dispose()
+    for (const r of all(t)) r.dispose()
     t = null
     ran = false
   }
 
-  const targetsFor = (width: number, height: number, half: boolean): Targets => {
-    if (t && t.width === width && t.height === height && t.half === half) return t
-    freeTargets()
+  const targetsFor = (image: THREE.WebGLRenderTarget, width: number, height: number, half: boolean): Targets => {
+    if (t && t.imageWidth === image.width && t.imageHeight === image.height && t.width === width && t.height === height && t.half === half) return t
+    release()
     const gw = half ? Math.ceil(width / 2) : width
     const gh = half ? Math.ceil(height / 2) : height
-    const tw = Math.ceil(width / TILE)
-    const th = Math.ceil(height / TILE)
-    // Same depth format as the image's (24-bit, no stencil), so the resolved depth can be copied straight in. The colour is unused.
-    const depthTarget = () => {
-      const d = new THREE.WebGLRenderTarget(width, height, {
-        type: THREE.UnsignedByteType,
-        format: THREE.RedFormat,
-        depthBuffer: true,
-        depthTexture: new THREE.DepthTexture(width, height, THREE.UnsignedIntType),
-        generateMipmaps: false,
-      })
-      d.depthTexture!.minFilter = THREE.NearestFilter
-      d.depthTexture!.magFilter = THREE.NearestFilter
-      return d
-    }
+    const htw = Math.ceil(image.width / TILE)
+    const hth = Math.ceil(image.height / TILE)
+    const hashTarget = () => target(htw, hth, THREE.RGBAFormat, floats ? THREE.FloatType : THREE.HalfFloatType, false)
     t = {
+      imageWidth: image.width,
+      imageHeight: image.height,
       width,
       height,
       half,
-      depth: [depthTarget(), depthTarget()],
+      hashes: [hashTarget(), hashTarget()],
       current: 0,
       history: false,
-      settings: new Float64Array(SETTINGS),
-      before: colour(width, height),
+      settings: new Float64Array(SETTINGS_FIELDS.length),
+      rows: scalar(1, hth),
+      gate: scalar(1, 1),
+      colour: colour(width, height),
       coc: scalar(width, height),
-      // Three channels (near radius, coverage, changed): four-channel half float, renderable wherever the image is.
-      tiles: tileTarget(tw, th),
-      dilated: tileTarget(tw, th),
+      // Two channels (near radius, coverage): four-channel half float, renderable wherever the image is.
+      tiles: target(Math.ceil(width / TILE), Math.ceil(height / TILE), THREE.RGBAFormat, THREE.HalfFloatType, false),
+      dilated: target(Math.ceil(width / TILE), Math.ceil(height / TILE), THREE.RGBAFormat, THREE.HalfFloatType, false),
       near: colour(gw, gh),
       far: colour(gw, gh),
-      gate: tileTarget(1, 1),
-      out: colour(width, height),
+      // How much of the far layer each image pixel takes: 8 bits are plenty for a blend over one pixel of blur.
+      mask: width < image.width || height < image.height ? target(image.width, image.height, THREE.RedFormat, THREE.UnsignedByteType, true) : null,
       levels: [],
     }
     for (let level = 1; level <= PREFILTER_LEVELS; level++) {
       const w = Math.max(1, Math.ceil(width / 2 ** level))
       const h = Math.max(1, Math.ceil(height / 2 ** level))
-      const nearest = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false }
-      t.levels.push({ colour: new THREE.WebGLRenderTarget(w, h, nearest), coc: new THREE.WebGLRenderTarget(w, h, nearest) })
+      t.levels.push({ colour: colour(w, h), share: scalar(w, h, true) })
     }
+    layers.mask = t.mask ? t.mask.texture : t.coc.texture
+    layers.maskIsCoc = t.mask === null
+    layers.near = t.near.texture
+    layers.far = t.far.texture
     return t
   }
 
-  const draw = (p: Pass, target: THREE.WebGLRenderTarget) => {
-    gl.setRenderTarget(target)
+  const draw = (p: Pass, into: THREE.WebGLRenderTarget) => {
+    gl.setRenderTarget(into)
     gl.render(p.scene, camera)
     passes++
   }
 
-  /** Copies the image's resolved depth into the depth texture (a framebuffer blit; the scissor test is off on a render target). */
-  const copyDepth = (image: THREE.WebGLRenderTarget, into: THREE.WebGLRenderTarget) => {
-    gl.setRenderTarget(into) // makes sure its framebuffer exists, and binds it
-    const context = gl.getContext() as WebGL2RenderingContext
-    const from = (gl.properties.get(image) as TargetProperties).__webglFramebuffer
-    const to = (gl.properties.get(into) as TargetProperties).__webglFramebuffer
-    if (!from || !to) throw new Error('depth of field: a render target has no framebuffer')
-    gl.state.bindFramebuffer(context.READ_FRAMEBUFFER, from)
-    gl.state.bindFramebuffer(context.DRAW_FRAMEBUFFER, to)
-    context.blitFramebuffer(0, 0, image.width, image.height, 0, 0, into.width, into.height, context.DEPTH_BUFFER_BIT, context.NEAREST)
-    gl.state.bindFramebuffer(context.READ_FRAMEBUFFER, null)
-    passes++
-  }
-
-  const gatedPasses = [coc, keep, prefilterColour, prefilterCoc, composite]
+  const gatedPasses = [prepColour, prepCoc, tile, dilate, prefilterColour, prefilterShare, mask]
+  const prefilterPair = [prefilterColour, prefilterShare]
 
   // Test probes: one float pixel target, and a reusable material each.
   let probeTarget: THREE.WebGLRenderTarget | null = null
@@ -350,16 +335,16 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
   const probeCopy = pass(shader('dof-probe-copy', PROBE_COPY_FRAGMENT, { source: { value: null }, origin: { value: new THREE.Vector2() } }))
   const readPixels = (p: Pass, width: number, height: number): Float32Array => {
     const previous = gl.getRenderTarget()
-    const target = probeTarget && probeTarget.width === width && probeTarget.height === height ? probeTarget : new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false })
-    if (target !== probeTarget) {
+    const into = probeTarget && probeTarget.width === width && probeTarget.height === height ? probeTarget : new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false })
+    if (into !== probeTarget) {
       probeTarget?.dispose()
-      probeTarget = target
+      probeTarget = into
     }
     const out = new Float32Array(width * height * 4)
     try {
-      gl.setRenderTarget(target)
+      gl.setRenderTarget(into)
       gl.render(p.scene, camera)
-      gl.readRenderTargetPixels(target, 0, 0, width, height, out)
+      gl.readRenderTargetPixels(into, 0, 0, width, height, out)
     } finally {
       gl.setRenderTarget(previous)
     }
@@ -369,130 +354,132 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
   return {
     apply(renderer, image, run) {
       passes = 0
-      const { width, height } = image
-      const targets = targetsFor(width, height, run.quality.halfResolution)
-      // This run's depth goes into the other depth target; the last run's stays readable for the comparison.
+      const depth = image.depthTexture
+      if (!depth) throw new Error('depth of field: the image target has no depth texture')
+      const targets = targetsFor(image, run.workingWidth, run.workingHeight, run.quality.halfResolution)
       const last = targets.current
       const now = last === 0 ? 1 : 0
       targets.current = now
-      const history = targets.history && sameSettings(targets.settings, run, width)
-      // Passes keep their last values where nothing changed (they discard there): nothing may clear a target, and until this run ends its
-      // targets are only partly written.
+      const history = targets.history && sameSettings(targets.settings, run)
+      // Gated passes keep their last values when nothing changed: nothing may clear a target, and until this run ends its targets are only
+      // partly written.
       targets.history = false
       const autoClear = renderer.autoClear
       renderer.autoClear = false
+      const workingScale = targets.width / image.width
       try {
-        copyDepth(image, targets.depth[now])
-        // Which tiles changed (and the near radius and coverage), then dilated: every later pass reads it.
-        const tu = (tile.mesh.material as THREE.ShaderMaterial).uniforms
-        tu.depthNow!.value = targets.depth[now].depthTexture
-        tu.depthBefore!.value = targets.depth[last].depthTexture
-        tu.image!.value = image.texture
-        tu.imageBefore!.value = targets.before.texture
-        tu.history!.value = history ? 1 : 0
-        tu.near!.value = run.near
-        tu.far!.value = run.far
-        setLens(tu, run.lens, width, run.maxDiameterPx)
-        draw(tile, targets.tiles)
-        const du = (dilate.mesh.material as THREE.ShaderMaterial).uniforms
-        du.tiles!.value = targets.tiles.texture
-        // Tiles within the largest radius plus the half pixel the gathers sample beyond it, and the blur-circle pass's one pixel.
-        du.reach!.value = Math.min(MAX_DILATE, Math.ceil((run.maxDiameterPx / 2 + 1) / TILE))
-        draw(dilate, targets.dilated)
-        ;(gate.mesh.material as THREE.ShaderMaterial).uniforms.tiles!.value = targets.tiles.texture
+        // What changed: hashes of the image and its depth per tile, compared with the last run's, reduced to one texel.
+        const hu = uniforms(hash)
+        hu.image!.value = image.texture
+        hu.depthTexture!.value = depth
+        draw(hash, targets.hashes[now])
+        const ru = uniforms(rows)
+        ru.now!.value = targets.hashes[now].texture
+        ru.before!.value = targets.hashes[last].texture
+        ru.history!.value = history ? 1 : 0
+        draw(rows, targets.rows)
+        uniforms(gate).rows!.value = targets.rows.texture
         draw(gate, targets.gate)
-        for (let i = 0; i < gatedPasses.length; i++) (gatedPasses[i]!.mesh.material as THREE.ShaderMaterial).uniforms.gate!.value = targets.gate.texture
-        // This run's image, sanitised (the tile pass has compared it with the last run's copy): every later pass reads it.
-        ;(keep.mesh.material as THREE.ShaderMaterial).uniforms.image!.value = image.texture
-        draw(keep, targets.before)
-        const clean = targets.before.texture
+        for (let i = 0; i < gatedPasses.length; i++) uniforms(gatedPasses[i]!).gate!.value = targets.gate.texture
 
-        const cu = (coc.mesh.material as THREE.ShaderMaterial).uniforms
-        cu.depthTexture!.value = targets.depth[now].depthTexture
-        cu.near!.value = run.near
-        cu.far!.value = run.far
-        setLens(cu, run.lens, width, run.maxDiameterPx)
-        draw(coc, targets.coc)
+        // The working image: colour and blur circles (in working px).
+        const pc = uniforms(prepColour)
+        pc.image!.value = image.texture
+        ;(pc.ratio!.value as THREE.Vector2).set(image.width / targets.width, image.height / targets.height)
+        draw(prepColour, targets.colour)
+        const pz = uniforms(prepCoc)
+        pz.depthTexture!.value = depth
+        ;(pz.ratio!.value as THREE.Vector2).set(image.width / targets.width, image.height / targets.height)
+        pz.workingScale!.value = workingScale
+        setLens(pz, run.lens, image.width, run.maxDiameterPx, run.near, run.far)
+        draw(prepCoc, targets.coc)
 
-        // The prefiltered far sources, each level from the one below; only when some pixel's samples can be more than 2 px apart (for n
-        // samples, beyond a radius of sqrt(4 n / pi): see samplesFor and the far gather's level choice), else no pixel reads them.
-        const prefilter = run.largestReachPx > Math.sqrt((4 * run.quality.samples) / Math.PI)
+        const tu = uniforms(tile)
+        tu.coc!.value = targets.coc.texture
+        tu.image!.value = targets.colour.texture
+        draw(tile, targets.tiles)
+        const du = uniforms(dilate)
+        du.tiles!.value = targets.tiles.texture
+        // Tiles within the largest radius plus the half pixel the gathers sample beyond it.
+        du.reach!.value = Math.min(MAX_DILATE, Math.ceil(((run.maxDiameterPx * workingScale) / 2 + 1) / TILE))
+        draw(dilate, targets.dilated)
+
+        // The prefiltered far sources; only when some pixel's samples can be more than 2 px apart (for n samples, beyond a radius of
+        // sqrt(4 n / pi): see samplesFor), else no pixel reads them.
+        const prefilter = run.largestReachPx * workingScale > Math.sqrt((4 * run.quality.samples) / Math.PI)
         for (let i = 0; prefilter && i < targets.levels.length; i++) {
           const level = targets.levels[i]!
-          const below = i === 0 ? null : targets.levels[i - 1]!
-          setPrefilterInputs(prefilterColour, below, clean, targets.coc.texture, i)
-          setPrefilterInputs(prefilterCoc, below, clean, targets.coc.texture, i)
+          for (let k = 0; k < prefilterPair.length; k++) {
+            const u = uniforms(prefilterPair[k]!)
+            u.image!.value = targets.colour.texture
+            u.coc!.value = targets.coc.texture
+            u.block!.value = 2 ** (i + 1)
+          }
           draw(prefilterColour, level.colour)
-          draw(prefilterCoc, level.coc)
+          draw(prefilterShare, level.share)
         }
 
         const g = gather(run.quality.samples)
-        ;(g.near.mesh.material as THREE.ShaderMaterial).uniforms.gate!.value = targets.gate.texture
-        ;(g.far.mesh.material as THREE.ShaderMaterial).uniforms.gate!.value = targets.gate.texture
         const scale = run.quality.halfResolution ? 2 : 1
-        setGatherInputs(g.near, clean, targets.coc.texture, scale)
-        setGatherInputs(g.far, clean, targets.coc.texture, scale)
-        ;(g.near.mesh.material as THREE.ShaderMaterial).uniforms.nearTiles!.value = targets.dilated.texture
-        ;(g.far.mesh.material as THREE.ShaderMaterial).uniforms.nearTiles!.value = targets.dilated.texture
-        const fu = (g.far.mesh.material as THREE.ShaderMaterial).uniforms
+        for (let k = 0; k < g.both.length; k++) {
+          const u = uniforms(g.both[k]!)
+          u.gate!.value = targets.gate.texture
+          u.image!.value = targets.colour.texture
+          u.coc!.value = targets.coc.texture
+          u.scale!.value = scale
+          u.nearTiles!.value = targets.dilated.texture
+        }
+        const fu = uniforms(g.far)
+        fu.levels!.value = prefilter ? 1 : 0
         for (let i = 0; i < PREFILTER_LEVELS; i++) {
           fu[LEVEL_COLOUR[i]!]!.value = targets.levels[i]!.colour.texture
-          fu[LEVEL_COC[i]!]!.value = targets.levels[i]!.coc.texture
+          fu[LEVEL_SHARE[i]!]!.value = targets.levels[i]!.share.texture
         }
         draw(g.near, targets.near)
         draw(g.far, targets.far)
 
-        const ou = (composite.mesh.material as THREE.ShaderMaterial).uniforms
-        ou.image!.value = clean
-        ou.coc!.value = targets.coc.texture
-        ou.nearLayer!.value = targets.near.texture
-        ou.farLayer!.value = targets.far.texture
-        draw(composite, targets.out)
+        if (targets.mask) {
+          const mu = uniforms(mask)
+          mu.depthTexture!.value = depth
+          setLens(mu, run.lens, image.width, run.maxDiameterPx, run.near, run.far)
+          draw(mask, targets.mask)
+        }
         targets.history = true
-        keepSettings(targets.settings, run, width)
+        writeSettings(targets.settings, run)
         ran = true
       } finally {
         renderer.setRenderTarget(null)
         renderer.autoClear = autoClear
       }
-      return targets.out.texture
+      return layers
     },
     get passes() {
       return passes
     },
     targets() {
-      return t ? 10 + 2 * t.levels.length : 0
+      return t ? all(t).length : 0
     },
-    blurCircleAt(renderer, x, y) {
+    release,
+    blurCircleAt(x, y) {
       if (!t || !ran) return null
-      const u = (probeCopy.mesh.material as THREE.ShaderMaterial).uniforms
+      const s = t.width / t.imageWidth
+      const u = uniforms(probeCopy)
       u.source!.value = t.coc.texture
-      ;(u.origin!.value as THREE.Vector2).set(Math.min(t.width - 1, Math.max(0, Math.floor(x))), Math.min(t.height - 1, Math.max(0, t.height - 1 - Math.floor(y))))
-      void renderer // the probes draw with the renderer this was made for
-      return readPixels(probeCopy, 1, 1)[0]!
+      ;(u.origin!.value as THREE.Vector2).set(Math.min(t.width - 1, Math.max(0, Math.floor(x * s))), Math.min(t.height - 1, Math.max(0, t.height - 1 - Math.floor(y * s))))
+      return readPixels(probeCopy, 1, 1)[0]! / s
     },
-    probeBlurCircle(_renderer, lens, objectM, imageWidthPx, maxDiameterPx) {
-      const u = (probeBlur.mesh.material as THREE.ShaderMaterial).uniforms
+    probeBlurCircle(lens, objectM, imageWidthPx, maxDiameterPx) {
+      const u = uniforms(probeBlur)
       setLens(u, lens, imageWidthPx, maxDiameterPx)
       u.objectM!.value = objectM === Infinity ? 1e38 : objectM
       return readPixels(probeBlur, 1, 1)[0]!
     },
-    readTexture(_renderer, texture, height, x, y, width, rows) {
-      const u = (probeCopy.mesh.material as THREE.ShaderMaterial).uniforms
-      u.source!.value = texture
-      ;(u.origin!.value as THREE.Vector2).set(x, height - y - rows)
-      const raw = readPixels(probeCopy, width, rows)
-      // Rows come from the bottom: put them top first.
-      const out = new Float32Array(raw.length)
-      for (let r = 0; r < rows; r++) out.set(raw.subarray((rows - 1 - r) * width * 4, (rows - r) * width * 4), r * width * 4)
-      return out
-    },
     dispose() {
-      freeTargets()
+      release()
       probeTarget?.dispose()
       probeTarget = null
       geometry.dispose()
-      for (const p of [coc, tile, keep, gate, dilate, prefilterColour, prefilterCoc, composite, probeBlur, probeCopy]) (p.mesh.material as THREE.Material).dispose()
+      for (const p of [hash, rows, gate, prepColour, prepCoc, tile, dilate, prefilterColour, prefilterShare, mask, probeBlur, probeCopy]) (p.mesh.material as THREE.Material).dispose()
       for (const g of gathers.values()) for (const p of [g.near, g.far]) (p.mesh.material as THREE.Material).dispose()
       gathers.clear()
     },
