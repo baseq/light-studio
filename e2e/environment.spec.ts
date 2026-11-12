@@ -241,7 +241,11 @@ test('Auto meters only what is covered: a lit ground filling the frame and filli
     requireFloatTargets(l === null)
     return { auto, ground: evForAverageLuminance(l as number) }
   }
-  await dragEmptyArea(page, { dx: 0, dy: 100 }, 'middle') // looking steeply down: the ground fills the frame
+  // Both views are orbits that end on a clamp, so the camera stops at once: an orbit that ends freely keeps easing (damping) for many seconds
+  // under software WebGL, and the view does not settle. The orbit turns 2 pi radians per canvas height dragged: 0.3 of the height (108 degrees)
+  // is past the 67 degrees from the default view to straight down, where the ground fills the frame.
+  const canvas = (await page.locator('canvas').boundingBox())!
+  await dragEmptyArea(page, { dx: 0, dy: Math.round(canvas.height * 0.3) }, 'middle')
   const full = await readings()
   await dragEmptyArea(page, { dx: 0, dy: -400 }) // down to the horizon: the ground fills about half of it, the rest is empty
   const half = await readings()
