@@ -57,11 +57,15 @@ export function addLight(presetId: string): void {
   const first = !Object.values(doc().doc.nodes).some((n) => n.kind === 'light')
   // One gesture around everything the document gets, so anything added to this action later joins the same undo step.
   doc().beginGesture()
+  // The gesture is the add's own only while this scene is still loaded and nothing else has touched the history (another gesture beginning
+  // or ending, an undo, a redo, a load). From then on it is not ours to close or to write into.
+  const own = { load: doc().loadGeneration(), history: doc().historyGeneration() }
+  const stillOwn = () => doc().loadGeneration() === own.load && doc().historyGeneration() === own.history
   let closed = false
   const close = () => {
     if (closed) return
     closed = true
-    doc().endGesture()
+    if (stillOwn()) doc().endGesture()
   }
   try {
     doc().apply((draft) => {
@@ -86,14 +90,16 @@ export function addLight(presetId: string): void {
   editor().select(created)
   editor().setViewMode('lit')
   if (!first || !hasMeterProbe()) return close()
-  meterFirstLight(created, close)
+  meterFirstLight(created, stillOwn, close)
 }
 
 /**
  * Waits for the new light to be in the scene and a frame to be rendered with it, then commits the metered exposure (inside the caller's
- * open gesture) and calls `done`. Calls `done` without committing when there is no canvas to meter, and after a timeout as a backstop.
+ * open gesture) and calls `done`. The exposure is written only while `stillOwn()` says the gesture is the add's own, in the same scene,
+ * with no undo, redo or other gesture in between; otherwise it is dropped. `done` is also called without committing when there is no
+ * canvas to meter, and after a timeout as a backstop.
  */
-function meterFirstLight(lightId: string, done: () => void): void {
+function meterFirstLight(lightId: string, stillOwn: () => boolean, done: () => void): void {
   let settled = false
   let unsubscribe = () => {}
   const finish = (commit: boolean) => {
@@ -103,7 +109,7 @@ function meterFirstLight(lightId: string, done: () => void): void {
     clearTimeout(timer)
     try {
       const average = commit ? meterAverageLuminance() : null
-      if (average !== null && average > 0 && !doc().readOnly) {
+      if (average !== null && average > 0 && !doc().readOnly && stillOwn()) {
         const ev = evForAverageLuminance(average)
         doc().apply((d) => setEnvironment(d, { exposureEv: ev }))
       }

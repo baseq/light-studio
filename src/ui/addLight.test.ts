@@ -1,12 +1,11 @@
 import * as THREE from 'three'
 import { evForAverageLuminance } from '../core/light/exposure'
 import { setEnvironment } from '../core/scene/edit'
-import { DEFAULT_ENVIRONMENT } from '../core/schema/factory'
+import { createEmptyScene, DEFAULT_ENVIRONMENT } from '../core/schema/factory'
 import { setMeterProbe } from '../engine/metering'
 import { registerObject } from '../engine/objectRegistry'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { sunAnglesOf } from '../core/light/sunAngles'
-import { createEmptyScene } from '../core/schema/factory'
 import type { LightNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
@@ -116,6 +115,57 @@ describe('the first light sets the exposure', () => {
     frame()
     expect(probe.pending).toHaveLength(0)
     expect(S().doc.environment.exposureEv).toBe(3)
+  })
+
+  it('stays one undo step when another gesture ends in the gap: the late exposure is dropped, not made a second step', () => {
+    S().load(S().doc)
+    addLight('sun')
+    unregister.push(registerObject(lightId(), new THREE.Object3D()))
+    S().beginGesture() // e.g. a slider released elsewhere
+    S().endGesture() // closes the add's gesture too
+    frame()
+    expect(S().doc.environment.exposureEv).toBe(DEFAULT_ENVIRONMENT.exposureEv)
+    S().undo()
+    expect(lights()).toHaveLength(0)
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('does not clear redo with a late exposure commit after an undo in the gap', () => {
+    S().load(S().doc)
+    addLight('sun')
+    unregister.push(registerObject(lightId(), new THREE.Object3D()))
+    S().undo() // the user undoes the add before the frame arrives
+    expect(lights()).toHaveLength(0)
+    expect(S().canRedo).toBe(true)
+    frame()
+    expect(S().doc.environment.exposureEv).toBe(DEFAULT_ENVIRONMENT.exposureEv)
+    expect(S().canRedo).toBe(true)
+    expect(S().canUndo).toBe(false)
+    S().redo()
+    expect(lights()).toHaveLength(1)
+  })
+
+  it('never writes the exposure into another scene loaded in the gap', () => {
+    addLight('sun')
+    unregister.push(registerObject(lightId(), new THREE.Object3D()))
+    const other = createEmptyScene('Other', 0)
+    S().load(other)
+    frame()
+    expect(S().doc).toBe(other)
+    expect(S().doc.environment.exposureEv).toBe(DEFAULT_ENVIRONMENT.exposureEv)
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('does not close a gesture that belongs to someone else after the scene changed', () => {
+    addLight('sun')
+    unregister.push(registerObject(lightId(), new THREE.Object3D()))
+    S().load(createEmptyScene('Other', 0))
+    S().beginGesture() // another control's drag begins in the new scene
+    frame()
+    S().apply((d) => setEnvironment(d, { exposureEv: 3 }))
+    S().endGesture()
+    S().undo()
+    expect(S().doc.environment.exposureEv).toBe(DEFAULT_ENVIRONMENT.exposureEv) // the drag was still open when the exposure edit joined it
   })
 
   it('closes the gesture after a timeout when no frame ever comes', () => {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addNode } from '../core/scene/edit';
+import { addAsset, addNode, setEnvironment } from '../core/scene/edit';
 import { createEmptyScene, createLight, createProp } from '../core/schema/factory';
 import { useDocumentStore } from './documentStore';
 import { EDITOR_DEFAULTS, useEditorStore, viewModeFor } from './editorStore';
@@ -63,5 +63,17 @@ describe('editor store', () => {
     expect(viewModeFor(S().doc)).toBe('layout');
     S().apply((d) => addNode(d, createLight('point', 'Key')));
     expect(viewModeFor(S().doc)).toBe('lit');
+  });
+  it('opens a scene with an environment source in Lit view, even without lights, and one whose source is none in Layout view', () => {
+    S().load(createEmptyScene('t', 0));
+    S().apply((d) => addNode(d, createProp('box', 'Box')));
+    expect(viewModeFor(S().doc)).toBe('layout');
+    S().apply((d) => addAsset(d, { id: 'a'.repeat(64), kind: 'hdri', name: 'sky.hdr', ext: 'hdr', bytes: 1 }));
+    S().apply((d) => setEnvironment(d, { source: { kind: 'asset', assetId: 'a'.repeat(64) } }));
+    expect(viewModeFor(S().doc)).toBe('lit');
+    S().apply((d) => setEnvironment(d, { source: { kind: 'builtin', name: 'sunny' } }));
+    expect(viewModeFor(S().doc)).toBe('lit');
+    S().apply((d) => setEnvironment(d, { source: { kind: 'none' } }));
+    expect(viewModeFor(S().doc)).toBe('layout');
   });
 });

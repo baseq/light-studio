@@ -57,9 +57,9 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setClay: (on) => set({ clay: on }),
 }));
 
-/** The view a scene opens in: Lit when it has any light, otherwise Layout. */
+/** The view a scene opens in: Lit when it has any light or an environment source other than none, otherwise Layout. */
 export function viewModeFor(doc: SceneDocument): ViewMode {
-  return Object.values(doc.nodes).some((n) => n.kind === 'light') ? 'lit' : 'layout';
+  return doc.environment.source.kind !== 'none' || Object.values(doc.nodes).some((n) => n.kind === 'light') ? 'lit' : 'layout';
 }
 
 useDocumentStore.subscribe((state) => {

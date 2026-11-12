@@ -101,3 +101,34 @@ describe('document store', () => {
     expect(S().readOnly).toBe(true);
   });
 });
+
+describe('generation counters', () => {
+  it('loadGeneration changes on load only', () => {
+    const g = S().loadGeneration();
+    add();
+    S().beginGesture();
+    S().endGesture();
+    S().undo();
+    expect(S().loadGeneration()).toBe(g);
+    S().load(createEmptyScene('Other', 0));
+    expect(S().loadGeneration()).not.toBe(g);
+  });
+  it('historyGeneration changes on begin, end, undo, redo and load, and not on an edit', () => {
+    const seen = new Set<number>([S().historyGeneration()]);
+    const step = (fn: () => void) => {
+      const before = S().historyGeneration();
+      fn();
+      expect(S().historyGeneration()).not.toBe(before);
+      seen.add(S().historyGeneration());
+    };
+    step(() => S().beginGesture());
+    const inside = S().historyGeneration();
+    add();
+    expect(S().historyGeneration()).toBe(inside);
+    step(() => S().endGesture());
+    step(() => S().undo());
+    step(() => S().redo());
+    step(() => S().load(createEmptyScene('Other', 0)));
+    expect(seen.size).toBe(6); // every change was to a value not seen before
+  });
+});
