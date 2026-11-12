@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
-import { activate, dragEmptyArea, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, storedAssetIds } from './helpers.js'
+import { activate, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, storedAssetIds } from './helpers.js'
 
 const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
@@ -181,9 +181,9 @@ async function autoOnOvercast(page: Page, showBackground: boolean): Promise<void
   await fill(page, 'Exposure value', '20')
   if (!showBackground) await activate(page, field(page, 'Show background'))
   await closePanel(page)
-  await expect.poll(() => canvasBrightness(page)).toBeLessThan(0.15)
-  const before = await canvasBrightness(page)
-  expect(before).toBeLessThan(0.15)
+  // With the sky hidden the neutral grey background alone displays about 13%; with the sky shown everything is dark at EV 20.
+  const limit = showBackground ? 0.05 : 0.15
+  await expect.poll(() => canvasBrightness(page)).toBeLessThan(limit)
   await openPanel(page)
   await press(page, 'Auto')
   await expect.poll(() => exposureEv(page)).not.toBe(20)
@@ -205,6 +205,49 @@ test('Auto exposure brings a lit scene to mid grey, with the sky shown: the sky 
   const box = (await page.locator('canvas').boundingBox())!
   const sky = await pixelColour(page, { x: box.x + box.width / 2, y: box.y + 8 })
   expect(Math.max(...sky)).toBeLessThan(240)
+})
+
+/** Auto's exposure at four camera positions one orbit pixel apart, with the sky shown and the camera at the horizon. */
+async function autoAcrossSmallOrbits(page: Page): Promise<number[]> {
+  await dragEmptyArea(page, { dx: 0, dy: -400 })
+  const evs: number[] = []
+  for (let i = 0; i < 4; i++) {
+    if (i > 0) await dragEmptyArea(page, { dx: 1, dy: 0 })
+    await settled(page)
+    await openPanel(page)
+    await fill(page, 'Exposure value', '20')
+    await press(page, 'Auto')
+    await expect(field(page, 'Exposure value')).not.toHaveValue('20')
+    evs.push(Number(await field(page, 'Exposure value').inputValue()))
+    await closePanel(page)
+  }
+  return evs
+}
+
+test('Auto does not jump when the camera moves a pixel with a small bright sun in view', async ({ page }) => {
+  await fresh(page)
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await press(page, 'Lit')
+  // A 2048 x 1024 sky with a one-pixel sun (0.18 degrees, a few screen pixels) 8 degrees above the horizon, straight ahead of the default camera
+  // (column 320 is its azimuth): smaller than a cell of a 64 x 64 meter, so point sampling would hit or miss it.
+  const sky = makeHdr(2048, 1024, (x, y) => (x === 320 && y === 466 ? [3e5, 3e5, 3e5] : [0.5, 0.5, 0.5]))
+  await importHdri(page, { name: 'sun.hdr', mimeType: 'application/octet-stream', buffer: Buffer.from(sky) })
+  await closePanel(page)
+  await environmentLit(page)
+  const evs = await autoAcrossSmallOrbits(page)
+  expect(Math.max(...evs) - Math.min(...evs)).toBeLessThan(0.5)
+})
+
+test('Auto does not jump between small orbits under the bundled sunny sky (its sun, 48 degrees up, is above the view)', async ({ page }) => {
+  await fresh(page)
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await press(page, 'Lit')
+  await chooseSource(page, 'Sunny sky')
+  await environmentLit(page)
+  const evs = await autoAcrossSmallOrbits(page)
+  expect(Math.max(...evs) - Math.min(...evs)).toBeLessThan(0.5)
 })
 
 test('Auto says so when there is nothing to meter, and changes nothing', async ({ page }) => {
@@ -291,6 +334,33 @@ test('an imported HDRI whose file is missing says so, lights nothing, and keeps 
   await expect(page.getByRole('status').filter({ hasText: 'Missing file' })).toBeVisible()
   await expect(radio(page, 'overcast.hdr')).toHaveAttribute('aria-checked', 'true')
   expect((await sceneEnvironment(page)).hasEnvironment).toBe(false)
+})
+
+test('when the scene stops being saved nothing is called a missing file', async ({ page }) => {
+  await fresh(page)
+  await importModel(page, 'e2e/fixtures/cube.glb')
+  await importHdri(page, OVERCAST)
+  await expect(radio(page, 'overcast.hdr')).toHaveAttribute('aria-checked', 'true')
+  await closePanel(page)
+  await press(page, 'Lit')
+  await environmentLit(page)
+  const hierarchy = page.getByRole('button', { name: 'Hierarchy', exact: true })
+  if (await hierarchy.count()) await activate(page, hierarchy) // a drawer on narrow screens
+  await expect(page.getByRole('treeitem', { name: 'cube', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Missing file')).toHaveCount(0)
+  // Deleting the scene fails: the session gives up its storage (assets become unavailable) and the scene stays open, read-only.
+  await page.evaluate(() => {
+    FileSystemDirectoryHandle.prototype.removeEntry = () => Promise.reject(new DOMException('refused', 'QuotaExceededError'))
+  })
+  await press(page, 'Scene menu')
+  await press(page, 'Delete scene')
+  await press(page, 'Delete')
+  await expect(page.getByText(/is not being saved and can no longer be edited/)).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('treeitem', { name: 'cube', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Missing file')).toHaveCount(0)
+  await openPanel(page)
+  await expect(page.getByRole('status').filter({ hasText: 'Missing file' })).toHaveCount(0)
+  await expect(radio(page, 'overcast.hdr')).toHaveAttribute('aria-checked', 'true') // the source is kept
 })
 
 test('adding the first light is one undo step including its exposure', async ({ page }) => {
