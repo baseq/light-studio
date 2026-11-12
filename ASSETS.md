@@ -27,8 +27,10 @@ horizontal illuminance when it loads it, so the manifest holds no photometric va
 - **Licence:** SIL Open Font License, Version 1.1, as stated in the package's `LICENSE` file ("This Font Software is licensed under the SIL Open
   Font License, Version 1.1", copyright 2024 The Geist Project Authors) and in its `package.json` (`"license": "OFL-1.1"`). Condition 2 of that
   licence allows the font to be bundled with software "provided that each copy contains the above copyright notice and this license", as a
-  stand-alone text file or in metadata the user can easily view. The build does not yet ship the licence text beside the font files, and whether
-  the WOFF2 files' own metadata carries it has not been checked: this is open.
+  stand-alone text file or in metadata the user can easily view. The licence text ships as a stand-alone file:
+  [public/licenses/geist-font-OFL-1.1.txt](public/licenses/geist-font-OFL-1.1.txt), served at `/licenses/geist-font-OFL-1.1.txt`, a byte-identical copy
+  of the package's `LICENSE` file (copied from `node_modules/@fontsource-variable/geist/LICENSE`, version 5.3.0, on 2026-11-12; a unit test,
+  `src/engine/assets/licenses.test.ts`, checks that the two stay identical).
 - **Date:** installed with the app's dependencies on 2026-11-11 (the package version is pinned exactly in `package.json`).
 
 ## Draco mesh decoder (`public/draco/`)
@@ -41,8 +43,12 @@ horizontal illuminance when it loads it, so the manifest holds no photometric va
   to that version's (checked with `cmp` on 2026-11-12). Upstream: https://github.com/google/draco.
 - **Licence:** Apache License 2.0, as stated in the "License" section of `node_modules/three/examples/jsm/libs/draco/README.md`, which links to
   https://github.com/google/draco/blob/master/LICENSE. The package itself does not include the Apache licence text or a NOTICE file for these
-  binaries (`three`'s own `package.json` licence, MIT, covers three.js, not these files), so the licence could be confirmed only from that README
-  statement, not from a licence file in the package.
+  binaries (`three`'s own `package.json` licence, MIT, covers three.js, not these files), so the text comes from the upstream repository.
+- **Licence text:** [public/licenses/draco-decoder-LICENSE.txt](public/licenses/draco-decoder-LICENSE.txt), served at `/licenses/draco-decoder-LICENSE.txt`,
+  the repository's `LICENSE` file unmodified, downloaded on 2026-11-12 from https://raw.githubusercontent.com/google/draco/main/LICENSE (branch `main`
+  at commit `7a6e14fceaff56119ffc79aadb116c2f06496548`). Its terms are the Apache License 2.0 text (identical, but for one leading blank line, to
+  https://www.apache.org/licenses/LICENSE-2.0.txt up to "END OF TERMS AND CONDITIONS"); after the appendix the file also carries the licences of
+  two files in the repository's documentation folder (MIT and Unlicense), which are not part of the decoder. The repository has no NOTICE file.
 - **Date:** first committed on 2026-11-11 (commit `da1bc01`), from `three` 0.187.0.
 
 ## Basis Universal transcoder (`public/basis/`)
@@ -53,8 +59,22 @@ horizontal illuminance when it loads it, so the manifest holds no photometric va
   for Draco (byte-identical, checked with `cmp` on 2026-11-12). Upstream: https://github.com/BinomialLLC/basis_universal.
 - **Licence:** Apache License 2.0, as stated in the "License" section of `node_modules/three/examples/jsm/libs/basis/README.md`, which links to
   https://github.com/BinomialLLC/basis_universal/blob/master/LICENSE. As for Draco, the package carries no licence text or NOTICE file for these
-  binaries: the licence is confirmed only from that README statement.
+  binaries, so both come from the upstream repository.
+- **Licence text and NOTICE:** [public/licenses/basis-universal-transcoder-LICENSE.txt](public/licenses/basis-universal-transcoder-LICENSE.txt) and
+  [public/licenses/basis-universal-transcoder-NOTICE.txt](public/licenses/basis-universal-transcoder-NOTICE.txt), served under `/licenses/`, the
+  repository's `LICENSE` and `NOTICE` files unmodified, downloaded on 2026-11-12 from
+  https://raw.githubusercontent.com/BinomialLLC/basis_universal/master/LICENSE and
+  https://raw.githubusercontent.com/BinomialLLC/basis_universal/master/NOTICE (branch `master` at commit `073eb6a0a34a23d77e75e54f41dcd9653a52da83`).
+  The licence is the Apache License 2.0 text (identical, but for one leading blank line, to https://www.apache.org/licenses/LICENSE-2.0.txt up to
+  "END OF TERMS AND CONDITIONS"), with Binomial's filled-in appendix. The NOTICE asks redistributions to carry its attribution notices (Apache
+  License 2.0, section 4(d)). The repository also has a `LICENSES/` folder (Apache-2.0, BSD-3-Clause and MIT texts) for third-party code it
+  includes, such as Zstandard; which of that code is compiled into three's transcoder build has not been established, so those texts are not shipped.
 - **Date:** first committed on 2026-11-11 (commit `da1bc01`), from `three` 0.187.0.
 
 The build would also emit hashed copies of both decoders into `dist/assets/` (three's loaders name their defaults with
 `new URL(..., import.meta.url)`); `vite.config.ts` drops them, so only the copies above are shipped and precached.
+
+## Licence texts (`public/licenses/`)
+
+The licence texts above are plain-text files served from the app's origin under `/licenses/`. They are not precached (the service worker's
+patterns do not include `.txt`): they are for reading, not needed offline.
