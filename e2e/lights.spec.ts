@@ -7,7 +7,7 @@ const pressed = (page: Page, name: string) => page.getByRole('button', { name, e
 type Stage = { plane: string }
 
 /** A white plane facing +Z with its centre at (0, 1, 0), then a light added from `preset` and moved to (0, 1, z). */
-async function stage(page: Page, preset: string, z: number, whitePlane = true): Promise<Stage> {
+async function stage(page: Page, preset: string, z: number, colour: string | null = '#ffffff'): Promise<Stage> {
   // Start from an empty scene even when this page already built one (the autosaved scene would reopen).
   await page.goto('/?e2e')
   await page.evaluate(async () => {
@@ -19,7 +19,7 @@ async function stage(page: Page, preset: string, z: number, whitePlane = true): 
   await press(page, 'Add')
   await press(page, 'Plane')
   await fill(page, 'Position Y', '1')
-  if (whitePlane) await field(page, 'Colour').fill('#ffffff')
+  if (colour) await field(page, 'Colour').fill(colour)
   const plane = await nodeIdOf(page, 'Plane 1')
   await press(page, 'Add')
   await press(page, preset)
@@ -83,7 +83,7 @@ test('a narrower spot cone is brighter at its centre', async ({ page }) => {
 })
 
 test('warm and cool lights tint a grey surface', async ({ page }) => {
-  const { plane } = await stage(page, 'Fresnel spot', 2, false)
+  const { plane } = await stage(page, 'Fresnel spot', 2, null)
   await fill(page, 'Output (lumens) value', '300')
   await fill(page, 'Colour temperature value', '3200')
   await expect.poll(async () => { const [r, , b] = await pixelColour(page, await screenPointOf(page, plane)); return r - b }).toBeGreaterThan(10)
@@ -191,9 +191,9 @@ async function beamCentre(page: Page): Promise<number> {
   return Number(((await field(page, 'Beam centre').textContent()) ?? '').replace(' cd', ''))
 }
 
-async function luminanceUnder(page: Page, kind: 'sun' | 'point' | 'spot' | 'softbox'): Promise<number> {
+async function luminanceUnder(page: Page, kind: 'sun' | 'point' | 'spot' | 'softbox', colour = '#ffffff'): Promise<number> {
   const preset = { sun: 'Sun', point: 'Practical bulb', spot: 'Fresnel spot', softbox: 'Small LED panel' }[kind]
-  const { plane } = await stage(page, preset, D)
+  const { plane } = await stage(page, preset, D, colour)
   if (kind === 'sun') {
     // Straight down -Z, at the plane: source on the horizon to the south.
     await fill(page, 'Elevation value', '0')
@@ -224,16 +224,20 @@ test('the same illuminance from a sun, a point light and a spot gives the same l
   for (const [kind, l] of Object.entries(lum)) expect(Math.abs(l / mean - 1), kind).toBeLessThan(0.03)
 })
 
-// KNOWN DEFECT, kept strict: three.js's RectAreaLight diffuse path lacks the (1 - F0) = 0.96 energy-conservation factor that its
-// punctual lights apply, so a soft box renders about 4% brighter than the same illuminance from any other type (measured: black
-// plane, specular only: point 11.14, soft box 11.17; white plane: point 316.8, soft box 330.1; soft box diffuse = exactly 1000/pi).
-// `test.fail` keeps the suite green while documenting it, and turns red the day the soft box matches (then drop the `test.fail`).
-test('the same illuminance from a soft box gives the same luminance as a point light', async ({ page }) => {
-  test.fail(true, 'three.js RectAreaLight diffuse is about 4% brighter than punctual lights at equal illuminance')
+// Three applies a (1 - F0) energy-conservation factor to the diffuse of its punctual lights (sun, spot, point) and not to area lights.
+// So on a dielectric surface (F0 0.04) a soft box reads about 4% (0.06 stop) brighter than a point, spot or sun of the same
+// illuminance. Accepted (docs/known-limitations.md): `softboxNits` stays the physically right conversion. The bounds fail if the
+// offset grows, disappears unexpectedly or reverses. On a black plane only the specular term is left, and there the two agree.
+test('a soft box agrees with a point light within the renderer\'s diffuse model', async ({ page }) => {
   const point = await luminanceUnder(page, 'point')
   const softbox = await luminanceUnder(page, 'softbox')
-  console.log('soft box vs point', softbox, point, softbox / point)
-  expect(Math.abs(softbox / point - 1)).toBeLessThan(0.03)
+  console.log('soft box vs point (white)', softbox, point, softbox / point)
+  expect(softbox / point).toBeGreaterThan(1.0)
+  expect(softbox / point).toBeLessThan(1.06)
+  const blackPoint = await luminanceUnder(page, 'point', '#000000')
+  const blackSoftbox = await luminanceUnder(page, 'softbox', '#000000')
+  console.log('soft box vs point (black)', blackSoftbox, blackPoint)
+  expect(Math.abs(blackSoftbox / blackPoint - 1)).toBeLessThan(0.03)
 })
 
 test('colour temperature does not change the output', async ({ page }) => {
