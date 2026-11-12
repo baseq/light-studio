@@ -1,9 +1,9 @@
-import { addNode, duplicateNode, removeNode, setEnvironment, setTransform } from '../core/scene/edit'
+import { addNode, duplicateNode, removeNode, setActiveCamera, setEnvironment, setTransform } from '../core/scene/edit'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { clearOfBoxes, floorPointInView } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/optics/exposure'
-import { createLight, createProp, newId } from '../core/schema/factory'
+import { createCamera, createLight, createProp, newId } from '../core/schema/factory'
 import type { PropShape, Transform } from '../core/schema/types'
 import { getCameraPose } from '../engine/cameraPose'
 import { getObstacleBoxes } from '../engine/obstacleBoxes'
@@ -135,6 +135,56 @@ function meterFirstLight(lightId: string, stillOwn: () => boolean, done: () => v
       whenFrame()
     })
   }
+}
+
+/**
+ * Adds a camera named "Camera 1", "Camera 2" ... at its default place (see `createCamera`) and selects it. The scene's first camera also becomes
+ * the active camera, in the same undo step.
+ */
+export function addCamera(): void {
+  if (doc().readOnly) return
+  let created = ''
+  doc().apply((draft) => {
+    const camera = createCamera(nextName(draft.nodes, 'Camera'))
+    addNode(draft, camera)
+    if (draft.activeCameraId === null) setActiveCamera(draft, camera.id)
+    created = camera.id
+  })
+  if (created) editor().select(created)
+}
+
+/** Makes a camera the one the camera view looks through. One undo step. */
+export function makeCameraActive(id: string): void {
+  if (doc().readOnly) return
+  doc().apply((draft) => setActiveCamera(draft, id))
+}
+
+const worldQuat = new THREE.Quaternion()
+const parentQuat = new THREE.Quaternion()
+
+/**
+ * Puts a camera where the editor camera is, looking the same way: its position and orientation become the editor camera's, in one undo step
+ * (in the active shot, like any transform edit). A camera inside a parent is given the local transform that has the same world position and
+ * orientation (the parent's scale is taken as 1: no screen control can make a parent). Its own scale is left as it is. Does nothing without a canvas.
+ */
+export function setCameraFromView(id: string, current: Transform): void {
+  if (doc().readOnly) return
+  const pose = getCameraPose()
+  if (!pose) return
+  const world = new THREE.Vector3(pose.position.x, pose.position.y, pose.position.z)
+  worldQuat.set(pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w)
+  const parent = getObject(id)?.parent
+  if (parent) {
+    parent.updateWorldMatrix(true, false)
+    parent.worldToLocal(world)
+    worldQuat.premultiply(parent.getWorldQuaternion(parentQuat).invert())
+  }
+  const next: Transform = {
+    ...current,
+    position: { x: world.x, y: world.y, z: world.z },
+    rotation: { x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w },
+  }
+  doc().apply((draft) => setTransform(draft, activeShot(), id, next))
 }
 
 export function duplicateSelected(): void {

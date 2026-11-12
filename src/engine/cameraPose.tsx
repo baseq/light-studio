@@ -2,11 +2,16 @@ import { useThree } from '@react-three/fiber'
 import { useEffect } from 'react'
 import * as THREE from 'three'
 
-export type CameraPose = { position: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } }
+export type CameraPose = {
+  position: { x: number; y: number; z: number }
+  direction: { x: number; y: number; z: number }
+  /** The camera's world orientation as a unit quaternion: the rotation that turns a camera looking along -Z with +Y up into this one. */
+  rotation: { x: number; y: number; z: number; w: number }
+}
 
 let provider: (() => CameraPose) | null = null
 
-/** Where the editor camera is and which way it looks (unit direction), or null when there is no canvas. For `ui/`, which cannot reach the camera. */
+/** Where the editor camera is, which way it looks (unit direction) and its orientation, or null when there is no canvas. For `ui/`, which cannot reach the camera. */
 export function getCameraPose(): CameraPose | null {
   return provider ? provider() : null
 }
@@ -19,7 +24,8 @@ export function CameraPoseRegistrar() {
       camera.updateMatrixWorld()
       const p = camera.getWorldPosition(new THREE.Vector3())
       const d = camera.getWorldDirection(new THREE.Vector3())
-      return { position: { x: p.x, y: p.y, z: p.z }, direction: { x: d.x, y: d.y, z: d.z } }
+      const q = camera.getWorldQuaternion(new THREE.Quaternion())
+      return { position: { x: p.x, y: p.y, z: p.z }, direction: { x: d.x, y: d.y, z: d.z }, rotation: { x: q.x, y: q.y, z: q.z, w: q.w } }
     }
     return () => {
       provider = null

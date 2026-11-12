@@ -10,6 +10,7 @@ import { activeShot, useResolvedNode } from '../store/resolvedNode'
 import { deleteSelected, dropSelectedToFloor, duplicateSelected } from './actions'
 import { Button } from './components/ui/button'
 import { bindGestureInput } from './gestureInput'
+import { CameraSection } from './CameraSection'
 import { LightSection } from './LightSection'
 import { NumberField } from './NumberField'
 
@@ -161,6 +162,7 @@ function NodeInspector({ node }: { node: SceneNode }) {
       {/* Lights and cameras have no size to scale. */}
       {node.kind !== 'light' && node.kind !== 'camera' && <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />}
       {node.kind === 'light' && <LightSection node={node} />}
+      {node.kind === 'camera' && <CameraSection node={node} />}
       {node.kind === 'model' && <ModelSize id={id} scale={t.scale} />}
       <div className="flex flex-wrap items-center gap-4">
         {node.kind === 'prop' && node.surface !== 'paint' && (

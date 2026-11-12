@@ -1,4 +1,4 @@
-import { Eye, EyeOff, TriangleAlert } from 'lucide-react'
+import { Eye, EyeOff, TriangleAlert, Video } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { setVisible } from '../core/scene/edit'
 import { childrenOf } from '../core/scene/tree'
@@ -14,6 +14,7 @@ function Row({ id, depth }: { id: string; depth: number }) {
   const childIds = useDocumentStore(useShallow((s) => childrenOf(s.doc, id)))
   const selected = useEditorStore((s) => s.selectedId === id)
   const readOnly = useDocumentStore((s) => s.readOnly)
+  const isActiveCamera = useDocumentStore((s) => s.doc.activeCameraId === id)
   const missing = useModelStatus(id)?.state === 'missing'
   if (!node) return null
   const select = () => useEditorStore.getState().select(id)
@@ -39,6 +40,7 @@ function Row({ id, depth }: { id: string; depth: number }) {
         <span className="flex min-w-0 items-center gap-1">
           {missing && <TriangleAlert role="img" aria-label="Missing file" size={16} className="shrink-0 text-destructive" />}
           <span className="truncate">{node.name}</span>
+          {isActiveCamera && <Video role="img" aria-label="Active camera" size={16} className="shrink-0" />}
         </span>
         <Button
           variant="ghost"

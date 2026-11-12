@@ -6,7 +6,7 @@ import { useDocumentStore } from '../store/documentStore'
 import type { GizmoMode } from '../store/editorStore'
 import { useEditorStore } from '../store/editorStore'
 import { LIGHT_PRESETS } from '../core/light/presets'
-import { addLight, addProp, addReferenceSphere, REFERENCE_LABELS, SHAPE_LABELS } from './actions'
+import { addCamera, addLight, addProp, addReferenceSphere, REFERENCE_LABELS, SHAPE_LABELS } from './actions'
 import { Button } from './components/ui/button'
 import { EnvironmentPanel, type BundledHdri } from './EnvironmentPanel'
 import { ImportModelButton } from './ImportModelButton'
@@ -66,7 +66,11 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
   const canRedo = useDocumentStore((s) => s.canRedo)
   const readOnly = useDocumentStore((s) => s.readOnly)
   const selectedId = useEditorStore((s) => s.selectedId)
-  const lightSelected = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'light')
+  // A light or a camera has no size to scale.
+  const unscalable = useDocumentStore((s) => {
+    const kind = selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? s.doc.nodes[selectedId]?.kind : undefined
+    return kind === 'light' || kind === 'camera'
+  })
   const sunSelected = useDocumentStore((s) => {
     const n = selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? s.doc.nodes[selectedId] : undefined
     return n?.kind === 'light' && n.lightType === 'sun'
@@ -142,13 +146,23 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
                 {p.label}
               </Button>
             ))}
+            <span className="px-2 pt-1 text-xs font-medium text-muted-foreground">Cameras</span>
+            <Button
+              aria-label="Camera"
+              onClick={() => {
+                addCamera()
+                setAddOpen(false)
+              }}
+            >
+              Camera
+            </Button>
           </Popup>
         )}
       </div>
       <ImportModelButton onImport={props.onImportModel ?? null} />
       <EnvironmentPopover bundled={props.bundledHdris ?? []} onImportHdri={props.onImportHdri ?? null} />
       {MODES.map(([m, label]) => (
-        <Button key={m} aria-label={label} aria-pressed={mode === m} disabled={(m === 'scale' && lightSelected) || (m === 'rotate' && sunSelected)} variant={mode === m ? 'active' : 'default'} onClick={() => editor().setGizmoMode(m)}>
+        <Button key={m} aria-label={label} aria-pressed={mode === m} disabled={(m === 'scale' && unscalable) || (m === 'rotate' && sunSelected)} variant={mode === m ? 'active' : 'default'} onClick={() => editor().setGizmoMode(m)}>
           {label}
         </Button>
       ))}

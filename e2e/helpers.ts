@@ -495,6 +495,28 @@ export async function redPixelNear(page: Page, p: Point, radius = 4): Promise<bo
   }, base64)
 }
 
+/** True when some pixel within `radius` of the page point is within `tolerance` (per channel) of `colour`, from a real screenshot. A one-pixel line can land beside the projected point. */
+export async function colourPixelNear(page: Page, p: Point, colour: [number, number, number], radius = 3, tolerance = 40): Promise<boolean> {
+  const x = Math.max(0, Math.round(p.x) - radius)
+  const y = Math.max(0, Math.round(p.y) - radius)
+  const base64 = (await page.screenshot({ clip: { x, y, width: radius * 2 + 1, height: radius * 2 + 1 } })).toString('base64')
+  return page.evaluate(
+    async ([b64, want, tol]) => {
+      const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64 as string}`)).blob())
+      const c = document.createElement('canvas')
+      c.width = bmp.width
+      c.height = bmp.height
+      const ctx = c.getContext('2d')!
+      ctx.drawImage(bmp, 0, 0)
+      const d = ctx.getImageData(0, 0, c.width, c.height).data
+      const w = want as number[]
+      for (let i = 0; i < d.length; i += 4) if ([0, 1, 2].every((k) => Math.abs(d[i + k]! - w[k]!) <= (tol as number))) return true
+      return false
+    },
+    [base64, colour, tolerance] as const,
+  )
+}
+
 /** The mean brightness (Rec. 709 weights on the displayed sRGB values, 0 to 1) of the canvas as it looks on the page, from a real screenshot. */
 export async function frameBrightness(page: Page): Promise<number> {
   const base64 = (await page.locator('canvas').screenshot()).toString('base64')

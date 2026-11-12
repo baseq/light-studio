@@ -2,7 +2,7 @@
 import { render } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { addNode } from '../core/scene/edit'
-import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
+import { createCamera, createEmptyScene, createLight, createProp } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { Modal } from './Modal'
@@ -108,6 +108,16 @@ describe('mode keys follow the tools a node offers', () => {
     expect(mode()).toBe('translate')
     await userEvent.keyboard('e')
     expect(mode()).toBe('rotate') // a spot is aimed by rotation
+  })
+
+  it('ignores R (Scale) while a camera is selected, and keeps E: a camera is aimed by rotation', async () => {
+    S().apply((d) => addNode(d, { ...createCamera('Camera 1'), id: 'cam' }))
+    render(<Harness modal={false} />)
+    useEditorStore.getState().select('cam')
+    await userEvent.keyboard('r')
+    expect(mode()).toBe('translate')
+    await userEvent.keyboard('e')
+    expect(mode()).toBe('rotate')
   })
 
   it('keeps every mode key for a prop, and W always', async () => {

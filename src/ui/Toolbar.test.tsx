@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { addNode } from '../core/scene/edit'
-import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
+import { createCamera, createEmptyScene, createLight, createProp } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { Toolbar } from './Toolbar'
@@ -54,6 +54,28 @@ it('the Rotate button is disabled while a sun is selected, and only then: a sun 
   expect(screen.getByRole('button', { name: 'Move' })).toBeEnabled()
   useEditorStore.getState().select('B')
   expect(await screen.findByRole('button', { name: 'Rotate' })).toBeEnabled()
+})
+
+it('the Scale button is disabled while a camera is selected; Move and Rotate stay: a camera is aimed by rotation', async () => {
+  S().apply((d) => addNode(d, { ...createCamera('C'), id: 'C' }))
+  render(<Toolbar />)
+  useEditorStore.getState().select('C')
+  expect(await screen.findByRole('button', { name: 'Scale' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Move' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Rotate' })).toBeEnabled()
+})
+
+it('the Add menu has a Camera item that adds a selected camera, active because it is the first, in one undo step', async () => {
+  render(<Toolbar />)
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Camera' }))
+  const camera = Object.values(S().doc.nodes).find((n) => n.kind === 'camera')
+  expect(camera?.name).toBe('Camera 1')
+  expect(useEditorStore.getState().selectedId).toBe(camera?.id)
+  expect(S().doc.activeCameraId).toBe(camera?.id)
+  S().undo()
+  expect(Object.values(S().doc.nodes).some((n) => n.kind === 'camera')).toBe(false)
+  expect(S().doc.activeCameraId).toBeNull()
 })
 
 describe('the Environment popover', () => {

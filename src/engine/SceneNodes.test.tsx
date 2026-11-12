@@ -163,7 +163,7 @@ describe('a tap selects, a drag past the 4 px slop does not', () => {
   })
 })
 
-it('a camera node renders nothing yet: an empty group at its transform, its children still placed under it', async () => {
+it('a camera node renders an editor-only helper at its transform, its children still placed under it', async () => {
   const doc = createEmptyScene('t', 0)
   useDocumentStore.getState().load(doc)
   useDocumentStore.getState().apply((d) => {
@@ -173,6 +173,8 @@ it('a camera node renders nothing yet: an empty group at its transform, its chil
   const r = await ReactThreeTestRenderer.create(<SceneNodes />)
   const cam = getObject('C')!
   expect(cam.position.toArray()).toEqual([0, 1.6, 4])
-  expect(cam.children).toEqual([getObject('B')]) // no mesh, light or helper of its own
+  expect(cam.children).toHaveLength(2)
+  expect(cam.children[0]?.userData.editorOnly).toBe(true) // its helper: body and frustum
+  expect(cam.children).toContain(getObject('B'))
   await r.unmount()
 })

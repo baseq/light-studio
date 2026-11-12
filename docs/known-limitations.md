@@ -28,3 +28,11 @@
 - **Workaround:** a chrome reference ball shows where the light comes from, including from above.
 - **Why:** changing the editor camera's orbit model risks the touch, gizmo and orbit behaviour hardened in M0. M2 adds the scene camera, which aims freely.
 - **Status:** deferred to M2 on 2026-11-12.
+
+## Focus distance is measured from the lens, not the film plane
+
+- **What:** a camera's focus distance is measured from the camera's position, which is the lens. The focus marks on a cine lens are measured from the film plane (the sensor), so a mark reads longer than the distance from the lens by roughly the focal length.
+- **How large:** about 5 cm at 50 mm, which is 1.7% at 3 m; more at a long focal length and a short distance (135 mm focused at 1 m differs by 13.5%).
+- **Shown:** the inspector says "Measured from the camera's position." under Focus distance.
+- **Why:** the lens model in `src/core/optics/lens.ts` uses the distance from the lens, and the camera node's origin is the lens, so the frustum's focus plane is exactly where the focus distance says.
+- **Status:** accepted on 2026-11-12.
