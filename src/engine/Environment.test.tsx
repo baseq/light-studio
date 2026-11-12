@@ -11,7 +11,7 @@ import { AssetCacheProvider } from './assets/AssetCacheProvider'
 import { noEnvironments } from './assets/cacheFakes'
 import { AssetError, createAssetCache, type AssetCache } from './assets/assetCache'
 import { makeHdr } from './assets/hdriTestData'
-import { getEnvironmentStatus } from './assets/environmentStatus'
+import { getEnvironmentStatus, useEnvironmentClipped } from './assets/environmentStatus'
 import { Environment } from './Environment'
 
 const S = () => useDocumentStore.getState()
@@ -31,7 +31,7 @@ const cache: AssetCache = {
   releaseModel: () => {},
   stats: () => ({ models: 0, references: 0 }),
   ...noEnvironments,
-  acquireEnvironment: () => Promise.resolve({ texture, upIrradiance: 4 }),
+  acquireEnvironment: () => Promise.resolve({ texture, upIrradiance: 4, clipped: false }),
 }
 
 async function mount() {
@@ -150,5 +150,32 @@ it('with a cache whose blob source is not there yet a stored image is loading, n
   await settle()
   expect(getEnvironmentStatus()).toBe('ready')
   expect(scene!.environment).toBe(lit)
+  await r.unmount()
+})
+
+it('reports an image whose brightest texels were limited, and clears that for one that was not', async () => {
+  let clipped = true
+  const clipping: AssetCache = { ...cache, acquireEnvironment: () => Promise.resolve({ texture, upIrradiance: 4, clipped }) }
+  let seen: boolean | null = null
+  function Probe() {
+    const clippedNow = useEnvironmentClipped()
+    useEffect(() => {
+      seen = clippedNow
+    }, [clippedNow])
+    return null
+  }
+  S().apply((d) => setEnvironment(d, { source: { kind: 'builtin', name: 'sky' }, illuminanceLux: 10000 }))
+  const r = await ReactThreeTestRenderer.create(
+    <AssetCacheProvider cache={clipping}>
+      <Environment />
+      <Probe />
+    </AssetCacheProvider>,
+  )
+  await settle()
+  expect(seen).toBe(true)
+  clipped = false
+  await ReactThreeTestRenderer.act(async () => S().apply((d) => setEnvironment(d, { source: { kind: 'builtin', name: 'other' } })))
+  await settle()
+  expect(seen).toBe(false)
   await r.unmount()
 })

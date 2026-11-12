@@ -362,6 +362,11 @@ test('an image with a sun far above the half-float maximum still lights the grou
   await environmentLit(page)
   const l = await ground(page)
   expect(Math.abs(l / groundNits(20000) - 1)).toBeLessThan(0.1)
+  // The panel says so beside the source.
+  await openPanel(page)
+  await expect(page.getByRole('status').filter({ hasText: 'The brightest part of this image was limited.' })).toHaveText(
+    'The brightest part of this image was limited. Total light is correct; the sun is slightly less intense than in the file.',
+  )
 })
 
 test('a 4k image is reduced to 2k at load and lights the ground as the same sky at 2k does, at the set lux', async ({ page }, testInfo) => {

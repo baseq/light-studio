@@ -3,10 +3,14 @@ import { create } from 'zustand'
 /** What the viewport knows about the document's environment image: the panel shows it beside the source. */
 export type EnvironmentStatus = 'none' | 'loading' | 'ready' | 'missing' | 'unreadable'
 
-const useStatusStore = create<{ status: EnvironmentStatus }>()(() => ({ status: 'none' }))
+const useStatusStore = create<{ status: EnvironmentStatus; clipped: boolean }>()(() => ({ status: 'none', clipped: false }))
 
-export const setEnvironmentStatus = (status: EnvironmentStatus): void => useStatusStore.setState({ status })
+/** `clipped`: the image's brightest texels were limited to what a half-float texture holds (its total light is still exact). */
+export const setEnvironmentStatus = (status: EnvironmentStatus, clipped = false): void => useStatusStore.setState({ status, clipped })
 
 export const useEnvironmentStatus = (): EnvironmentStatus => useStatusStore((s) => s.status)
+
+/** True while the image in use had its brightest part limited (see `setEnvironmentStatus`). */
+export const useEnvironmentClipped = (): boolean => useStatusStore((s) => s.clipped)
 
 export const getEnvironmentStatus = (): EnvironmentStatus => useStatusStore.getState().status

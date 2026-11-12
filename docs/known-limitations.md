@@ -13,3 +13,11 @@
 - **How large:** under an image sky a real matte floor would add its reflection of the sky: about 6% looking straight down and 12% from the default camera (measured by switching the floor's specular back on). The floor does not, so its luminance under a sky of E lux is exactly 0.18 E / pi.
 - **Why:** it is the reference the environment's lux calibration is measured against (`e2e/environment.spec.ts`); a view-dependent reflection would make that measurement depend on the camera.
 - **Status:** accepted on 2026-11-12.
+
+## A very bright sun in an imported HDRI is limited
+
+- **What:** an environment image is stored on the GPU as half-float texels, which hold at most 65504. When the sun in an image is so small and bright that, after the image is normalised to its illuminance, some texels would pass that maximum, those texels are limited to it and the whole image is scaled up (in closed form, `equirectNormalisation` in `src/core/light/equirect.ts`) until the limited image again gives exactly the scene's lux on an upward-facing surface.
+- **How large:** the total light (the illuminance on the ground) is exact; what changes is the split between the sun and the sky: the sun is a little less intense and the sky a little brighter than in the file, so shadows from that sun are slightly softer in contrast. None of the bundled skies is limited (`src/engine/assets/bundledHdri.test.ts`).
+- **Shown:** the Environment panel says beside the source: "The brightest part of this image was limited. Total light is correct; the sun is slightly less intense than in the file."
+- **Why:** half-float textures are what WebGL2 filters on every target device; a float32 environment would double the memory and is not filterable everywhere.
+- **Status:** accepted on 2026-11-12. `e2e/environment.spec.ts` checks the ground at the set lux and the notice for a one-pixel 1e6-nit sun.

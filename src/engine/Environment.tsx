@@ -44,10 +44,11 @@ export function Environment() {
   const image = state.status === 'ready' ? state.image : null
   const status: EnvironmentStatus =
     state.status === 'error' ? (state.code === 'missing' ? 'missing' : 'unreadable') : state.status === 'ready' || state.status === 'loading' || state.status === 'none' ? state.status : 'none'
+  const clipped = image?.clipped ?? false
   useEffect(() => {
-    setEnvironmentStatus(status)
+    setEnvironmentStatus(status, clipped)
     return () => setEnvironmentStatus('none')
-  }, [status])
+  }, [status, clipped])
 
   useEffect(() => {
     const { scene } = get()

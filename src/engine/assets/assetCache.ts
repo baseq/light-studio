@@ -8,9 +8,10 @@ export type ModelTemplate = { scene: THREE.Object3D; size: THREE.Vector3 }
 
 /**
  * A decoded environment: the equirectangular texture, normalised so that its own horizontal illuminance is 1 (scale it by the lux the scene
- * should get), and the horizontal illuminance of the original image (informational: nothing scales by it).
+ * should get), the horizontal illuminance of the image (informational: nothing scales by it), and whether its brightest texels were limited
+ * to the half-float maximum (the total light is still exact; the sun is a little less intense than in the file).
  */
-export type EnvironmentImage = { texture: THREE.Texture; upIrradiance: number }
+export type EnvironmentImage = { texture: THREE.Texture; upIrradiance: number; clipped: boolean }
 
 /** 'unavailable': there is no asset storage to look in right now (not a missing file: storage may come back). */
 export type AssetErrorCode = 'missing' | 'invalid' | 'too-large' | 'unsupported' | 'unavailable'
@@ -142,8 +143,8 @@ export function createAssetCache(deps: AssetCacheDeps): AssetCache {
     }
     try {
       // The texture is normalised by the image's up-irradiance, computed here, once: that is the only place the value is made.
-      const { texture, upIrradiance } = hdriTexture(decodeHdri(bytes))
-      return { texture, upIrradiance }
+      const { texture, upIrradiance, clipped } = hdriTexture(decodeHdri(bytes))
+      return { texture, upIrradiance, clipped }
     } catch (e) {
       if (e instanceof HdriError && e.code === 'too-large') throw new AssetError('too-large', e.message)
       throw new AssetError('invalid', `The environment image is not readable: ${e instanceof Error ? e.message : String(e)}`)

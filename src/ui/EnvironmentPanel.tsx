@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { evForAverageLuminance, MAX_EV, MIN_EV } from '../core/light/exposure'
 import { setEnvironment } from '../core/scene/edit'
 import type { Environment, EnvironmentSource } from '../core/schema/types'
-import { useEnvironmentStatus } from '../engine/assets/environmentStatus'
+import { useEnvironmentClipped, useEnvironmentStatus } from '../engine/assets/environmentStatus'
 import { afterNextFrame, meterAverageLuminance } from '../engine/metering'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
@@ -26,6 +26,7 @@ const afterPaint = (): Promise<void> =>
 
 export const PROCESSING_IMAGE = 'Processing image…'
 export const NOTHING_TO_METER = 'Nothing to meter'
+export const CLIPPED_NOTICE = 'The brightest part of this image was limited. Total light is correct; the sun is slightly less intense than in the file.'
 const LUX_PRESETS = [
   { label: 'Night', lux: 1 },
   { label: 'Interior', lux: 300 },
@@ -60,6 +61,7 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
 
   const lit = useEditorStore((s) => s.viewMode === 'lit')
   const status = useEnvironmentStatus()
+  const clipped = useEnvironmentClipped()
   // A scene with no illuminance yet gets the sky's own default, so the choice shows; one that has an illuminance keeps it.
   const choose = (source: EnvironmentSource, defaultLux: number) => commit({ source, ...(source.kind !== 'none' && env.illuminanceLux === 0 ? { illuminanceLux: defaultLux } : {}) })
   const imported = Object.values(assets).filter((a) => a.kind === 'hdri')
@@ -143,6 +145,11 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
         {status === 'missing' && (
           <p role="status" className="text-sm text-destructive">
             Missing file
+          </p>
+        )}
+        {status === 'ready' && clipped && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {CLIPPED_NOTICE}
           </p>
         )}
         {status === 'unreadable' && (

@@ -186,6 +186,17 @@ it('says "Missing file" beside the source when the stored image is missing, and 
   expect(screen.getByRole('radio', { name: 'studio.hdr' })).toHaveAttribute('aria-checked', 'true')
 })
 
+it('says beside the source when the brightest part of the image was limited, and not otherwise', () => {
+  S().apply((d) => setEnvironment(d, { source: { kind: 'builtin', name: 'sunny' }, illuminanceLux: 100000 }))
+  const notice = 'The brightest part of this image was limited. Total light is correct; the sun is slightly less intense than in the file.'
+  setEnvironmentStatus('ready', true)
+  const { unmount } = render(<EnvironmentPanel bundled={BUNDLED} onImportHdri={null} />)
+  expect(screen.getByRole('status')).toHaveTextContent(notice)
+  act(() => setEnvironmentStatus('ready', false))
+  expect(screen.queryByText(notice)).not.toBeInTheDocument()
+  unmount()
+})
+
 it('shows the message of a refused import and changes nothing', async () => {
   const before = S().doc
   render(<EnvironmentPanel bundled={[]} onImportHdri={async () => ({ ok: false, message: 'That file could not be read as an HDRI image.' })} />)
