@@ -127,3 +127,68 @@ describe('viewRects (CSS in, device pixels out)', () => {
     expect(r.gate).toBeNull()
   })
 })
+
+describe('viewRects with the false-colour legend (it never covers the gate)', () => {
+  const legend = { side: { width: 180, height: 200 }, strip: 60 }
+  const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  const inside = (a: Rect, b: Rect) => a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height
+
+  it('without a legend there is none, and the gate is as before', () => {
+    const input = { layout: 'split' as const, cssWidth: 1340, cssHeight: 900, pixelRatio: 1, bufferWidth: 1340, bufferHeight: 900, sensorAspect: 1.5 }
+    expect(viewRects(input).legend).toBeNull()
+    expect(viewRects({ ...input, legend: null })).toEqual(viewRects(input))
+  })
+
+  it('under the gate when the bar below it has room: the gate does not move', () => {
+    // Side by side at 1340 x 900: the camera half is 670 x 900, the 3:2 gate 670 x 447 with 226 px bars above and below.
+    const input = { layout: 'split' as const, cssWidth: 1340, cssHeight: 900, pixelRatio: 1, bufferWidth: 1340, bufferHeight: 900, sensorAspect: 1.5 }
+    const r = viewRects({ ...input, legend })
+    expect(r.gate).toEqual(viewRects(input).gate)
+    expect(r.legend!.placement).toBe('below')
+    expect(r.legend!.rect).toEqual({ x: 670, y: r.gate!.y + r.gate!.height, width: 670, height: 60 })
+  })
+
+  it('beside the gate when only a side bar has room', () => {
+    // Camera layout 1600 x 600: the gate 900 x 600, bars of 350 px either side.
+    const r = viewRects({ layout: 'camera', cssWidth: 1600, cssHeight: 600, pixelRatio: 1, bufferWidth: 1600, bufferHeight: 600, sensorAspect: 1.5, legend })
+    expect(r.gate).toEqual({ x: 350, y: 0, width: 900, height: 600 })
+    expect(r.legend!.placement).toBe('side')
+    expect(r.legend!.rect).toEqual({ x: 1250 + 85, y: 200, width: 180, height: 200 })
+  })
+
+  it('when no bar has room the gate shrinks to make room below it, and gate and legend are centred together', () => {
+    // Camera layout 1340 x 893 holds a 3:2 gate exactly: no bars.
+    const r = viewRects({ layout: 'camera', cssWidth: 1340, cssHeight: 893, pixelRatio: 1, bufferWidth: 1340, bufferHeight: 893, sensorAspect: 1.5, legend })
+    expect(r.legend!.placement).toBe('below')
+    expect(r.gate!.height).toBe(893 - 60)
+    expect(r.gate!.width).toBe(Math.round(833 * 1.5))
+    expect(r.legend!.rect).toEqual({ x: 0, y: r.gate!.y + r.gate!.height, width: 1340, height: 60 })
+    expect(r.gate!.y).toBe(0)
+  })
+
+  it('in device pixels at a pixel ratio of 2 the legend is twice its CSS size', () => {
+    const r = viewRects({ layout: 'split', cssWidth: 1340, cssHeight: 900, pixelRatio: 2, bufferWidth: 2680, bufferHeight: 1800, sensorAspect: 1.5, legend })
+    expect(r.legend!.rect.height).toBe(120)
+  })
+
+  it('for many sizes, ratios, aspects and layouts: inside the camera rectangle, never over the gate, the gate keeps its aspect', () => {
+    for (const ratio of [1, 1.5, 2, 2.625]) {
+      for (const [w, h] of [[1340, 893], [1900, 1000], [820, 1100], [1180, 760], [1280, 720], [800, 1180], [1024, 600]] as const) {
+        for (const layout of ['camera', 'split'] as const) {
+          for (const aspect of [1.5, 16 / 9, 4 / 3, 2.39, 0.8]) {
+            const bw = Math.round(w * ratio)
+            const bh = Math.round(h * ratio)
+            const r = viewRects({ layout, cssWidth: w, cssHeight: h, pixelRatio: ratio, bufferWidth: bw, bufferHeight: bh, sensorAspect: aspect, legend })
+            const l = r.legend!.rect
+            expect(inside(l, r.camera!)).toBe(true)
+            expect(inside(r.gate!, r.camera!)).toBe(true)
+            expect(overlaps(l, r.gate!)).toBe(false)
+            expect(Math.abs(r.gate!.width / r.gate!.height - aspect)).toBeLessThan(2 / Math.min(r.gate!.width, r.gate!.height))
+            // The editor view is not affected by the legend.
+            expect(r.editor).toEqual(viewRects({ layout, cssWidth: w, cssHeight: h, pixelRatio: ratio, bufferWidth: bw, bufferHeight: bh, sensorAspect: aspect }).editor)
+          }
+        }
+      }
+    }
+  })
+})

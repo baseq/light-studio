@@ -2,7 +2,8 @@ import { useFrame, useThree, type RootState } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import type { CameraNode } from '../../core/schema/types'
-import { viewRects, type Rect, type ViewRects } from '../../core/view/viewRects'
+import { FALSE_COLOUR_BANDS } from '../../core/optics/falseColour'
+import { falseColourLegendSize, viewRects, type Rect, type ViewRects } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { cameraViewBudget, type CameraBudget } from '../../core/view/cameraBudget'
@@ -61,6 +62,15 @@ type FrameContext = {
 
 const BLACK = new THREE.Color(0x000000)
 
+/** The false-colour legend's room (from the core table's length), made once. */
+const LEGEND_SIZE = falseColourLegendSize(FALSE_COLOUR_BANDS.length)
+
+/** Whether the camera view shows false colour this frame: asked for, a camera view shown, and a display pass to do it (not 'direct'). */
+function falseColourShown(ctx: FrameContext): boolean {
+  const e = useEditorStore.getState()
+  return e.falseColour && e.viewLayout !== 'editor' && ctx.view.format.kind === 'half-float'
+}
+
 /** Sets viewport and scissor to a device-pixel rectangle counted from the top (three.js wants CSS pixels counted from the bottom). */
 function setRect(gl: THREE.WebGLRenderer, r: Rect, bufferHeight: number, ratio: number): void {
   const x = r.x / ratio
@@ -98,8 +108,11 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
   const bufferHeight = gl.domElement.height
   const aspect = node ? node.sensorWidth / node.sensorHeight : -1
   const layoutCode = layout === 'editor' ? 0 : layout === 'camera' ? 1 : 2
+  // The legend takes room beside or under the gate (never over it) while false colour is shown.
+  const legend = falseColourShown(ctx) ? 1 : 0
   const k = ctx.key
-  if (ctx.rects && k[0] === layoutCode && k[1] === size.width && k[2] === size.height && k[3] === ratio && k[4] === bufferWidth && k[5] === bufferHeight && k[6] === aspect) return ctx.rects
+  if (ctx.rects && k[0] === layoutCode && k[1] === size.width && k[2] === size.height && k[3] === ratio && k[4] === bufferWidth && k[5] === bufferHeight && k[6] === aspect && k[7] === legend) return ctx.rects
+  k[7] = legend
   k[0] = layoutCode
   k[1] = size.width
   k[2] = size.height
@@ -107,7 +120,7 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
   k[4] = bufferWidth
   k[5] = bufferHeight
   k[6] = aspect
-  const rects = viewRects({ layout, cssWidth: size.width, cssHeight: size.height, pixelRatio: ratio, bufferWidth, bufferHeight, sensorAspect: node ? aspect : null })
+  const rects = viewRects({ layout, cssWidth: size.width, cssHeight: size.height, pixelRatio: ratio, bufferWidth, bufferHeight, sensorAspect: node ? aspect : null, legend: legend ? LEGEND_SIZE : null })
   ctx.rects = rects
   const live = liveViews()
   if (!live || live.pixelRatio !== ratio || !sameRects(live.device, rects)) setLiveViews(liveViewsOf(rects, ratio))
@@ -120,6 +133,8 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
  */
 function renderViews(state: RootState, ctx: FrameContext): void {
   const { gl, scene, camera, size } = state
+  // While the context is lost nothing can be drawn (three's render returns at once); the restore asks for a frame.
+  if (gl.getContext().isContextLost()) return
   const node = activeCameraNode()
   const rects = updateRects(state, ctx, node)
   const bufferHeight = gl.domElement.height
@@ -270,7 +285,7 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
   ctx.presented.image = image
   ctx.presented.layers = layers
   setRect(gl, gate, bufferHeight, ratio)
-  ctx.view.present(gl, image.texture, activeCameraExposure(), layers)
+  ctx.view.present(gl, image.texture, activeCameraExposure(), layers, falseColourShown(ctx))
 }
 
 /**
@@ -362,6 +377,8 @@ function cameraImageProbe(get: () => RootState, ctx: FrameContext) {
       const p = ctx.presented
       return p.image ? ctx.view.readLinear(get().gl, p.image, p.layers, x, y, width, height) : null
     },
+    displayRow: (texels: readonly (readonly number[])[], exposure: number, output: 'display' | 'false-colour' | 'signal') => ctx.view.probeRow(get().gl, texels, exposure, output),
+    bands: (signals: readonly number[]) => ctx.view.probeBands(get().gl, signals),
   }
 }
 
@@ -396,7 +413,9 @@ export function ViewLayout() {
     [gl],
   )
   useEffect(() => {
-    useEditorStore.setState({ depthOfFieldUnavailable: ctx.view.format.kind !== 'half-float' })
+    // Without the linear image there is neither depth of field nor a display pass (so no false colour).
+    const direct = ctx.view.format.kind !== 'half-float'
+    useEditorStore.setState({ depthOfFieldUnavailable: direct, falseColourUnavailable: direct })
     return () => {
       ctx.view.dispose()
       cancelDepthOfFieldRelease(ctx)
@@ -422,6 +441,18 @@ export function ViewLayout() {
       setLiveViews(null)
     }
   }, [get, ctx])
+  // A restored context starts empty: three remakes every target, texture and program as it is next used, and depth of field must not take
+  // its targets' (now empty) contents for its last run's. The frame that follows (FrameRequester asks for it) recomputes everything.
+  useEffect(() => {
+    const canvas = gl.domElement
+    const restored = () => {
+      ctx.dof?.invalidate()
+      ctx.budget = null
+      ctx.rects = null
+    }
+    canvas.addEventListener('webglcontextrestored', restored)
+    return () => canvas.removeEventListener('webglcontextrestored', restored)
+  }, [gl, ctx])
   useFrame((state) => renderViews(state, ctx), RENDER_PRIORITY)
   return <ActiveCameraNode />
 }

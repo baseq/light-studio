@@ -39,7 +39,7 @@
 
 ## The camera view shows anything at or above 65000 cd/m² as white
 
-- **What:** the camera view's image is held in half float, whose largest value is 65504. A surface at or above 65000 cd/m² (`CLIP_LEVEL` in `src/engine/views/cameraView.ts`), or one that overflowed, is shown as display white at every exposure: its true brightness is unknown, only that it is at least that bright.
+- **What:** the camera view's image is held in half float, whose largest value is 65504. A surface at or above 65000 cd/m² (`CLIP_LEVEL` in `src/engine/effects/display.ts`), or one that overflowed, is shown as display white at every exposure: its true brightness is unknown, only that it is at least that bright.
 - **How large:** the step is abrupt. At a very high EV (EV100 18, for example), 60000 cd/m² is exposed and tone-mapped to a dark grey while 65000 cd/m² is white. At ordinary exposures both are white anyway. Sunlit matte surfaces (about 32000 cd/m² under 100 000 lux) are below the ceiling; sun discs and strong specular highlights can be above it.
 - **Why:** half-float targets are what every target device can render to and filter; a float32 image would double the memory of the camera view.
 - **Status:** accepted on 2026-11-12. `e2e/views.spec.ts` checks the ceiling, edge pixels at partial coverage, and non-finite values.
@@ -84,3 +84,17 @@
 
   The image is rendered below the gate only beyond about 11 megapixels. Depth of field's memory is freed when it is off, when it has been skipped (blur under a pixel) for 2 s, and with the camera's image when no camera view is shown.
 - **Status:** accepted on 2026-11-12. Task 8 will make the budgets depend on the quality tier.
+
+## False colour: what the signal is, and out-of-focus clipped highlights
+
+- **The signal:** false colour bands the display signal, not the scene: the Rec. 709 luma of the displayed pixel (after the camera's exposure, ACES Filmic and the sRGB transfer) in percent of full scale (`displaySignalPercent` in `src/core/optics/falseColour.ts`). The legend says so. Black, and empty space where nothing was drawn, read 0% and so show the lowest band (purple, 0 to 2.5%).
+- **Where an 18% grey card lands:** at the exposure the app's meter convention gives (an 18% card's luminance rendered at 18% linear), the card reads about 49.7% of display signal, between green (38 to 42%) and pink (52 to 56%): green is about half a stop under. Measured by `e2e/monitoring.spec.ts`, which keeps "an 18% card exposed by the convention reads green" as an expected failure until the convention or the band table is ruled on.
+- **Three stops over:** ACES Filmic reaches 99% (red) only about 5.2 stops over mid grey, so three stops over turns white surfaces red but leaves mid-grey surfaces at about 92% (grey, under yellow).
+- **Clipped highlights out of focus:** false colour marks a pixel red when the image before depth of field is clipped there (the sensor saturated). The blurred disc of a clipped glint falls under the ceiling (see "Depth of field: what it approximates") and is banded by its blurred level: only the pixels where the source itself is clipped are red, not the whole disc. Out-of-focus clipped highlights are therefore under-reported in area. In the normal (not false-colour) view the disc stays grey as before.
+- **Status:** proposed on 2026-11-13 (Task 6).
+
+## Frame guides follow the canvas's pixels
+
+- **What:** the frame guides are drawn in the page over the camera view's gate, placed on the renderer's pixels (from the same rectangle maths as the image). On a screen whose pixel ratio is above the renderer's (held to 2; 2.25 on some Android tablets) the browser scales the whole canvas up, guides and image alike; the guide lines are a whole number of the screen's pixels thick, so they stay crisp, and land within half a screen pixel of the image's own edge.
+- **Room for the legend:** when no bar beside or under the gate is large enough for the false-colour legend (for example the camera layout filling a 3:2 gate exactly, or a stacked split), the gate is made smaller to leave a 64 px strip under it while false colour is on.
+- **Status:** proposed on 2026-11-13 (Task 6). `e2e/monitoring.spec.ts` checks guides against `deliveryFrame` within 1 px and a scene marker against the guide's edge within 1.5 px on all projects (measured 0.06 to 0.37 px).

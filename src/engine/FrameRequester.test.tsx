@@ -34,3 +34,15 @@ it('asks for a frame on a document change', () => {
   useDocumentStore.getState().apply((d) => void (d.metadata.title = 'changed'))
   expect(three.invalidate).toHaveBeenCalled()
 })
+
+it('asks for a frame when false colour changes, and none for the frame-guide overlays (drawn in the DOM, not in the canvas)', async () => {
+  const { useEditorStore } = await import('../store/editorStore')
+  render(<FrameRequester />)
+  three.invalidate.mockClear()
+  useEditorStore.getState().setActionSafe(true)
+  useEditorStore.getState().setTitleSafe(true)
+  useEditorStore.getState().setCentreCross(true)
+  expect(three.invalidate).not.toHaveBeenCalled()
+  useEditorStore.getState().setFalseColour(true)
+  expect(three.invalidate).toHaveBeenCalledTimes(1)
+})

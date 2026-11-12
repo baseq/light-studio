@@ -75,14 +75,16 @@ it('in split, draws the camera view then the editor view, each in its own rectan
   useEditorStore.setState({ viewLayout: 'split', depthOfField: false })
   const r = await mount()
   const renderer = gl!
-  const renders: { target: THREE.RenderTarget | null; camera: THREE.Camera; toneMapping: THREE.ToneMapping; exposure: number; viewport: number[]; scissor: number[]; clearColour: number; clearAlpha: number }[] = []
+  const renders: { target: THREE.RenderTarget | null; camera: THREE.Camera; toneMapping: THREE.ToneMapping; exposure: number; passExposure: unknown; viewport: number[]; scissor: number[]; clearColour: number; clearAlpha: number }[] = []
   const realRender = renderer.render.bind(renderer)
   renderer.render = (s, c) => {
     const v = new THREE.Vector4()
     const sc = new THREE.Vector4()
     renderer.getViewport(v)
     renderer.getScissor(sc)
-    renders.push({ target: renderer.getRenderTarget(), camera: c, toneMapping: renderer.toneMapping, exposure: renderer.toneMappingExposure, viewport: v.toArray(), scissor: sc.toArray(), clearColour: renderer.getClearColor(new THREE.Color()).getHex(), clearAlpha: renderer.getClearAlpha() })
+    // The display pass's own exposure uniform (the camera's), when the render is the display pass.
+    const passExposure = ((s.children[0] as THREE.Mesh | undefined)?.material as THREE.ShaderMaterial | undefined)?.uniforms?.exposure?.value
+    renders.push({ target: renderer.getRenderTarget(), camera: c, toneMapping: renderer.toneMapping, exposure: renderer.toneMappingExposure, passExposure, viewport: v.toArray(), scissor: sc.toArray(), clearColour: renderer.getClearColor(new THREE.Color()).getHex(), clearAlpha: renderer.getClearAlpha() })
     realRender(s, c)
   }
   renderer.toneMappingExposure = 0.0123 // the viewer's exposure, as the Exposure component sets it
@@ -108,10 +110,10 @@ it('in split, draws the camera view then the editor view, each in its own rectan
   const bufferHeight = renderer.domElement.height
   // three.js counts viewports in CSS pixels from the bottom.
   expect(present!.viewport).toEqual([gate.x / ratio, (bufferHeight - gate.y - gate.height) / ratio, gate.width / ratio, gate.height / ratio])
-  expect(present!.toneMapping).toBe(THREE.ACESFilmicToneMapping)
   expect(image!.exposure).toBe(1)
-  // The camera's exposure for its own view (ISO 800, f/2.8, 1/48 s by default), and the viewer's for the editor view drawn after it.
-  expect(present!.exposure).toBeCloseTo(cameraExposureScale(cameraEv100(2.8, 1 / 48, 800, 0)), 12)
+  // The camera's exposure for its own view (ISO 800, f/2.8, 1/48 s by default) is the display pass's own uniform (the pass does its own
+  // tone mapping); the viewer's is the renderer's, for the editor view drawn after it.
+  expect(present!.passExposure).toBeCloseTo(cameraExposureScale(cameraEv100(2.8, 1 / 48, 800, 0)), 12)
   expect(editor!.exposure).toBe(0.0123)
   // The editor view is drawn with the renderer's own clear colour and tone mapping, not the camera view's (black, alpha 0; none).
   expect(editor!.clearColour).toBe(0x123456)
@@ -414,6 +416,62 @@ describe('depth of field', () => {
     await ReactThreeTestRenderer.act(async () => useEditorStore.getState().setDepthOfField(false))
     await r.advanceFrames(1, 16)
     expect(useEditorStore.getState().blurLimited).toBe(false)
+    await r.unmount()
+  })
+})
+
+describe('false colour', () => {
+  /** The display pass's false-colour uniform at each of its renders. */
+  function recordFalseColour(renderer: THREE.WebGLRenderer) {
+    const seen: boolean[] = []
+    const realRender = renderer.render.bind(renderer)
+    renderer.render = (s, c) => {
+      const m = (s.children[0] as THREE.Mesh | undefined)?.material as THREE.ShaderMaterial | undefined
+      if (m?.name.startsWith('camera-view-present')) seen.push(m.uniforms.falseColour!.value as boolean)
+      realRender(s, c)
+    }
+    return seen
+  }
+
+  it('reaches the display pass only while on; the editor view is drawn with exactly the same state either way', async () => {
+    useEditorStore.setState({ viewLayout: 'split', depthOfField: false })
+    const r = await mount()
+    const renderer = gl!
+    renderer.toneMappingExposure = 0.0123
+    renderer.setClearColor(0x123456, 0.25)
+    const flags = recordFalseColour(renderer)
+    const renders = recordRenders(renderer)
+    await r.advanceFrames(1, 16)
+    const off = renders.at(-1)!
+    await ReactThreeTestRenderer.act(async () => useEditorStore.getState().setFalseColour(true))
+    renders.length = 0
+    await r.advanceFrames(1, 16)
+    const on = renders.at(-1)!
+    expect(flags).toEqual([false, true])
+    // The editor render: same target, tone mapping, exposure, clear colour and viewport.
+    expect(on).toEqual(off)
+    expect(renderer.toneMappingExposure).toBe(0.0123)
+    await r.unmount()
+  })
+
+  it('the legend takes room in the camera view, never over the gate, only while false colour is on and a camera view is shown', async () => {
+    useEditorStore.setState({ viewLayout: 'camera', depthOfField: false })
+    const r = await mount()
+    await r.advanceFrames(1, 16)
+    expect(liveViews()!.device.legend ?? null).toBeNull()
+    expect(liveViews()!.css.legend).toBeNull()
+    await ReactThreeTestRenderer.act(async () => useEditorStore.getState().setFalseColour(true))
+    await r.advanceFrames(1, 16)
+    const views = liveViews()!
+    const legend = views.device.legend!.rect
+    const gate = views.device.gate!
+    const camera = views.device.camera!
+    expect(legend.y >= gate.y + gate.height || legend.x >= gate.x + gate.width).toBe(true)
+    expect(legend.y + legend.height).toBeLessThanOrEqual(camera.y + camera.height)
+    expect(views.css.legend).not.toBeNull()
+    await ReactThreeTestRenderer.act(async () => useEditorStore.getState().setViewLayout('editor'))
+    await r.advanceFrames(1, 16)
+    expect(liveViews()!.css.legend).toBeNull()
     await r.unmount()
   })
 })

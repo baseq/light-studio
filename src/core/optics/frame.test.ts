@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { ACTION_SAFE, TITLE_SAFE, deliveryFrame } from "./frame";
+import { ACTION_SAFE, TITLE_SAFE, deliveryFrame, type GuideName } from "./frame";
+import { FrameGuideSchema, type FrameGuide } from "../schema/types";
 
 describe("deliveryFrame", () => {
   it("gate is the whole gate", () => {
@@ -40,5 +41,17 @@ describe("deliveryFrame", () => {
   it("safe areas", () => {
     expect(ACTION_SAFE).toBe(0.93);
     expect(TITLE_SAFE).toBe(0.9);
+  });
+});
+
+describe("guide names", () => {
+  it("are exactly the schema's frame guides", () => {
+    const fromSchema: GuideName[] = FrameGuideSchema.options;
+    const both: FrameGuide[] = ["gate", "16:9", "1.85:1", "2.39:1", "4:3"] satisfies GuideName[];
+    expect([...fromSchema].sort()).toEqual([...both].sort());
+    // Each way assignable: a FrameGuide is a GuideName and back.
+    const a: GuideName = "gate" as FrameGuide;
+    const b: FrameGuide = "gate" as GuideName;
+    expect(a).toBe(b);
   });
 });

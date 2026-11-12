@@ -1,21 +1,20 @@
 import * as THREE from 'three'
 import type { DofLayers } from '../effects/dof'
-import { COMPOSITE_GLSL, SANITIZE_GLSL } from '../effects/dofShaders'
+import { createDisplayMaterial, createFalseColourProbeMaterial, DISPLAY_INPUTS, OUTPUT_DISPLAY, OUTPUT_LINEAR, OUTPUT_SIGNAL } from '../effects/display'
 
 /**
  * The camera view's image chain. Each frame the scene is rendered through the active camera into an offscreen target of scene-linear
  * radiance (`renderImage`), then drawn into the sensor gate's rectangle on the canvas (`present`).
  *
  *   scene --renderImage--> image (half-float, linear, no exposure, no tone mapping; alpha = coverage)
- *         --[passes: depth of field comes here (Task 5)]-->
- *         --present--> canvas (exposure, tone mapping, sRGB; Task 6 replaces this pass with the display pass)
+ *         --[depth of field's passes]-->
+ *         --present (the display pass, effects/display.ts)--> canvas (composite, exposure, ACES Filmic, sRGB, optional false colour)
  *
  * The target's alpha is coverage: what the scene draws (geometry, an image background) writes 1, empty space against a plain-colour
  * (or hidden) background stays 0. A camera sees nothing there: it is shown black.
  *
  * Half float holds at most 65504. A stored value at or above `CLIP_LEVEL` (or not finite: an overflow, or a NaN made from one) says the true
- * radiance is unknown and at least that bright; such a pixel is shown as display white (see `CLIPPED_GLSL`, which later passes reuse to mark
- * clipped pixels).
+ * radiance is unknown and at least that bright; such a pixel is shown as display white, and red in false colour (see `CLIPPED_GLSL`).
  */
 
 /** How the camera view's image is held. */
@@ -73,85 +72,7 @@ function fullScreenTriangle(): THREE.BufferGeometry {
   return g
 }
 
-/**
- * A stored half-float value at or above this is clipped: half float's largest finite value is 65504, and values just under it are already
- * rounded in steps of 32, so 65000 leaves a margin for that rounding (and for MSAA averaging a clipped sample with a slightly darker one).
- */
-export const CLIP_LEVEL = 65000
-
-/**
- * GLSL: `imageClipped(texel)` is true when a stored pixel of the camera view's linear image cannot be trusted as a radiance: a channel at or
- * above `CLIP_LEVEL` times the pixel's coverage (alpha; stored values are premultiplied by it), or not finite (an overflow to infinity, or the NaN an infinity makes under a transparent surface). Tested on the
- * stored values, before anything divides or multiplies them. The display pass (Task 6) reuses it to mark these pixels as clipped.
- */
-export const CLIPPED_GLSL = /* glsl */ `
-bool imageClipped(vec4 texel) {
-  bvec3 bad = bvec3(isnan(texel.r) || isinf(texel.r), isnan(texel.g) || isinf(texel.g), isnan(texel.b) || isinf(texel.b));
-  if (any(bad) || isnan(texel.a)) return true;
-  // Stored values are premultiplied by coverage: an edge pixel whose covered samples sat at the ceiling holds the ceiling times its coverage.
-  // Coverage 0 (nothing drawn) is held to 1, so an empty pixel is never clipped.
-  float coverage = texel.a > 0.0 ? min(texel.a, 1.0) : 1.0;
-  return any(greaterThanEqual(texel.rgb, vec3(${CLIP_LEVEL.toFixed(1)} * coverage)));
-}
-`
-
-/**
- * The present pass's shader: exposure and tone mapping come from three's own chunks, through the renderer's `toneMapping` and
- * `toneMappingExposure` (the same curve and the same exposure placement as the editor view), then three's output transfer (sRGB). The image
- * is read with a bilinear filter of its sanitised texels (so a target smaller than the gate is scaled up smoothly, and a non-finite stored
- * value never reaches the filter); at the gate's own size every pixel falls on a texel's centre and is read exactly. With DEPTH_OF_FIELD
- * defined it composites the depth-of-field layers first (COMPOSITE_GLSL).
- */
-const PRESENT_VERTEX = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = vec4(position.xy, 0.0, 1.0);
-}
-`
-const PRESENT_FRAGMENT = /* glsl */ `
-uniform highp sampler2D image;
-varying vec2 vUv;
-${CLIPPED_GLSL}
-${SANITIZE_GLSL}
-#ifdef DEPTH_OF_FIELD
-${COMPOSITE_GLSL}
-#endif
-vec4 imageAt(vec2 uv) {
-  ivec2 size = textureSize(image, 0);
-  vec2 t = uv * vec2(size) - 0.5;
-  ivec2 i = ivec2(floor(t));
-  vec2 f = t - floor(t);
-  ivec2 top = size - 1;
-  vec4 a = sanitize(texelFetch(image, clamp(i, ivec2(0), top), 0));
-  vec4 b = sanitize(texelFetch(image, clamp(i + ivec2(1, 0), ivec2(0), top), 0));
-  vec4 c = sanitize(texelFetch(image, clamp(i + ivec2(0, 1), ivec2(0), top), 0));
-  vec4 d = sanitize(texelFetch(image, clamp(i + ivec2(1, 1), ivec2(0), top), 0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-void main() {
-  vec4 texel = imageAt(vUv);
-#ifdef DEPTH_OF_FIELD
-  texel = composite(texel, vUv);
-#endif
-  if (imageClipped(texel)) {
-    gl_FragColor = vec4(1.0); // display white: brighter than the image can hold
-    return;
-  }
-  float coverage = clamp(texel.a, 0.0, 1.0);
-  // Multisampled edges hold radiance times coverage: undo that before tone mapping, then blend over black (nothing seen).
-  vec3 radiance = coverage > 0.0 ? texel.rgb / coverage : vec3(0.0);
-  vec3 shown = radiance;
-#ifdef TONE_MAPPING
-  shown = toneMapping(shown);
-#endif
-  gl_FragColor = vec4(shown * coverage, 1.0);
-  #include <colorspace_fragment>
-}
-`
-
-/** The present pass's texture uniforms, cleared after each draw. */
-const PRESENT_INPUTS = ['image', 'focusMask', 'nearLayer', 'farLayer'] as const
+export { CLIP_LEVEL, CLIPPED_GLSL } from '../effects/display'
 
 /** What the present pass composites, when depth of field ran (dof.ts). */
 export type PresentLayers = DofLayers
@@ -166,15 +87,24 @@ export type CameraView = {
   /** Frees the image (made again by the next `image`). */
   release(): void
   /**
-   * Draws the image into the current viewport (the gate rectangle) with `exposure` (a multiplier on radiance), the renderer's tone mapping
-   * and output colour space, compositing depth of field's `layers` when given. Where nothing was drawn it is black.
+   * The display pass: draws the image into the current viewport (the gate rectangle) with `exposure` (a multiplier on radiance), ACES Filmic
+   * and the sRGB transfer, compositing depth of field's `layers` when given, in false colour when `falseColour`. Where nothing was drawn it
+   * is black. Leaves the renderer's tone mapping and exposure alone (the pass does its own).
    */
-  present(gl: THREE.WebGLRenderer, image: THREE.Texture, exposure: number, layers?: PresentLayers | null): void
+  present(gl: THREE.WebGLRenderer, image: THREE.Texture, exposure: number, layers?: PresentLayers | null, falseColour?: boolean): void
   /**
    * For the browser tests: presents a one-pixel image holding `texel` (stored linear RGBA, which may be infinite or NaN) at `exposure` into
    * the canvas's bottom-left device pixel, reads that pixel back (display RGB, 0 to 255) and restores the renderer. The next frame redraws it.
    */
   probe(gl: THREE.WebGLRenderer, texel: readonly number[], exposure: number): [number, number, number]
+  /**
+   * For the browser tests: the display pass over a one-row image of `texels` (stored linear RGBA each) at `exposure`, drawn into a target of
+   * its own (the canvas is untouched): the display bytes (RGBA, 0 to 255, one pixel per texel) with or without false colour, or, for
+   * 'signal', each pixel's false-colour signal (percent) and clip mark (1 or 0) as floats [signal, clipped, 0, 1].
+   */
+  probeRow(gl: THREE.WebGLRenderer, texels: readonly (readonly number[])[], exposure: number, output: 'display' | 'false-colour' | 'signal'): number[]
+  /** For the browser tests: the shader's band lookup alone for each signal (percent): display bytes RGBA. */
+  probeBands(gl: THREE.WebGLRenderer, signals: readonly number[]): number[]
   /**
    * For the browser tests: the linear RGBA the present pass composites (before exposure and tone mapping), over a rectangle of the image
    * (its own pixels, counted from the top left), rows from the top. Reads the GPU.
@@ -188,27 +118,22 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
   const format = chooseImageFormat(gl)
   pipeline = format.kind === 'half-float' ? 'linear' : 'direct'
   let target: THREE.WebGLRenderTarget | null = null
-  const material = (dof: boolean) =>
-    new THREE.ShaderMaterial({
-      name: dof ? 'camera-view-present-dof' : 'camera-view-present',
-      uniforms: dof ? { image: { value: null }, focusMask: { value: null }, maskIsCoc: { value: 0 }, nearLayer: { value: null }, farLayer: { value: null } } : { image: { value: null } },
-      defines: dof ? { DEPTH_OF_FIELD: 1 } : {},
-      vertexShader: PRESENT_VERTEX,
-      fragmentShader: PRESENT_FRAGMENT,
-      depthTest: false,
-      depthWrite: false,
-    })
-  const plain = material(false)
-  const withDof = material(true)
+  // Two programs: the display pass without and with depth of field's composite (false colour is a uniform of both).
+  const plain = createDisplayMaterial(false)
+  const withDof = createDisplayMaterial(true)
+  let bandProbe: THREE.ShaderMaterial | null = null
   const quad = new THREE.Mesh(fullScreenTriangle(), plain)
   quad.frustumCulled = false
   const scene = new THREE.Scene()
   scene.add(quad)
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
-  const bind = (image: THREE.Texture, layers: PresentLayers | null | undefined) => {
+  const bind = (image: THREE.Texture, layers: PresentLayers | null | undefined, exposure: number, falseColour: boolean, output: number) => {
     const m = layers ? withDof : plain
     quad.material = m
     m.uniforms.image!.value = image
+    m.uniforms.exposure!.value = exposure
+    m.uniforms.falseColour!.value = falseColour
+    m.uniforms.outputMode!.value = output
     if (layers) {
       m.uniforms.focusMask!.value = layers.mask
       m.uniforms.maskIsCoc!.value = layers.maskIsCoc ? 1 : 0
@@ -218,10 +143,37 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
     return m
   }
   const unbind = (m: THREE.ShaderMaterial) => {
-    for (let i = 0; i < PRESENT_INPUTS.length; i++) {
-      const u = m.uniforms[PRESENT_INPUTS[i]!]
+    for (let i = 0; i < DISPLAY_INPUTS.length; i++) {
+      const u = m.uniforms[DISPLAY_INPUTS[i]!]
       if (u) u.value = null
     }
+  }
+  /** Draws the quad (with its current material) into a one-row target of `n` pixels and reads it back. */
+  const drawRow = (renderer: THREE.WebGLRenderer, n: number, float: boolean): number[] => {
+    const into = new THREE.WebGLRenderTarget(n, 1, { type: float ? THREE.FloatType : THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false })
+    const previous = renderer.getRenderTarget()
+    const autoClear = renderer.autoClear
+    const out = float ? new Float32Array(n * 4) : new Uint8Array(n * 4)
+    try {
+      renderer.autoClear = false
+      renderer.setRenderTarget(into)
+      renderer.render(scene, camera)
+      renderer.readRenderTargetPixels(into, 0, 0, n, 1, out)
+    } finally {
+      renderer.setRenderTarget(previous)
+      renderer.autoClear = autoClear
+      into.dispose()
+    }
+    return Array.from(out)
+  }
+  const rowTexture = (values: readonly (readonly number[])[]) => {
+    const data = new Float32Array(values.length * 4)
+    values.forEach((v, i) => data.set(v.slice(0, 4), i * 4))
+    const t = new THREE.DataTexture(data, values.length, 1, THREE.RGBAFormat, THREE.FloatType)
+    t.minFilter = THREE.NearestFilter
+    t.magFilter = THREE.NearestFilter
+    t.needsUpdate = true
+    return t
   }
 
   return {
@@ -254,22 +206,16 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
       target?.dispose()
       target = null
     },
-    present(renderer, image, exposure, layers) {
-      const m = bind(image, layers)
-      const previous = renderer.toneMappingExposure
-      renderer.toneMappingExposure = exposure
+    present(renderer, image, exposure, layers, falseColour = false) {
+      const m = bind(image, layers, exposure, falseColour, OUTPUT_DISPLAY)
       try {
         renderer.render(scene, camera)
       } finally {
-        renderer.toneMappingExposure = previous
         unbind(m)
       }
     },
     probe(renderer, texel, exposure) {
-      const data = new THREE.DataTexture(new Float32Array(texel.slice(0, 4)), 1, 1, THREE.RGBAFormat, THREE.FloatType)
-      data.minFilter = THREE.NearestFilter
-      data.magFilter = THREE.NearestFilter
-      data.needsUpdate = true
+      const data = rowTexture([texel])
       const ratio = renderer.getPixelRatio()
       const viewport = renderer.getViewport(new THREE.Vector4())
       const scissor = renderer.getScissor(new THREE.Vector4())
@@ -294,6 +240,29 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
       }
       return [out[0]!, out[1]!, out[2]!]
     },
+    probeRow(renderer, texels, exposure, output) {
+      const data = rowTexture(texels)
+      const m = bind(data, null, exposure, output === 'false-colour', output === 'signal' ? OUTPUT_SIGNAL : OUTPUT_DISPLAY)
+      try {
+        return drawRow(renderer, texels.length, output === 'signal')
+      } finally {
+        unbind(m)
+        data.dispose()
+      }
+    },
+    probeBands(renderer, signals) {
+      const data = rowTexture(signals.map((s) => [s, 0, 0, 1]))
+      bandProbe ??= createFalseColourProbeMaterial()
+      bandProbe.uniforms.signals!.value = data
+      quad.material = bandProbe
+      try {
+        return drawRow(renderer, signals.length, false)
+      } finally {
+        bandProbe.uniforms.signals!.value = null
+        quad.material = plain
+        data.dispose()
+      }
+    },
     readLinear(renderer, image, layers, x, y, width, height) {
       // A float target the size of the rectangle; the pass's viewport is placed so that the whole image falls on it at its own size.
       const into = new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false })
@@ -301,11 +270,11 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
       const previous = renderer.getRenderTarget()
       const autoClear = renderer.autoClear
       const raw = new Float32Array(width * height * 4)
-      const m = bind(image.texture, layers)
+      // The linear composite, before exposure: never false colour (metering and the tests' luminance reads see scene-linear values).
+      const m = bind(image.texture, layers, 1, false, OUTPUT_LINEAR)
       try {
         renderer.autoClear = false
         renderer.setRenderTarget(into)
-        // Rendering into a target: three applies no tone mapping or exposure, and writes linear values.
         renderer.render(scene, camera)
         renderer.readRenderTargetPixels(into, 0, 0, width, height, raw)
       } finally {
@@ -323,6 +292,7 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
       quad.geometry.dispose()
       plain.dispose()
       withDof.dispose()
+      bandProbe?.dispose()
     },
   }
 }

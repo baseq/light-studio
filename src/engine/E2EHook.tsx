@@ -66,6 +66,7 @@ export function E2EHook() {
     }
     const saved = createSavedLook()
     let meter: Meter | null | undefined
+    let loseContext: WEBGL_lose_context | null = null
     const hook = {
       /** The editor view's and the camera view's rectangles (and the sensor gate inside the latter) on the page, in CSS pixels; null for a view the layout does not show. */
       viewRects(): { editor: PageRect | null; camera: PageRect | null; gate: PageRect | null; arrangement: string | null; pixelRatio: number } {
@@ -155,6 +156,51 @@ export function E2EHook() {
         const values: number[] = []
         for (let i = 0; i < rgba.length; i += 4) values.push(luminanceOf(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!))
         return { x, y, width, height, values }
+      },
+      /**
+       * The display pass over a row of stored linear texels (RGBA each; 'Infinity' and 'NaN' allowed) at an exposure multiplier, drawn into a
+       * target of its own: display RGBA bytes per texel ('display', or 'false-colour' with false colour on), or per texel the false-colour
+       * signal (percent) and clip mark as floats ('signal'). Null without the linear pipeline.
+       */
+      displayRow(texels: (number | string)[][], exposure: number, output: 'display' | 'false-colour' | 'signal'): number[] | null {
+        const probe = cameraImage()
+        return probe ? probe.displayRow(texels.map((t) => t.map(Number)), exposure, output) : null
+      },
+      /** The display pass's band lookup alone for each signal (percent): display RGBA bytes. Null without the linear pipeline. */
+      falseColourOfSignals(signals: number[]): number[] | null {
+        const probe = cameraImage()
+        return probe ? probe.bands(signals) : null
+      },
+      /**
+       * The canvas's display pixels (RGBA bytes, rows from the top) over a page rectangle, as a frame drawn now shows them (the frame is drawn
+       * synchronously and read before the browser composites it; it is not counted by `frameCount`).
+       */
+      canvasPixels(r: PageRect): { x: number; y: number; width: number; height: number; data: number[] } | null {
+        const c = canvas.getBoundingClientRect()
+        const ratio = gl.getPixelRatio()
+        const x = Math.max(0, Math.round((r.x - c.left) * ratio))
+        const y = Math.max(0, Math.round((r.y - c.top) * ratio))
+        const width = Math.min(canvas.width - x, Math.round(r.width * ratio))
+        const height = Math.min(canvas.height - y, Math.round(r.height * ratio))
+        if (width <= 0 || height <= 0 || !renderFrameNow()) return null
+        const context = gl.getContext()
+        const raw = new Uint8Array(width * height * 4)
+        context.readPixels(x, canvas.height - y - height, width, height, context.RGBA, context.UNSIGNED_BYTE, raw)
+        const data: number[] = []
+        for (let row = height - 1; row >= 0; row--) for (let i = 0; i < width * 4; i++) data.push(raw[row * width * 4 + i]!)
+        // Device pixels of the canvas, from its top left.
+        return { x, y, width, height, data }
+      },
+      /** Test only: loses the WebGL context (WEBGL_lose_context); false when the browser cannot. */
+      loseContext(): boolean {
+        loseContext ??= gl.getContext().getExtension('WEBGL_lose_context')
+        if (!loseContext) return false
+        loseContext.loseContext()
+        return true
+      },
+      /** Test only: restores a context lost with `loseContext`. */
+      restoreContext(): void {
+        loseContext?.restoreContext()
       },
       /** The camera view's memory: the image target's scale and samples, depth of field's working size, the budget's estimates (bytes), and three's counts. */
       cameraViewMemory() {

@@ -74,3 +74,50 @@ describe('depth of field', () => {
     expect(status).toHaveTextContent('Blur limited')
   })
 })
+
+describe('false colour', () => {
+  const toggle = () => screen.getByRole('button', { name: 'False colour' })
+
+  it('a pressed toggle named by its visible text, off by default, a 44 px target, next to depth of field, without touching the document history', async () => {
+    render(<ViewLayoutControls />)
+    expect(toggle()).toHaveTextContent('False colour')
+    expect(toggle()).not.toHaveAttribute('aria-label')
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false')
+    expect(toggle().className).toContain('min-h-11')
+    expect(toggle().className).toContain('min-w-11')
+    // Right after "Depth of field".
+    expect(screen.getByRole('button', { name: 'Depth of field' }).nextElementSibling).toBe(toggle())
+    await userEvent.click(toggle())
+    expect(useEditorStore.getState().falseColour).toBe(true)
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(toggle())
+    expect(useEditorStore.getState().falseColour).toBe(false)
+    expect(useDocumentStore.getState().canUndo).toBe(false)
+  })
+
+  it('without the display pass: disabled, with the reason shown as text and as its description', () => {
+    useEditorStore.setState({ falseColourUnavailable: true, falseColour: true })
+    render(<ViewLayoutControls />)
+    expect(toggle()).toBeDisabled()
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false')
+    expect(toggle()).toHaveAccessibleDescription('Not available on this device')
+    expect(screen.getByText('Not available on this device')).toBeVisible()
+  })
+})
+
+describe('frame-guide overlays', () => {
+  it('action safe, title safe and centre cross: pressed toggles named by their text, off by default, 44 px, each switching its own', async () => {
+    render(<ViewLayoutControls />)
+    for (const [name, key] of [['Action safe', 'actionSafe'], ['Title safe', 'titleSafe'], ['Centre cross', 'centreCross']] as const) {
+      const b = screen.getByRole('button', { name })
+      expect(b).toHaveTextContent(name)
+      expect(b).toHaveAttribute('aria-pressed', 'false')
+      expect(b.className).toContain('min-h-11')
+      expect(b.className).toContain('min-w-11')
+      await userEvent.click(b)
+      expect(useEditorStore.getState()[key]).toBe(true)
+      expect(b).toHaveAttribute('aria-pressed', 'true')
+    }
+    expect(useDocumentStore.getState().canUndo).toBe(false)
+  })
+})

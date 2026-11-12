@@ -7,8 +7,8 @@ import type { Rect, ViewRects } from '../../core/view/viewRects'
 export type LiveViews = {
   /** Device pixels, from the top left of the drawing buffer (see `viewRects`). */
   device: ViewRects
-  /** The same rectangles in CSS pixels, from the top left of the canvas. */
-  css: { editor: Rect | null; camera: Rect | null; gate: Rect | null }
+  /** The same rectangles in CSS pixels, from the top left of the canvas (the legend: the false-colour legend's, when it is shown). */
+  css: { editor: Rect | null; camera: Rect | null; gate: Rect | null; legend: Rect | null }
   arrangement: ViewRects['arrangement']
   pixelRatio: number
 }
@@ -38,7 +38,7 @@ const cssOf = (r: Rect | null, ratio: number): Rect | null => (r ? { x: r.x / ra
 export function liveViewsOf(device: ViewRects, pixelRatio: number): LiveViews {
   return {
     device,
-    css: { editor: cssOf(device.editor, pixelRatio), camera: cssOf(device.camera, pixelRatio), gate: cssOf(device.gate, pixelRatio) },
+    css: { editor: cssOf(device.editor, pixelRatio), camera: cssOf(device.camera, pixelRatio), gate: cssOf(device.gate, pixelRatio), legend: cssOf(device.legend?.rect ?? null, pixelRatio) },
     arrangement: device.arrangement,
     pixelRatio,
   }
@@ -47,7 +47,14 @@ export function liveViewsOf(device: ViewRects, pixelRatio: number): LiveViews {
 /** True when two sets of rectangles are the same. */
 export function sameRects(a: ViewRects, b: ViewRects): boolean {
   const eq = (p: Rect | null, q: Rect | null) => (p === null || q === null ? p === q : p.x === q.x && p.y === q.y && p.width === q.width && p.height === q.height)
-  return a.arrangement === b.arrangement && eq(a.editor, b.editor) && eq(a.camera, b.camera) && eq(a.gate, b.gate)
+  return (
+    a.arrangement === b.arrangement &&
+    eq(a.editor, b.editor) &&
+    eq(a.camera, b.camera) &&
+    eq(a.gate, b.gate) &&
+    eq(a.legend?.rect ?? null, b.legend?.rect ?? null) &&
+    a.legend?.placement === b.legend?.placement
+  )
 }
 
 /**

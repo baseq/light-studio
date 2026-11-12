@@ -41,6 +41,14 @@ export type EditorState = {
   depthOfFieldUnavailable: boolean;
   /** The rendering quality tier (fixed at High until Task 8 chooses it per device; tests set it). */
   qualityTier: QualityTier;
+  /** False colour in the camera view (off by default). Not saved, not undoable. */
+  falseColour: boolean;
+  /** Set by the camera view, not the user: this device has no display pass (no linear image), so there is no false colour. */
+  falseColourUnavailable: boolean;
+  /** Frame-guide overlays of the camera view beside the delivery frame (off by default). Not saved, not undoable. */
+  actionSafe: boolean;
+  titleSafe: boolean;
+  centreCross: boolean;
   select(id: string | null): void;
   setGizmoMode(m: GizmoMode): void;
   setSnapEnabled(on: boolean): void;
@@ -52,6 +60,10 @@ export type EditorState = {
   setViewLayout(l: ViewLayout): void;
   setDepthOfField(on: boolean): void;
   setQualityTier(t: QualityTier): void;
+  setFalseColour(on: boolean): void;
+  setActionSafe(on: boolean): void;
+  setTitleSafe(on: boolean): void;
+  setCentreCross(on: boolean): void;
 };
 
 export const EDITOR_DEFAULTS = {
@@ -69,6 +81,11 @@ export const EDITOR_DEFAULTS = {
   blurLimited: false,
   depthOfFieldUnavailable: false,
   qualityTier: 'high',
+  falseColour: false,
+  falseColourUnavailable: false,
+  actionSafe: false,
+  titleSafe: false,
+  centreCross: false,
 } as const satisfies Partial<EditorState>;
 
 export const useEditorStore = create<EditorState>()((set) => ({
@@ -84,7 +101,14 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setViewLayout: (l) => set({ viewLayout: l }),
   setDepthOfField: (on) => set({ depthOfField: on }),
   setQualityTier: (t) => set({ qualityTier: t }),
+  setFalseColour: (on) => set({ falseColour: on }),
+  setActionSafe: (on) => set({ actionSafe: on }),
+  setTitleSafe: (on) => set({ titleSafe: on }),
+  setCentreCross: (on) => set({ centreCross: on }),
 }));
+
+/** Editor state that only DOM overlays read: changing it needs no new frame of the viewport. */
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross'] as const satisfies readonly (keyof EditorState)[];
 
 /** The view a scene opens in: Lit when it has any light or an environment source other than none, otherwise Layout. */
 export function viewModeFor(doc: SceneDocument): ViewMode {

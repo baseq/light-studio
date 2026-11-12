@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button } from './components/ui/button'
 import { CameraViewOverlay } from './CameraViewOverlay'
+import { FalseColourLegend, FrameGuides } from './FrameGuides'
 import { HierarchyPanel } from './HierarchyPanel'
 import { InspectorPanel } from './InspectorPanel'
 import type { BundledHdri } from './EnvironmentPanel'
@@ -78,6 +79,8 @@ export function AppShell(props: {
         )}
         <main className="relative min-w-0 flex-1">
           {viewport}
+          <FrameGuides />
+          <FalseColourLegend />
           <CameraViewOverlay />
           {/* Over the viewport only, never in the flow (a notice that arrives after boot must not move the canvas) and never over the side panels. */}
           {props.banner && (

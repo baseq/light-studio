@@ -38,3 +38,16 @@ export function falseColourOf(signalPercent: number): readonly [number, number, 
   }
   return null;
 }
+
+/** Rec. 709 luma weights, applied to the display-encoded (sRGB) R'G'B' values to give the false-colour signal. */
+export const SIGNAL_LUMA_WEIGHTS: readonly [number, number, number] = Object.freeze([0.2126, 0.7152, 0.0722]) as readonly [number, number, number];
+
+/**
+ * The false-colour signal: the luma of a display-encoded pixel (R'G'B', each 0..1, after tone mapping and the sRGB transfer) as a percent of
+ * full scale, with Rec. 709 weights. Each component is held to 0..1 first, so the signal is always 0..100.
+ */
+export function displaySignalPercent(r: number, g: number, b: number): number {
+  const c = (v: number) => Math.min(1, Math.max(0, v));
+  const [wr, wg, wb] = SIGNAL_LUMA_WEIGHTS;
+  return 100 * (wr * c(r) + wg * c(g) + wb * c(b));
+}

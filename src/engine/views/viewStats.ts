@@ -76,6 +76,10 @@ export type CameraImageProbe = {
   probeBlurCircle(lens: { focalLength: number; fNumber: number; focusDistance: number; sensorWidth: number }, objectM: number, imageWidthPx: number, maxDiameterPx: number): number
   /** The linear image the last frame presented (after depth of field when it ran), as RGBA floats of a gate rectangle in device pixels, rows from the top. */
   readImage(x: number, y: number, width: number, height: number): Float32Array | null
+  /** The display pass over a row of stored texels (see `CameraView.probeRow`). */
+  displayRow(texels: readonly (readonly number[])[], exposure: number, output: 'display' | 'false-colour' | 'signal'): number[]
+  /** The display pass's band lookup alone, for signals in percent (see `CameraView.probeBands`). */
+  bands(signals: readonly number[]): number[]
 }
 
 let cameraImageProbe: CameraImageProbe | null = null

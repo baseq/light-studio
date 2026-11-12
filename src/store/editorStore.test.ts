@@ -34,6 +34,15 @@ describe('editor store', () => {
     expect(S().doc).toBe(doc);
     expect(S().canUndo).toBe(false);
   });
+  it('false colour and the frame-guide overlays are off by default, editor state only, set without touching the document history', () => {
+    expect(E()).toMatchObject({ falseColour: false, falseColourUnavailable: false, actionSafe: false, titleSafe: false, centreCross: false });
+    E().setFalseColour(true);
+    E().setActionSafe(true);
+    E().setTitleSafe(true);
+    E().setCentreCross(true);
+    expect(E()).toMatchObject({ falseColour: true, actionSafe: true, titleSafe: true, centreCross: true });
+    expect(S().canUndo).toBe(false);
+  });
   it('setters update state', () => {
     E().setGizmoMode('rotate');
     E().setSnapEnabled(false);

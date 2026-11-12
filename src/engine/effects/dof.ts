@@ -107,6 +107,8 @@ export type DepthOfField = {
   targets(): number
   /** Frees every target (they are made again on the next run). */
   release(): void
+  /** Forgets the last run (the next run recomputes every pass): its targets' contents are gone, as after a lost WebGL context. */
+  invalidate(): void
   /** For the browser tests: the last blur circles (px of the image, signed) at an image pixel counted from the top left; null when none ran. */
   blurCircleAt(x: number, y: number): number | null
   /** For the browser tests: `blurCirclePx` of the GLSL, for one object distance (Infinity allowed). */
@@ -460,6 +462,10 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
       return t ? all(t).length : 0
     },
     release,
+    invalidate() {
+      if (t) t.history = false
+      ran = false
+    },
     blurCircleAt(x, y) {
       if (!t || !ran) return null
       const s = t.width / t.imageWidth
