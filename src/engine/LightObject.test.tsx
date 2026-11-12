@@ -212,6 +212,18 @@ describe('a sun shines from where it is placed toward the origin', () => {
     await r.unmount()
   })
 
+  it('is fitted along its current direction when it leaves the origin between two frames', async () => {
+    load('sun', at(0, 0, 0))
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    getObject('L')!.updateMatrixWorld(true) // a frame rendered with the sun at the origin: it shines straight down
+    // Moved to (4, 3, 0), then the shadow fitter runs before the next frame's render updates the light's world matrix.
+    getObject('L')!.position.set(4, 3, 0)
+    fitDirectionalShadow(sun(), new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 1, 1)))
+    expect(rounded(sun().shadow.camera.getWorldDirection(new THREE.Vector3()))).toEqual([-0.8, -0.6, 0])
+    expect(rounded(travel())).toEqual([-0.8, -0.6, 0])
+    await r.unmount()
+  })
+
   it('points its helper arrow from the node toward the origin, also while the node is moved without a document change', async () => {
     useEditorStore.setState({ viewMode: 'layout' }) // the helper is drawn in both views
     load('sun', at(4, 3, 0, tilted))

@@ -10,6 +10,7 @@ import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
 import { useShadowCasterIds } from './shadowCasters'
 import { pointShadowMapSize, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
+import { SunLight } from './sunLight'
 
 let areaLightsReady = false
 /** RectAreaLight needs the renderer's uniform library extended once, before the first one is drawn. */
@@ -72,22 +73,6 @@ const AIM: [number, number, number] = [0, 0, -1]
 const ORIGIN: [number, number, number] = [0, 0, 0]
 
 const DOWN = new THREE.Vector3(0, -1, 0)
-const sunAt = new THREE.Vector3()
-
-/**
- * A sun or moon shines from where it is placed toward the centre of the grid (the world origin); one placed exactly at the origin shines
- * straight down. Its target is not a child of the node: it is kept at the origin, or just below the light when the light is there, each
- * time the renderer updates the light's world matrix (every rendered frame, including during a gizmo drag, and never on an idle one).
- */
-class SunLight extends THREE.DirectionalLight {
-  override updateMatrixWorld(force?: boolean): void {
-    super.updateMatrixWorld(force)
-    sunAt.setFromMatrixPosition(this.matrixWorld)
-    if (sunAt.lengthSq() < 1e-12) this.target.position.copy(sunAt).add(DOWN)
-    else this.target.position.set(0, 0, 0)
-    this.target.updateMatrixWorld()
-  }
-}
 
 function Sun({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new SunLight())

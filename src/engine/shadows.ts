@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { SunLight } from './sunLight'
 
 /** Depth bias and normal bias of every shadow-casting light: enough to keep the lit ground free of acne without detaching shadows. */
 export const SHADOW_BIAS = -0.0005
@@ -45,6 +46,8 @@ const worldPosition = (o: THREE.Object3D): THREE.Vector3 => {
 export function fitDirectionalShadow(light: THREE.DirectionalLight, bounds: THREE.Box3): void {
   const box = usable(bounds)
   const camera = light.shadow.camera
+  // A sun's target follows its position; this runs before the frame's render would update it.
+  if (light instanceof SunLight) light.aim()
   const position = worldPosition(light)
   const target = worldPosition(light.target)
   if (position.distanceToSquared(target) < 1e-12) target.copy(position).add(new THREE.Vector3(0, -1, 0))
