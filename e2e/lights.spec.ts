@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { distinctPixelColours, fill, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointOf, shadowStats, tapNode } from './helpers.js'
+import { activate, distinctPixelColours, fill, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, tapNode } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -310,11 +310,13 @@ test('a box casts a shadow on the ground', async ({ page }) => {
   expect(lit).toBeGreaterThan(0)
   expect(shadowed).toBeLessThan(lit * 0.5)
   await expect(field(page, 'Cast shadows')).toBeChecked()
-  await field(page, 'Cast shadows').uncheck()
+  await activate(page, field(page, 'Cast shadows'))
+  await expect(field(page, 'Cast shadows')).not.toBeChecked()
   const litOff = await read(inLight)
   const shadowedOff = await read(inShadow)
   expect(Math.abs(shadowedOff / litOff - 1)).toBeLessThan(0.05)
-  await field(page, 'Cast shadows').check()
+  await activate(page, field(page, 'Cast shadows'))
+  await expect(field(page, 'Cast shadows')).toBeChecked()
   expect(await read(inShadow)).toBeLessThan((await read(inLight)) * 0.5)
 })
 
@@ -326,17 +328,17 @@ test('shadows are drawn on change, not every frame, and follow a light moving', 
     return l as number
   }
   await read()
-  const settled = await shadowStats(page)
-  expect(settled.enabled).toBe(true)
-  expect(settled.autoUpdate).toBe(false)
+  const stats = await shadowStats(page)
+  expect(stats.enabled).toBe(true)
+  expect(stats.autoUpdate).toBe(false)
   // A still scene is not refitted, however many frames pass (the readings above wait for frames too).
-  await page.evaluate(() => new Promise((r) => setTimeout(r, 500)))
-  expect((await shadowStats(page)).fits).toBe(settled.fits)
+  await settledFrames(page)
+  expect((await shadowStats(page)).fits).toBe(stats.fits)
   // Turning the sun to the other side moves the shadow: where it was is lit again.
   const before = await read()
   await fill(page, 'Azimuth value', '90')
   expect(await read()).toBeGreaterThan(before * 2)
-  expect((await shadowStats(page)).fits).toBeGreaterThan(settled.fits)
+  expect((await shadowStats(page)).fits).toBeGreaterThan(stats.fits)
 })
 
 test('a fifth shadow-casting light is refused', async ({ page }) => {
@@ -352,12 +354,13 @@ test('a fifth shadow-casting light is refused', async ({ page }) => {
   await expect(field(page, 'Name')).toHaveValue('Fresnel spot 5')
   await expect(field(page, 'Cast shadows')).not.toBeChecked()
   await expect(page.getByText(SHADOW_LIMIT, { exact: true })).toBeVisible()
-  await field(page, 'Cast shadows').click({ force: true })
+  await activate(page, field(page, 'Cast shadows'))
   await expect(field(page, 'Cast shadows')).not.toBeChecked()
   // Turning one of the others off lets it cast.
-  await page.getByRole('treeitem', { name: 'Fresnel spot 1', exact: true }).click()
-  await field(page, 'Cast shadows').uncheck()
-  await page.getByRole('treeitem', { name: 'Fresnel spot 5', exact: true }).click()
+  await activate(page, page.getByRole('treeitem', { name: 'Fresnel spot 1', exact: true }))
+  await activate(page, field(page, 'Cast shadows'))
+  await expect(field(page, 'Cast shadows')).not.toBeChecked()
+  await activate(page, page.getByRole('treeitem', { name: 'Fresnel spot 5', exact: true }))
   await expect(field(page, 'Cast shadows')).toBeChecked()
   await expect(page.getByText(SHADOW_LIMIT, { exact: true })).toHaveCount(0)
   await intact(page)
@@ -387,11 +390,70 @@ test('three shadow-casting spots at the highest quality keep the app interactive
   }
   await expect(pressed(page, 'Very high')).toHaveAttribute('aria-pressed', 'true')
   await intact(page)
-  const settled = await shadowStats(page)
-  await page.evaluate(() => new Promise((r) => setTimeout(r, 500)))
-  expect((await shadowStats(page)).fits).toBe(settled.fits)
+  await settledFrames(page)
+  const fits = (await shadowStats(page)).fits
+  expect(await framesRenderedDuring(page, 30)).toBe(0)
+  expect((await shadowStats(page)).fits).toBe(fits)
   // Still responds: an edit lands and shows.
   await fill(page, 'Name', 'Key')
   await expect(page.getByRole('treeitem', { name: 'Key', exact: true })).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test('a soft box lights the ground, like a white prop at the same place', async ({ page }) => {
+  await page.goto('/?e2e')
+  await page.evaluate(async () => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+  })
+  await page.goto('/?e2e')
+  await press(page, 'Add')
+  await press(page, 'Large soft box')
+  await fill(page, 'Position Y', '2')
+  await fill(page, 'Rotation X', '-90') // faces down
+  const spot = { x: 0, y: 0, z: 0 }
+  const unlit = 0 // nothing else lights the scene
+  const ground = await luminanceAtWorld(page, spot)
+  test.skip(ground === null, 'float render targets are unavailable in this browser')
+  expect(ground as number).toBeGreaterThan(unlit + 1)
+  // A white plane just above the ground at the same place gets the same light on albedo 1.
+  await press(page, 'Add')
+  await press(page, 'Plane')
+  await fill(page, 'Rotation X', '-90')
+  await fill(page, 'Position Y', '0.01')
+  await field(page, 'Colour').fill('#ffffff')
+  const white = await luminanceAtWorld(page, { x: 0, y: 0.01, z: 0 })
+  console.log('soft box: ground', ground, 'white plane', white, 'ratio', (ground as number) / (white as number))
+  expect(Math.abs((ground as number) / (0.18 * (white as number)) - 1)).toBeLessThan(0.1)
+})
+
+test('a spot lights the whole shadow of a box standing to one side of it', async ({ page }) => {
+  await page.goto('/?e2e')
+  await page.evaluate(async () => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+  })
+  await page.goto('/?e2e')
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await fill(page, 'Position X', '2') // the box spans x 1.5 to 2.5, y 0 to 1
+  await press(page, 'Add')
+  await press(page, 'Fresnel spot')
+  await fill(page, 'Position X', '0')
+  await fill(page, 'Position Y', '3')
+  await fill(page, 'Position Z', '0')
+  await fill(page, 'Rotation X', '-90') // straight down
+  await fill(page, 'Cone angle value', '150')
+  // The floor point the top of the box shadows: the ray from the spot through the box's top face reaches the floor at x 3.5.
+  const behind = { x: 3.5, y: 0, z: 0 }
+  const shadowed = await luminanceAtWorld(page, behind)
+  test.skip(shadowed === null, 'float render targets are unavailable in this browser')
+  await activate(page, field(page, 'Cast shadows'))
+  await expect(field(page, 'Cast shadows')).not.toBeChecked()
+  const lit = (await luminanceAtWorld(page, behind)) as number
+  console.log('spot shadow far end: shadowed', shadowed, 'lit', lit)
+  expect(lit).toBeGreaterThan(0)
+  expect(shadowed as number).toBeLessThan(lit * 0.1)
 })

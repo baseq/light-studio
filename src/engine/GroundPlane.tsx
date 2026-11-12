@@ -15,9 +15,9 @@ export function GroundPlane() {
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow castShadow={false} raycast={() => null}>
       <planeGeometry args={[GROUND_SIZE, GROUND_SIZE]} />
-      {/* Lambert is the fully matte (roughness 1) case without a specular term, which is what a full-screen surface can afford: a standard material halved the frame rate. */}
+      {/* A standard material: only it is lit by area lights (soft boxes), and it carries the same (1 - F) diffuse as the props. */}
       {/* The offset keeps the grid, at the same height, from fighting the ground for the depth test. */}
-      <meshLambertMaterial color={color} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
+      <meshStandardMaterial color={color} roughness={1} metalness={0} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
     </mesh>
   )
 }
