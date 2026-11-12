@@ -67,8 +67,20 @@ horizontal illuminance when it loads it, so the manifest holds no photometric va
   https://raw.githubusercontent.com/BinomialLLC/basis_universal/master/NOTICE (branch `master` at commit `073eb6a0a34a23d77e75e54f41dcd9653a52da83`).
   The licence is the Apache License 2.0 text (identical, but for one leading blank line, to https://www.apache.org/licenses/LICENSE-2.0.txt up to
   "END OF TERMS AND CONDITIONS"), with Binomial's filled-in appendix. The NOTICE asks redistributions to carry its attribution notices (Apache
-  License 2.0, section 4(d)). The repository also has a `LICENSES/` folder (Apache-2.0, BSD-3-Clause and MIT texts) for third-party code it
-  includes, such as Zstandard; which of that code is compiled into three's transcoder build has not been established, so those texts are not shipped.
+  License 2.0, section 4(d)).
+- **Zstandard (inside the transcoder):** three's transcoder build contains the Zstandard decoder: loaded in Node (2026-11-12),
+  `basis_transcoder.wasm` reports `transcoderSupportsKTX2Zstd()` as `true`. Zstandard is BSD-3-Clause (dual-licensed with GPLv2; used here
+  under BSD), whose condition 2 requires binary redistributions to reproduce its copyright notice and conditions. The text ships as
+  [public/licenses/basis-universal-zstd-BSD-3-Clause.txt](public/licenses/basis-universal-zstd-BSD-3-Clause.txt), served at
+  `/licenses/basis-universal-zstd-BSD-3-Clause.txt`: basis_universal's `LICENSES/BSD-3-clause.txt` unmodified, downloaded on 2026-11-12 from
+  https://raw.githubusercontent.com/BinomialLLC/basis_universal/master/LICENSES/BSD-3-clause.txt (branch `master` at commit
+  `073eb6a0a34a23d77e75e54f41dcd9653a52da83`). It is used rather than facebook/zstd's current `LICENSE` because its notice ("Copyright (c)
+  2016-present, Facebook, Inc.") is the one of the Zstandard copy basis_universal includes (its `.reuse/dep5` lists `zstd/*` with that
+  copyright and BSD-3-Clause). The same file also carries the BSD texts of TinyEXR and OpenEXR, which are encoder-only (`encoder/3rdparty/`).
+- **Other third-party code in basis_universal:** its README says "The transcoder utilizes no 3rd party libraries or dependencies, other
+  than Zstd". The rest of its `LICENSES/` folder and `.reuse/dep5` covers encoder-only code: TinyEXR and OpenEXR (BSD-3-Clause), QOI and
+  tiny_dds (MIT, `LICENSES/MIT.txt`), Wuffs and the OpenCL headers (Apache 2.0). By that statement none of it is in the transcoder, so their
+  texts are not shipped; this was not checked against the binary beyond the Zstandard probe above.
 - **Date:** first committed on 2026-11-11 (commit `da1bc01`), from `three` 0.187.0.
 
 The build would also emit hashed copies of both decoders into `dist/assets/` (three's loaders name their defaults with

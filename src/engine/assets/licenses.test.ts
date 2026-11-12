@@ -5,6 +5,8 @@ const FONT = 'public/licenses/geist-font-OFL-1.1.txt'
 const DRACO = 'public/licenses/draco-decoder-LICENSE.txt'
 const BASIS = 'public/licenses/basis-universal-transcoder-LICENSE.txt'
 const BASIS_NOTICE = 'public/licenses/basis-universal-transcoder-NOTICE.txt'
+// Zstandard, compiled into three's Basis transcoder (its transcoderSupportsKTX2Zstd() returns true): BSD-3-Clause, as basis_universal ships it.
+const ZSTD = 'public/licenses/basis-universal-zstd-BSD-3-Clause.txt'
 const assetsMd = readFileSync('ASSETS.md', 'utf8')
 
 it('ships the UI font licence exactly as its npm package has it', () => {
@@ -22,7 +24,14 @@ it("ships Basis Universal's NOTICE file", () => {
   expect(readFileSync(BASIS_NOTICE, 'utf8')).toContain('Copyright © 2016–2026 Binomial LLC')
 })
 
-it.each([FONT, DRACO, BASIS, BASIS_NOTICE])('links %s from ASSETS.md', (file) => {
+it("ships Zstandard's BSD licence, with the copyright notice of the copy basis_universal includes", () => {
+  const text = readFileSync(ZSTD, 'utf8')
+  expect(text).toContain('For Zstandard software')
+  expect(text).toContain('Copyright (c) 2016-present, Facebook, Inc. All rights reserved.')
+  expect(text).toContain('Redistributions in binary form must reproduce the above copyright notice')
+})
+
+it.each([FONT, DRACO, BASIS, BASIS_NOTICE, ZSTD])('links %s from ASSETS.md', (file) => {
   expect(existsSync(file)).toBe(true)
   expect(assetsMd).toContain(`(${file})`)
 })
