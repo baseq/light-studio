@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { AssetCacheProvider } from '../engine/assets/AssetCacheProvider'
 import { createAssetCache } from '../engine/assets/assetCache'
-import { decodeHdri, hdriUpIrradiance, HdriError, isExr } from '../engine/assets/hdri'
+import { equirectUpIrradiance } from '../core/light/equirect'
+import { decodeHdri, HdriError, isExr } from '../engine/assets/hdri'
 import { parseModel } from '../engine/assets/loaders'
 import { Viewport } from '../engine/Viewport'
 import { sha256Hex } from '../storage/sha256'
@@ -41,7 +42,7 @@ const getBuiltin = async (name: string): Promise<ArrayBuffer> => {
 
 /** Decodes the file (throws HdriError when it is not an image or is too large) and checks there is light to normalise by. */
 const parseHdri = async (data: ArrayBuffer) => {
-  if (!(hdriUpIrradiance(decodeHdri(data)) > 0)) throw new HdriError('invalid', 'The image has no light above the horizon')
+  if (!(equirectUpIrradiance(decodeHdri(data)) > 0)) throw new HdriError('invalid', 'The image has no light above the horizon')
   return { ext: isExr(data) ? ('exr' as const) : ('hdr' as const) }
 }
 

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { upIrradianceOfEquirect } from '../../core/light/irradiance'
 import * as THREE from 'three'
-import { decodeHdri, hdriNormalisation, hdriTexture, hdriUpIrradiance, HdriError, isExr, readHdriSize } from './hdri'
+import { equirectUpIrradiance } from '../../core/light/equirect'
+import { decodeHdri, hdriTexture, HdriError, isExr, readHdriSize } from './hdri'
 import { makeExr, makeHdr } from './hdriTestData'
 
 const file = (name: string) => {
@@ -16,22 +17,22 @@ describe('decodeHdri', () => {
     expect(image.height).toBe(32)
     expect(image.rgba[0]).toBeGreaterThan(7) // first pixel of the first row is bright
     // A uniform sky of luminance 8 gives pi * 8 (RGBE quantises a little).
-    expect(hdriUpIrradiance(image)).toBeGreaterThan(Math.PI * 8 * 0.95)
-    expect(hdriUpIrradiance(image)).toBeLessThan(Math.PI * 8 * 1.05)
+    expect(equirectUpIrradiance(image)).toBeGreaterThan(Math.PI * 8 * 0.95)
+    expect(equirectUpIrradiance(image)).toBeLessThan(Math.PI * 8 * 1.05)
   })
 
   it('a dark top half and a bright bottom half give almost none', () => {
     const image = decodeHdri(makeHdr(64, 32, (_x, y) => (y < 16 ? [0.01, 0.01, 0.01] : [8, 8, 8])))
-    expect(hdriUpIrradiance(image)).toBeLessThan(0.1)
+    expect(equirectUpIrradiance(image)).toBeLessThan(0.1)
   })
 
   it('reads an EXR with row 0 at the zenith too (the loader returns its rows bottom first)', () => {
     const bright = decodeHdri(makeExr(64, 32, (_x, y) => (y < 16 ? [8, 8, 8] : [0.01, 0.01, 0.01])))
     expect(isExr(makeExr(8, 2, () => [1, 1, 1]))).toBe(true)
     expect(bright.rgba[0]).toBeCloseTo(8, 5)
-    expect(hdriUpIrradiance(bright)).toBeGreaterThan(Math.PI * 8 * 0.99)
+    expect(equirectUpIrradiance(bright)).toBeGreaterThan(Math.PI * 8 * 0.99)
     const dark = decodeHdri(makeExr(64, 32, (_x, y) => (y < 16 ? [0.01, 0.01, 0.01] : [8, 8, 8])))
-    expect(hdriUpIrradiance(dark)).toBeLessThan(0.1)
+    expect(equirectUpIrradiance(dark)).toBeLessThan(0.1)
   })
 
   it('does not take a Radiance file for an EXR, and rejects bytes that are neither', () => {
@@ -42,8 +43,8 @@ describe('decodeHdri', () => {
   it('reads a bundled file with a plausible irradiance', () => {
     const image = decodeHdri(file('overcast'))
     expect(image.width).toBe(1024)
-    expect(hdriUpIrradiance(image)).toBeGreaterThan(0)
-    expect(hdriUpIrradiance(image)).toBe(upIrradianceOfEquirect(image.rgba, image.width, image.height, 4))
+    expect(equirectUpIrradiance(image)).toBeGreaterThan(0)
+    expect(equirectUpIrradiance(image)).toBe(upIrradianceOfEquirect(image.rgba, image.width, image.height, 4))
   })
 })
 
@@ -114,71 +115,5 @@ describe('readHdriSize and the size limit', () => {
 
   it('returns null for bytes that are not an image header', () => {
     expect(readHdriSize(new TextEncoder().encode('nothing').buffer as ArrayBuffer)).toBeNull()
-  })
-})
-
-describe('hdriNormalisation: the closed-form clamp scale against a brute-force bisection', () => {
-  const HALF_MAX = 65504
-  /** Written separately from the implementation: bisect on the scale k for up-irradiance of min(HALF_MAX, v * k) = 1. */
-  function bruteForceScale(image: { width: number; height: number; rgba: Float32Array }): number {
-    const scratch = new Float32Array(image.rgba.length)
-    const irradiance = (k: number) => {
-      for (let i = 0; i < scratch.length; i++) scratch[i] = Math.min(HALF_MAX, (image.rgba[i] as number) * k)
-      return upIrradianceOfEquirect(scratch, image.width, image.height, 4)
-    }
-    let low = 1 / upIrradianceOfEquirect(image.rgba, image.width, image.height, 4)
-    let high = low * 2
-    while (irradiance(high) < 1) {
-      low = high
-      high *= 2
-    }
-    for (let i = 0; i < 80; i++) {
-      const mid = (low + high) / 2
-      if (irradiance(mid) < 1) low = mid
-      else high = mid
-    }
-    return (low + high) / 2
-  }
-
-  function image(width: number, height: number, fill: number, paint: (set: (x: number, y: number, v: number) => void) => void) {
-    const rgba = new Float32Array(width * height * 4).fill(fill)
-    paint((x, y, v) => rgba.set([v, v, v, 1], (y * width + x) * 4))
-    return { width, height, rgba }
-  }
-
-  const cases: [string, ReturnType<typeof image>][] = [
-    ['a one-pixel sun', image(2048, 1024, 0.001, (set) => set(700, 256, 1e6))],
-    [
-      'a 10 x 10 pixel sun with a hot centre',
-      image(2048, 1024, 0.001, (set) => {
-        for (let y = 250; y < 260; y++) for (let x = 700; x < 710; x++) set(x, y, 1e5)
-        set(705, 255, 1e9)
-      }),
-    ],
-    [
-      'a bright band across the top rows',
-      image(4096, 2048, 0.001, (set) => {
-        for (let x = 0; x < 4096; x++) set(x, 0, 1e9)
-      }),
-    ],
-  ]
-
-  it.each(cases)('%s', (_name, img) => {
-    const result = hdriNormalisation(img)
-    expect(result).not.toBeNull()
-    expect(result!.clipped).toBe(true)
-    const expected = bruteForceScale(img)
-    expect(Math.abs(result!.scale - expected) / expected).toBeLessThan(1e-6)
-  }, 60_000)
-
-  it('is the plain 1 / up-irradiance, unclipped, for an image that fits', () => {
-    const img = image(64, 32, 2, () => {})
-    const result = hdriNormalisation(img)!
-    expect(result.clipped).toBe(false)
-    expect(result.scale).toBeCloseTo(1 / upIrradianceOfEquirect(img.rgba, 64, 32, 4), 12)
-  })
-
-  it('returns null when even every lit entry at the maximum cannot reach unit up-irradiance', () => {
-    expect(hdriNormalisation(image(2048, 1024, 0, (set) => set(700, 256, 1e30)))).toBeNull()
   })
 })

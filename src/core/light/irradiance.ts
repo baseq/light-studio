@@ -1,7 +1,9 @@
+import { luminanceOf } from './luminance';
+
 /**
  * Irradiance on an upward-facing horizontal surface from an equirectangular environment image
  * (row 0 at the zenith, rows spanning polar angle 0..pi): the sum over upper-hemisphere pixels of
- * luminance * cos(polar) * solidAngle, with luminance 0.2126 r + 0.7152 g + 0.0722 b (alpha is
+ * luminance * cos(polar) * solidAngle, with Rec. 709 luminance (`luminanceOf`: 0.2126 r + 0.7152 g + 0.0722 b; alpha is
  * ignored), polar the angle from the zenith at the pixel centre, and solid angle
  * (2 pi / width) * (pi / height) * sin(polar).
  *
@@ -34,11 +36,7 @@ export function upIrradianceOfEquirect(
     let rowLuminance = 0;
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * channels;
-      const l =
-        0.2126 * (rgb[i] as number) +
-        0.7152 * (rgb[i + 1] as number) +
-        0.0722 * (rgb[i + 2] as number);
-      if (Number.isFinite(l)) rowLuminance += l;
+      rowLuminance += luminanceOf(rgb[i] as number, rgb[i + 1] as number, rgb[i + 2] as number);
     }
     total += rowLuminance * weight;
   }

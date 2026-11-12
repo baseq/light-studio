@@ -1,10 +1,8 @@
 import * as THREE from 'three'
+import { luminanceOf } from '../core/light/luminance'
 
 /** Objects with this `userData` flag (editor helpers, the gizmo, the grid, the work light) are left out of a metered render. */
 export const EDITOR_ONLY = 'editorOnly'
-
-/** Rec. 709 luminance weights, applied to linear RGB. */
-const LUMA = [0.2126, 0.7152, 0.0722] as const
 
 /** One rendered frame of linear scene radiance, before exposure and tone mapping. */
 export type MeterFrame = {
@@ -26,10 +24,7 @@ export function floatTargetsSupported(gl: THREE.WebGLRenderer): boolean {
   return gl.capabilities.isWebGL2 && gl.extensions.has('EXT_color_buffer_float')
 }
 
-function luminance(rgba: Float32Array, i: number): number {
-  const l = LUMA[0] * (rgba[i] as number) + LUMA[1] * (rgba[i + 1] as number) + LUMA[2] * (rgba[i + 2] as number)
-  return Number.isFinite(l) ? l : 0
-}
+const luminance = (rgba: Float32Array, i: number): number => luminanceOf(rgba[i] as number, rgba[i + 1] as number, rgba[i + 2] as number)
 
 /**
  * A meter that renders with the given renderer into a RGBA float target the size of its drawing buffer:

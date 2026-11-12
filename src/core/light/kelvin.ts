@@ -1,3 +1,5 @@
+import { luminanceOf } from "./luminance";
+
 /**
  * Colour temperature to linear sRGB.
  *
@@ -76,6 +78,6 @@ export function kelvinToLinearRgb(kelvin: number): LinearRgb {
  */
 export function kelvinToLightRgb(kelvin: number): LinearRgb {
   const c = kelvinToLinearRgb(kelvin);
-  const y = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  const y = luminanceOf(c.r, c.g, c.b);
   return { r: c.r / y, g: c.g / y, b: c.b / y };
 }
