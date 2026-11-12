@@ -123,27 +123,32 @@ it('reports a missing image as such, lights nothing, and keeps the source in the
   await r.unmount()
 })
 
-it('with a cache that has no blob source a stored image is loading, not missing, and loads when the source returns', async () => {
+it('with a cache whose blob source is not there yet a stored image is loading, not missing, loads when it arrives, and stays when it goes', async () => {
   const ID = 'c'.repeat(64)
   S().apply((d) => {
     addAsset(d, { id: ID, kind: 'hdri', name: 'a.hdr', ext: 'hdr', bytes: 1 })
     setEnvironment(d, { source: { kind: 'asset', assetId: ID }, illuminanceLux: 10000 })
   })
   const hdr = makeHdr(32, 16, () => [4, 4, 4])
-  const tree = (c: AssetCache) => (
-    <AssetCacheProvider cache={c}>
+  const stable = createAssetCache({ getBlob: null, parseModel: () => Promise.reject(new Error('none')) })
+  const r = await ReactThreeTestRenderer.create(
+    <AssetCacheProvider cache={stable}>
       <Environment />
       <CaptureScene />
-    </AssetCacheProvider>
+    </AssetCacheProvider>,
   )
-  const r = await ReactThreeTestRenderer.create(tree(createAssetCache({ getBlob: null, parseModel: () => Promise.reject(new Error('none')) })))
   await settle()
   expect(getEnvironmentStatus()).toBe('loading')
   expect(scene!.environment).toBeNull()
-  await r.update(tree(createAssetCache({ getBlob: () => Promise.resolve(new Blob([hdr])), parseModel: () => Promise.reject(new Error('none')) })))
+  stable.setBlobSource(() => Promise.resolve(new Blob([hdr])))
   await settle()
   await settle()
   expect(getEnvironmentStatus()).toBe('ready')
-  expect(scene!.environment).not.toBeNull()
+  const lit = scene!.environment
+  expect(lit).not.toBeNull()
+  stable.setBlobSource(null) // saving stopped
+  await settle()
+  expect(getEnvironmentStatus()).toBe('ready')
+  expect(scene!.environment).toBe(lit)
   await r.unmount()
 })

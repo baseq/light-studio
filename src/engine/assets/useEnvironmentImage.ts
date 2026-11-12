@@ -19,24 +19,34 @@ type Settled = { cache: AssetCache; source: EnvironmentSource; state: Environmen
  */
 export function useEnvironmentImage(cache: AssetCache | null, source: EnvironmentSource): EnvironmentState {
   const [settled, setSettled] = useState<Settled | null>(null)
+  const [retry, setRetry] = useState(0)
   useEffect(() => {
     if (!cache || source.kind === 'none') return
     let current = true
     let held = true
+    let unsubscribe = () => {}
     cache.acquireEnvironment(source).then(
       (image) => current && setSettled({ cache, source, state: { status: 'ready', image } }),
       (e: unknown) => {
         held = false
-        if (e instanceof AssetError && e.code === 'unavailable') return // no storage right now: stay loading
+        if (e instanceof AssetError && e.code === 'unavailable') {
+          // No storage right now: stay loading, and look again when the cache is given a source.
+          unsubscribe = cache.subscribeSource(() => {
+            unsubscribe()
+            if (current) setRetry((n) => n + 1)
+          })
+          return
+        }
         console.error('The environment image could not be loaded', e)
         if (current) setSettled({ cache, source, state: { status: 'error', code: e instanceof AssetError ? e.code : 'invalid' } })
       },
     )
     return () => {
       current = false
+      unsubscribe()
       if (held) cache.releaseEnvironment(source)
     }
-  }, [cache, source])
+  }, [cache, source, retry])
   if (source.kind === 'none') return NONE
   if (!cache) return LOADING
   return settled && settled.cache === cache && settled.source === source ? settled.state : LOADING

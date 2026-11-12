@@ -206,10 +206,54 @@ describe('environments', () => {
   })
 })
 
-it('a cache with no blob source says unavailable (not missing) for a stored model, and bundled environments still load', async () => {
-  const cache = createAssetCache({ getBlob: null, parseModel: () => Promise.reject(new Error('unused')), getBuiltin: () => Promise.resolve(makeHdr(32, 16, () => [1, 1, 1])) })
-  await expect(cache.acquireModel(ID)).rejects.toMatchObject({ code: 'unavailable' })
-  await expect(cache.acquireEnvironment({ kind: 'asset', assetId: ID })).rejects.toMatchObject({ code: 'unavailable' })
-  expect(cache.stats()).toEqual({ models: 0, references: 0 })
-  await expect(cache.acquireEnvironment({ kind: 'builtin', name: 'sky' })).resolves.toBeDefined()
+describe('a blob source that comes and goes', () => {
+  const blob = () => Promise.resolve(new Blob([new Uint8Array(4)]))
+  const hdr = () => new Blob([makeHdr(32, 16, () => [4, 4, 4])])
+
+  it('says unavailable (not missing) with no source, and bundled environments still load', async () => {
+    const cache = createAssetCache({ getBlob: null, parseModel: () => Promise.reject(new Error('unused')), getBuiltin: () => Promise.resolve(makeHdr(32, 16, () => [1, 1, 1])) })
+    await expect(cache.acquireModel(ID)).rejects.toMatchObject({ code: 'unavailable' })
+    await expect(cache.acquireEnvironment({ kind: 'asset', assetId: ID })).rejects.toMatchObject({ code: 'unavailable' })
+    expect(cache.stats()).toEqual({ models: 0, references: 0 })
+    await expect(cache.acquireEnvironment({ kind: 'builtin', name: 'sky' })).resolves.toBeDefined()
+  })
+
+  it('a lookup made with no source resolves once a source is set, and listeners are told', async () => {
+    const fake = fakeScene()
+    const cache = createAssetCache({ getBlob: null, parseModel: () => Promise.resolve(fake.scene) })
+    const told = vi.fn()
+    cache.subscribeSource(told)
+    await expect(cache.acquireModel(ID)).rejects.toMatchObject({ code: 'unavailable' })
+    cache.setBlobSource(blob)
+    expect(told).toHaveBeenCalledTimes(1)
+    await expect(cache.acquireModel(ID)).resolves.toBeDefined()
+    cache.setBlobSource(blob) // the same source again is no change
+    expect(told).toHaveBeenCalledTimes(1)
+  })
+
+  it('a loaded model and a loaded environment stay loaded, undisposed, when the source goes away; the last release still disposes', async () => {
+    const fake = fakeScene()
+    const getBlob = vi.fn((id: string) => (id === ID ? blob() : Promise.resolve(hdr())))
+    const cache = createAssetCache({ getBlob, parseModel: () => Promise.resolve(fake.scene) })
+    const template = await cache.acquireModel(ID)
+    const { texture } = await cache.acquireEnvironment({ kind: 'asset', assetId: 'e'.repeat(64) })
+    const textureDispose = vi.spyOn(texture, 'dispose')
+    cache.setBlobSource(null)
+    expect(fake.spies.geometry).not.toHaveBeenCalled()
+    expect(fake.spies.material).not.toHaveBeenCalled()
+    expect(textureDispose).not.toHaveBeenCalled()
+    expect(cache.stats()).toEqual({ models: 1, references: 1 })
+    expect(cache.environmentStats()).toEqual({ environments: 1, references: 1 })
+    // Another user of the same ids is served from the cache, with no source needed.
+    const calls = getBlob.mock.calls.length
+    expect((await cache.acquireModel(ID)).scene).toBe(template.scene)
+    expect((await cache.acquireEnvironment({ kind: 'asset', assetId: 'e'.repeat(64) })).texture).toBe(texture)
+    expect(getBlob.mock.calls.length).toBe(calls)
+    for (let i = 0; i < 2; i++) {
+      cache.releaseModel(ID)
+      cache.releaseEnvironment({ kind: 'asset', assetId: 'e'.repeat(64) })
+    }
+    expect(fake.spies.geometry).toHaveBeenCalledTimes(1)
+    expect(textureDispose).toHaveBeenCalledTimes(1)
+  })
 })

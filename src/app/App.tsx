@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { AssetCacheProvider } from '../engine/assets/AssetCacheProvider'
 import { createAssetCache } from '../engine/assets/assetCache'
 import { decodeHdri, hdriUpIrradiance, HdriError, isExr } from '../engine/assets/hdri'
@@ -49,11 +49,13 @@ function SceneApp() {
   const session = useSceneSession()
   const { assets } = session
   // The engine and the import flow get their file access from here, so neither imports storage.
-  // Always there: bundled HDRIs come from the app's own origin and need no storage. Stored files (models, imported HDRIs) are 'unavailable', which shows as loading, not missing, until storage is back.
-  const cache = useMemo(
-    () => createAssetCache({ getBlob: assets ? (id) => assets.get(id) : null, parseModel, getBuiltin }),
-    [assets],
-  )
+  // One cache for the life of the app. Bundled HDRIs come from the app's own origin and need no storage. Stored files are read through the current
+  // asset store, which is set (or cleared) as the session gains or loses it: with none, lookups are 'unavailable', which shows as loading, not
+  // missing, and what is already loaded stays on screen (a scene that stops being saved stays open, read-only).
+  const cache = useMemo(() => createAssetCache({ getBlob: null, parseModel, getBuiltin }), [])
+  useLayoutEffect(() => {
+    cache.setBlobSource(assets ? (id) => assets.get(id) : null)
+  }, [cache, assets])
   const onImportModel = useMemo(() => (assets ? (file: File) => importModelFile(file, { assets, parseModel, hash: sha256Hex }) : null), [assets])
   const onImportHdri = useMemo(() => (assets ? (file: File) => importHdriFile(file, { assets, parseHdri, hash: sha256Hex }) : null), [assets])
   const bundledHdris = useBundledHdris()

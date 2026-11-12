@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
+import { evForAverageLuminance } from '../src/core/light/exposure.js'
 import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
-import { activate, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, storedAssetIds } from './helpers.js'
+import { activate, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointOf, storedAssetIds } from './helpers.js'
 
 const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
@@ -239,6 +240,32 @@ test('Auto does not jump when the camera moves a pixel with a small bright sun i
   expect(Math.max(...evs) - Math.min(...evs)).toBeLessThan(0.5)
 })
 
+test('Auto sees a small sun: its exposure is within half a stop of the full-resolution average of the same view', async ({ page }) => {
+  await fresh(page)
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await press(page, 'Lit')
+  const sky = makeHdr(2048, 1024, (x, y) => (x === 320 && y === 466 ? [3e5, 3e5, 3e5] : [0.5, 0.5, 0.5]))
+  await importHdri(page, { name: 'sun.hdr', mimeType: 'application/octet-stream', buffer: Buffer.from(sky) })
+  await closePanel(page)
+  await environmentLit(page)
+  await dragEmptyArea(page, { dx: 0, dy: -400 })
+  await settled(page)
+  await openPanel(page)
+  await fill(page, 'Exposure value', '20')
+  await press(page, 'Auto')
+  await expect(field(page, 'Exposure value')).not.toHaveValue('20')
+  const autoEv = Number(await field(page, 'Exposure value').inputValue())
+  await closePanel(page)
+  await settled(page)
+  // The reference: the same view rendered at the full drawing-buffer resolution by the float-target path that `luminanceAt` uses, averaged over
+  // every pixel, then turned into an exposure by the same core function. (A 64 x 64 point-sampled meter misses the sun and reads 2.4 stops under.)
+  const average = await page.evaluate(() => (window as unknown as { __lightStudioE2E: { frameAverage(): number | null } }).__lightStudioE2E.frameAverage())
+  test.skip(average === null, 'float render targets are unavailable in this browser')
+  const referenceEv = evForAverageLuminance(average as number)
+  expect(Math.abs(autoEv - referenceEv)).toBeLessThan(0.5)
+})
+
 test('Auto does not jump between small orbits under the bundled sunny sky (its sun, 48 degrees up, is above the view)', async ({ page }) => {
   await fresh(page)
   await press(page, 'Add')
@@ -348,6 +375,19 @@ test('when the scene stops being saved nothing is called a missing file', async 
   if (await hierarchy.count()) await activate(page, hierarchy) // a drawer on narrow screens
   await expect(page.getByRole('treeitem', { name: 'cube', exact: true })).toBeVisible()
   await expect(page.getByLabel('Missing file')).toHaveCount(0)
+  // What is on screen before: the model's pixel and the ground under the imported sky.
+  const nodeId = await nodeIdOf(page, 'cube')
+  if (await hierarchy.count()) await activate(page, hierarchy) // close the drawer again
+  await deselect(page) // so the gizmo does not cover the model
+  const modelPoint = await screenPointOf(page, nodeId)
+  const close = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]!) <= 6)
+  const placeholder = [0x9a, 0xa4, 0xb2] // the neutral loading placeholder's colour
+  await expect.poll(async () => close(await pixelColour(page, modelPoint), placeholder), { timeout: 20_000 }).toBe(false)
+  const modelBefore = await pixelColour(page, modelPoint)
+  const groundPoint = { x: 2, y: 0, z: 2 }
+  const groundBefore = await luminanceAtWorld(page, groundPoint)
+  test.skip(groundBefore === null, 'float render targets are unavailable in this browser')
+  expect(Math.abs((groundBefore as number) / groundNits(10000) - 1)).toBeLessThan(0.1)
   // Deleting the scene fails: the session gives up its storage (assets become unavailable) and the scene stays open, read-only.
   await page.evaluate(() => {
     FileSystemDirectoryHandle.prototype.removeEntry = () => Promise.reject(new DOMException('refused', 'QuotaExceededError'))
@@ -356,8 +396,11 @@ test('when the scene stops being saved nothing is called a missing file', async 
   await press(page, 'Delete scene')
   await press(page, 'Delete')
   await expect(page.getByText(/is not being saved and can no longer be edited/)).toBeVisible({ timeout: 15_000 })
-  await expect(page.getByRole('treeitem', { name: 'cube', exact: true })).toBeVisible()
   await expect(page.getByLabel('Missing file')).toHaveCount(0)
+  // The scene did not empty: the model is still drawn in its own colour (not the placeholder's) and the sky still lights the ground.
+  await expect.poll(async () => close(await pixelColour(page, modelPoint), modelBefore), { timeout: 20_000 }).toBe(true)
+  expect(close(await pixelColour(page, modelPoint), placeholder)).toBe(false)
+  expect(Math.abs((await luminanceAtWorld(page, groundPoint))! / (groundBefore as number) - 1)).toBeLessThan(0.02)
   await openPanel(page)
   await expect(page.getByRole('status').filter({ hasText: 'Missing file' })).toHaveCount(0)
   await expect(radio(page, 'overcast.hdr')).toHaveAttribute('aria-checked', 'true') // the source is kept

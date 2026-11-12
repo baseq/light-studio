@@ -36,6 +36,13 @@ export interface AssetCache {
   acquireEnvironment(source: EnvironmentSource): Promise<EnvironmentImage>
   /** One release per acquire. At zero references the texture is disposed, and with it the filtered copy three.js made for lighting. */
   releaseEnvironment(source: EnvironmentSource): void
+  /**
+   * Sets where stored files are read from (the current asset store), or null for none. Entries already loaded are untouched: they stay loaded
+   * and on screen when the source goes away. Lookups made while there is none reject AssetError('unavailable').
+   */
+  setBlobSource(source: ((id: string) => Promise<Blob>) | null): void
+  /** Calls `listener` whenever the blob source changes (the hooks retry lookups that were unavailable). Returns the unsubscribe function. */
+  subscribeSource(listener: () => void): () => void
   stats(): { models: number; references: number }
   environmentStats(): { environments: number; references: number }
 }
@@ -111,6 +118,9 @@ export function createAssetCache(deps: AssetCacheDeps): AssetCache {
   installBvh()
   const entries = new Map<string, Entry>()
   const environments = new Map<string, EnvEntry>()
+  // Read through this reference, which `setBlobSource` changes, so the one cache serves the whole life of the app.
+  let getBlob = deps.getBlob
+  const sourceListeners = new Set<() => void>()
 
   async function loadEnvironment(source: EnvironmentSource): Promise<EnvironmentImage> {
     let bytes: ArrayBuffer
@@ -119,8 +129,8 @@ export function createAssetCache(deps: AssetCacheDeps): AssetCache {
         if (!deps.getBuiltin) throw new Error('no bundled environments')
         bytes = await deps.getBuiltin(source.name)
       } else if (source.kind === 'asset') {
-        if (!deps.getBlob) throw new AssetError('unavailable', 'There is no asset storage')
-        bytes = await (await deps.getBlob(source.assetId)).arrayBuffer()
+        if (!getBlob) throw new AssetError('unavailable', 'There is no asset storage')
+        bytes = await (await getBlob(source.assetId)).arrayBuffer()
       } else {
         throw new AssetError('invalid', 'The environment "none" has no image')
       }
@@ -139,10 +149,10 @@ export function createAssetCache(deps: AssetCacheDeps): AssetCache {
   }
 
   async function load(id: string): Promise<ModelTemplate> {
-    if (!deps.getBlob) throw new AssetError('unavailable', 'There is no asset storage')
+    if (!getBlob) throw new AssetError('unavailable', 'There is no asset storage')
     let blob: Blob
     try {
-      blob = await deps.getBlob(id)
+      blob = await getBlob(id)
     } catch (e) {
       throw new AssetError('missing', `The file for asset ${id} is not stored: ${e instanceof Error ? e.message : String(e)}`)
     }
@@ -163,6 +173,15 @@ export function createAssetCache(deps: AssetCacheDeps): AssetCache {
   }
 
   return {
+    setBlobSource(source) {
+      if (source === getBlob) return
+      getBlob = source
+      for (const l of [...sourceListeners]) l()
+    },
+    subscribeSource(listener) {
+      sourceListeners.add(listener)
+      return () => void sourceListeners.delete(listener)
+    },
     acquireModel(id) {
       let entry = entries.get(id)
       if (!entry) {
