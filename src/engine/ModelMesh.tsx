@@ -1,5 +1,5 @@
 import { Html } from '@react-three/drei'
-import { useEffect, useMemo } from 'react'
+import { useEffect, useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { clone as cloneWithSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import type { ModelNode } from '../core/schema/types'
@@ -7,6 +7,9 @@ import { useAssetCache } from './assets/AssetCacheProvider'
 import { disposeInstanceResources } from './assets/assetCache'
 import { setModelStatus } from './assets/modelStatus'
 import { useModel } from './assets/useModel'
+import { useEditorStore } from '../store/editorStore'
+import { applyClay } from './clay'
+import { requestFrame } from './frames'
 import { invalidateShadows } from './ShadowFitter'
 
 function applyShadows(root: THREE.Object3D, cast: boolean, receive: boolean) {
@@ -42,6 +45,14 @@ function Instance({ template, cast, receive }: { template: THREE.Object3D; cast:
     return () => invalidateShadows()
   }, [instance, cast, receive])
   useEffect(() => () => disposeInstanceResources(instance), [instance])
+  // Clay swaps the materials on this clone's own meshes; the template's (shared) materials are never touched. The swap is
+  // imperative, so a frame is asked for. Mounting with clay on, and a new instance after the asset changes, run this too.
+  const clay = useEditorStore((s) => s.clay)
+  useLayoutEffect(() => {
+    applyClay(instance, clay)
+    requestFrame()
+    return () => applyClay(instance, false)
+  }, [instance, clay])
   // dispose={null}: the geometries and materials are the cache's, which frees them when its last reference goes.
   return <primitive object={instance} dispose={null} />
 }

@@ -1,9 +1,11 @@
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import * as THREE from 'three'
-import { addNode } from '../core/scene/edit'
+import { addNode, updateNode } from '../core/scene/edit'
 import { createEmptyScene, createModel } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
+import { useEditorStore } from '../store/editorStore'
+import { clayMaterialFor } from './clay'
 import { getModelStatus } from './assets/modelStatus'
 import { AssetCacheProvider } from './assets/AssetCacheProvider'
 import { noEnvironments } from './assets/cacheFakes'
@@ -101,4 +103,88 @@ it('with no asset source the node shows the neutral placeholder and is not marke
   expect((placeholder.material as THREE.MeshBasicMaterial).color.getHexString()).not.toBe('ff3b30')
   expect(getModelStatus('M')).toEqual({ state: 'loading' })
   await r.unmount()
+})
+
+describe('clay on a model', () => {
+  const meshesOf = (id: string) => {
+    const out: THREE.Mesh[] = []
+    getObject(id)!.traverse((o) => (o as THREE.Mesh).isMesh && out.push(o as THREE.Mesh))
+    return out
+  }
+  const mount = (cache: AssetCache) =>
+    ReactThreeTestRenderer.create(
+      <AssetCacheProvider cache={cache}>
+        <SceneNodes />
+      </AssetCacheProvider>,
+    )
+
+  afterEach(() => useEditorStore.setState({ clay: false }))
+
+  it('swaps the instance\'s own materials, never the template\'s, and puts them back when clay turns off', async () => {
+    const { t, cache } = load(true)
+    const r = await mount(cache)
+    await ReactThreeTestRenderer.act(async () => {})
+    expect(meshesOf('M')[0]!.material).toBe(t.material)
+    await ReactThreeTestRenderer.act(async () => useEditorStore.getState().setClay(true))
+    expect(meshesOf('M')[0]!.material).toBe(clayMaterialFor(t.material))
+    expect((t.scene.children[0] as THREE.Mesh).material).toBe(t.material)
+    await ReactThreeTestRenderer.act(async () => useEditorStore.getState().setClay(false))
+    expect(meshesOf('M')[0]!.material).toBe(t.material)
+    await r.unmount()
+  })
+
+  it('is correct for an instance mounted, or a model finished loading, while clay is on', async () => {
+    useEditorStore.setState({ clay: true })
+    const { t, cache } = load(true)
+    const r = await mount(cache)
+    await ReactThreeTestRenderer.act(async () => {})
+    expect(meshesOf('M')[0]!.material).toBe(clayMaterialFor(t.material))
+    await r.unmount()
+  })
+
+  it('is correct after the model\'s asset changes while clay is on', async () => {
+    const other = 'c'.repeat(64)
+    const first = template()
+    const second = template()
+    const byId: Record<string, ReturnType<typeof template>> = { [ID]: first, [other]: second }
+    const cache: AssetCache = { acquireModel: (id) => Promise.resolve(byId[id]!), releaseModel: () => {}, stats: () => ({ models: 1, references: 1 }), ...noEnvironments }
+    const doc = createEmptyScene('t', 0)
+    doc.assets[ID] = { id: ID, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
+    doc.assets[other] = { id: other, kind: 'model', name: 'y.glb', ext: 'glb', bytes: 1 }
+    useDocumentStore.getState().load(doc)
+    useDocumentStore.getState().apply((d) => addNode(d, { ...createModel(ID, 'M'), id: 'M' }))
+    useEditorStore.setState({ clay: true })
+    const r = await mount(cache)
+    await ReactThreeTestRenderer.act(async () => {})
+    expect(meshesOf('M')[0]!.material).toBe(clayMaterialFor(first.material))
+    await ReactThreeTestRenderer.act(async () => useDocumentStore.getState().apply((d) => updateNode(d, null, 'M', { assetId: other })))
+    await ReactThreeTestRenderer.act(async () => {})
+    expect(meshesOf('M')[0]!.material).toBe(clayMaterialFor(second.material))
+    await r.unmount()
+  })
+
+  it('handles a multi-material mesh and a skinned mesh', async () => {
+    const a = new THREE.MeshStandardMaterial({ color: 'red' })
+    const b = new THREE.MeshStandardMaterial({ color: 'green' })
+    const bone = new THREE.Bone()
+    const skinned = new THREE.SkinnedMesh(new THREE.BoxGeometry(1, 1, 1), a)
+    skinned.add(bone)
+    skinned.bind(new THREE.Skeleton([bone]))
+    const scene = new THREE.Group()
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [a, b]), skinned)
+    const t = { scene, size: new THREE.Vector3(1, 1, 1) }
+    const cache: AssetCache = { acquireModel: () => Promise.resolve(t), releaseModel: () => {}, stats: () => ({ models: 1, references: 1 }), ...noEnvironments }
+    const doc = createEmptyScene('t', 0)
+    doc.assets[ID] = { id: ID, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
+    useDocumentStore.getState().load(doc)
+    useDocumentStore.getState().apply((d) => addNode(d, { ...createModel(ID, 'M'), id: 'M' }))
+    useEditorStore.setState({ clay: true })
+    const r = await mount(cache)
+    await ReactThreeTestRenderer.act(async () => {})
+    const [multi, skin] = meshesOf('M')
+    expect(multi!.material).toEqual([clayMaterialFor(a), clayMaterialFor(b)])
+    expect((skin as THREE.SkinnedMesh).isSkinnedMesh).toBe(true)
+    expect(skin!.material).toBe(clayMaterialFor(a))
+    await r.unmount()
+  })
 })

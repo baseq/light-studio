@@ -4,6 +4,7 @@ import { sunRotation } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/light/exposure'
 import { createLight, createProp, newId } from '../core/schema/factory'
 import type { PropShape, Transform } from '../core/schema/types'
+import { getCameraPose } from '../engine/cameraPose'
 import { afterNextFrame, hasMeterProbe, meterAverageLuminance } from '../engine/metering'
 import { getObject, SCENE_ROOT_ID, subscribeRegistry } from '../engine/objectRegistry'
 import { dropHeight } from '../engine/placement'
@@ -154,4 +155,38 @@ export function dropSelectedToFloor(current: Transform): void {
   const local = object.parent ? object.parent.worldToLocal(world) : world
   const next: Transform = { ...current, position: { x: local.x, y: local.y, z: local.z } }
   doc().apply((draft) => setTransform(draft, activeShot(), id, next))
+}
+
+export const REFERENCE_LABELS = { chrome: 'Chrome ball', grey18: 'Grey ball' } as const
+
+/** How far in front of the camera a new reference ball goes, and the lowest its centre may be (a 25 cm ball resting on the floor). */
+const BALL_DISTANCE = 1.5
+const BALL_MIN_Y = 0.125
+
+/**
+ * Adds a 25 cm chrome or 18% grey ball 1.5 m in front of the editor camera along its view direction, never lower than resting on the
+ * floor, and selects it. One undo step.
+ */
+export function addReferenceSphere(surface: 'chrome' | 'grey18'): void {
+  if (doc().readOnly) return
+  const label = REFERENCE_LABELS[surface]
+  const pattern = new RegExp(`^${label} (\\d+)$`)
+  const pose = getCameraPose()
+  const at = pose
+    ? { x: pose.position.x + pose.direction.x * BALL_DISTANCE, y: pose.position.y + pose.direction.y * BALL_DISTANCE, z: pose.position.z + pose.direction.z * BALL_DISTANCE }
+    : { x: 0, y: BALL_MIN_Y, z: 0 }
+  let created = ''
+  doc().apply((draft) => {
+    let max = 0
+    for (const n of Object.values(draft.nodes)) max = Math.max(max, Number(pattern.exec(n.name)?.[1] ?? 0))
+    const base = createProp('sphere', `${label} ${max + 1}`)
+    const ball = {
+      ...base,
+      surface,
+      transform: { ...base.transform, position: { x: at.x, y: Math.max(at.y, BALL_MIN_Y), z: at.z }, scale: { x: 0.25, y: 0.25, z: 0.25 } },
+    }
+    addNode(draft, ball)
+    created = ball.id
+  })
+  if (created) editor().select(created)
 }

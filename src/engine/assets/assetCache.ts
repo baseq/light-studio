@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
 import type { EnvironmentSource } from '../../core/schema/types'
+import { disposeClayFor } from '../clay'
 import { decodeHdri, hdriTexture, hdriUpIrradiance } from './hdri'
 
 export type ModelTemplate = { scene: THREE.Object3D; size: THREE.Vector3 }
@@ -70,7 +71,10 @@ export function disposeObject3D(root: THREE.Object3D): void {
     g.disposeBoundsTree?.()
     g.dispose()
   })
-  materials.forEach((m) => m.dispose())
+  materials.forEach((m) => {
+    disposeClayFor(m) // the clay twin the Clay view made for it
+    m.dispose()
+  })
   textures.forEach((t) => t.dispose())
   skeletons.forEach((s) => s.dispose())
 }

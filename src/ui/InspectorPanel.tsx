@@ -161,7 +161,14 @@ function NodeInspector({ node }: { node: SceneNode }) {
       {node.kind === 'light' && <LightSection node={node} />}
       {node.kind === 'model' && <ModelSize id={id} scale={t.scale} />}
       <div className="flex flex-wrap items-center gap-4">
-        {node.kind === 'prop' && (
+        {node.kind === 'prop' && node.surface !== 'paint' && (
+          <Row title="Surface">
+            <output aria-label="Surface" className="text-sm">
+              {node.surface === 'chrome' ? 'Chrome ball' : '18% grey ball'}
+            </output>
+          </Row>
+        )}
+        {node.kind === 'prop' && node.surface === 'paint' && (
           <Row title="Colour">
             <ColourField value={node.color} disabled={readOnly} onCommit={(color) => useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, { color }))} />
           </Row>

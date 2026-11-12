@@ -209,3 +209,18 @@ it('shows only the common fields for a light, and renaming it works', async () =
   await commit('Name', 'Fill')
   expect(S().doc.nodes.l!.name).toBe('Fill')
 })
+
+it('a reference ball shows its surface as read-only text and no colour; a painted prop shows colour', () => {
+  S().apply((d) => addNode(d, { ...createProp('sphere', 'Chrome ball 1'), id: 'c', surface: 'chrome' }))
+  S().apply((d) => addNode(d, { ...createProp('sphere', 'Grey ball 1'), id: 'g', surface: 'grey18' }))
+  useEditorStore.getState().select('c')
+  const r = render(<InspectorPanel />)
+  expect(screen.getByLabelText('Surface')).toHaveTextContent('Chrome ball')
+  expect(screen.queryByLabelText('Colour')).toBeNull()
+  act(() => useEditorStore.getState().select('g'))
+  expect(screen.getByLabelText('Surface')).toHaveTextContent('18% grey ball')
+  act(() => useEditorStore.getState().select('p'))
+  expect(screen.getByLabelText('Colour')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Surface')).toBeNull()
+  r.unmount()
+})

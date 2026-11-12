@@ -6,7 +6,7 @@ import { useDocumentStore } from '../store/documentStore'
 import type { GizmoMode } from '../store/editorStore'
 import { useEditorStore } from '../store/editorStore'
 import { LIGHT_PRESETS } from '../core/light/presets'
-import { addLight, addProp, SHAPE_LABELS } from './actions'
+import { addLight, addProp, addReferenceSphere, REFERENCE_LABELS, SHAPE_LABELS } from './actions'
 import { Button } from './components/ui/button'
 import { EnvironmentPanel, type BundledHdri } from './EnvironmentPanel'
 import { ImportModelButton } from './ImportModelButton'
@@ -85,6 +85,19 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
                 }}
               >
                 {SHAPE_LABELS[shape]}
+              </Button>
+            ))}
+            <span className="px-2 pt-1 text-xs font-medium text-muted-foreground">Reference</span>
+            {(['chrome', 'grey18'] as const).map((surface) => (
+              <Button
+                key={surface}
+                aria-label={REFERENCE_LABELS[surface]}
+                onClick={() => {
+                  addReferenceSphere(surface)
+                  setAddOpen(false)
+                }}
+              >
+                {REFERENCE_LABELS[surface]}
               </Button>
             ))}
             <span className="px-2 pt-1 text-xs font-medium text-muted-foreground">Lights</span>

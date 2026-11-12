@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { activate, distinctPixelColours, fill, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, tapNode } from './helpers.js'
+import { activate, distinctPixelColours, fill, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, tapNode } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -460,4 +460,140 @@ test('a spot lights the whole shadow of a box standing to one side of it', async
   console.log('spot shadow far end: shadowed', shadowed, 'lit', lit)
   expect(lit).toBeGreaterThan(0)
   expect(shadowed as number).toBeLessThan(lit * 0.1)
+})
+
+// ---- Clay and reference spheres ----
+
+/** An empty scene (storage cleared), opened for e2e. */
+async function emptyScene(page: Page): Promise<void> {
+  await page.goto('/?e2e')
+  await page.evaluate(async () => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+  })
+  await page.goto('/?e2e')
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled() // the scene has been entered (which sets the view)
+}
+
+type Rgb = [number, number, number]
+const reading = async (page: Page, world: { x: number; y: number; z: number }): Promise<Rgb> => pixelColour(page, await screenPointAtWorld(page, world))
+
+test('clay mode removes colour and comes back off', async ({ page }) => {
+  await emptyScene(page)
+  await press(page, 'Add')
+  await press(page, 'Box')
+  for (const axis of ['X', 'Y', 'Z']) await fill(page, `Scale ${axis}`, '3')
+  await fill(page, 'Position Y', '1.5')
+  await field(page, 'Colour').fill('#ff0000')
+  await press(page, 'Add')
+  await press(page, 'Practical bulb')
+  // Off the line from the camera to the face, so the light's own helper is not what the pixel shows.
+  await fill(page, 'Position X', '-1')
+  await fill(page, 'Position Y', '1.5')
+  await fill(page, 'Position Z', '3')
+  await press(page, '6500 K')
+  await fill(page, 'Output (lumens) value', '100') // dim enough that the red box is not tone-mapped towards white
+  const face = { x: 1.2, y: 0.3, z: 1.5 } // on the box's +Z face, off the gizmo
+  const clay = pressed(page, 'Clay')
+  await expect(pressed(page, 'Lit')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(async () => { const [r, g] = await reading(page, face); return r - g }, { timeout: 15_000 }).toBeGreaterThan(40)
+  await activate(page, clay)
+  await expect(clay).toHaveAttribute('aria-pressed', 'true')
+  await expect
+    .poll(async () => { const [r, g, b] = await reading(page, face); return Math.max(Math.abs(r - g), Math.abs(g - b)) }, { timeout: 15_000 })
+    .toBeLessThan(12)
+  expect((await reading(page, face))[1]).toBeGreaterThan(20) // lit grey, not black
+  await activate(page, clay)
+  await expect(clay).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(async () => { const [r, g] = await reading(page, face); return r - g }, { timeout: 15_000 }).toBeGreaterThan(40)
+})
+
+test('an imported model turns neutral in clay mode, comes back, and needs no pointer to do so', async ({ page }) => {
+  await emptyScene(page)
+  await importModel(page, 'e2e/fixtures/cube-red.glb')
+  await expect(field(page, 'Size')).toHaveText('1.00 x 1.00 x 1.00 m')
+  await press(page, 'Add')
+  await press(page, 'Practical bulb')
+  await fill(page, 'Position X', '-1')
+  await fill(page, 'Position Y', '1.5')
+  await fill(page, 'Position Z', '3')
+  await press(page, '6500 K')
+  await fill(page, 'Output (lumens) value', '100')
+  const face = { x: 0.3, y: 0.7, z: 0.5 } // the cube rests on the floor, so this is on its +Z face
+  const redness = async () => { const [r, g] = await reading(page, face); return r - g }
+  await expect.poll(redness, { timeout: 20_000 }).toBeGreaterThan(40)
+  await settledFrames(page)
+  await activate(page, pressed(page, 'Clay')) // nothing touches the canvas from here on
+  await expect
+    .poll(async () => { const [r, g, b] = await reading(page, face); return Math.max(Math.abs(r - g), Math.abs(g - b)) }, { timeout: 15_000 })
+    .toBeLessThan(12)
+  await activate(page, pressed(page, 'Clay'))
+  await expect.poll(redness, { timeout: 15_000 }).toBeGreaterThan(40)
+})
+
+/** Under the Sunny sky, a chrome ball added 1.5 m in front of the camera, and how its centre looks. */
+async function chromeBallUnderSunny(page: Page) {
+  await emptyScene(page)
+  await press(page, 'Lit')
+  await press(page, 'Environment')
+  await activate(page, page.getByRole('radio', { name: 'Sunny sky', exact: true }))
+  await expect(page.getByRole('radio', { name: 'Sunny sky', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): { hasEnvironment: boolean } } }).__lightStudioE2E.sceneEnvironment().hasEnvironment), { timeout: 20_000 }).toBe(true)
+  await press(page, 'Add')
+  await press(page, 'Chrome ball')
+  await expect(field(page, 'Surface')).toHaveText('Chrome ball')
+  return nodeIdOf(page, 'Chrome ball 1')
+}
+
+async function rotateEnvironment(page: Page, deg: number): Promise<void> {
+  await press(page, 'Environment')
+  await fill(page, 'Rotation value', String(deg))
+  await page.keyboard.press('Escape')
+}
+
+test('a chrome ball mirrors the environment, in clay mode too', async ({ page }) => {
+  const ball = await chromeBallUnderSunny(page)
+  const read = async () => {
+    const l = await luminanceAt(page, ball)
+    test.skip(l === null, 'float render targets are unavailable in this browser')
+    return l as number
+  }
+  const before = await read()
+  await rotateEnvironment(page, 180)
+  const turned = await read()
+  console.log('chrome ball centre, environment at 0 and 180 degrees', before, turned, turned / before)
+  expect(Math.abs(turned / before - 1)).toBeGreaterThan(0.1)
+  // Clay does not touch a reference ball: the same reading, and it still follows the environment.
+  await activate(page, pressed(page, 'Clay'))
+  await expect(pressed(page, 'Clay')).toHaveAttribute('aria-pressed', 'true')
+  const clayTurned = await read()
+  expect(Math.abs(clayTurned / turned - 1)).toBeLessThan(0.01)
+  await rotateEnvironment(page, 0)
+  const clayBefore = await read()
+  expect(Math.abs(clayBefore / before - 1)).toBeLessThan(0.01)
+})
+
+test('a grey ball reflects 18% of the light: 0.18 E / pi, and 0.18 of a white matte plane', async ({ page }) => {
+  const { plane } = await stage(page, 'Sun', D, '#ffffff')
+  await fill(page, 'Elevation value', '0')
+  await fill(page, 'Azimuth value', '180') // straight down -Z, at the plane
+  await fill(page, 'Illuminance (lux) value', String(LUX))
+  const white = await measure(page, plane) // before the ball is in the scene
+  await press(page, 'Add')
+  await press(page, 'Grey ball')
+  await expect(field(page, 'Surface')).toHaveText('18% grey ball')
+  await expect(field(page, 'Colour')).toHaveCount(0)
+  await fill(page, 'Position X', '1.5')
+  await fill(page, 'Position Y', '1')
+  await fill(page, 'Position Z', '0')
+  // The point of the ball that faces the sun (+Z), 12.5 cm from its centre.
+  const facing = { x: 1.5, y: 1, z: 0.125 }
+  const l = await luminanceAtWorld(page, facing)
+  test.skip(l === null, 'float render targets are unavailable in this browser')
+  const expected = (0.18 * LUX) / Math.PI
+  console.log('grey ball', l, 'expected 0.18 E / pi', expected, 'ratio', (l as number) / expected, '| white plane', white, '0.18 x white', 0.18 * white, 'ratio', (l as number) / (0.18 * white))
+  expect(Math.abs((l as number) / expected - 1)).toBeLessThan(0.1)
+  expect(Math.abs((l as number) / (0.18 * white) - 1)).toBeLessThan(0.15)
 })

@@ -68,3 +68,13 @@ describe('the Environment popover', () => {
     expect(screen.queryByRole('region', { name: 'Environment panel' })).toBeNull()
   })
 })
+
+it('the Add menu adds a chrome ball and a grey ball', async () => {
+  render(<Toolbar />)
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Chrome ball' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Grey ball' }))
+  const surfaces = Object.values(S().doc.nodes).flatMap((n) => (n.kind === 'prop' && n.shape === 'sphere' ? [`${n.name}:${n.surface}`] : []))
+  expect(surfaces.sort()).toEqual(['Chrome ball 1:chrome', 'Grey ball 1:grey18'])
+})

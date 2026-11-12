@@ -1,4 +1,4 @@
-// Writes e2e/fixtures/cube.glb, cube-draco.glb and broken.glb. Run with `npm run fixtures`; see e2e/fixtures/README.md.
+// Writes e2e/fixtures/cube.glb, cube-draco.glb, cube-red.glb and broken.glb. Run with `npm run fixtures`; see e2e/fixtures/README.md.
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,7 +10,7 @@ import draco3d from 'draco3dgltf'
 const out = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../e2e/fixtures')
 
 /** A 1 m cube centred on its own origin, 24 vertices (flat normals) so Draco has something to compress. */
-function cubeDocument() {
+function cubeDocument(name = 'grey', colour = [0.8, 0.8, 0.8, 1]) {
   const doc = new Document()
   const buffer = doc.createBuffer()
   const positions = []
@@ -37,7 +37,7 @@ function cubeDocument() {
     .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(positions)).setBuffer(buffer))
     .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(normals)).setBuffer(buffer))
     .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint16Array(indices)).setBuffer(buffer))
-    .setMaterial(doc.createMaterial('grey').setBaseColorFactor([0.8, 0.8, 0.8, 1]).setRoughnessFactor(0.6).setMetallicFactor(0))
+    .setMaterial(doc.createMaterial(name).setBaseColorFactor(colour).setRoughnessFactor(0.6).setMetallicFactor(0))
   const mesh = doc.createMesh('cube').addPrimitive(prim)
   doc.createScene('scene').addChild(doc.createNode('cube').setMesh(mesh))
   return doc
@@ -53,5 +53,8 @@ writeFileSync(path.join(out, 'cube.glb'), plain)
 const compressed = cubeDocument()
 await compressed.transform(draco())
 writeFileSync(path.join(out, 'cube-draco.glb'), Buffer.from(await io.writeBinary(compressed)))
+
+// The same cube in saturated red, so a test can tell a model's own colour from Clay's neutral grey.
+writeFileSync(path.join(out, 'cube-red.glb'), Buffer.from(await io.writeBinary(cubeDocument('red', [0.8, 0.05, 0.05, 1]))))
 
 writeFileSync(path.join(out, 'broken.glb'), plain.subarray(0, 64))

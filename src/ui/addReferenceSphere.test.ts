@@ -1,0 +1,38 @@
+import { createEmptyScene } from '../core/schema/factory'
+import type { PropNode } from '../core/schema/types'
+import { setCameraPoseForTest } from '../engine/cameraPose'
+import { useDocumentStore } from '../store/documentStore'
+import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
+import { addReferenceSphere } from './actions'
+
+const S = () => useDocumentStore.getState()
+const props = () => Object.values(S().doc.nodes).filter((n): n is PropNode => n.kind === 'prop')
+
+beforeEach(() => {
+  S().setReadOnly(false)
+  S().load(createEmptyScene('t', 0))
+  useEditorStore.setState({ ...EDITOR_DEFAULTS })
+})
+afterEach(() => setCameraPoseForTest(null))
+
+it('adds a 25 cm chrome ball 1.5 m in front of the camera, selects it, in one undo step', () => {
+  setCameraPoseForTest({ position: { x: 0, y: 2, z: 6 }, direction: { x: 0, y: 0, z: -1 } })
+  addReferenceSphere('chrome')
+  const [ball] = props()
+  expect(ball).toMatchObject({ name: 'Chrome ball 1', shape: 'sphere', surface: 'chrome' })
+  expect(ball!.transform.scale).toEqual({ x: 0.25, y: 0.25, z: 0.25 })
+  expect(ball!.transform.position).toEqual({ x: 0, y: 2, z: 4.5 })
+  expect(useEditorStore.getState().selectedId).toBe(ball!.id)
+  S().undo()
+  expect(props()).toHaveLength(0)
+})
+
+it('never puts the ball below resting on the floor, and numbers the balls', () => {
+  setCameraPoseForTest({ position: { x: 1, y: 1, z: 0 }, direction: { x: 0, y: -1, z: 0 } })
+  addReferenceSphere('grey18')
+  addReferenceSphere('grey18')
+  const balls = props()
+  expect(balls.map((b) => b.name)).toEqual(['Grey ball 1', 'Grey ball 2'])
+  expect(balls[0]).toMatchObject({ surface: 'grey18' })
+  expect(balls[0]!.transform.position).toEqual({ x: 1, y: 0.125, z: 0 })
+})

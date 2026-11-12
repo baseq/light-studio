@@ -95,3 +95,40 @@ test('switching the environment 20 times returns GPU memory to baseline', async 
   await loaded('None')
   await expect.poll(() => rendererMemory(page)).toEqual(baseline)
 })
+
+test('toggling clay 20 times with a model in the scene returns GPU memory to baseline', async ({ page }) => {
+  await page.goto('/?e2e')
+  await expect(page.getByText('Empty scene')).toBeVisible()
+  await importModel(page, CUBE)
+  await expect(page.getByLabel('Size', { exact: true })).toHaveText(SIZE)
+  const settled = async () => {
+    let last = ''
+    await expect
+      .poll(async () => {
+        const now = JSON.stringify(await rendererMemory(page))
+        const stable = now === last
+        last = now
+        return stable
+      })
+      .toBe(true)
+    return rendererMemory(page)
+  }
+  const toggle = async (on: boolean) => {
+    await activate(page, page.getByRole('button', { name: 'Clay', exact: true }))
+    await expect(page.getByRole('button', { name: 'Clay', exact: true })).toHaveAttribute('aria-pressed', String(on))
+  }
+  // One round first: the first clay frame makes the renderer's own one-time resources.
+  await toggle(true)
+  await settled()
+  await toggle(false)
+  const baseline = await settled()
+  for (let i = 0; i < 20; i++) {
+    await toggle(true)
+    await toggle(false)
+  }
+  expect(await settled()).toEqual(baseline)
+  expect(await cacheStats(page)).toEqual({ models: 1, references: 1 })
+  await press(page, 'Delete')
+  await expect(page.getByRole('treeitem')).toHaveCount(0)
+  await expect.poll(() => cacheStats(page)).toEqual({ models: 0, references: 0 })
+})

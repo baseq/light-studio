@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { PCFShadowMap } from 'three'
 import { useEditorStore } from '../store/editorStore'
 import { configureKtx2 } from './assets/loaders'
+import { CameraPoseRegistrar } from './cameraPose'
 import { Environment } from './Environment'
 import { Exposure } from './Exposure'
 import { FrameRequester } from './FrameRequester'
@@ -82,6 +83,7 @@ export function Viewport() {
         <Exposure />
         <Environment />
         <FrameRequester />
+        <CameraPoseRegistrar />
         <ShadowFitter />
         {viewMode === 'lit' && <GroundPlane />}
         <group userData={{ [EDITOR_ONLY]: true }}>
