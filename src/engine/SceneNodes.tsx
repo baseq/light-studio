@@ -9,7 +9,7 @@ import { registerObject, SCENE_ROOT_ID } from './objectRegistry'
 import { LightObject } from './LightObject'
 import { ModelMesh } from './ModelMesh'
 import { PropMesh } from './PropMesh'
-import { claimTap, TAP_SLOP_PX } from './tap'
+import { claimTap, isTap } from './tap'
 import type * as THREE from 'three'
 
 function useChildIds(parentId: string | null): string[] {
@@ -32,7 +32,7 @@ const NodeView = memo(function NodeView({ id }: { id: string }) {
       if (!effectivelyVisible(e.object)) return
       e.stopPropagation()
       claimTap()
-      if (e.delta > TAP_SLOP_PX) return
+      if (!isTap()) return
       useEditorStore.getState().select(id)
     },
     [id],

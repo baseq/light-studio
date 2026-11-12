@@ -16,7 +16,7 @@ import { GridFloor } from './GridFloor'
 import { EDITOR_ONLY } from './metering'
 import { SceneNodes } from './SceneNodes'
 import { ShadowFitter } from './ShadowFitter'
-import { resetTapClaim, tapClaimed, TAP_SLOP_PX } from './tap'
+import { isTap, notePointerDown, notePointerUp, resetTapClaim, tapClaimed } from './tap'
 import { WorkLight } from './WorkLight'
 
 /**
@@ -42,23 +42,24 @@ export function Viewport() {
     el.addEventListener('webglcontextlost', lost, true)
     el.addEventListener('webglcontextrestored', restored, true)
     // Deselect on a tap that nothing claimed. R3F's onPointerMissed has a fixed 2 px slop, so decide here
-    // with the shared 4 px rule. The decision waits a task so node and gizmo handlers run first.
-    let down: { x: number; y: number } | null = null
+    // with the shared 4 px rule (`isTap`, which node clicks use too). The decision waits a task so node and gizmo handlers run first.
     const onDown = (e: PointerEvent) => {
       resetTapClaim()
-      down = { x: e.clientX, y: e.clientY }
+      notePointerDown(e.clientX, e.clientY)
     }
-    const onClick = (e: MouseEvent) => {
-      const start = down
-      if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX) return
+    const onUp = (e: PointerEvent) => notePointerUp(e.clientX, e.clientY)
+    const onClick = () => {
+      if (!isTap()) return
       setTimeout(() => {
         if (!tapClaimed()) useEditorStore.getState().select(null)
       }, 0)
     }
     el.addEventListener('pointerdown', onDown, true)
+    el.addEventListener('pointerup', onUp, true)
     el.addEventListener('click', onClick, true)
     return () => {
       el.removeEventListener('pointerdown', onDown, true)
+      el.removeEventListener('pointerup', onUp, true)
       el.removeEventListener('click', onClick, true)
       el.removeEventListener('webglcontextlost', lost, true)
       el.removeEventListener('webglcontextrestored', restored, true)

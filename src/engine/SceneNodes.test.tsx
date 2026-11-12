@@ -9,6 +9,7 @@ import { AssetCacheProvider } from './assets/AssetCacheProvider'
 import { noEnvironments } from './assets/cacheFakes'
 import { getObject, subscribeRegistry } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
+import { notePointerDown, notePointerUp } from './tap'
 
 function loadAB() {
   const a = { ...createProp('box', 'A'), id: 'A' }
@@ -136,4 +137,28 @@ it('draws a model node as a 1 m wireframe box while its file loads', async () =>
   expect(new THREE.Box3().setFromObject(placeholder!).getSize(new THREE.Vector3()).toArray()).toEqual([1, 1, 1])
   expect((placeholder!.material as THREE.MeshBasicMaterial).wireframe).toBe(true)
   await r.unmount()
+})
+
+describe('a tap selects, a drag past the 4 px slop does not', () => {
+  /** Presses at (100, 100), lifts `moved` px further along both axes, and clicks, as the canvas would deliver it. */
+  async function clickNode(moved: number) {
+    loadAB()
+    useEditorStore.setState({ ...EDITOR_DEFAULTS })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const group = r.scene.findAll((i) => i.instance === getObject('A'))[0]!
+    notePointerDown(100, 100)
+    notePointerUp(100 + moved, 100 + moved)
+    await r.fireEvent(group, 'onClick', { delta: Math.round(Math.hypot(moved, moved)), object: getObject('A'), stopPropagation: () => {} })
+    const selected = useEditorStore.getState().selectedId
+    await r.unmount()
+    return selected
+  }
+
+  it('selects on a click that moved 2 px diagonally (2.8 px)', async () => {
+    expect(await clickNode(2)).toBe('A')
+  })
+
+  it('does not select on a click that moved 3 px diagonally (4.24 px, which react-three-fiber rounds to 4)', async () => {
+    expect(await clickNode(3)).toBeNull()
+  })
 })
