@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { activate, deselect, fill, importModel, nodeIdOf, pixelColour, press, readStoredScene, redPixelNear, removeStoredAssets, screenPointAtWorld, screenPointOf, settled, storedAssetIds, storedNodes, tapAt, tapNode, tapUntilOpened } from './helpers.js'
 
 const CUBE = 'e2e/fixtures/cube.glb'
 const DRACO = 'e2e/fixtures/cube-draco.glb'
+const MESHOPT = 'e2e/fixtures/cube-meshopt.glb'
+const KTX2 = 'e2e/fixtures/cube-ktx2.glb'
 const BROKEN = 'e2e/fixtures/broken.glb'
 
 const sameColour = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]!) < 4)
@@ -55,6 +57,42 @@ test('a Draco-compressed model loads offline', async ({ page, context }) => {
   // The size is known only once the decoder (served from /draco/ by the service worker) has decoded the mesh.
   await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
   await expect.poll(() => isDrawn(page, 'cube-draco'), { timeout: 20_000 }).toBe(true)
+})
+
+/** Loads the app, lets the service worker take control, then cuts the network. */
+async function goOffline(page: Page, context: BrowserContext): Promise<void> {
+  await page.goto('/?e2e')
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.reload()
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true)
+  await context.setOffline(true)
+}
+
+test('a Meshopt-compressed model loads offline', async ({ page, context }) => {
+  expect(readFileSync(MESHOPT).includes('EXT_meshopt_compression')).toBe(true)
+  await goOffline(page, context)
+  await importModel(page, MESHOPT)
+  await expect(page.getByRole('treeitem', { name: 'cube-meshopt', exact: true })).toBeVisible()
+  // The size is known only once the decoder has decoded the (quantized) mesh.
+  await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
+  await expect.poll(() => isDrawn(page, 'cube-meshopt'), { timeout: 20_000 }).toBe(true)
+})
+
+test('a model with a KTX2 (Basis Universal) texture loads offline and shows the texture', async ({ page, context }) => {
+  expect(readFileSync(KTX2).includes('KHR_texture_basisu')).toBe(true)
+  await goOffline(page, context)
+  // The transcoder is served from the app's origin by the service worker.
+  const served = await page.evaluate(async () => Promise.all(['/basis/basis_transcoder.js', '/basis/basis_transcoder.wasm'].map(async (u) => (await fetch(u)).ok)))
+  expect(served).toEqual([true, true])
+  await importModel(page, KTX2)
+  await expect(page.getByRole('treeitem', { name: 'cube-ktx2', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
+  await saved(page, 'cube-ktx2')
+  await deselect(page)
+  // The cube's material is white; only the transcoded texture makes it red. The front right edge, half way up, is clear of labels.
+  const position = (await storedNodes(page)).find((n) => n.name === 'cube-ktx2')!.transform.position
+  const edge = { x: position.x + 0.5, y: position.y, z: position.z + 0.5 }
+  await expect.poll(async () => redPixelNear(page, await screenPointAtWorld(page, edge)), { timeout: 20_000 }).toBe(true)
 })
 
 test('a broken file shows a message and adds nothing', async ({ page }) => {
