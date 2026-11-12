@@ -79,13 +79,17 @@ export const CLIP_LEVEL = 65000
 
 /**
  * GLSL: `imageClipped(texel)` is true when a stored pixel of the camera view's linear image cannot be trusted as a radiance: a channel at or
- * above `CLIP_LEVEL`, or not finite (an overflow to infinity, or the NaN an infinity makes under a transparent surface). Tested on the
+ * above `CLIP_LEVEL` times the pixel's coverage (alpha; stored values are premultiplied by it), or not finite (an overflow to infinity, or the NaN an infinity makes under a transparent surface). Tested on the
  * stored values, before anything divides or multiplies them. The display pass (Task 6) reuses it to mark these pixels as clipped.
  */
 export const CLIPPED_GLSL = /* glsl */ `
 bool imageClipped(vec4 texel) {
   bvec3 bad = bvec3(isnan(texel.r) || isinf(texel.r), isnan(texel.g) || isinf(texel.g), isnan(texel.b) || isinf(texel.b));
-  return any(bad) || isnan(texel.a) || any(greaterThanEqual(texel.rgb, vec3(${CLIP_LEVEL.toFixed(1)})));
+  if (any(bad) || isnan(texel.a)) return true;
+  // Stored values are premultiplied by coverage: an edge pixel whose covered samples sat at the ceiling holds the ceiling times its coverage.
+  // Coverage 0 (nothing drawn) is held to 1, so an empty pixel is never clipped.
+  float coverage = texel.a > 0.0 ? min(texel.a, 1.0) : 1.0;
+  return any(greaterThanEqual(texel.rgb, vec3(${CLIP_LEVEL.toFixed(1)} * coverage)));
 }
 `
 

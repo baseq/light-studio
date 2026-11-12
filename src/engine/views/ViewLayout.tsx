@@ -132,6 +132,10 @@ function renderViews(state: RootState, ctx: FrameContext): void {
       showLitLayer(editorCamera, useEditorStore.getState().viewMode === 'lit')
       gl.setRenderTarget(null)
       setRect(gl, rects.editor, bufferHeight, ratio)
+      // The camera view cleared with its own colour: the editor view clears and draws with the renderer's as it was found.
+      gl.setClearColor(ctx.clearColour, clearAlpha)
+      gl.toneMapping = toneMapping
+      gl.toneMappingExposure = exposure
       gl.clear()
       renderScene(gl, scene, camera, ctx)
     }

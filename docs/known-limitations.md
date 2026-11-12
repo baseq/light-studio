@@ -36,3 +36,10 @@
 - **Shown:** the inspector says "Measured from the camera's position." under Focus distance.
 - **Why:** the lens model in `src/core/optics/lens.ts` uses the distance from the lens, and the camera node's origin is the lens, so the frustum's focus plane is exactly where the focus distance says.
 - **Status:** accepted on 2026-11-12.
+
+## The camera view shows anything at or above 65000 cd/m² as white
+
+- **What:** the camera view's image is held in half float, whose largest value is 65504. A surface at or above 65000 cd/m² (`CLIP_LEVEL` in `src/engine/views/cameraView.ts`), or one that overflowed, is shown as display white at every exposure: its true brightness is unknown, only that it is at least that bright.
+- **How large:** the step is abrupt. At a very high EV (EV100 18, for example), 60000 cd/m² is exposed and tone-mapped to a dark grey while 65000 cd/m² is white. At ordinary exposures both are white anyway. Sunlit matte surfaces (about 32000 cd/m² under 100 000 lux) are below the ceiling; sun discs and strong specular highlights can be above it.
+- **Why:** half-float targets are what every target device can render to and filter; a float32 image would double the memory of the camera view.
+- **Status:** accepted on 2026-11-12. `e2e/views.spec.ts` checks the ceiling, edge pixels at partial coverage, and non-finite values.

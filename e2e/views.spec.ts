@@ -191,6 +191,10 @@ test('the present pass: clipped and non-finite pixels show white, exposure is ap
   }
   // Just under the ceiling it is exposed and tone-mapped as any other value: at EV100 18, 60000 nits is dark grey.
   expect(Math.max(...(await present(page, [60000, 60000, 60000, 1], ev18))!)).toBeLessThan(200)
+  // A half-covered edge pixel whose covered samples sat at the ceiling stores half of it (premultiplied): still clipped, white. Half of
+  // 60000 at half coverage is 60000 nits, not clipped: grey.
+  expect(Math.min(...(await present(page, [32752, 32752, 32752, 0.5], ev18))!)).toBeGreaterThanOrEqual(254)
+  expect(Math.max(...(await present(page, [30000, 30000, 30000, 0.5], ev18))!)).toBeLessThan(200)
   // A NaN (an infinity under a transparent surface) is not printed black.
   expect(Math.min(...(await present(page, ['NaN', 'NaN', 'NaN', 1], ev18))!)).toBeGreaterThanOrEqual(254)
   expect(Math.min(...(await present(page, ['NaN', 0, 0, 1], ev18))!)).toBeGreaterThanOrEqual(254)

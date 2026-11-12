@@ -12,6 +12,7 @@ import { FrameRequester } from './FrameRequester'
 import { E2EHook } from './E2EHook'
 import { Gizmo } from './Gizmo'
 import { GroundPlane } from './GroundPlane'
+import { createIgnoredPointers } from './ignoredPointers'
 import { GridFloor } from './GridFloor'
 import { EDITOR_ONLY } from './metering'
 import { SceneNodes } from './SceneNodes'
@@ -62,14 +63,13 @@ export function Viewport() {
       const canvas = el.querySelector('canvas')
       return e.target === canvas && canvas !== null && !inEditorView(e.clientX, e.clientY, canvas.getBoundingClientRect())
     }
-    const ignored = new Set<number>()
+    const ignored = createIgnoredPointers()
     let ignoredClick = false
     // Deselect on a tap that nothing claimed. R3F's onPointerMissed has a fixed 2 px slop, so decide here
     // with the shared 4 px rule (`isTap`, which node clicks use too). The decision waits a task so node and gizmo handlers run first.
     const onDown = (e: PointerEvent) => {
-      if (outsideEditor(e)) {
+      if (ignored.down(e.pointerId, outsideEditor(e))) {
         e.stopPropagation()
-        ignored.add(e.pointerId)
         if (e.isPrimary) ignoredClick = true
         return
       }
@@ -79,9 +79,12 @@ export function Viewport() {
     }
     const onUp = (e: PointerEvent) => notePointerUp(e.clientX, e.clientY)
     const swallow = (e: PointerEvent) => {
-      if (!ignored.has(e.pointerId)) return
-      e.stopPropagation()
-      if (e.type !== 'pointermove') ignored.delete(e.pointerId)
+      if (e.type === 'pointermove' ? ignored.move(e.pointerId) : ignored.end(e.pointerId)) e.stopPropagation()
+    }
+    // A release lost with the window's focus must not leave the next gesture's moves and release swallowed.
+    const onBlur = () => {
+      ignored.blur()
+      ignoredClick = false
     }
     const onClick = (e: MouseEvent) => {
       if (ignoredClick) {
@@ -102,7 +105,9 @@ export function Viewport() {
     el.addEventListener('click', onClick, true)
     el.addEventListener('wheel', onWheel, true)
     for (const type of ['pointermove', 'pointerup', 'pointercancel'] as const) window.addEventListener(type, swallow, true)
+    window.addEventListener('blur', onBlur)
     return () => {
+      window.removeEventListener('blur', onBlur)
       el.removeEventListener('pointerdown', onDown, true)
       el.removeEventListener('pointerup', onUp, true)
       el.removeEventListener('click', onClick, true)

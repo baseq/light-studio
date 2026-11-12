@@ -67,14 +67,14 @@ it('in split, draws the camera view then the editor view, each in its own rectan
   useEditorStore.setState({ viewLayout: 'split' })
   const r = await mount()
   const renderer = gl!
-  const renders: { target: THREE.RenderTarget | null; camera: THREE.Camera; toneMapping: THREE.ToneMapping; exposure: number; viewport: number[]; scissor: number[] }[] = []
+  const renders: { target: THREE.RenderTarget | null; camera: THREE.Camera; toneMapping: THREE.ToneMapping; exposure: number; viewport: number[]; scissor: number[]; clearColour: number; clearAlpha: number }[] = []
   const realRender = renderer.render.bind(renderer)
   renderer.render = (s, c) => {
     const v = new THREE.Vector4()
     const sc = new THREE.Vector4()
     renderer.getViewport(v)
     renderer.getScissor(sc)
-    renders.push({ target: renderer.getRenderTarget(), camera: c, toneMapping: renderer.toneMapping, exposure: renderer.toneMappingExposure, viewport: v.toArray(), scissor: sc.toArray() })
+    renders.push({ target: renderer.getRenderTarget(), camera: c, toneMapping: renderer.toneMapping, exposure: renderer.toneMappingExposure, viewport: v.toArray(), scissor: sc.toArray(), clearColour: renderer.getClearColor(new THREE.Color()).getHex(), clearAlpha: renderer.getClearAlpha() })
     realRender(s, c)
   }
   renderer.toneMappingExposure = 0.0123 // the viewer's exposure, as the Exposure component sets it
@@ -105,6 +105,10 @@ it('in split, draws the camera view then the editor view, each in its own rectan
   // The camera's exposure for its own view (ISO 800, f/2.8, 1/48 s by default), and the viewer's for the editor view drawn after it.
   expect(present!.exposure).toBeCloseTo(cameraExposureScale(cameraEv100(2.8, 1 / 48, 800, 0)), 12)
   expect(editor!.exposure).toBe(0.0123)
+  // The editor view is drawn with the renderer's own clear colour and tone mapping, not the camera view's (black, alpha 0; none).
+  expect(editor!.clearColour).toBe(0x123456)
+  expect(editor!.clearAlpha).toBe(0.25)
+  expect(editor!.toneMapping).toBe(THREE.ACESFilmicToneMapping)
   const e = views.device.editor!
   expect(editor!.target).toBeNull()
   expect(editor!.viewport).toEqual([0, 0, e.width / ratio, e.height / ratio])
