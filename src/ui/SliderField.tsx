@@ -46,8 +46,8 @@ const toRangeValue = (value: number, r: Range): string => String(r.scale === 'lo
  * previewed value inside the store gesture that `bindGestureInput` opens (so a drag is one history entry),
  * and each value typed into the number field (one entry per commit).
  */
-export function SliderField(props: { label: string; value: number; min: number; max: number; step: number; unit?: string; disabled?: boolean; scale?: Scale; onChange(value: number): void }) {
-  const { label, value, min, max, step, unit, disabled, scale = 'linear' } = props
+export function SliderField(props: { label: string; value: number; min: number; max: number; step: number; unit?: string; disabled?: boolean; scale?: Scale; /** A typed value is kept exactly (within the range) instead of snapping to `step`; a drag still snaps. */ exactTyped?: boolean; onChange(value: number): void }) {
+  const { label, value, min, max, step, unit, disabled, scale = 'linear', exactTyped = false } = props
   if (import.meta.env.DEV && scale === 'log' && !(min > 0)) throw new Error(`SliderField "${label}": a log scale needs min > 0, got ${min}`)
   const range: Range = { min, max, step, scale }
   const ref = useRef<HTMLInputElement>(null)
@@ -70,7 +70,7 @@ export function SliderField(props: { label: string; value: number; min: number; 
   const parse = (text: string): number | null => {
     const n = parseFiniteNumber(text)
     if (n === null || n < min || n > max) return null
-    return scale === 'log' ? n : normalise(n, range)
+    return scale === 'log' || exactTyped ? n : normalise(n, range)
   }
 
   return (

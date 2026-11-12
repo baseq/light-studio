@@ -9,7 +9,8 @@ import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { ACTIVE_CAMERA_COLOUR, CAMERA_COLOUR } from './CameraObject'
 import { EDITOR_ONLY } from './metering'
-import { getObject } from './objectRegistry'
+import { dropHeight } from './placement'
+import { getObject, SCENE_ROOT_ID } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
 
 const S = () => useDocumentStore.getState()
@@ -118,4 +119,43 @@ describe('the camera helper', () => {
     expect(ACTIVE_CAMERA_COLOUR).not.toBe(CAMERA_COLOUR)
     await r.unmount()
   })
+})
+
+/** A 1 m box 3 m up, added to the scene root: dropped, it should fall to the floor, not onto a helper. */
+function droppedBox(): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial())
+  m.position.set(0, 3, 0)
+  getObject(SCENE_ROOT_ID)!.add(m)
+  return m
+}
+
+it('a box dropped over a camera falls past its body to the floor', async () => {
+  load({ transform: { position: { x: 0, y: 1, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })
+  const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+  const box = droppedBox()
+  expect(dropHeight(box, getObject(SCENE_ROOT_ID)!)).toBeCloseTo(-2.5, 9)
+  await r.unmount()
+})
+
+it('the pickable volume is the body and lens barrel bounds plus at most 5 cm on each side', async () => {
+  load()
+  const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+  const meshes = helper().children.filter((o): o is THREE.Mesh => (o as THREE.Mesh).isMesh)
+  const bounds = (list: THREE.Mesh[]) => {
+    const b = new THREE.Box3()
+    for (const m of list) {
+      m.geometry.computeBoundingBox()
+      b.union(m.geometry.boundingBox!.clone().applyMatrix4(m.matrix.clone().compose(m.position, m.quaternion, m.scale)))
+    }
+    return b
+  }
+  const pick = bounds(meshes.filter((m) => (m.material as THREE.Material).visible === false))
+  const body = bounds(meshes.filter((m) => (m.material as THREE.Material).visible))
+  for (const axis of ['x', 'y', 'z'] as const) {
+    expect(body.min[axis] - pick.min[axis]).toBeGreaterThanOrEqual(-1e-9)
+    expect(body.min[axis] - pick.min[axis]).toBeLessThanOrEqual(0.05 + 1e-6)
+    expect(pick.max[axis] - body.max[axis]).toBeGreaterThanOrEqual(-1e-9)
+    expect(pick.max[axis] - body.max[axis]).toBeLessThanOrEqual(0.05 + 1e-6)
+  }
+  await r.unmount()
 })

@@ -9,8 +9,8 @@ import { addReferenceSphere } from './actions'
 const camera = vi.hoisted(() => ({ pose: null as CameraPose | null }))
 vi.mock('../engine/cameraPose', () => ({ getCameraPose: () => camera.pose }))
 /** Stands in for the editor camera the canvas would register. */
-const setCameraPoseForTest = (pose: Omit<CameraPose, 'rotation'> | null) => {
-  camera.pose = pose && { ...pose, rotation: { x: 0, y: 0, z: 0, w: 1 } }
+const setCameraPoseForTest = (pose: Omit<CameraPose, 'rotation' | 'target'> | null) => {
+  camera.pose = pose && { ...pose, rotation: { x: 0, y: 0, z: 0, w: 1 }, target: { x: 0, y: 0, z: 0 } }
 }
 const obstacles = vi.hoisted(() => ({ boxes: null as Box[] | null }))
 vi.mock('../engine/obstacleBoxes', () => ({ getObstacleBoxes: () => obstacles.boxes }))

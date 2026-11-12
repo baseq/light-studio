@@ -2,6 +2,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { cameraEv100, shutterSeconds } from '../core/optics/exposure'
+import { formatInFocus, formatMetres } from '../core/optics/format'
 import { circleOfConfusion, focusLimitsM, horizontalFovDeg, hyperfocalM, minFocusM, verticalFovDeg } from '../core/optics/lens'
 import { addNode, addShot } from '../core/scene/edit'
 import { createCamera, createEmptyScene } from '../core/schema/factory'
@@ -47,16 +48,16 @@ describe('read-outs equal the core functions', () => {
     expect(horizontalFovDeg(36, 50)).toBeCloseTo(39.598, 3)
     expect(verticalFovDeg(24, 50)).toBeCloseTo(26.991, 3)
     const coc = circleOfConfusion(36, 24)
-    expect(out('Hyperfocal')).toBe(`${Number(hyperfocalM(50, 2.8, coc).toPrecision(3))} m`)
-    expect(out('Hyperfocal')).toBe('31 m')
+    expect(out('Hyperfocal')).toBe(formatMetres(hyperfocalM(50, 2.8, coc)))
+    expect(out('Hyperfocal')).toBe('31.0 m')
     const l = focusLimitsM(50, 2.8, coc, 3)
-    expect(out('In focus')).toBe(`from ${Number(l.nearM.toPrecision(3))} m to ${Number(l.farM.toPrecision(3))} m`)
+    expect(out('In focus')).toBe(formatInFocus(l.nearM, l.farM))
     expect(out('In focus')).toBe('from 2.74 m to 3.32 m')
   })
-  it('says "to infinity" when the far limit is infinite', () => {
+  it('says "to ∞" when the far limit is infinite', () => {
     load({ focalLength: 50, fNumber: 2.8, focusDistance: 40 })
     render(<InspectorPanel />)
-    expect(out('In focus')).toMatch(/ to infinity$/)
+    expect(out('In focus')).toMatch(/^from [\d.]+ m to ∞$/)
   })
   it('EV at ISO 100 is cameraEv100 of the settings, to one decimal', () => {
     load({ fNumber: 2.8, iso: 800, shutterAngle: 180, frameRate: 24, ndStops: 0 })
@@ -69,6 +70,36 @@ describe('read-outs equal the core functions', () => {
     render(<InspectorPanel />)
     await userEvent.selectOptions(screen.getByLabelText('Sensor'), 'micro-four-thirds')
     expect(out('Field of view')).toBe(`${horizontalFovDeg(17.3, 35).toFixed(1)}° horizontal, ${verticalFovDeg(13, 35).toFixed(1)}° vertical`)
+  })
+})
+
+describe('read-outs at the edges', () => {
+  it('EV at ISO 100 never reads -0.0: f/1, 1 s (360 degrees at 1 fps), ISO 102', () => {
+    load({ fNumber: 1, shutterAngle: 360, frameRate: 1, iso: 102, ndStops: 0 })
+    render(<InspectorPanel />)
+    expect(out('EV at ISO 100')).toBe('0.0')
+  })
+  it('slow shutters read as decimal seconds: 0.8 s at 360 degrees and 1.25 fps', () => {
+    load({ shutterAngle: 360, frameRate: 1.25 })
+    render(<InspectorPanel />)
+    expect(out('Shutter speed')).toBe('0.8 s')
+  })
+  it('a long fast lens at minimum focus shows a visible range, not the same distance twice', () => {
+    load({ focalLength: 400, fNumber: 0.95, focusDistance: minFocusM(400) })
+    render(<InspectorPanel />)
+    const [near, far] = out('In focus')!.replace('from ', '').split(' to ')
+    expect(near).not.toBe(far)
+  })
+})
+
+describe('read-only', () => {
+  it('disables every control', () => {
+    load()
+    S().setReadOnly(true)
+    render(<InspectorPanel />)
+    const controls = [...document.querySelectorAll<HTMLElement>('input, select, button')]
+    expect(controls.length).toBeGreaterThan(30)
+    for (const c of controls) expect([c.getAttribute('aria-label') ?? c.textContent, (c as HTMLButtonElement).disabled]).toEqual([c.getAttribute('aria-label') ?? c.textContent, true])
   })
 })
 
@@ -257,7 +288,8 @@ describe('the focal length slider', () => {
     expect(slider.min).toBe('0')
     expect(slider.max).toBe('1')
     // the half-way position of a log scale between 8 and 400 is sqrt(8 * 400) = 56.6
-    fireEvent.input(slider, { target: { value: '0.5' } })
+    for (const v of ['0.2', '0.35', '0.5']) fireEvent.input(slider, { target: { value: v } })
+    expect(cam().focalLength).toBeCloseTo(56.6, 1)
     fireEvent.change(slider, { target: { value: '0.5' } })
     expect(cam().focalLength).toBeCloseTo(56.6, 1)
     expect(undoDepth()).toBe(1)
@@ -287,12 +319,14 @@ describe('actions', () => {
     expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Set from view' })).toBeInTheDocument()
   })
-  it('a typed ND is kept to thirds of a stop', async () => {
+  it('a typed ND is kept exactly, even between thirds of a stop, and out of range is refused', async () => {
     load()
     render(<InspectorPanel />)
     await typeInto('ND value', '2')
     expect(cam().ndStops).toBeCloseTo(2, 9)
+    await typeInto('ND value', '0.45')
+    expect(cam().ndStops).toBe(0.45)
     await typeInto('ND value', '11')
-    expect(cam().ndStops).toBeCloseTo(2, 9)
+    expect(cam().ndStops).toBe(0.45)
   })
 })

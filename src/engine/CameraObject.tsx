@@ -10,13 +10,17 @@ export const CAMERA_COLOUR = '#5cc8ff'
 export const ACTIVE_CAMERA_COLOUR = '#ffb02e'
 const BODY_FILL = '#2c3038'
 
-const PICK_SIZE = 0.7
-
 /** The camera body, in local space (the lens looks along -Z): a box with a lens barrel in front of it. */
 const BODY_SIZE: [number, number, number] = [0.21, 0.27, 0.45]
 const BODY_CENTRE_Z = 0.08
 const LENS_RADIUS = 0.085
 const LENS_LENGTH = 0.18
+/** The tappable volume is the body and lens barrel's own bounds plus this margin on every side (metres). */
+const PICK_MARGIN = 0.05
+const LENS_FRONT_Z = BODY_CENTRE_Z - BODY_SIZE[2] / 2 - LENS_LENGTH
+const BODY_BACK_Z = BODY_CENTRE_Z + BODY_SIZE[2] / 2
+const PICK_SIZE: [number, number, number] = [BODY_SIZE[0] + 2 * PICK_MARGIN, BODY_SIZE[1] + 2 * PICK_MARGIN, BODY_BACK_Z - LENS_FRONT_Z + 2 * PICK_MARGIN]
+const PICK_CENTRE_Z = (BODY_BACK_Z + LENS_FRONT_Z) / 2
 
 /**
  * What a camera looks like in the editor: a small body, the frustum of its field of view out to the focus distance with the focus plane drawn,
@@ -47,8 +51,8 @@ export function CameraObject({ node }: { node: CameraNode }) {
       <lineSegments geometry={frustum} raycast={() => null} frustumCulled={false} castShadow={false} receiveShadow={false}>
         <lineBasicMaterial color={colour} toneMapped={false} />
       </lineSegments>
-      <mesh castShadow={false} receiveShadow={false}>
-        <boxGeometry args={[PICK_SIZE, PICK_SIZE, PICK_SIZE]} />
+      <mesh position={[0, 0, PICK_CENTRE_Z]} castShadow={false} receiveShadow={false}>
+        <boxGeometry args={PICK_SIZE} />
         <meshBasicMaterial visible={false} toneMapped={false} />
       </mesh>
     </group>

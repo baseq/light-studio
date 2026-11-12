@@ -1,6 +1,6 @@
 import { addNode, duplicateNode, removeNode, setActiveCamera, setEnvironment, setTransform } from '../core/scene/edit'
 import { LIGHT_PRESETS } from '../core/light/presets'
-import { clearOfBoxes, floorPointInView } from '../core/scene/placement'
+import { clearOfBoxes, floorPointInView, levelAimToward } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/optics/exposure'
 import { createCamera, createLight, createProp, newId } from '../core/schema/factory'
@@ -137,15 +137,43 @@ function meterFirstLight(lightId: string, stillOwn: () => boolean, done: () => v
   }
 }
 
+/** The height a new camera is placed at: standing eye height (metres). */
+const NEW_CAMERA_HEIGHT = 1.6
+/** A new camera keeps this far from props and models, measured as a ball of this radius resting on the floor (metres). */
+const NEW_CAMERA_RADIUS = 0.3
+/** Each camera already in the scene moves a new one this far sideways, so two never sit on top of each other (metres). */
+const NEW_CAMERA_SIDESTEP = 0.75
+
 /**
- * Adds a camera named "Camera 1", "Camera 2" ... at its default place (see `createCamera`) and selects it. The scene's first camera also becomes
- * the active camera, in the same undo step.
+ * Where a new camera goes in the editor view, as for a reference ball: the floor point in view, moved toward the editor camera until clear of
+ * the props and models, lifted to 1.6 m, and turned level (no pitch, no roll) to look horizontally at the point the view orbits around (or the
+ * way the editor camera faces when it is within 0.5 m of that point). Editor helpers are not obstacles, so each camera already in the scene
+ * moves it 0.75 m further to the editor view's right. Null without a canvas: the caller keeps the factory default.
+ */
+function newCameraTransform(cameraCount: number, base: Transform): Transform | null {
+  const pose = getCameraPose()
+  if (!pose) return null
+  const onFloor = floorPointInView(pose.position, pose.direction, NEW_CAMERA_RADIUS)
+  const toCamera = { x: pose.position.x - onFloor.x, y: 0, z: pose.position.z - onFloor.z }
+  const clear = clearOfBoxes(onFloor, toCamera, NEW_CAMERA_RADIUS, getObstacleBoxes() ?? [])
+  // To the right of the view, on the floor plane: the view direction turned a quarter turn clockwise seen from above.
+  const ahead = Math.hypot(pose.direction.x, pose.direction.z) || 1
+  const right = { x: -pose.direction.z / ahead, z: pose.direction.x / ahead }
+  const position = { x: clear.x + right.x * NEW_CAMERA_SIDESTEP * cameraCount, y: NEW_CAMERA_HEIGHT, z: clear.z + right.z * NEW_CAMERA_SIDESTEP * cameraCount }
+  return { ...base, position, rotation: levelAimToward(position, pose.target, pose.direction) }
+}
+
+/**
+ * Adds a camera named "Camera 1", "Camera 2" ... in view of the editor camera (see `newCameraTransform`; at the factory default place when there
+ * is no canvas) and selects it. The scene's first camera also becomes the active camera, in the same undo step.
  */
 export function addCamera(): void {
   if (doc().readOnly) return
   let created = ''
   doc().apply((draft) => {
     const camera = createCamera(nextName(draft.nodes, 'Camera'))
+    const cameraCount = Object.values(draft.nodes).filter((n) => n.kind === 'camera').length
+    camera.transform = newCameraTransform(cameraCount, camera.transform) ?? camera.transform
     addNode(draft, camera)
     if (draft.activeCameraId === null) setActiveCamera(draft, camera.id)
     created = camera.id

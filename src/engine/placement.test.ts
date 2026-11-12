@@ -30,3 +30,13 @@ it('ignores its own children', () => {
   // bbox spans y 1..3.5, so the floor is the only surface and the drop is -1
   expect(dropHeight(group, root)).toBeCloseTo(-1)
 })
+
+it('still rests on an ordinary mesh next to an editor helper', () => {
+  const root = new THREE.Group()
+  const helper = new THREE.Group()
+  helper.userData.editorOnly = true
+  root.add(helper)
+  box(2, helper)
+  box(0.5, root)
+  expect(dropHeight(box(3, root), root)).toBeCloseTo(-1.5)
+})

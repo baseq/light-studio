@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clearOfBoxes, floorPointInView } from './placement';
+import { clearOfBoxes, floorPointInView, levelAimToward } from './placement';
 
 const R = 0.125;
 const close = (v: { x: number; y: number; z: number }) => [v.x, v.y, v.z].map((n) => Math.round(n * 1e9) / 1e9 + 0);
@@ -92,5 +92,45 @@ describe('clearOfBoxes', () => {
     const p = clearOfBoxes(origin, { x: 0, y: 1, z: 0 }, R, [box([-0.5, 0, -0.5], [0.5, 1, 0.5])]);
     expect(p.z).toBe(0);
     expect(p.x).toBeCloseTo(0.75, 9);
+  });
+});
+
+describe('levelAimToward', () => {
+  /** The camera's -Z axis in the world, from the quaternion. */
+  const forward = (q: { x: number; y: number; z: number; w: number }) => ({
+    x: -2 * (q.x * q.z + q.w * q.y),
+    y: -2 * (q.y * q.z - q.w * q.x),
+    z: -(1 - 2 * (q.x * q.x + q.y * q.y)),
+  });
+  it('looks level, horizontally at the target, whatever its height', () => {
+    for (const [pos, target] of [
+      [{ x: 0, y: 1.6, z: 4 }, { x: 0, y: 0, z: 0 }],
+      [{ x: -3, y: 1.6, z: 2 }, { x: 2, y: 5, z: -6 }],
+      [{ x: 5, y: 1.6, z: -1 }, { x: -4, y: 0.2, z: -1 }],
+    ] as const) {
+      const q = levelAimToward(pos, target, { x: 0, y: 0, z: -1 });
+      const f = forward(q);
+      expect(f.y).toBeCloseTo(0, 12);
+      const len = Math.hypot(target.x - pos.x, target.z - pos.z);
+      expect(f.x).toBeCloseTo((target.x - pos.x) / len, 9);
+      expect(f.z).toBeCloseTo((target.z - pos.z) / len, 9);
+      expect(q.x).toBe(0);
+      expect(q.z).toBe(0);
+      expect(Math.hypot(q.x, q.y, q.z, q.w)).toBeCloseTo(1, 12);
+    }
+  });
+  it('within 0.5 m of the target it faces the way the editor camera faces, level', () => {
+    const q = levelAimToward({ x: 1, y: 1.6, z: 1 }, { x: 1.2, y: 0, z: 1.1 }, { x: 0.6, y: -0.5, z: -0.8 });
+    const f = forward(q);
+    expect(f.y).toBeCloseTo(0, 12);
+    expect(f.x).toBeCloseTo(0.6, 9);
+    expect(f.z).toBeCloseTo(-0.8, 9);
+  });
+  it('at the target and facing straight down it is the identity', () => {
+    expect(levelAimToward({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 })).toEqual({ x: 0, y: 0, z: 0, w: 1 });
+  });
+  it('exactly 0.5 m away it still aims at the target', () => {
+    const f = forward(levelAimToward({ x: 0.5, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }));
+    expect(f.x).toBeCloseTo(-1, 9);
   });
 });

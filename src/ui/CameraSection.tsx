@@ -1,8 +1,10 @@
 import { cameraEv100, shutterSeconds } from '../core/optics/exposure'
+import { formatEv, formatInFocus, formatMetres, formatShutterSpeed } from '../core/optics/format'
 import { circleOfConfusion, focusLimitsM, horizontalFovDeg, hyperfocalM, minFocusM, verticalFovDeg } from '../core/optics/lens'
 import { SENSOR_PRESETS } from '../core/optics/sensors'
 import { F_NUMBER_STOPS, ISO_STOPS, stepStop } from '../core/optics/stops'
 import { updateNode } from '../core/scene/edit'
+import { NODE_FIELD_SCHEMAS } from '../core/schema/types'
 import type { CameraNode, FrameGuide, SensorPreset } from '../core/schema/types'
 import { parseFiniteNumber } from '../core/validate'
 import { useDocumentStore } from '../store/documentStore'
@@ -18,19 +20,25 @@ const FRAME_RATE_PRESETS = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60] as con
 const SENSOR_LABELS: Record<SensorPreset, string> = { 'full-frame': 'Full frame', 'super-35': 'Super 35', 'micro-four-thirds': 'Micro Four Thirds', custom: 'Custom' }
 const GUIDE_LABELS: Record<FrameGuide, string> = { gate: 'Whole gate', '16:9': '16:9', '1.85:1': '1.85:1', '2.39:1': '2.39:1', '4:3': '4:3' }
 
-const FOCAL = { min: 8, max: 400 }
-const FOCUS = { min: 0.1, max: 1000 }
-const APERTURE = { min: F_NUMBER_STOPS[0] as number, max: F_NUMBER_STOPS[F_NUMBER_STOPS.length - 1] as number }
-const ISO = { min: ISO_STOPS[0] as number, max: ISO_STOPS[ISO_STOPS.length - 1] as number }
-const SHUTTER = { min: 1, max: 360 }
-const FRAME_RATE = { min: 1, max: 120 }
-const SENSOR_SIDE = { min: 4, max: 70 }
-const ND = { min: 0, max: 10 }
+/** The range a camera field accepts, read from the schema so the controls and the document cannot disagree. */
+function rangeOf(field: { minValue: number | null; maxValue: number | null }): { min: number; max: number } {
+  return { min: field.minValue as number, max: field.maxValue as number }
+}
+const CAMERA_FIELDS = NODE_FIELD_SCHEMAS.camera
+const FOCAL = rangeOf(CAMERA_FIELDS.focalLength)
+const FOCUS = rangeOf(CAMERA_FIELDS.focusDistance)
+const APERTURE = rangeOf(CAMERA_FIELDS.fNumber)
+const ISO = rangeOf(CAMERA_FIELDS.iso)
+const SHUTTER = rangeOf(CAMERA_FIELDS.shutterAngle)
+const FRAME_RATE = rangeOf(CAMERA_FIELDS.frameRate)
+const SENSOR_WIDTH = rangeOf(CAMERA_FIELDS.sensorWidth)
+const SENSOR_HEIGHT = rangeOf(CAMERA_FIELDS.sensorHeight)
+const ND = rangeOf(CAMERA_FIELDS.ndStops)
 
 const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text-sm'
 
 /** Commits one patch to the camera in the active shot: the one document edit of a committed control. */
-function commit(id: string, patch: Record<string, unknown>) {
+function commit(id: string, patch: Partial<CameraNode>) {
   useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, patch))
 }
 
@@ -38,14 +46,6 @@ function commit(id: string, patch: Record<string, unknown>) {
 const inRange = (min: number, max: number) => (text: string) => {
   const n = parseFiniteNumber(text)
   return n === null || n < min || n > max ? null : n
-}
-
-/** Metres to three significant figures: "2.74 m", "31 m". */
-const metres = (v: number): string => `${Number(v.toPrecision(3))} m`
-
-/** The exposure time as a speed: "1/48 s", or "1.0 s" from one second up. */
-export function shutterSpeedText(seconds: number): string {
-  return seconds >= 1 ? `${seconds.toFixed(1)} s` : `1/${Math.round(1 / seconds)} s`
 }
 
 function Field({ title, children, help }: { title: string; children: React.ReactNode; help?: string }) {
@@ -104,7 +104,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
   return (
     <div role="group" aria-label="Camera" className="flex flex-col gap-3">
       <Field title="Sensor (mm)">
-        <select aria-label="Sensor" disabled={readOnly} className={selectClass} value={node.sensorPreset} onChange={(e) => commit(id, { sensorPreset: e.target.value })}>
+        <select aria-label="Sensor" disabled={readOnly} className={selectClass} value={node.sensorPreset} onChange={(e) => commit(id, { sensorPreset: e.target.value as SensorPreset })}>
           {(Object.keys(SENSOR_LABELS) as SensorPreset[]).map((p) => (
             <option key={p} value={p}>
               {p === 'custom' ? SENSOR_LABELS[p] : `${SENSOR_LABELS[p]} (${SENSOR_PRESETS[p].width} x ${SENSOR_PRESETS[p].height} mm)`}
@@ -112,8 +112,8 @@ export function CameraSection({ node }: { node: CameraNode }) {
           ))}
         </select>
         <div className="grid grid-cols-2 gap-1">
-          <NumberField label="Sensor width" value={sensorWidth} parse={inRange(SENSOR_SIDE.min, SENSOR_SIDE.max)} disabled={readOnly} onCommit={(sensorWidth) => commit(id, { sensorWidth })} />
-          <NumberField label="Sensor height" value={sensorHeight} parse={inRange(SENSOR_SIDE.min, SENSOR_SIDE.max)} disabled={readOnly} onCommit={(sensorHeight) => commit(id, { sensorHeight })} />
+          <NumberField label="Sensor width" value={sensorWidth} parse={inRange(SENSOR_WIDTH.min, SENSOR_WIDTH.max)} disabled={readOnly} onCommit={(sensorWidth) => commit(id, { sensorWidth })} />
+          <NumberField label="Sensor height" value={sensorHeight} parse={inRange(SENSOR_HEIGHT.min, SENSOR_HEIGHT.max)} disabled={readOnly} onCommit={(sensorHeight) => commit(id, { sensorHeight })} />
         </div>
       </Field>
 
@@ -138,8 +138,8 @@ export function CameraSection({ node }: { node: CameraNode }) {
 
       <div className="flex flex-col gap-1">
         <ReadOut title="Field of view" value={`${horizontalFovDeg(sensorWidth, focalLength).toFixed(1)}° horizontal, ${verticalFovDeg(sensorHeight, focalLength).toFixed(1)}° vertical`} />
-        <ReadOut title="Hyperfocal" value={metres(hyperfocalM(focalLength, fNumber, coc))} />
-        <ReadOut title="In focus" value={`from ${metres(limits.nearM)} to ${Number.isFinite(limits.farM) ? metres(limits.farM) : 'infinity'}`} />
+        <ReadOut title="Hyperfocal" value={formatMetres(hyperfocalM(focalLength, fNumber, coc))} />
+        <ReadOut title="In focus" value={formatInFocus(limits.nearM, limits.farM)} />
       </div>
 
       <Field title="ISO">
@@ -152,7 +152,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
             <NumberField label="Shutter angle" unit="°" value={shutterAngle} parse={inRange(SHUTTER.min, SHUTTER.max)} disabled={readOnly} onCommit={(shutterAngle) => commit(id, { shutterAngle })} />
           </div>
           <output aria-label="Shutter speed" className="text-sm tabular-nums">
-            {shutterSpeedText(seconds)}
+            {formatShutterSpeed(seconds)}
           </output>
         </div>
         <div className="flex flex-wrap gap-1">
@@ -178,13 +178,13 @@ export function CameraSection({ node }: { node: CameraNode }) {
       </Field>
 
       <Field title="ND (stops)">
-        <SliderField label="ND" value={ndStops} min={ND.min} max={ND.max} step={1 / 3} disabled={readOnly} onChange={(ndStops) => commit(id, { ndStops })} />
+        <SliderField label="ND" value={ndStops} min={ND.min} max={ND.max} step={1 / 3} exactTyped disabled={readOnly} onChange={(ndStops) => commit(id, { ndStops })} />
       </Field>
 
-      <ReadOut title="EV at ISO 100" value={cameraEv100(fNumber, seconds, iso, ndStops).toFixed(1)} />
+      <ReadOut title="EV at ISO 100" value={formatEv(cameraEv100(fNumber, seconds, iso, ndStops))} />
 
       <Field title="Frame guide">
-        <select aria-label="Frame guide" disabled={readOnly} className={selectClass} value={node.frameGuide} onChange={(e) => commit(id, { frameGuide: e.target.value })}>
+        <select aria-label="Frame guide" disabled={readOnly} className={selectClass} value={node.frameGuide} onChange={(e) => commit(id, { frameGuide: e.target.value as FrameGuide })}>
           {(Object.keys(GUIDE_LABELS) as FrameGuide[]).map((g) => (
             <option key={g} value={g}>
               {GUIDE_LABELS[g]}

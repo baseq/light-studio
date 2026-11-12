@@ -9,7 +9,8 @@ import type { LightNode, LightType } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { EDITOR_ONLY } from './metering'
-import { getObject } from './objectRegistry'
+import { dropHeight } from './placement'
+import { getObject, SCENE_ROOT_ID } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
 import { fitDirectionalShadow, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
 
@@ -413,4 +414,20 @@ describe('shadows', () => {
     expect(mesh?.receiveShadow).toBe(true)
     await r.unmount()
   })
+})
+
+/** A 1 m box 3 m up, added to the scene root: dropped, it should fall to the floor, not onto a helper. */
+function droppedBox(): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial())
+  m.position.set(0, 3, 0)
+  getObject(SCENE_ROOT_ID)!.add(m)
+  return m
+}
+
+it('a box dropped over a light falls past its helper to the floor', async () => {
+  load('point', { transform: { position: { x: 0, y: 1, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })
+  const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+  const box = droppedBox()
+  expect(dropHeight(box, getObject(SCENE_ROOT_ID)!)).toBeCloseTo(-2.5, 9)
+  await r.unmount()
 })

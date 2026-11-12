@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { Box } from '../core/scene/placement'
 import { addNode, addShot, setActiveCamera } from '../core/scene/edit'
 import { createCamera, createEmptyScene, createProp } from '../core/schema/factory'
 import type { CameraNode, Transform } from '../core/schema/types'
@@ -6,10 +7,12 @@ import type { CameraPose } from '../engine/cameraPose'
 import { registerObject } from '../engine/objectRegistry'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { addCamera, deleteSelected, makeCameraActive, setCameraFromView } from './actions'
+import { addCamera, deleteSelected, duplicateSelected, makeCameraActive, setCameraFromView } from './actions'
 
 const camera = vi.hoisted(() => ({ pose: null as CameraPose | null }))
 vi.mock('../engine/cameraPose', () => ({ getCameraPose: () => camera.pose }))
+const obstacles = vi.hoisted(() => ({ boxes: null as Box[] | null }))
+vi.mock('../engine/obstacleBoxes', () => ({ getObstacleBoxes: () => obstacles.boxes }))
 
 const S = () => useDocumentStore.getState()
 const cameras = () => Object.values(S().doc.nodes).filter((n): n is CameraNode => n.kind === 'camera')
@@ -20,6 +23,7 @@ beforeEach(() => {
   useEditorStore.setState({ ...EDITOR_DEFAULTS })
 })
 afterEach(() => {
+  obstacles.boxes = null
   camera.pose = null
 })
 
@@ -48,6 +52,69 @@ describe('addCamera', () => {
     S().setReadOnly(true)
     addCamera()
     expect(cameras()).toHaveLength(0)
+  })
+})
+
+describe('addCamera in view of the editor camera', () => {
+  // The default editor view: from (4, 3, 6) at the origin.
+  const editorPose = (): CameraPose => {
+    const len = Math.hypot(4, 3, 6)
+    return { position: { x: 4, y: 3, z: 6 }, direction: { x: -4 / len, y: -3 / len, z: -6 / len }, rotation: { x: 0, y: 0, z: 0, w: 1 }, target: { x: 0, y: 0, z: 0 } }
+  }
+  const forward = (q: { x: number; y: number; z: number; w: number }) => new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w))
+
+  it('puts it at 1.6 m on the floor point in view, level, looking horizontally at the point the view orbits', () => {
+    camera.pose = editorPose()
+    addCamera()
+    const c = cameras()[0]!
+    const p = c.transform.position
+    expect(p).toEqual({ x: expect.closeTo(0, 9), y: 1.6, z: expect.closeTo(0, 9) })
+    // At the target itself it takes the editor camera's horizontal facing: level, looking (-4, -6) normalised.
+    const f = forward(c.transform.rotation)
+    expect(f.y).toBeCloseTo(0, 9)
+    expect(f.x).toBeCloseTo(-4 / Math.hypot(4, 6), 9)
+    expect(f.z).toBeCloseTo(-6 / Math.hypot(4, 6), 9)
+  })
+  it('is pulled toward the editor camera until clear of a prop, and then looks at the orbit point', () => {
+    camera.pose = editorPose()
+    obstacles.boxes = [{ min: { x: -0.5, y: 0, z: -0.5 }, max: { x: 0.5, y: 1, z: 0.5 } }]
+    addCamera()
+    const c = cameras()[0]!
+    const p = c.transform.position
+    expect(p.y).toBe(1.6)
+    expect(Math.hypot(p.x, p.z)).toBeGreaterThan(0.9)
+    const f = forward(c.transform.rotation)
+    expect(f.y).toBeCloseTo(0, 9)
+    const len = Math.hypot(p.x, p.z)
+    expect(f.x).toBeCloseTo(-p.x / len, 9)
+    expect(f.z).toBeCloseTo(-p.z / len, 9)
+    // toward the editor camera: on its side of the target
+    expect(p.x * 4 + p.z * 6).toBeGreaterThan(0)
+  })
+  it('a second camera is 0.75 m to the right of the first, not on top of it; a third 1.5 m', () => {
+    camera.pose = editorPose()
+    obstacles.boxes = [{ min: { x: -0.5, y: 0, z: -0.5 }, max: { x: 0.5, y: 1, z: 0.5 } }]
+    addCamera()
+    addCamera()
+    addCamera()
+    const [a, b, c] = cameras().map((n) => n.transform.position)
+    expect(Math.hypot(b!.x - a!.x, b!.z - a!.z)).toBeCloseTo(0.75, 9)
+    expect(Math.hypot(c!.x - a!.x, c!.z - a!.z)).toBeCloseTo(1.5, 9)
+    expect(b!.y).toBe(1.6)
+  })
+})
+
+describe('duplicate', () => {
+  it('a duplicated camera is not the active camera, and undoing the duplicate leaves the active camera alone', () => {
+    addCamera()
+    const first = cameras()[0]!.id
+    useEditorStore.getState().select(first)
+    duplicateSelected()
+    expect(cameras()).toHaveLength(2)
+    expect(S().doc.activeCameraId).toBe(first)
+    S().undo()
+    expect(cameras()).toHaveLength(1)
+    expect(S().doc.activeCameraId).toBe(first)
   })
 })
 
@@ -82,7 +149,7 @@ describe('active camera', () => {
 
 describe('setCameraFromView', () => {
   const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, 0.8, 0.1, 'YXZ'))
-  const pose = (): CameraPose => ({ position: { x: 1.5, y: 2.25, z: -3 }, direction: { x: 0, y: 0, z: -1 }, rotation: { x: quat.x, y: quat.y, z: quat.z, w: quat.w } })
+  const pose = (): CameraPose => ({ position: { x: 1.5, y: 2.25, z: -3 }, direction: { x: 0, y: 0, z: -1 }, rotation: { x: quat.x, y: quat.y, z: quat.z, w: quat.w }, target: { x: 0, y: 0, z: 0 } })
 
   it("gives a camera with no parent exactly the editor camera's position and orientation, in one undo step", () => {
     addCamera()

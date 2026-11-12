@@ -1,4 +1,4 @@
-import type { Vec3 } from '../schema/types';
+import type { Quat, Vec3 } from '../schema/types';
 
 /** How far away the floor may be met by the view ray before the view counts as looking at the horizon (metres). */
 const MAX_FLOOR_DISTANCE = 50;
@@ -52,4 +52,25 @@ export function clearOfBoxes(start: Vec3, toward: Vec3, radius: number, boxes: r
   const clear = (p: Vec3) => boxes.every((b) => distanceToBox(p, b) >= radius + CLEARANCE);
   for (let step = 0; step < MAX_STEPS; step++) if (clear(at(step))) return at(step);
   return at(MAX_STEPS);
+}
+
+/** Within this horizontal distance of the target a camera cannot be aimed at it; it faces the way the editor camera faces instead (metres). */
+const MIN_AIM_DISTANCE = 0.5;
+
+/**
+ * The orientation of a camera at `position` that is level (no pitch, no roll) with its -Z axis pointing horizontally at the horizontal
+ * position of `target`: a turn about Y. When the camera is within 0.5 m of `target` horizontally it takes the horizontal direction of
+ * `facing` (the editor camera's view direction) instead, and when that has no horizontal part either, the identity (looking along -Z).
+ */
+export function levelAimToward(position: Vec3, target: Vec3, facing: Vec3): Quat {
+  let dx = target.x - position.x;
+  let dz = target.z - position.z;
+  if (Math.hypot(dx, dz) < MIN_AIM_DISTANCE) {
+    dx = facing.x;
+    dz = facing.z;
+  }
+  if (Math.hypot(dx, dz) === 0) return { x: 0, y: 0, z: 0, w: 1 };
+  // A turn of `yaw` about +Y takes -Z to (-sin yaw, 0, -cos yaw).
+  const yaw = Math.atan2(-dx, -dz);
+  return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
 }
