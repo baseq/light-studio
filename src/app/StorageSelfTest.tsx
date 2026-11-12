@@ -14,11 +14,54 @@ async function codeOf(p: Promise<unknown>): Promise<string> {
   return ''
 }
 
-async function run(backend: 'opfs' | 'idb'): Promise<void> {
-  const { scenes: s, assets: a }: AppStorage =
-    backend === 'idb'
-      ? { scenes: createIdbStorage(), assets: createIdbAssets() }
-      : await navigator.storage.getDirectory().then((root) => ({ scenes: createOpfsStorage(root), assets: createOpfsAssets(root) }))
+/**
+ * Where the self-test works: an OPFS directory and two IndexedDB databases the app never reads, so a run (or an interrupted one) cannot touch
+ * the user's scenes or blobs, or leave anything that stops asset collection. Each is cleared before a run and removed after it.
+ */
+export const SELF_TEST_DIRECTORY = 'light-studio-self-test'
+const SELF_TEST_DATABASES = { scenes: 'light-studio-self-test', assets: 'light-studio-self-test-assets' } as const
+
+const deleteDatabase = (name: string) =>
+  new Promise<void>((resolve, reject) => {
+    const r = indexedDB.deleteDatabase(name)
+    r.onsuccess = () => resolve()
+    r.onerror = () => reject(r.error ?? new Error(`Could not delete ${name}`))
+    r.onblocked = () => resolve() // another tab still has it open: it is deleted when that closes, and the app never reads it meanwhile
+  })
+
+async function removeDirectory(root: FileSystemDirectoryHandle): Promise<void> {
+  try {
+    await root.removeEntry(SELF_TEST_DIRECTORY, { recursive: true })
+  } catch (e) {
+    if ((e as { name?: unknown }).name !== 'NotFoundError') throw e
+  }
+}
+
+/** Round-trips scenes and asset blobs through the chosen backend, in storage of its own (see SELF_TEST_DIRECTORY). Rejects naming the failed check. */
+export async function runStorageSelfTest(backend: 'opfs' | 'idb', given?: FileSystemDirectoryHandle): Promise<void> {
+  if (backend === 'idb') {
+    await Promise.all(Object.values(SELF_TEST_DATABASES).map(deleteDatabase))
+    const scenes = createIdbStorage(SELF_TEST_DATABASES.scenes)
+    const assets = createIdbAssets(Date.now, SELF_TEST_DATABASES.assets)
+    try {
+      await roundTrip({ scenes, assets })
+    } finally {
+      await Promise.allSettled([scenes.close(), assets.close()]) // an open connection would hold the deletion back
+      await Promise.all(Object.values(SELF_TEST_DATABASES).map(deleteDatabase))
+    }
+    return
+  }
+  const root = given ?? (await navigator.storage.getDirectory())
+  await removeDirectory(root)
+  try {
+    const own = await root.getDirectoryHandle(SELF_TEST_DIRECTORY, { create: true })
+    await roundTrip({ scenes: createOpfsStorage(own), assets: createOpfsAssets(own) })
+  } finally {
+    await removeDirectory(root)
+  }
+}
+
+async function roundTrip({ scenes: s, assets: a }: AppStorage): Promise<void> {
   const id = 'self-test-' + Date.now()
   await s.write({ id, title: 'Self test', modified: 1 }, 'v1')
   check((await s.list()).some((x) => x.id === id && x.title === 'Self test'), 'list after write')
@@ -50,7 +93,7 @@ export function StorageSelfTest() {
   const [result, setResult] = useState('running')
   useEffect(() => {
     const backend = new URLSearchParams(window.location.search).get('backend') === 'idb' ? 'idb' : 'opfs'
-    run(backend).then(
+    runStorageSelfTest(backend).then(
       () => setResult('ok'),
       (e: unknown) => setResult(e instanceof Error ? e.message : String(e)),
     )

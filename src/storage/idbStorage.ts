@@ -3,9 +3,14 @@ import { byNewest, StorageError, toStorageError, type SceneStorage, type SceneSu
 
 type Record = { summary: SceneSummary; text: string }
 
-export function createIdbStorage(): SceneStorage {
-  const store = createStore('light-studio', 'scenes')
+/** The app's scene database. */
+export const IDB_SCENES_DATABASE = 'light-studio'
+
+/** IndexedDB storage, plus `close()`: closes the connection so the database can be deleted (the storage is not usable afterwards). */
+export function createIdbStorage(database: string = IDB_SCENES_DATABASE): SceneStorage & { close(): Promise<void> } {
+  const store = createStore(database, 'scenes')
   return {
+    close: () => store('readonly', (s) => s.transaction.db.close()),
     async list() {
       const all = await entries<string, Record>(store)
       return all.map(([, r]) => r.summary).sort(byNewest)

@@ -9,8 +9,12 @@ type Record = { blob: Blob; stored: number }
  * Values are `{ blob, stored }`. A bare Blob (an earlier value format) is read as stored at 0; that is acceptable
  * only because no IndexedDB asset store has shipped to users yet.
  */
-export function createIdbAssets(now: () => number = Date.now): AssetStorage {
-  const store = createStore('light-studio-assets', 'assets')
+/** The app's asset database. */
+export const IDB_ASSETS_DATABASE = 'light-studio-assets'
+
+/** As for scenes, `close()` closes the connection so the database can be deleted (the storage is not usable afterwards). */
+export function createIdbAssets(now: () => number = Date.now, database: string = IDB_ASSETS_DATABASE): AssetStorage & { close(): Promise<void> } {
+  const store = createStore(database, 'assets')
   const has = (id: string) =>
     store(
       'readonly',
@@ -32,6 +36,7 @@ export function createIdbAssets(now: () => number = Date.now): AssetStorage {
     return v instanceof Blob ? { blob: v, stored: 0 } : v
   }
   return {
+    close: () => store('readonly', (s) => s.transaction.db.close()),
     async has(id) {
       try {
         return await has(id)

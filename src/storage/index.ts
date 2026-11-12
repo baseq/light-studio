@@ -1,13 +1,13 @@
 import { removeUnreferencedAssets } from './assetGc'
-import { createIdbAssets } from './idbAssets'
-import { createIdbStorage } from './idbStorage'
+import { createIdbAssets, IDB_ASSETS_DATABASE } from './idbAssets'
+import { createIdbStorage, IDB_SCENES_DATABASE } from './idbStorage'
 import { createMemoryAssets } from './memoryAssets'
 import { createOpfsAssets } from './opfsAssets'
 import { createOpfsStorage } from './opfsStorage'
 import { sha256Hex } from './sha256'
 import { StorageError, type AppStorage } from './types'
 
-export { createIdbAssets, createIdbStorage, createMemoryAssets, createOpfsAssets, createOpfsStorage, removeUnreferencedAssets, sha256Hex }
+export { createIdbAssets, createIdbStorage, IDB_ASSETS_DATABASE, IDB_SCENES_DATABASE, createMemoryAssets, createOpfsAssets, createOpfsStorage, removeUnreferencedAssets, sha256Hex }
 export * from './types'
 
 /** The backend last opened successfully, so a transient failure or a new browser feature never silently swaps it. */
@@ -64,8 +64,8 @@ async function copyIdbInto(opfs: AppStorage): Promise<void> {
   // Opening a database that does not exist creates it, which costs a round trip and disk work on every fresh
   // browser's first boot: ask which ones exist (where the browser can say) and open only those.
   const existing = await indexedDB.databases?.().then((all) => new Set(all.map((d) => d.name))).catch(() => undefined)
-  const hasScenes = !existing || existing.has('light-studio')
-  const hasAssets = !existing || existing.has('light-studio-assets')
+  const hasScenes = !existing || existing.has(IDB_SCENES_DATABASE)
+  const hasAssets = !existing || existing.has(IDB_ASSETS_DATABASE)
   const idbAssets = createIdbAssets()
   const idb = createIdbStorage()
   const [blobIds, summaries] = await Promise.all([hasAssets ? idbAssets.list() : [], hasScenes ? idb.list() : []])
