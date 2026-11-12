@@ -34,9 +34,17 @@ export function useShortcuts(): void {
         return
       }
       if (e.altKey) return
+      // A light has no Scale tool and a sun no Rotate tool (their toolbar buttons are disabled): those keys do nothing for them.
+      const id = editor.selectedId
+      const selected = id !== null && Object.hasOwn(doc.doc.nodes, id) ? doc.doc.nodes[id] : undefined
+      const light = selected?.kind === 'light'
+      const sun = light && selected.lightType === 'sun'
       if (key === 'w') editor.setGizmoMode('translate')
-      else if (key === 'e') editor.setGizmoMode('rotate')
-      else if (key === 'r') editor.setGizmoMode('scale')
+      else if (key === 'e') {
+        if (!sun) editor.setGizmoMode('rotate')
+      } else if (key === 'r') {
+        if (!light) editor.setGizmoMode('scale')
+      }
       else if (key === 'delete' || key === 'backspace') deleteSelected()
       else if (key === 'escape') editor.select(null)
       else return
