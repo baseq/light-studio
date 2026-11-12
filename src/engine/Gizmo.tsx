@@ -6,6 +6,7 @@ import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { commitTransform } from './commitTransform'
 import { getObject, subscribeRegistry } from './objectRegistry'
+import { orientPlaneBeforePress } from './gizmoPress'
 import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
 import { claimTap } from './tap'
@@ -30,6 +31,8 @@ export function Gizmo() {
       if (c) {
         c.userData[EDITOR_ONLY] = true
         ;(c as unknown as { getPointer: (e: PointerEvent) => { x: number; y: number; button: number } }).getPointer = editorGizmoPointer(canvas)
+        // A press with no hover before it (every touch) must start the drag on the plane for the handle it picks, not the last frame's.
+        orientPlaneBeforePress(c)
       }
       setControls(c)
     },

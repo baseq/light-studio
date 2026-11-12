@@ -327,6 +327,20 @@ export function E2EHook() {
         }
         return null
       },
+      /**
+       * The gizmo handle a press at page point `p` would pick in the gizmo's current mode (the first visible pick mesh under it), or null.
+       * Reads the pick meshes as the last frame left them: it updates no matrices, so it cannot make the gizmo's state more current than a
+       * real press would find it.
+       */
+      gizmoHandleAtPoint(p: Point): string | null {
+        const gizmo = findGizmo(scene)
+        const picker = gizmo?.picker[gizmo.mode]
+        if (!picker) return null
+        const r = rect()
+        const raycaster = new THREE.Raycaster()
+        raycaster.setFromCamera(new THREE.Vector2(((p.x - r.left) / r.width) * 2 - 1, -((p.y - r.top) / r.height) * 2 + 1), camera)
+        return raycaster.intersectObject(picker, true).find((i) => i.object.visible)?.object.name ?? null
+      },
       /** The on-page direction (unit length) in which the node's local `axis` points. */
       screenAxisOf(nodeId: string, axis: 'x' | 'y' | 'z'): Point | null {
         const object = getObject(nodeId)

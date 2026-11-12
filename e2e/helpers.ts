@@ -477,6 +477,46 @@ export async function gizmoHandleAt(page: Page, nodeId: string, handle: string):
   ).jsonValue()) as Point
 }
 
+type World = { x: number; y: number; z: number }
+
+/**
+ * A point on the line `origin + t * dir` (world space) where a press picks the gizmo's `handle` in its current mode: the middle of the run
+ * of t, in steps of 0.01, whose page points pick it. A drag along the line's page projection then has an exact expected outcome.
+ */
+export async function gizmoHandleAlong(page: Page, origin: World, dir: World, handle: string): Promise<World> {
+  const ts = await page.evaluate(
+    ([o, d, h]) => {
+      const hook = (window as unknown as { __lightStudioE2E: { screenPointAt(w: World): Point; gizmoHandleAtPoint(p: Point): string | null } }).__lightStudioE2E
+      const hits: number[] = []
+      for (let i = 1; i <= 400; i++) {
+        const t = i / 100
+        if (hook.gizmoHandleAtPoint(hook.screenPointAt({ x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t })) === h) hits.push(t)
+      }
+      return hits
+    },
+    [origin, dir, handle] as const,
+  )
+  const t = ts[Math.floor(ts.length / 2)]
+  if (t === undefined) throw new Error(`no ${handle} handle along ${JSON.stringify(dir)} from ${JSON.stringify(origin)}`)
+  return { x: origin.x + dir.x * t, y: origin.y + dir.y * t, z: origin.z + dir.z * t }
+}
+
+/**
+ * Drags from `from` to `to` in 12 steps with a press that no hover came before: a finger on touch projects; on desktop a mouse press
+ * dispatched at `from` with no move there first (the mouse rests where a handle appears, or reaches it and presses within one frame).
+ */
+export async function dragWithoutHover(page: Page, from: Point, to: Point): Promise<void> {
+  if (await isTouch(page)) return dragBetween(page, from, to)
+  const steps = 12
+  const cdp = await page.context().newCDPSession(page)
+  const mouse = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', p: Point, buttons: number) =>
+    cdp.send('Input.dispatchMouseEvent', { type, x: p.x, y: p.y, button: 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 })
+  await mouse('mousePressed', from, 1)
+  for (let i = 1; i <= steps; i++) await mouse('mouseMoved', { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps }, 1)
+  await mouse('mouseReleased', to, 0)
+  await cdp.detach()
+}
+
 /** True when some pixel within `radius` of the page point is clearly red (a red wireframe line, which is one pixel wide), from a real screenshot. */
 export async function redPixelNear(page: Page, p: Point, radius = 4): Promise<boolean> {
   const x = Math.max(0, Math.round(p.x) - radius)

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/optics/exposure.js'
-import { activate, cameraScreenPointAtWorld, chooseLayout, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAt, nodeIdOf, pagePixels, press, screenPointAtWorld, settled, viewRects } from './helpers.js'
+import { activate, cameraScreenPointAtWorld, chooseLayout, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, pagePixels, press, screenPointAtWorld, settled, viewRects } from './helpers.js'
 
 // Tests of the camera view added in the review round of Task 4: pointer isolation with several fingers, the present pass's clipping and
 // arithmetic, the camera view's brightness against the editor view, editor objects never in the camera view, and panning in split.
@@ -106,43 +106,45 @@ test('a finger resting in the camera view neither moves nor ends an orbit made b
 test('a gizmo drag in the editor view ends where it would alone, as one undo step, while a second finger moves and lifts in the camera view', async ({ page }, testInfo) => {
   test.skip(!isTouchProject(testInfo.project.name), 'several fingers: touch projects')
   const r = await splitScene(page)
-  const boxId = await nodeIdOf(page, 'Box 1')
   await activate(page, page.getByRole('treeitem', { name: 'Box 1', exact: true }))
   await expect(field(page, 'Name')).toHaveValue('Box 1')
   const startX = await field(page, 'Position X').inputValue()
+  const origin = { x: Number(startX), y: Number(await field(page, 'Position Y').inputValue()), z: Number(await field(page, 'Position Z').inputValue()) }
   const camera = r.camera!
+  // Finger 1 runs along the page projection of the X axis, from a point on the X handle to 0.53 m further along: snapped to 0.1 m, the
+  // box ends 0.5 m along (startX is a multiple of 0.1).
+  const expected = String(Math.round((origin.x + 0.53) / 0.1) / 10)
   const drag = async (withThumb: boolean): Promise<string> => {
-    const from = await gizmoHandleAt(page, boxId, 'X')
+    await settled(page)
+    const on = await gizmoHandleAlong(page, origin, { x: 1, y: 0, z: 0 }, 'X')
+    const from = await screenPointAtWorld(page, on)
+    const end = await screenPointAtWorld(page, { ...on, x: on.x + 0.53 })
+    const at = (i: number) => ({ x: from.x + ((end.x - from.x) * i) / 8, y: from.y + ((end.y - from.y) * i) / 8 })
     const f = await fingers(page)
     await f.down(1, from)
-    for (let i = 1; i <= 4; i++) await f.move(1, { x: from.x + i * 15, y: from.y })
+    for (let i = 1; i <= 4; i++) await f.move(1, at(i))
     if (withThumb) {
       const b = { x: camera.x + camera.width * 0.2, y: camera.y + camera.height * 0.5 }
       await f.down(2, b)
       for (let i = 1; i <= 6; i++) await f.move(2, { x: b.x + i * 30, y: b.y - i * 5 })
       await f.up(2)
     }
-    for (let i = 5; i <= 8; i++) await f.move(1, { x: from.x + i * 15, y: from.y })
+    for (let i = 5; i <= 8; i++) await f.move(1, at(i))
     await f.up(1)
     await f.done()
     await expect.poll(() => field(page, 'Position X').inputValue()).not.toBe(startX)
     return field(page, 'Position X').inputValue()
   }
-  // The first drag after selecting can land a snap step away from later ones on some projects (measured on android-tablet: 2.6, then 2.5
-  // every time after), so the comparison is with a second drag alone.
-  await drag(false)
+  // Alone, then with a thumb in the camera view: both where the finger put the box, the first drag after selecting included.
+  expect(await drag(false)).toBe(expected)
   await press(page, 'Undo')
   await expect(field(page, 'Position X')).toHaveValue(startX)
-  const alone = await drag(false)
-  await press(page, 'Undo')
-  await expect(field(page, 'Position X')).toHaveValue(startX)
-  const withThumb = await drag(true)
-  expect(withThumb).toBe(alone)
+  expect(await drag(true)).toBe(expected)
   // One undo step: a single undo puts the box back where it started.
   await press(page, 'Undo')
   await expect(field(page, 'Position X')).toHaveValue(startX)
   await press(page, 'Redo')
-  await expect(field(page, 'Position X')).toHaveValue(alone)
+  await expect(field(page, 'Position X')).toHaveValue(expected)
 })
 
 test('a two-finger pinch wholly inside the camera view does nothing', async ({ page }, testInfo) => {
