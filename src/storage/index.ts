@@ -38,6 +38,38 @@ function rememberBackend(b: Backend): void {
   }
 }
 
+/**
+ * Ids of scenes deleted on IndexedDB while the move to OPFS is pending. An earlier, incomplete copy may have put them in OPFS already;
+ * the copy skips them and removes those copies, and the list is cleared once OPFS is recorded. Best effort: without localStorage a
+ * deletion still succeeds, and the scene may then come back when the move completes.
+ */
+export const PENDING_MOVE_DELETIONS_KEY = 'light-studio:pendingMoveDeletions'
+
+function pendingMoveDeletions(): Set<string> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(PENDING_MOVE_DELETIONS_KEY) ?? '[]')
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function recordPendingMoveDeletion(id: string): void {
+  try {
+    localStorage.setItem(PENDING_MOVE_DELETIONS_KEY, JSON.stringify([...pendingMoveDeletions(), id].filter((x, i, all) => all.indexOf(x) === i)))
+  } catch {
+    // The deletion stands; the scene may come back when the move completes.
+  }
+}
+
+function clearPendingMoveDeletions(): void {
+  try {
+    localStorage.removeItem(PENDING_MOVE_DELETIONS_KEY)
+  } catch {
+    // Harmless: the ids are of deleted scenes.
+  }
+}
+
 function opfsSupported(): boolean {
   return (
     typeof navigator !== 'undefined' &&
@@ -73,6 +105,8 @@ async function copyIdbInto(opfs: AppStorage, idbIsCurrent: boolean): Promise<voi
   const idbAssets = createIdbAssets()
   const idb = createIdbStorage()
   const [blobIds, summaries] = await Promise.all([hasAssets ? idbAssets.list() : [], hasScenes ? idb.list() : []])
+  const deleted = pendingMoveDeletions()
+  for (const id of deleted) await opfs.scenes.remove(id) // copied by an earlier attempt, then deleted on IndexedDB
   if (blobIds.length === 0 && summaries.length === 0) return // nothing to copy: spare OPFS the listing
   for (const id of blobIds) {
     if (await opfs.assets.has(id)) continue
@@ -80,6 +114,7 @@ async function copyIdbInto(opfs: AppStorage, idbIsCurrent: boolean): Promise<voi
   }
   const have = new Map((await opfs.scenes.list()).map((s) => [s.id, s.modified]))
   for (const summary of summaries) {
+    if (deleted.has(summary.id)) continue
     const opfsModified = have.get(summary.id)
     if (opfsModified !== undefined && (!idbIsCurrent || opfsModified >= summary.modified)) continue
     await opfs.scenes.write(summary, await idb.read(summary.id))
@@ -128,12 +163,16 @@ export async function openStorage(): Promise<OpenedStorage> {
       try {
         await copyIdbInto(opfs, remembered === 'idb')
         rememberBackend('opfs')
+        clearPendingMoveDeletions()
         storage = opfs
       } catch (copyError) {
         // Opening OPFS without every scene would hide them: work on IndexedDB, where every scene is, and try again next time.
         console.warn(`Could not copy the scenes from IndexedDB to OPFS: ${String(copyError)}`)
         try {
-          storage = { ...(await openIdb()), movePending: true }
+          const idb = await openIdb()
+          // A deletion now must not be undone by a copy an earlier attempt already made: remember it once it has succeeded.
+          const scenes = { ...idb.scenes, remove: async (id: string) => (await idb.scenes.remove(id), recordPendingMoveDeletion(id)) }
+          storage = { ...idb, scenes, movePending: true }
           rememberBackend('idb')
         } catch (idbError) {
           // IndexedDB cannot be opened at all. When it was the backend before, its scenes are the current ones and OPFS may hold stale

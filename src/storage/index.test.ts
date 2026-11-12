@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { createIdbAssets } from './idbAssets'
 import { createIdbStorage } from './idbStorage'
 import { fakeOpfsRoot } from './testing/fakeOpfs'
-import { BACKEND_KEY, openStorage } from './index'
+import { BACKEND_KEY, openStorage, PENDING_MOVE_DELETIONS_KEY } from './index'
 
 function stubOpfs(getDirectory: () => Promise<unknown>, writable = true) {
   vi.stubGlobal('navigator', { storage: { getDirectory, persist: vi.fn(async () => true) } })
@@ -162,6 +162,78 @@ it('with no backend remembered, the copy never overwrites an OPFS scene, even wi
   const s = (await openStorage()).scenes
   expect(await s.read('a')).toBe('opfs work')
   expect((await s.list()).find((x) => x.id === 'a')).toEqual(summary('a', 10))
+})
+
+describe('a scene deleted while the move is pending', () => {
+  /** IndexedDB holds 'a' and 'b'; the copy writes 'a' to OPFS, then fails on 'b' until `fix()`. */
+  async function pendingMove() {
+    local.set(BACKEND_KEY, 'idb')
+    const idb = createIdbStorage()
+    await idb.write(summary('a', 2), 'ta')
+    await idb.write(summary('b', 1), 'tb')
+    let failB = true
+    const opfs = fakeOpfsRoot({ failWrite: (data) => (failB && data === 'tb' ? new Error('disk error') : undefined) })
+    stubOpfs(async () => opfs.root)
+    const first = await openStorage()
+    expect(first.movePending).toBe(true)
+    expect(opfs.files.get('a.scene.json')).toBe('ta')
+    return { first, opfs, fix: () => void (failB = false) }
+  }
+
+  it('does not come back when the move completes: its id is remembered, the copy skips it and removes its OPFS copy, and the list is cleared', async () => {
+    const { first, opfs, fix } = await pendingMove()
+    await first.scenes.remove('a')
+    expect(await createIdbStorage().listIds()).toEqual(['b'])
+    expect(JSON.parse(local.get(PENDING_MOVE_DELETIONS_KEY)!)).toEqual(['a'])
+    fix()
+    const later = await openStorage()
+    expect(later.movePending).toBeFalsy()
+    expect((await later.scenes.list()).map((x) => x.id)).toEqual(['b'])
+    expect(opfs.files.has('a.scene.json')).toBe(false)
+    expect(local.get(BACKEND_KEY)).toBe('opfs')
+    expect(local.has(PENDING_MOVE_DELETIONS_KEY)).toBe(false)
+  })
+
+  it('a deletion that fails records nothing, so the scene is not dropped from the move', async () => {
+    const { first, opfs, fix } = await pendingMove()
+    vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(() => {
+      throw new DOMException('nope', 'UnknownError')
+    })
+    await expect(first.scenes.remove('a')).rejects.toThrow()
+    expect(local.has(PENDING_MOVE_DELETIONS_KEY)).toBe(false)
+    vi.restoreAllMocks()
+    fix()
+    const later = await openStorage()
+    expect((await later.scenes.list()).map((x) => x.id).sort()).toEqual(['a', 'b'])
+    expect(opfs.files.get('a.scene.json')).toBe('ta')
+  })
+
+  it('without localStorage the deletion still succeeds (the scene may then come back after the move)', async () => {
+    const { first } = await pendingMove()
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new DOMException('denied', 'SecurityError')
+      },
+      setItem: () => {
+        throw new DOMException('denied', 'SecurityError')
+      },
+      removeItem: () => {
+        throw new DOMException('denied', 'SecurityError')
+      },
+    })
+    await first.scenes.remove('a')
+    expect(await createIdbStorage().listIds()).toEqual(['b'])
+  })
+
+  it('is not recorded when no move is pending', async () => {
+    const opfs = fakeOpfsRoot()
+    stubOpfs(async () => opfs.root, false) // no createWritable: IndexedDB is the backend, with nothing to move to
+    await createIdbStorage().write(summary('a'), 'ta')
+    const s = await openStorage()
+    expect(s.movePending).toBeFalsy()
+    await s.scenes.remove('a')
+    expect(local.has(PENDING_MOVE_DELETIONS_KEY)).toBe(false)
+  })
 })
 
 it('a copy that cannot read one IndexedDB blob opens IndexedDB instead, with every scene, and says the move is pending', async () => {
