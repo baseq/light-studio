@@ -7,7 +7,12 @@ import { createMemoryAssets, removeUnreferencedAssets, StorageError, type AppSto
 import type { Autosave } from '../storage/autosave'
 import { bootScene, createScene, openScene, rememberScene, type BootResult } from './boot'
 
-export type Recovery = Extract<BootResult, { kind: 'recovery' }>
+export type Recovery = Extract<BootResult, { kind: 'recovery' }> & {
+  /** The scene's title from the stored summary, when it can be read; the damaged file itself cannot be trusted for it. */
+  title: string | null
+  /** The last attempt to delete this scene failed (it may be open in another tab). */
+  deleteFailed?: boolean
+}
 
 export type SessionView = {
   storage: SceneStorage | null
@@ -146,7 +151,13 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     if (result.kind === 'recovery') {
       docs.setReadOnly(true)
       docs.load(createEmptyScene('Untitled scene', 0))
-      setView({ storage: scenes, assets, sceneId: null, autosave: null, banner: null, recovery: result, booting: false })
+      let title: string | null = null
+      try {
+        title = (await scenes.list()).find((s) => s.id === result.sceneId)?.title ?? null
+      } catch {
+        // the id is shown instead
+      }
+      setView({ storage: scenes, assets, sceneId: null, autosave: null, banner: null, recovery: { ...result, title }, booting: false })
       return
     }
     // Entry is the one moment undo cannot cross: nothing is editable yet and `load` clears history.
@@ -260,18 +271,16 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
         const a = app
         const recovery = view.recovery
         if (!a || !recovery) return
-        // Take the scene's lock first: another tab may have it open.
+        // Take the scene's lock first: another tab may have it open. A failure is reported inside the dialog.
+        const failed = () => setView({ recovery: { ...recovery, deleteFailed: true } })
+        setView({ recovery: { ...recovery, deleteFailed: false } })
         const lock = await deps.acquireLock(recovery.sceneId)
-        if (!lock.held) {
-          setView({ banner: NOT_CHANGED_BANNER })
-          return
-        }
+        if (!lock.held) return failed()
         try {
           await a.scenes.remove(recovery.sceneId)
         } catch (e) {
           console.error(e)
-          setView({ banner: NOT_CHANGED_BANNER })
-          return
+          return failed()
         } finally {
           lock.release()
         }

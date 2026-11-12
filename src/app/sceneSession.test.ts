@@ -584,7 +584,33 @@ describe('deleting the damaged scene from the recovery dialog', () => {
     t.hooks.heldElsewhere.add(t.bad)
     await t.s.deleteRecovered()
     expect(t.files.has(t.bad)).toBe(true)
-    expect(t.s.getView().recovery).toMatchObject({ sceneId: t.bad })
+    expect(t.s.getView().recovery).toMatchObject({ sceneId: t.bad, deleteFailed: true })
+    expect(t.s.getView().banner).toBeNull() // the message belongs in the dialog, and there is no "current scene" to speak of
+  })
+
+  it('leaves the file and the dialog, with the failure flagged, when removing throws; a second try can succeed', async () => {
+    const t = await recovering()
+    t.hooks.failRemove = true
+    await t.s.deleteRecovered()
+    expect(t.files.has(t.bad)).toBe(true)
+    expect(t.s.getView().recovery).toMatchObject({ sceneId: t.bad, deleteFailed: true })
+    expect(t.s.getView().banner).toBeNull()
+    t.hooks.failRemove = false
+    await t.s.deleteRecovered()
+    expect(t.files.has(t.bad)).toBe(false)
+    expect(t.s.getView().recovery).toBeNull()
+  })
+
+  it('carries the scene title from the stored summary, or null when there is none', async () => {
+    const t = await recovering()
+    expect(t.s.getView().recovery).toMatchObject({ title: 'Bad' })
+    t.files.set('orphan', { summary: { id: 'orphan', title: 'x', modified: 1 }, text: '{' })
+    t.files.delete('orphan')
+    localStorage.setItem(LAST_SCENE_KEY, 'orphan')
+    t.files.set('orphan', { summary: { id: 'other', title: 'x', modified: 1 }, text: '{' }) // listed under another id
+    const s2 = createSceneSession(depsOf(t))
+    await s2.boot()
+    expect(s2.getView().recovery).toMatchObject({ sceneId: 'orphan', title: null })
   })
 
   it('does nothing when no recovery dialog is showing', async () => {

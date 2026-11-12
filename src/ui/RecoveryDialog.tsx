@@ -7,6 +7,10 @@ export type Recovery = {
   reason: 'not-json' | 'invalid' | 'newer-version'
   message: string
   rawText: string
+  /** The title from the stored summary, when it could be read. */
+  title: string | null
+  /** The last delete attempt failed. */
+  deleteFailed?: boolean
 }
 
 const REASON_TEXT: Record<Recovery['reason'], string> = {
@@ -32,11 +36,18 @@ export function RecoveryDialog({ recovery, onStartNew, onDelete }: { recovery: R
     return (
       <Modal title="Delete this scene?" onCancel={() => setConfirming(false)}>
         <p>
-          The damaged scene <span className="break-all font-mono text-sm">{recovery.sceneId}</span> will be deleted from this device. This cannot be undone.
+          The damaged scene{' '}
+          {recovery.title !== null ? <span className="font-medium">“{recovery.title}”</span> : <span className="break-all font-mono text-sm">{recovery.sceneId}</span>} will be deleted from this device. This cannot be undone.
         </p>
         <div className="flex justify-end gap-2">
           <Button onClick={() => setConfirming(false)}>Cancel</Button>
-          <Button variant="destructive" onClick={onDelete}>
+          <Button
+            variant="destructive"
+            onClick={() => {
+              setConfirming(false)
+              onDelete()
+            }}
+          >
             Delete
           </Button>
         </div>
@@ -47,15 +58,22 @@ export function RecoveryDialog({ recovery, onStartNew, onDelete }: { recovery: R
     <Modal title="This scene could not be opened">
       <p>{REASON_TEXT[recovery.reason]}</p>
       <p className="text-sm text-muted-foreground">The damaged file has not been changed.</p>
+      {recovery.deleteFailed && (
+        <p role="alert" className="text-sm text-destructive">
+          That scene could not be deleted. It may be open in another tab.
+        </p>
+      )}
       <details className="text-sm">
         <summary className="flex min-h-11 cursor-pointer items-center">Details</summary>
         <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 text-xs">{recovery.message}</pre>
       </details>
       <div className="flex flex-wrap justify-end gap-2">
         <Button onClick={() => download(`${recovery.sceneId}.scene.json`, recovery.rawText)}>Download the file</Button>
-        <Button variant="destructive" onClick={() => setConfirming(true)}>
-          Delete this scene
-        </Button>
+        {recovery.reason !== 'newer-version' && (
+          <Button variant="destructive" onClick={() => setConfirming(true)}>
+            Delete this scene
+          </Button>
+        )}
         <Button variant="active" onClick={onStartNew}>
           Start a new scene
         </Button>

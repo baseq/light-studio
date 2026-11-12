@@ -65,7 +65,7 @@ test('a damaged scene can be deleted from the recovery dialog, after a confirmat
   await expect(dialog).toBeVisible()
   await press(page, 'Delete this scene')
   const confirm = page.getByRole('dialog', { name: 'Delete this scene?' })
-  await expect(confirm).toContainText(damagedId)
+  await expect(confirm).toContainText('Untitled scene') // the title from the stored summary; the id only when there is none
   await press(page, 'Cancel')
   await expect(dialog).toBeVisible()
   expect(await storedSceneFiles(page)).toContain(`${damagedId}.scene.json`)
