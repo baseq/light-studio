@@ -213,6 +213,20 @@ describe('a sun is aimed by where it is placed', () => {
     expect(slider).toHaveAttribute('max', '89.99')
   })
 
+  it('runs Elevation from -90 to 89.99 in the slider and the field, so a sun below the floor reads and writes a negative elevation', async () => {
+    load('sun')
+    render(<InspectorPanel />)
+    place(0, -3, 3) // 45 degrees below the horizon, to the south
+    expect(screen.getByLabelText('Elevation value')).toHaveValue('-45')
+    const slider = screen.getByLabelText('Elevation')
+    expect(slider).toHaveAttribute('min', '-90')
+    expect(slider).toHaveAttribute('max', '89.99')
+    expect(slider).toHaveValue('-45')
+    await typeInto('Elevation value', '-30')
+    expect(angles().elevationDeg).toBeCloseTo(-30, 6)
+    expect(angles().azimuthDeg).toBeCloseTo(180, 6)
+  })
+
   it('keeps the Position row, hides the Rotation row, and says how it is aimed; a spot keeps its Rotation row', () => {
     const HELP = 'The sun shines from where it is placed toward the centre of the grid.'
     load('sun')

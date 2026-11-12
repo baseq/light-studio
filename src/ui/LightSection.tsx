@@ -139,7 +139,7 @@ export function LightSection({ node }: { node: LightNode }) {
       )}
       {sun && (
         <>
-          <SliderField label="Elevation" value={clean(elevationDeg)} min={0} max={MAX_SUN_ELEVATION} step={1} unit="°" disabled={readOnly} onChange={(e) => setSunAngles(e, azimuthDeg)} />
+          <SliderField label="Elevation" value={clean(elevationDeg)} min={-90} max={MAX_SUN_ELEVATION} step={1} unit="°" disabled={readOnly} onChange={(e) => setSunAngles(e, azimuthDeg)} />
           <SliderField label="Azimuth" value={clean(azimuthDeg)} min={0} max={360} step={1} unit="°" disabled={readOnly} onChange={(a) => setSunAngles(elevationDeg, a)} />
           <p className="text-xs text-muted-foreground">The sun shines from where it is placed toward the centre of the grid.</p>
         </>
