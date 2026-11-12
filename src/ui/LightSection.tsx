@@ -1,5 +1,5 @@
 import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
-import { sunAnglesOf, sunRotation } from '../core/light/sunAngles'
+import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import { updateNode } from '../core/scene/edit'
 import type { LightNode } from '../core/schema/types'
 import { otherShadowCasterCount, useShadowCasterIds } from '../engine/shadowCasters'
@@ -63,7 +63,10 @@ function ShadowControls({ node, readOnly }: { node: LightNode; readOnly: boolean
   )
 }
 
-/** Angles read back from a quaternion carry float noise; four decimals is far finer than any control. */
+/** Setting a sun's angles keeps its distance from the origin, but moves one closer than this out to it (metres). */
+const MIN_SUN_DISTANCE = 1
+
+/** Angles read back from a position carry float noise; four decimals is far finer than any control. */
 const clean = (v: number): number => Math.round(v * 1e4) / 1e4
 
 /** Commits one patch to the light in the active shot: the one document edit of a committed control. */
@@ -76,10 +79,12 @@ export function LightSection({ node }: { node: LightNode }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
   const id = node.id
   const sun = node.lightType === 'sun'
-  // The rotation carries the azimuth, even straight down (where it is the roll).
-  const { elevationDeg, azimuthDeg } = sunAnglesOf(node.transform.rotation)
+  // A sun shines from its position toward the origin: the angles are read from where it is, and written by moving it.
+  const { position } = node.transform
+  const { elevationDeg, azimuthDeg } = sunAnglesOfPosition(position)
   const setSunAngles = (elevation: number, azimuth: number) => {
-    commit(id, { transform: { ...node.transform, rotation: sunRotation(elevation, azimuth) } })
+    const distance = Math.max(MIN_SUN_DISTANCE, Math.hypot(position.x, position.y, position.z))
+    commit(id, { transform: { ...node.transform, position: sunPositionFor(elevation, azimuth, distance) } })
   }
 
   return (
@@ -132,6 +137,7 @@ export function LightSection({ node }: { node: LightNode }) {
         <>
           <SliderField label="Elevation" value={clean(elevationDeg)} min={0} max={90} step={1} unit="°" disabled={readOnly} onChange={(e) => setSunAngles(e, azimuthDeg)} />
           <SliderField label="Azimuth" value={clean(azimuthDeg)} min={0} max={360} step={1} unit="°" disabled={readOnly} onChange={(a) => setSunAngles(elevationDeg, a)} />
+          <p className="text-xs text-muted-foreground">The sun shines from where it is placed toward the centre of the grid.</p>
         </>
       )}
     </div>

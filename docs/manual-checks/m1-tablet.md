@@ -35,13 +35,15 @@ Installing the app to the Home Screen and using it offline need the app served o
    Expected: the light turns and its lit patch moves across the model while you drag, in steps of 15 degrees.
 9. **Shadows.** Select the Fresnel spot and make sure Cast shadows is on. Put it to one side of the cube, a little above it, and turn Cast shadows off and on.
    Expected: with it on, the cube casts a shadow on the floor that moves as you move the light; with it off, the shadow goes. Moving the light with a finger does not make the picture stutter badly.
+   Then select the Sun and drag it with the move handles to one side of the cube, then to the other. The Sun has no Rotate mode and no Rotation fields: it shines from where it is placed toward the centre of the grid, and its Elevation and Azimuth sliders move it around that centre.
+   Expected: the cube's shadow always falls on the side away from the Sun, and follows it while you drag.
 10. **Choose and rotate an environment.** Tap Environment, choose "Overcast sky" and set the illuminance to 2000 lux. Drag the Rotation slider. Switch the source to "Sunny sky", then back to None.
     Expected: the scene is lit by the sky and the sky shows as the background (try "Show background" off and on); rotating the sky moves the bright part of it around the model; "None" removes it. The panel stays inside the screen and scrolls if it is taller than the screen.
 11. **Auto exposure.** With the sky on, tap Auto. Then orbit a little and tap Auto again.
     Expected: the Exposure value changes once per tap, the picture ends up neither black nor washed out (about mid-grey on average), and Auto does not change anything by itself while you orbit. In Layout view the Auto button is greyed out with a hint to switch to Lit.
 12. **Clay.** Tap Clay on, look at the model, tap it off.
     Expected: with Clay on every surface is plain matte grey and light and shadow still show; off brings back the model's own colours and textures.
-13. **Reference balls.** Tap Add, then Chrome ball, then Add and Grey ball. Move one next to the cube.
+13. **Reference balls.** Tap Add, then Chrome ball, then Add and Grey ball. Each appears resting on the floor where you are looking. Move one next to the cube.
     Expected: the chrome ball shows a mirror image of the sky and lights; the grey ball is a flat mid-grey that shows the light direction and colour. Both appear in the object list.
 14. **A large HDRI.** Tap Environment, then Import…, and pick the large 4k HDRI from the Files app or file picker.
     Expected: "Processing image…" appears in the Environment panel straight away, before the page stops responding; the picture may freeze for a couple of seconds on a very bright image; then the message goes and the new sky is chosen. A file that is not an image shows a clear message instead. Note how long the freeze lasted.

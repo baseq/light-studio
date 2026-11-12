@@ -276,6 +276,7 @@ Rendering and view
 Lights and shadows
 - **Point lights cast shadows too,** using half the selected shadow size per cube face, capped at 1024, because they render six directions.
 - **Shadow cameras** fit near and far by depth along the light's axis (the first formula, by distance, clipped casters).
+- **A sun or moon shines from where it is placed toward the centre of the grid; its stored rotation is not used.**
 
 Environment images
 - **Import limit 4096 by 2048;** larger files are refused with a message naming the limit. Images above 2048 by 1024 are reduced at load with an area filter and re-normalised, to fit tablet memory.

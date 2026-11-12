@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const SCENE_VERSION = 2;
+export const SCENE_VERSION = 3;
 
 const num = z.number().finite();
 const nonEmpty = z.string().refine((s) => s.trim().length > 0, 'must not be blank');

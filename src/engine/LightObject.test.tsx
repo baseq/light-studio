@@ -11,7 +11,7 @@ import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { EDITOR_ONLY } from './metering'
 import { getObject } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
-import { SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
+import { fitDirectionalShadow, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
 
 const S = () => useDocumentStore.getState()
 
@@ -157,7 +157,7 @@ it.each(['sun', 'spot', 'point', 'softbox'] as const)('a %s sits on the node ori
   await r.unmount()
 })
 
-it.each(['sun', 'spot'] as const)('a %s aims along local negative Z', async (type) => {
+it.each(['spot'] as const)('a %s aims along local negative Z', async (type) => {
   load(type, { transform: { position: { x: 1, y: 2, z: 3 }, rotation: { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, scale: { x: 1, y: 1, z: 1 } } })
   const r = await ReactThreeTestRenderer.create(<SceneNodes />)
   const l = lightsOf()[0] as THREE.DirectionalLight
@@ -169,6 +169,70 @@ it.each(['sun', 'spot'] as const)('a %s aims along local negative Z', async (typ
   // A quarter turn about Y takes -Z to -X.
   expect(to.clone().sub(from).toArray().map((v) => Math.round(v * 1e6) / 1e6 + 0)).toEqual([-1, 0, 0])
   await r.unmount()
+})
+
+describe('a sun shines from where it is placed toward the origin', () => {
+  const at = (x: number, y: number, z: number, rotation = { x: 0, y: 0, z: 0, w: 1 }) => ({ transform: { position: { x, y, z }, rotation, scale: { x: 1, y: 1, z: 1 } } })
+  const sun = () => lightsOf()[0] as THREE.DirectionalLight
+  /** The direction the sun's light travels in, as the renderer computes it: from the light's world position to its target's. */
+  const travel = () => {
+    const l = sun()
+    getObject('L')!.updateMatrixWorld(true) // what the renderer does at the start of each frame
+    return l.target.getWorldPosition(new THREE.Vector3()).sub(l.getWorldPosition(new THREE.Vector3())).normalize()
+  }
+  const rounded = (v: THREE.Vector3) => v.toArray().map((n) => Math.round(n * 1e6) / 1e6 + 0)
+  const tilted = { x: 0.3, y: 0.5, z: -0.1, w: Math.sqrt(1 - 0.09 - 0.25 - 0.01) }
+
+  it('lights along (-0.8, -0.6, 0) from (4, 3, 0), whatever its stored rotation', async () => {
+    for (const rotation of [{ x: 0, y: 0, z: 0, w: 1 }, tilted]) {
+      load('sun', at(4, 3, 0, rotation))
+      const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+      expect(rounded(travel())).toEqual([-0.8, -0.6, 0])
+      expect(rounded(sun().target.getWorldPosition(new THREE.Vector3()))).toEqual([0, 0, 0])
+      await r.unmount()
+    }
+  })
+
+  it('shines straight down from the origin', async () => {
+    load('sun', at(0, 0, 0, tilted))
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    expect(rounded(travel())).toEqual([0, -1, 0])
+    await r.unmount()
+  })
+
+  it('follows its node moved without a document change, as a gizmo drag moves it', async () => {
+    load('sun', at(4, 3, 0))
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    getObject('L')!.position.set(-3, 4, 0)
+    expect(rounded(travel())).toEqual([0.6, -0.8, 0])
+    // Its shadow camera is fitted along the same direction.
+    fitDirectionalShadow(sun(), new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 1, 1)))
+    const looks = sun().shadow.camera.getWorldDirection(new THREE.Vector3())
+    expect(rounded(looks)).toEqual([0.6, -0.8, 0])
+    await r.unmount()
+  })
+
+  it('points its helper arrow from the node toward the origin, also while the node is moved without a document change', async () => {
+    useEditorStore.setState({ viewMode: 'layout' }) // the helper is drawn in both views
+    load('sun', at(4, 3, 0, tilted))
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    let arrow: THREE.LineSegments | undefined
+    getObject('L')!.traverse((o) => (o as THREE.LineSegments).isLineSegments && (arrow = o as THREE.LineSegments))
+    expect(arrow).toBeDefined()
+    /** The arrow's -Z (the way it points) in the world, after the renderer's call just before drawing it. */
+    const pointing = () => {
+      getObject('L')!.updateMatrixWorld(true)
+      arrow!.onBeforeRender(undefined as never, undefined as never, undefined as never, arrow!.geometry, arrow!.material as THREE.Material, undefined as never)
+      const tip = new THREE.Vector3(0, 0, -1).applyMatrix4(arrow!.matrixWorld)
+      return tip.sub(new THREE.Vector3().setFromMatrixPosition(arrow!.matrixWorld)).normalize()
+    }
+    expect(rounded(pointing())).toEqual([-0.8, -0.6, 0])
+    getObject('L')!.position.set(0, 0, -2)
+    expect(rounded(pointing())).toEqual([0, 0, 1])
+    getObject('L')!.position.set(0, 0, 0)
+    expect(rounded(pointing())).toEqual([0, -1, 0])
+    await r.unmount()
+  })
 })
 
 it('a shot override changes the rendered intensity', async () => {

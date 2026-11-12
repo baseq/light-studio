@@ -4,7 +4,7 @@ import { createEmptyScene, createLight, createModel, createProp, DEFAULT_ENVIRON
 describe('factory', () => {
   it('creates an empty scene', () => {
     expect(createEmptyScene('My scene', 5)).toEqual({
-      version: 2,
+      version: 3,
       metadata: { title: 'My scene', author: '', created: 5, modified: 5 },
       nodes: {}, nodeOrder: [], shots: {}, shotOrder: [], assets: {}, environment: DEFAULT_ENVIRONMENT,
     });

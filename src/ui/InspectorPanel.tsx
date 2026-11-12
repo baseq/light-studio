@@ -156,7 +156,8 @@ function NodeInspector({ node }: { node: SceneNode }) {
         <TextField label="Name" value={node.name} disabled={readOnly} onCommit={(name) => useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, { name }))} />
       </Row>
       <Vec3Row title="Position" unit="m" prefix="Position" values={[t.position.x, t.position.y, t.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} />
-      <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />
+      {/* A sun is aimed by where it is (its Elevation and Azimuth), not by its rotation. */}
+      {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />}
       {node.kind !== 'light' && <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />}
       {node.kind === 'light' && <LightSection node={node} />}
       {node.kind === 'model' && <ModelSize id={id} scale={t.scale} />}

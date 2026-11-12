@@ -1,7 +1,7 @@
 import { addNode, duplicateNode, removeNode, setEnvironment, setTransform } from '../core/scene/edit'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { floorPointInView } from '../core/scene/placement'
-import { sunRotation } from '../core/light/sunAngles'
+import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/light/exposure'
 import { createLight, createProp, newId } from '../core/schema/factory'
 import type { PropShape, Transform } from '../core/schema/types'
@@ -43,14 +43,15 @@ export function addProp(shape: PropShape): void {
   if (created) editor().select(created)
 }
 
-/** Where addLight points a new sun: the source is 45 degrees up, to the south-east. */
-const NEW_SUN = { elevationDeg: 45, azimuthDeg: 135 }
+/** Where addLight places a new sun or moon: 5 m from the centre of the grid, 45 degrees up, to the south-east. It shines from there toward the centre. */
+const NEW_SUN = { elevationDeg: 45, azimuthDeg: 135, distance: 5 }
 
 /** How long the first light's exposure may wait for a rendered frame before the add is closed without it. */
 const FIRST_LIGHT_METER_TIMEOUT_MS = 2000
 
 /**
- * Adds a light from a preset, named by its label with the next free counter, 2 m above the floor at the origin, selects it
+ * Adds a light from a preset, named by its label with the next free counter, 2 m above the floor at the origin (a sun or moon: see
+ * `NEW_SUN`), selects it
  * and switches to Lit view. The document changes in one undo step; the view switch is editor state.
  *
  * The scene's first light source (no light nodes and no environment before the add) also sets the exposure: the gesture stays open until the frame that shows the new light has been rendered, the
@@ -79,7 +80,7 @@ export function addLight(presetId: string): void {
   try {
     doc().apply((draft) => {
       const light = { ...createLight(preset.lightType, nextName(draft.nodes, preset.label)), ...preset.patch }
-      if (preset.lightType === 'sun') light.transform = { ...light.transform, rotation: sunRotation(NEW_SUN.elevationDeg, NEW_SUN.azimuthDeg) }
+      if (preset.lightType === 'sun') light.transform = { ...light.transform, position: sunPositionFor(NEW_SUN.elevationDeg, NEW_SUN.azimuthDeg, NEW_SUN.distance) }
       addNode(draft, light)
       created = light.id
     })

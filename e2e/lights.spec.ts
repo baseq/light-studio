@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { activate, deselect, distinctPixelColours, dragFromNode, fill, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, storedNodes, type StoredNode, tapNode, uncheck, requireFloatTargets } from './helpers.js'
+import { activate, deselect, distinctPixelColours, dragFromNode, fill, gizmoHandleAt, holdDrag, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, storedNodes, type StoredNode, tapNode, uncheck, requireFloatTargets } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -199,7 +199,7 @@ async function luminanceUnder(page: Page, kind: 'sun' | 'point' | 'spot' | 'soft
   const preset = { sun: 'Sun', point: 'Practical bulb', spot: 'Fresnel spot', softbox: 'Small LED panel' }[kind]
   const { plane } = await stage(page, preset, D, colour)
   if (kind === 'sun') {
-    // Straight down -Z, at the plane: source on the horizon to the south.
+    // Along -Z, at the plane: the angles move the sun onto the horizon to the south, at (0, 0, 2.24), and it shines toward the origin.
     await fill(page, 'Elevation value', '0')
     await fill(page, 'Azimuth value', '180')
     await fill(page, 'Illuminance (lux) value', String(LUX))
@@ -343,6 +343,71 @@ test('shadows are drawn on change, not every frame, and follow a light moving', 
   await fill(page, 'Azimuth value', '90')
   expect(await read()).toBeGreaterThan(before * 2)
   expect((await shadowStats(page)).fits).toBeGreaterThan(stats.fits)
+})
+
+/** A 1 m box on the floor at the origin and a sun moved to (x, y, 0) through the inspector; the sun is selected. */
+async function boxAndSunAt(page: Page, x: number, y: number): Promise<string> {
+  await page.goto('/?e2e')
+  await page.evaluate(async () => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+  })
+  await page.goto('/?e2e')
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await press(page, 'Add')
+  await press(page, 'Sun')
+  await fill(page, 'Position X', String(x))
+  await fill(page, 'Position Y', String(y))
+  await fill(page, 'Position Z', '0')
+  return nodeIdOf(page, 'Sun 1')
+}
+
+const groundReading = async (page: Page, p: { x: number; y: number; z: number }) => {
+  const l = await luminanceAtWorld(page, p)
+  requireFloatTargets(l === null)
+  return l as number
+}
+
+test('a sun shines from where it is placed toward the centre of the grid', async ({ page }) => {
+  await boxAndSunAt(page, 5, 5)
+  // Seen from the sun at (5, 5, 0), the box hides the floor on its -X side: its shadow falls on x from -0.5 to -1.5.
+  const west = { x: -1.2, y: 0, z: 0 }
+  const east = { x: 1.2, y: 0, z: 0 }
+  await expect(field(page, 'Elevation value')).toHaveValue('45')
+  await expect(field(page, 'Azimuth value')).toHaveValue('90')
+  expect(await groundReading(page, west)).toBeLessThan((await groundReading(page, east)) * 0.5)
+  // Moved to the other side, through the inspector: the two points swap.
+  await fill(page, 'Position X', '-5')
+  await expect(field(page, 'Azimuth value')).toHaveValue('270')
+  expect(await groundReading(page, east)).toBeLessThan((await groundReading(page, west)) * 0.5)
+})
+
+test('dragging a sun with the gizmo moves its shadow while the pointer is still down; a sun has no rotate handles', async ({ page }) => {
+  const sun = await boxAndSunAt(page, 2, 2)
+  const west = { x: -1.2, y: 0, z: 0 } // in the box's shadow while the sun is at x > 1.4
+  const shadowed = await groundReading(page, west)
+  const lit = await groundReading(page, { x: 1.2, y: 0, z: 0 })
+  expect(shadowed).toBeLessThan(lit * 0.5)
+  // Rotate mode, chosen with the box selected, is not offered for the sun: its gizmo shows the move handles.
+  await activate(page, page.getByRole('treeitem', { name: 'Box 1', exact: true }))
+  await press(page, 'Rotate')
+  await expect(pressed(page, 'Rotate')).toHaveAttribute('aria-pressed', 'true')
+  await activate(page, page.getByRole('treeitem', { name: 'Sun 1', exact: true }))
+  await expect(pressed(page, 'Rotate')).toBeDisabled()
+  await expect(field(page, 'Rotation X')).toHaveCount(0)
+  // Drag the X arrow from x = 2 to about x = -2: the sun then shines from the -X side, and the point is lit.
+  const from = await gizmoHandleAt(page, sun, 'X')
+  const [a, b] = [await screenPointAtWorld(page, { x: 2, y: 2, z: 0 }), await screenPointAtWorld(page, { x: -2, y: 2, z: 0 })]
+  const drag = await holdDrag(page, from)
+  try {
+    await drag.moveTo({ x: from.x + (b.x - a.x), y: from.y + (b.y - a.y) })
+    await expect.poll(() => groundReading(page, west), { timeout: 20_000 }).toBeGreaterThan(lit * 0.5)
+  } finally {
+    await drag.release()
+  }
+  await expect.poll(async () => Number(await field(page, 'Position X').inputValue())).toBeLessThan(0)
 })
 
 test('a fifth shadow-casting light is refused', async ({ page }) => {
@@ -639,7 +704,7 @@ test('a chrome ball mirrors the environment, in clay mode too', async ({ page })
 test('a grey ball reflects 18% of the light: 0.18 E / pi, and 0.18 of a white matte plane', async ({ page }) => {
   const { plane } = await stage(page, 'Sun', D, '#ffffff')
   await fill(page, 'Elevation value', '0')
-  await fill(page, 'Azimuth value', '180') // straight down -Z, at the plane
+  await fill(page, 'Azimuth value', '180') // moved onto the horizon to the south: it shines along -Z, at the plane
   await fill(page, 'Illuminance (lux) value', String(LUX))
   const white = await measure(page, plane) // before the ball is in the scene
   await press(page, 'Add')

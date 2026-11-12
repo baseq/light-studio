@@ -66,19 +66,33 @@ function useShadow(light: THREE.DirectionalLight | THREE.SpotLight | THREE.Point
   }, [light, casts, size])
 }
 
-/** Aims along the node's local -Z: the target is a child at (0, 0, -1). */
+/** A spot aims along the node's local -Z: the target is a child at (0, 0, -1). */
 const AIM: [number, number, number] = [0, 0, -1]
 /** Directional and spot lights start at (0, 1, 0), like any Object3D's up vector: put them on the node's origin. */
 const ORIGIN: [number, number, number] = [0, 0, 0]
 
+const DOWN = new THREE.Vector3(0, -1, 0)
+const sunAt = new THREE.Vector3()
+
+/**
+ * A sun or moon shines from where it is placed toward the centre of the grid (the world origin); one placed exactly at the origin shines
+ * straight down. Its target is not a child of the node: it is kept at the origin, or just below the light when the light is there, each
+ * time the renderer updates the light's world matrix (every rendered frame, including during a gizmo drag, and never on an idle one).
+ */
+class SunLight extends THREE.DirectionalLight {
+  override updateMatrixWorld(force?: boolean): void {
+    super.updateMatrixWorld(force)
+    sunAt.setFromMatrixPosition(this.matrixWorld)
+    if (sunAt.lengthSq() < 1e-12) this.target.position.copy(sunAt).add(DOWN)
+    else this.target.position.set(0, 0, 0)
+    this.target.updateMatrixWorld()
+  }
+}
+
 function Sun({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
-  const light = useThreeLight(() => new THREE.DirectionalLight())
+  const light = useThreeLight(() => new SunLight())
   useShadow(light, casts, node.shadowMapSize)
-  return (
-    <primitive object={light} position={ORIGIN} color={colour} intensity={node.intensity}>
-      <primitive object={light.target} position={AIM} />
-    </primitive>
-  )
+  return <primitive object={light} position={ORIGIN} color={colour} intensity={node.intensity} />
 }
 
 function Spot({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
@@ -147,6 +161,30 @@ function outlinePoints(lightType: LightType, coneDeg: number, width: number, hei
   }
 }
 
+const nodeAt = new THREE.Vector3()
+const nodeTurn = new THREE.Quaternion()
+const nodeScale = new THREE.Vector3()
+const towardOrigin = new THREE.Vector3()
+const MINUS_Z = new THREE.Vector3(0, 0, -1)
+
+/**
+ * Turns the sun's arrow (drawn along local -Z) to point from the node toward the origin, or straight down from the origin, whatever the
+ * node's rotation. Called by the renderer just before it draws the arrow, so it follows the node live during a gizmo drag, and costs
+ * nothing while no frame is drawn.
+ */
+function aimSunArrow(this: THREE.Object3D): void {
+  const parent = this.parent
+  if (!parent) return
+  parent.matrixWorld.decompose(nodeAt, nodeTurn, nodeScale)
+  if (nodeAt.lengthSq() < 1e-12) towardOrigin.copy(DOWN)
+  else towardOrigin.copy(nodeAt).negate().normalize()
+  this.quaternion.setFromUnitVectors(MINUS_Z, towardOrigin).premultiply(nodeTurn.invert())
+  this.updateMatrixWorld()
+}
+
+/** The sun's arrow is turned at draw time, so it is not culled by where it pointed before: it is always drawn. */
+const SUN_ARROW = { onBeforeRender: aimSunArrow, frustumCulled: false }
+
 /**
  * What a light looks like in the editor, in both views: a small body, an outline of its beam, and a larger invisible
  * sphere to tap. Unlit, never casts or receives shadows, and left out of metering.
@@ -162,7 +200,7 @@ function LightHelper({ node, colour }: { node: LightNode; colour: THREE.Color })
         <sphereGeometry args={[BODY_RADIUS, 16, 12]} />
         <meshBasicMaterial color={colour} transparent={!node.enabled} opacity={opacity} toneMapped={false} />
       </mesh>
-      <lineSegments geometry={geometry} raycast={() => null} castShadow={false} receiveShadow={false}>
+      <lineSegments geometry={geometry} raycast={() => null} castShadow={false} receiveShadow={false} {...(lightType === 'sun' && SUN_ARROW)}>
         <lineBasicMaterial color={colour} transparent={!node.enabled} opacity={opacity} toneMapped={false} />
       </lineSegments>
       <mesh castShadow={false} receiveShadow={false}>

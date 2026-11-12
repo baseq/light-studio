@@ -67,6 +67,10 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
   const readOnly = useDocumentStore((s) => s.readOnly)
   const selectedId = useEditorStore((s) => s.selectedId)
   const lightSelected = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'light')
+  const sunSelected = useDocumentStore((s) => {
+    const n = selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? s.doc.nodes[selectedId] : undefined
+    return n?.kind === 'light' && n.lightType === 'sun'
+  })
   const editor = useEditorStore.getState
   const scroller = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ left: false, right: false })
@@ -144,7 +148,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
       <ImportModelButton onImport={props.onImportModel ?? null} />
       <EnvironmentPopover bundled={props.bundledHdris ?? []} onImportHdri={props.onImportHdri ?? null} />
       {MODES.map(([m, label]) => (
-        <Button key={m} aria-label={label} aria-pressed={mode === m} disabled={m === 'scale' && lightSelected} variant={mode === m ? 'active' : 'default'} onClick={() => editor().setGizmoMode(m)}>
+        <Button key={m} aria-label={label} aria-pressed={mode === m} disabled={(m === 'scale' && lightSelected) || (m === 'rotate' && sunSelected)} variant={mode === m ? 'active' : 'default'} onClick={() => editor().setGizmoMode(m)}>
           {label}
         </Button>
       ))}

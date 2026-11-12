@@ -32,14 +32,17 @@ export function Gizmo() {
   const translateStep = useEditorStore((s) => s.translateStep)
   const rotateStepDeg = useEditorStore((s) => s.rotateStepDeg)
   const readOnly = useDocumentStore((s) => s.readOnly)
-  const isLight = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'light')
+  const lightType = useDocumentStore((s) => {
+    const n = selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? s.doc.nodes[selectedId] : undefined
+    return n?.kind === 'light' ? n.lightType : null
+  })
   if (readOnly || selectedId === null || !object) return null
   return (
     <TransformControls
       ref={setEditorControls}
       object={object}
-      // A light has no size to scale, so it shows the move handles instead.
-      mode={isLight && mode === 'scale' ? 'translate' : mode}
+      // A light has no size to scale, and a sun is aimed by where it is, not by turning it: those show the move handles instead.
+      mode={(lightType !== null && mode === 'scale') || (lightType === 'sun' && mode === 'rotate') ? 'translate' : mode}
       size={coarsePointer() ? 1.5 : 1}
       translationSnap={snap ? translateStep : null}
       rotationSnap={snap ? degToRad(rotateStepDeg) : null}

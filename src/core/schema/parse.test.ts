@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createEmptyScene, createLight, createModel, createProp, DEFAULT_ENVIRONMENT } from './factory';
 import { IDENTITY_TRANSFORM } from './types';
 import { parseScene, serializeScene, type Migrations } from './parse';
+import { sunAnglesOfPosition, sunRotation } from '../light/sunAngles';
 import type { PropNode, SceneDocument } from './types';
 
 const base = () => {
@@ -31,7 +32,7 @@ describe('parseScene', () => {
   });
   it('rejects a newer version', () => {
     const { d } = base();
-    const text = JSON.stringify({ ...d, version: 3 });
+    const text = JSON.stringify({ ...d, version: 4 });
     expect(parseScene(text)).toMatchObject({ ok: false, reason: 'newer-version' });
   });
   it.each<[string, (d: SceneDocument, p: PropNode) => void]>([
@@ -119,6 +120,7 @@ describe('migrations', () => {
   const rest = Object.fromEntries(Object.entries(withV2).filter(([k]) => k !== 'assets' && k !== 'environment'));
   const v0Text = JSON.stringify({ ...rest, version: 0, meta: metadata });
   const fake: Migrations = {
+    2: (old) => old,
     1: (old) => ({ ...(old as object), assets: {}, environment: DEFAULT_ENVIRONMENT }),
     0: (old) => {
       const { meta, ...others } = old as { meta: unknown };
@@ -172,7 +174,7 @@ describe('version 2', () => {
     const r = parseScene(JSON.stringify(v1));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.doc.version).toBe(2);
+    expect(r.doc.version).toBe(3);
     expect(r.doc.nodes.p).toMatchObject({ surface: 'paint', castShadow: true, receiveShadow: true });
     expect(r.doc.assets).toEqual({});
     expect(r.doc.environment).toEqual(DEFAULT_ENVIRONMENT);
@@ -247,14 +249,93 @@ describe('migration 1 to 2 on a larger document', () => {
     expect(r.doc.metadata).toEqual(v1.metadata);
     expect(parseScene(serializeScene(r.doc))).toEqual({ ok: true, doc: r.doc });
   });
-  it('does not run a migration on a version 2 document', () => {
+  it('does not run a migration on a current (version 3) document', () => {
     const d = createEmptyScene('T', 1);
-    const boom: Migrations = { 1: () => { throw new Error('must not run'); } };
+    const boom: Migrations = { 1: () => { throw new Error('must not run'); }, 2: () => { throw new Error('must not run'); } };
     expect(parseScene(JSON.stringify(d), boom)).toEqual({ ok: true, doc: d });
   });
   it('the default environment is frozen and documents get their own copy', () => {
     expect(Object.isFrozen(DEFAULT_ENVIRONMENT)).toBe(true);
     expect(Object.isFrozen(DEFAULT_ENVIRONMENT.source)).toBe(true);
     expect(Object.isFrozen(createEmptyScene('T', 1).environment)).toBe(false);
+  });
+});
+
+describe('migration 2 to 3: a sun shines from where it is placed', () => {
+  const at = (x: number, y: number, z: number, rotation = IDENTITY_TRANSFORM.rotation) => ({ position: { x, y, z }, rotation, scale: { x: 1, y: 1, z: 1 } });
+  /** A version 2 scene: sun 'sun' at `sunAt` aimed at elevation 45, azimuth 135; a spot, a prop, and a shot overriding the sun's transform. */
+  function v2(sunAt: [number, number, number]) {
+    const d = lit();
+    const sun = { ...createLight('sun', 'Sun'), id: 'sun', transform: at(...sunAt, sunRotation(45, 135)) };
+    d.nodes.sun = sun;
+    d.nodeOrder.push('sun');
+    light(d).transform = at(1, 2, 3, sunRotation(10, 20)); // a spot keeps its aim by rotation
+    d.shots.s!.overrides.sun = { transform: at(3, 4, 0, sunRotation(30, 200)), intensity: 5000 };
+    d.shots.s!.overrides.l = { transform: at(0, 1, 0, sunRotation(60, 70)) };
+    return { ...d, version: 2 } as unknown as SceneDocument;
+  }
+  const migrate = (d: SceneDocument) => {
+    const r = parseScene(JSON.stringify(d));
+    if (!r.ok) throw new Error(r.message);
+    return r.doc;
+  };
+  const length = (p: { x: number; y: number; z: number }) => Math.hypot(p.x, p.y, p.z);
+
+  it('moves each sun so its position gives the direction its rotation gave, at its distance from the origin, and its overrides likewise', () => {
+    const before = v2([0, 2, 0]);
+    const after = migrate(before);
+    expect(after.version).toBe(3);
+    const sun = after.nodes.sun!.transform;
+    expect(length(sun.position)).toBeCloseTo(2, 9);
+    expect(sunAnglesOfPosition(sun.position).elevationDeg).toBeCloseTo(45, 6);
+    expect(sunAnglesOfPosition(sun.position).azimuthDeg).toBeCloseTo(135, 6);
+    const override = after.shots.s!.overrides.sun!;
+    expect(length(override.transform!.position)).toBeCloseTo(5, 9);
+    expect(sunAnglesOfPosition(override.transform!.position).elevationDeg).toBeCloseTo(30, 6);
+    expect(sunAnglesOfPosition(override.transform!.position).azimuthDeg).toBeCloseTo(200, 6);
+    // Everything else is unchanged: the rotations, scales, other nodes, other overrides and the rest of the sun.
+    const expected = structuredClone(before) as SceneDocument;
+    expected.version = 3;
+    expected.nodes.sun!.transform.position = sun.position;
+    expected.shots.s!.overrides.sun!.transform!.position = override.transform!.position;
+    expect(after).toEqual(expected);
+    expect(parseScene(serializeScene(after))).toEqual({ ok: true, doc: after });
+  });
+
+  it('puts a sun closer than 1 m to the origin 5 m away, in the direction its rotation gave', () => {
+    for (const p of [[0, 0, 0], [0, 0.5, 0], [0.3, 0.4, 0.2]] as [number, number, number][]) {
+      const sun = migrate(v2(p)).nodes.sun!.transform.position;
+      expect(length(sun)).toBeCloseTo(5, 9);
+      expect(sunAnglesOfPosition(sun).elevationDeg).toBeCloseTo(45, 6);
+      expect(sunAnglesOfPosition(sun).azimuthDeg).toBeCloseTo(135, 6);
+    }
+  });
+
+  it('keeps a sun that was rotated straight down above the origin', () => {
+    const d = v2([2, 2, 1]); // 3 m from the origin
+    d.nodes.sun!.transform.rotation = sunRotation(90, 0);
+    const sun = migrate(d).nodes.sun!.transform.position;
+    expect(sun.x).toBeCloseTo(0, 9);
+    expect(sun.y).toBeCloseTo(3, 9);
+    expect(sun.z).toBeCloseTo(0, 9);
+  });
+
+  it('opens a version 1 scene through both migrations', () => {
+    const v1 = { version: 1, metadata: { title: 'T', author: '', created: 1, modified: 1 },
+      nodes: { p: { id: 'p', kind: 'prop', name: 'Box', parentId: null, transform: at(1, 0.5, 0), visible: true, shape: 'box', color: '#b8b8b8' } },
+      nodeOrder: ['p'], shots: { s: { id: 's', name: 'S', notes: '', cameraId: null, overrides: { p: { transform: at(2, 0.5, 0) } } } }, shotOrder: ['s'] };
+    const r = parseScene(JSON.stringify(v1));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.doc.version).toBe(3);
+    expect(r.doc.nodes.p!.transform).toEqual(at(1, 0.5, 0));
+    expect(r.doc.shots.s!.overrides.p).toEqual({ transform: at(2, 0.5, 0) });
+  });
+
+  it('leaves a malformed sun for validation to reject, rather than failing in the migration', () => {
+    const d = v2([0, 2, 0]) as unknown as { nodes: Record<string, { transform: unknown }> };
+    d.nodes.sun!.transform = 'nope';
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+    expect(parseScene(JSON.stringify(d)).ok === false && (parseScene(JSON.stringify(d)) as { message: string }).message).not.toMatch(/Migration/);
   });
 });

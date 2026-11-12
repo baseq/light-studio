@@ -1,4 +1,4 @@
-import type { Quat } from "../schema/types";
+import type { Quat, Vec3 } from "../schema/types";
 
 const DEG = Math.PI / 180;
 
@@ -20,9 +20,8 @@ export function sunRotation(elevationDeg: number, azimuthDeg: number): Quat {
 /**
  * The elevation and azimuth, in degrees, of a sun with this rotation: the inverse of `sunRotation`
  * (the roll about the light's axis is ignored). Elevation is 0..90 for a source above the horizon
- * (negative below it); azimuth is 0..360. Straight down (the direction within 1e-6 of it) the direction has no
- * azimuth, so it is read from the roll with `sunAzimuthAtZenith`, which makes the pair round-trip at elevation 90;
- * straight up reads 0.
+ * (negative below it); azimuth is 0..360. Straight down or straight up (the direction within 1e-6 of it) the direction has no
+ * azimuth, and reads 0. Used to read the rotation of a sun saved before version 3, which aimed suns by rotation.
  */
 export function sunAnglesOf(rotation: Quat): { elevationDeg: number; azimuthDeg: number } {
   const { x, y, z, w } = rotation;
@@ -32,25 +31,42 @@ export function sunAnglesOf(rotation: Quat): { elevationDeg: number; azimuthDeg:
   const dz = -(1 - 2 * (x * x + y * y));
   const horizontal = Math.hypot(dx, dz);
   const elevationDeg = Math.atan2(-dy, horizontal) / DEG;
-  if (horizontal < 1e-6) return { elevationDeg, azimuthDeg: dy < 0 ? sunAzimuthAtZenith(rotation) : 0 };
+  if (horizontal < 1e-6) return { elevationDeg, azimuthDeg: 0 };
   // The source lies opposite to the direction of travel: (-dx, ., -dz); east is +X, north is -Z.
-  let azimuthDeg = Math.atan2(-dx, dz) / DEG;
+  return { elevationDeg, azimuthDeg: bearing(-dx, -dz) };
+}
+
+/** The compass bearing in degrees, in [0, 360), of the horizontal direction (x, z): clockwise from north (-Z) seen from above, east is +X. */
+function bearing(x: number, z: number): number {
+  let azimuthDeg = Math.atan2(x, -z) / DEG;
   if (azimuthDeg < 0) azimuthDeg += 360;
-  if (azimuthDeg >= 360) azimuthDeg = 0;
-  return { elevationDeg, azimuthDeg };
+  return azimuthDeg >= 360 ? 0 : azimuthDeg;
 }
 
 /**
- * The azimuth in degrees, in [0, 360), for which `sunRotation(90, azimuth)` equals `rotation` (up to quaternion sign), for a rotation
- * whose light travels straight down. `sunRotation(90, a)` is a turn of (180 - a) degrees about the vertical applied to a fixed
- * straight-down rotation, so the azimuth is recovered from the roll about the vertical: a turn of the sun counter-clockwise
- * seen from above lowers the bearing, a clockwise turn raises it. Meaningless for any other direction.
+ * Where a sun or moon placed at `position` shines from, seen from the centre of the grid (the world origin), toward which it shines:
+ * the elevation of the position above the horizontal plane through the origin, and its compass bearing (clockwise from north seen from
+ * above; north is -Z, east +X) in [0, 360). A position on the vertical axis reads azimuth 0; the origin itself reads elevation 90
+ * (a sun there shines straight down), azimuth 0.
  */
-export function sunAzimuthAtZenith(rotation: Quat): number {
-  const { x, y, z, w } = rotation;
-  // With pitch -90 degrees, sunRotation gives x = -c, y = z = s, w = c (times sqrt(1/2)), where s, c are the sine and cosine of half the yaw.
-  const yaw = 2 * Math.atan2(y + z, w - x);
-  let azimuthDeg = (Math.PI - yaw) / DEG;
-  azimuthDeg = ((azimuthDeg % 360) + 360) % 360;
-  return azimuthDeg >= 360 ? 0 : azimuthDeg;
+export function sunAnglesOfPosition(position: Vec3): { elevationDeg: number; azimuthDeg: number } {
+  const { x, y, z } = position;
+  const horizontal = Math.hypot(x, z);
+  if (horizontal === 0 && y === 0) return { elevationDeg: 90, azimuthDeg: 0 };
+  const elevationDeg = Math.atan2(y, horizontal) / DEG;
+  if (horizontal === 0) return { elevationDeg, azimuthDeg: 0 };
+  return { elevationDeg, azimuthDeg: bearing(x, z) };
+}
+
+/**
+ * The position `distance` from the origin at `elevationDeg` and `azimuthDeg` (as `sunAnglesOfPosition` reads them): a sun placed there
+ * shines along the same direction as one rotated by `sunRotation(elevationDeg, azimuthDeg)`. At elevation 90 it is exactly above the origin.
+ */
+export function sunPositionFor(elevationDeg: number, azimuthDeg: number, distance: number): Vec3 {
+  const e = elevationDeg * DEG;
+  const a = azimuthDeg * DEG;
+  // cos(90 degrees) is not exactly 0 in floating point: straight up or down, the position is on the vertical axis.
+  const cosE = Math.abs(Math.cos(e)) < 1e-12 ? 0 : Math.cos(e);
+  const horizontal = distance * cosE;
+  return { x: horizontal * Math.sin(a) + 0, y: distance * Math.sin(e), z: -horizontal * Math.cos(a) + 0 };
 }

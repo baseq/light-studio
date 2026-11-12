@@ -43,6 +43,19 @@ it('the Scale button is disabled while a light is selected, and only then', asyn
   expect(await screen.findByRole('button', { name: 'Scale' })).toBeEnabled()
 })
 
+it('the Rotate button is disabled while a sun is selected, and only then: a sun is aimed by where it is', async () => {
+  S().apply((d) => addNode(d, { ...createLight('sun', 'Sun'), id: 'S' }))
+  render(<Toolbar />)
+  useEditorStore.getState().select('L')
+  expect(await screen.findByRole('button', { name: 'Rotate' })).toBeEnabled() // a spot is aimed by rotation
+  useEditorStore.getState().select('S')
+  expect(await screen.findByRole('button', { name: 'Rotate' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Scale' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Move' })).toBeEnabled()
+  useEditorStore.getState().select('B')
+  expect(await screen.findByRole('button', { name: 'Rotate' })).toBeEnabled()
+})
+
 describe('the Environment popover', () => {
   it('opens from the Environment button and closes on Escape', async () => {
     render(<Toolbar />)

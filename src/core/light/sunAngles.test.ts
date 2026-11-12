@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sunAnglesOf, sunAzimuthAtZenith, sunRotation } from "./sunAngles";
+import { sunAnglesOf, sunAnglesOfPosition, sunPositionFor, sunRotation } from "./sunAngles";
 import type { Quat } from "../schema/types";
 
 /** The direction of travel: the rotation applied to local -Z. */
@@ -53,16 +53,12 @@ describe("sunAnglesOf", () => {
     }
   });
 
-  it("round-trips at the zenith, where the azimuth is carried by the roll", () => {
-    for (const az of [0, 45, 123.4, 200, 300, 359.9]) {
+  it("reads a sun shining straight down as elevation 90, azimuth 0, whatever its roll", () => {
+    for (const az of [0, 45, 200]) {
       const a = sunAnglesOf(sunRotation(90, az));
       expect(a.elevationDeg).toBeCloseTo(90, 6);
-      expect(a.azimuthDeg).toBeCloseTo(az, 6);
+      expect(a.azimuthDeg).toBe(0);
     }
-  });
-
-  it("is continuous into the zenith", () => {
-    expect(sunAnglesOf(sunRotation(89.999, 200)).azimuthDeg).toBeCloseTo(sunAnglesOf(sunRotation(90, 200)).azimuthDeg, 3);
   });
 
   it("reads the identity (light travelling along -Z, from the south) as elevation 0 azimuth 180", () => {
@@ -78,39 +74,62 @@ describe("sunAnglesOf", () => {
   });
 });
 
-describe("sunAzimuthAtZenith", () => {
-  /** Turns `q` by `deg` about the world vertical (counter-clockwise seen from above): q' = Ry(deg) * q. */
-  function turnAboutVertical(q: Quat, deg: number): Quat {
-    const s = Math.sin((deg * Math.PI) / 360);
-    const c = Math.cos((deg * Math.PI) / 360);
-    return { x: c * q.x + s * q.z, y: c * q.y + s * q.w, z: c * q.z - s * q.x, w: c * q.w - s * q.y };
-  }
-
-  it("returns the azimuth a rotation was made with", () => {
-    for (const az of [0, 45, 123.4, 200, 300, 359.9]) expect(sunAzimuthAtZenith(sunRotation(90, az))).toBeCloseTo(az, 6);
+describe("sunAnglesOfPosition and sunPositionFor", () => {
+  it("reads the compass bearing of the position: north is -Z, east +X", () => {
+    const cases: [[number, number, number], number, number][] = [
+      [[0, 0, -2], 0, 0],
+      [[3, 0, 0], 0, 90],
+      [[0, 0, 4], 0, 180],
+      [[-1, 0, 0], 0, 270],
+      [[1, 1, 1], (Math.atan2(1, Math.SQRT2) * 180) / Math.PI, 135],
+      [[4, 3, 0], (Math.atan2(3, 4) * 180) / Math.PI, 90],
+      [[0, -1, -1], -45, 0],
+    ];
+    for (const [[x, y, z], elevation, azimuth] of cases) {
+      const a = sunAnglesOfPosition({ x, y, z });
+      expect(a.elevationDeg, `elevation of ${[x, y, z]}`).toBeCloseTo(elevation, 9);
+      expect(a.azimuthDeg, `azimuth of ${[x, y, z]}`).toBeCloseTo(azimuth, 9);
+    }
   });
 
-  it("reads a rotation made another way: a counter-clockwise turn (seen from above) lowers the bearing, a clockwise one raises it", () => {
-    const base = sunRotation(90, 0);
-    expect(sunAzimuthAtZenith(turnAboutVertical(base, 37.5))).toBeCloseTo(360 - 37.5, 6);
-    expect(sunAzimuthAtZenith(turnAboutVertical(base, -37.5))).toBeCloseTo(37.5, 6);
-    expect(sunAnglesOf(turnAboutVertical(base, 37.5)).azimuthDeg).toBeCloseTo(322.5, 6);
+  it("reads a position on the vertical axis as azimuth 0, and the origin as elevation 90, azimuth 0", () => {
+    expect(sunAnglesOfPosition({ x: 0, y: 5, z: 0 })).toEqual({ elevationDeg: 90, azimuthDeg: 0 });
+    expect(sunAnglesOfPosition({ x: 0, y: -5, z: 0 })).toEqual({ elevationDeg: -90, azimuthDeg: 0 });
+    expect(sunAnglesOfPosition({ x: 0, y: 0, z: 0 })).toEqual({ elevationDeg: 90, azimuthDeg: 0 });
   });
 
-  it("reproduces the rotation: sunRotation(90, result) equals the input up to sign", () => {
-    const q = turnAboutVertical(sunRotation(90, 80), 12.3);
-    const r = sunRotation(90, sunAzimuthAtZenith(q));
-    const dot = q.x * r.x + q.y * r.y + q.z * r.z + q.w * r.w;
-    expect(Math.abs(dot)).toBeCloseTo(1, 9);
+  it("keeps the azimuth in [0, 360)", () => {
+    for (let az = 0; az < 360; az += 11) {
+      const a = sunAnglesOfPosition(sunPositionFor(20, az, 3)).azimuthDeg;
+      expect(a).toBeGreaterThanOrEqual(0);
+      expect(a).toBeLessThan(360);
+    }
+    expect(sunAnglesOfPosition({ x: -1e-20, y: 1, z: -1 }).azimuthDeg).toBeLessThan(360);
   });
 
-  it("reads q and -q alike and stays in [0, 360)", () => {
-    const q = sunRotation(90, 250);
-    expect(sunAzimuthAtZenith({ x: -q.x, y: -q.y, z: -q.z, w: -q.w })).toBeCloseTo(250, 6);
-    for (let az = 0; az < 360; az += 17) {
-      const v = sunAzimuthAtZenith(sunRotation(90, az));
-      expect(v).toBeGreaterThanOrEqual(0);
-      expect(v).toBeLessThan(360);
+  it("places the sun at the given distance, and round-trips to 1e-6", () => {
+    for (let el = -80; el <= 89; el += 7) {
+      for (let az = 0; az < 360; az += 13) {
+        const p = sunPositionFor(el, az, 7.5);
+        expect(Math.hypot(p.x, p.y, p.z)).toBeCloseTo(7.5, 9);
+        const a = sunAnglesOfPosition(p);
+        expect(a.elevationDeg).toBeCloseTo(el, 6);
+        expect(a.azimuthDeg).toBeCloseTo(az, 6);
+      }
+    }
+  });
+
+  it("places a sun at elevation 90 straight above the origin", () => {
+    const p = sunPositionFor(90, 200, 4);
+    expect([p.x, p.y, p.z]).toEqual([0, 4, 0]);
+  });
+
+  it("agrees with sunRotation: a sun placed at sunPositionFor(e, a, d) shines toward the origin along the travel of sunRotation(e, a)", () => {
+    for (const [el, az] of [[45, 135], [0, 0], [0, 90], [30, 200], [10, 300], [89, 17], [-20, 250]] as const) {
+      const p = sunPositionFor(el, az, 5);
+      const toOrigin = [-p.x / 5, -p.y / 5, -p.z / 5];
+      const t = travel(sunRotation(el, az));
+      for (let i = 0; i < 3; i++) expect(toOrigin[i], `axis ${i} at ${el}, ${az}`).toBeCloseTo(t[i]!, 9);
     }
   });
 });

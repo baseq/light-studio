@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { spotCandela } from '../core/light/photometry'
-import { sunAnglesOf, sunRotation } from '../core/light/sunAngles'
+import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import { addNode, addShot, updateNode } from '../core/scene/edit'
 import { createEmptyScene, createLight } from '../core/schema/factory'
 import type { LightNode, LightType } from '../core/schema/types'
@@ -128,21 +128,92 @@ it('writes to the active shot override, not the base light', async () => {
   expect((resolveNode(S().doc, 's1', 'L') as LightNode).colorKelvin).toBe(3200)
 })
 
-it('elevation and azimuth round-trip through the rotation', async () => {
-  load('sun')
-  render(<InspectorPanel />)
-  await typeInto('Elevation value', '30')
-  await typeInto('Azimuth value', '200')
-  expect(screen.getByLabelText('Elevation value')).toHaveValue('30')
-  expect(screen.getByLabelText('Azimuth value')).toHaveValue('200')
-  const a = sunAnglesOf(light().transform.rotation)
-  expect(a.elevationDeg).toBeCloseTo(30, 6)
-  expect(a.azimuthDeg).toBeCloseTo(200, 6)
-  const want = sunRotation(30, 200)
-  const q = light().transform.rotation
-  expect(Math.abs(q.x * want.x + q.y * want.y + q.z * want.z + q.w * want.w)).toBeCloseTo(1, 9)
-  // The position is untouched.
-  expect(light().transform.position).toEqual({ x: 0, y: 2, z: 0 })
+describe('a sun is aimed by where it is placed', () => {
+  const place = (x: number, y: number, z: number) => act(() => S().apply((d) => updateNode(d, null, 'L', { transform: { ...light().transform, position: { x, y, z } } })))
+  const distance = () => Math.hypot(light().transform.position.x, light().transform.position.y, light().transform.position.z)
+  const angles = () => sunAnglesOfPosition(light().transform.position)
+
+  it('reads Elevation and Azimuth from the position', () => {
+    load('sun')
+    render(<InspectorPanel />)
+    place(4, 3, 0)
+    expect(screen.getByLabelText('Elevation value')).toHaveValue('36.87') // atan(3 / 4), as the field shows it
+    expect(screen.getByLabelText('Azimuth value')).toHaveValue('90')
+    place(-2, 2, 0)
+    expect(screen.getByLabelText('Elevation value')).toHaveValue('45')
+    expect(screen.getByLabelText('Azimuth value')).toHaveValue('270')
+  })
+
+  it('writes the position, keeping the distance from the origin and the rotation, one undo step per edit', async () => {
+    load('sun')
+    render(<InspectorPanel />)
+    place(4, 3, 0)
+    S().load(S().doc) // a clean history
+    const rotation = light().transform.rotation
+    await typeInto('Elevation value', '30')
+    expect(distance()).toBeCloseTo(5, 9)
+    expect(angles().elevationDeg).toBeCloseTo(30, 6)
+    expect(angles().azimuthDeg).toBeCloseTo(90, 6)
+    await typeInto('Azimuth value', '200')
+    expect(distance()).toBeCloseTo(5, 9)
+    expect(angles().elevationDeg).toBeCloseTo(30, 6)
+    expect(angles().azimuthDeg).toBeCloseTo(200, 6)
+    const want = sunPositionFor(30, 200, 5)
+    expect(light().transform.position.x).toBeCloseTo(want.x, 9)
+    expect(light().transform.position.z).toBeCloseTo(want.z, 9)
+    expect(screen.getByLabelText('Elevation value')).toHaveValue('30')
+    expect(screen.getByLabelText('Azimuth value')).toHaveValue('200')
+    expect(light().transform.rotation).toEqual(rotation)
+    expect(undoDepth()).toBe(2)
+  })
+
+  it('moves a sun closer than 1 m to the origin out to 1 m', async () => {
+    load('sun')
+    render(<InspectorPanel />)
+    place(0, 0.2, 0)
+    await typeInto('Azimuth value', '90')
+    expect(distance()).toBeCloseTo(1, 9)
+    expect(angles().elevationDeg).toBeCloseTo(90, 6) // straight above the origin: the azimuth has no meaning there
+    await typeInto('Elevation value', '0')
+    expect(distance()).toBeCloseTo(1, 9)
+    expect(angles().elevationDeg).toBeCloseTo(0, 6)
+  })
+
+  it('at elevation 90 puts the sun straight above the origin, where the azimuth reads 0', async () => {
+    load('sun')
+    render(<InspectorPanel />)
+    place(0, 0, -3)
+    await typeInto('Azimuth value', '200')
+    await typeInto('Elevation value', '90')
+    expect(light().transform.position).toEqual({ x: 0, y: 3, z: 0 })
+    expect(screen.getByLabelText('Azimuth value')).toHaveValue('0')
+  })
+
+  it('keeps the Position row, hides the Rotation row, and says how it is aimed; a spot keeps its Rotation row', () => {
+    const HELP = 'The sun shines from where it is placed toward the centre of the grid.'
+    load('sun')
+    const r = render(<InspectorPanel />)
+    for (const l of ['Position X', 'Position Y', 'Position Z', 'Elevation', 'Azimuth']) expect(screen.getByLabelText(l)).toBeInTheDocument()
+    for (const l of ['Rotation X', 'Rotation Y', 'Rotation Z']) expect(screen.queryByLabelText(l)).toBeNull()
+    expect(screen.getByText(HELP)).toBeInTheDocument()
+    r.unmount()
+    load('spot')
+    render(<InspectorPanel />)
+    for (const l of ['Rotation X', 'Rotation Y', 'Rotation Z', 'Position X']) expect(screen.getByLabelText(l)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Elevation')).toBeNull()
+    expect(screen.queryByText(HELP)).toBeNull()
+  })
+
+  it('writes the angles to the active shot override, not the base light', async () => {
+    load('sun')
+    S().apply((d) => addShot(d, { id: 's1', name: 'S', notes: '', cameraId: null, overrides: {} }, null))
+    useEditorStore.setState({ activeShotId: 's1' })
+    render(<InspectorPanel />)
+    await typeInto('Elevation value', '20')
+    expect(light().transform.position).toEqual({ x: 0, y: 2, z: 0 })
+    const shot = (resolveNode(S().doc, 's1', 'L') as LightNode).transform.position
+    expect(sunAnglesOfPosition(shot).elevationDeg).toBeCloseTo(20, 6)
+  })
 })
 
 it('rejects out-of-range typed values', async () => {
@@ -162,19 +233,6 @@ it('rejects a zero soft box width', async () => {
   await typeInto('Width value', '0')
   expect(light().width).toBe(1)
   expect(S().canUndo).toBe(false)
-})
-
-it('keeps the azimuth through elevation 90', async () => {
-  load('sun')
-  render(<InspectorPanel />)
-  await typeInto('Azimuth value', '200')
-  await typeInto('Elevation value', '90')
-  expect(screen.getByLabelText('Azimuth value')).toHaveValue('200')
-  await typeInto('Elevation value', '30')
-  expect(screen.getByLabelText('Azimuth value')).toHaveValue('200')
-  const a = sunAnglesOf(light().transform.rotation)
-  expect(a.elevationDeg).toBeCloseTo(30, 6)
-  expect(a.azimuthDeg).toBeCloseTo(200, 6)
 })
 
 it('shows the spot beam centre in candela and follows cone and edge softness', async () => {
@@ -268,41 +326,4 @@ describe('shadows', () => {
     expect(screen.getByLabelText('Cast shadows')).toBeChecked()
     expect(screen.queryByText(MESSAGE)).toBeNull()
   })
-})
-
-it('drops a remembered azimuth that no longer matches the rotation (undo at the zenith)', async () => {
-  load('sun')
-  render(<InspectorPanel />)
-  await typeInto('Elevation value', '90')
-  await typeInto('Azimuth value', '300')
-  await typeInto('Azimuth value', '100')
-  expect(screen.getByLabelText('Azimuth value')).toHaveValue('100')
-  await act(async () => S().undo())
-  expect(screen.getByLabelText('Azimuth value')).toHaveValue('300')
-  await typeInto('Elevation value', '30')
-  expect(screen.getByLabelText('Azimuth value')).toHaveValue('300')
-  expect(sunAnglesOf(light().transform.rotation).azimuthDeg).toBeCloseTo(300, 6)
-})
-
-it('shows the azimuth of a rotation set by another route at the zenith', async () => {
-  load('sun')
-  render(<InspectorPanel />)
-  await typeInto('Elevation value', '90')
-  await typeInto('Azimuth value', '200')
-  act(() => S().apply((d) => updateNode(d, null, 'L', { transform: { ...light().transform, rotation: sunRotation(90, 45) } })))
-  expect(screen.getByLabelText('Azimuth value')).toHaveValue('45')
-})
-
-it('reads a fractional azimuth from a roll at the zenith and keeps it through an elevation edit', async () => {
-  load('sun')
-  render(<InspectorPanel />)
-  // As a gizmo turn about the vertical would leave it: straight down, rolled by a fractional angle.
-  const down = sunRotation(90, 0)
-  const half = (37.5 * Math.PI) / 360
-  const q = { x: Math.cos(half) * down.x + Math.sin(half) * down.z, y: Math.cos(half) * down.y + Math.sin(half) * down.w, z: Math.cos(half) * down.z - Math.sin(half) * down.x, w: Math.cos(half) * down.w - Math.sin(half) * down.y }
-  act(() => S().apply((d) => updateNode(d, null, 'L', { transform: { ...light().transform, rotation: q } })))
-  expect(screen.getByLabelText('Azimuth value')).toHaveValue('322.5')
-  await typeInto('Elevation value', '30')
-  expect(screen.getByLabelText('Azimuth value')).toHaveValue('322.5')
-  expect(sunAnglesOf(light().transform.rotation).azimuthDeg).toBeCloseTo(322.5, 6)
 })

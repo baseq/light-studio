@@ -1,3 +1,4 @@
+import { sunAnglesOf, sunPositionFor } from '../light/sunAngles';
 import { freshEnvironment } from './factory';
 import { LIGHT_ONLY_OVERRIDE_KEYS, SCENE_VERSION, SceneDocumentSchema } from './types';
 import type { SceneDocument } from './types';
@@ -27,7 +28,47 @@ const MIGRATIONS: Migrations = {
         : nodes;
     return { ...doc, nodes: migrated, assets: {}, environment: freshEnvironment() };
   },
+  // 2 -> 3: a sun shines from its position toward the origin, and its rotation is no longer used. Each sun (and each shot's override of
+  // its transform) is moved to where its rotation said the light came from, at the same distance from the origin (5 m if under 1 m).
+  2: (old) => {
+    const doc = old as Record<string, unknown>;
+    if (!isRecord(doc.nodes)) return doc;
+    const suns = new Set(Object.entries(doc.nodes).filter(([, n]) => isRecord(n) && n.kind === 'light' && n.lightType === 'sun').map(([key]) => key));
+    const nodes = Object.fromEntries(Object.entries(doc.nodes).map(([key, n]) => [key, suns.has(key) && isRecord(n) ? { ...n, transform: placeSun(n.transform) } : n]));
+    const shots = isRecord(doc.shots)
+      ? Object.fromEntries(
+          Object.entries(doc.shots).map(([key, shot]) => {
+            if (!isRecord(shot) || !isRecord(shot.overrides)) return [key, shot];
+            const overrides = Object.fromEntries(
+              Object.entries(shot.overrides).map(([id, o]) => [id, suns.has(id) && isRecord(o) && o.transform !== undefined ? { ...o, transform: placeSun(o.transform) } : o]),
+            );
+            return [key, { ...shot, overrides }];
+          }),
+        )
+      : doc.shots;
+    return { ...doc, nodes, shots };
+  },
 };
+
+/** Where a sun saved before version 3 is moved by the migration: see migration 2. A malformed transform is left for validation to reject. */
+const MIN_SUN_DISTANCE = 1;
+const MIGRATED_SUN_DISTANCE = 5;
+
+function placeSun(transform: unknown): unknown {
+  if (!isRecord(transform) || !isRecord(transform.position) || !isRecord(transform.rotation)) return transform;
+  const { x, y, z } = transform.position;
+  const r = transform.rotation;
+  const numbers = [x, y, z, r.x, r.y, r.z, r.w];
+  if (!numbers.every((v) => typeof v === 'number' && Number.isFinite(v))) return transform;
+  const [px, py, pz, qx, qy, qz, qw] = numbers as number[];
+  const distance = Math.hypot(px!, py!, pz!);
+  const { elevationDeg, azimuthDeg } = sunAnglesOf({ x: qx!, y: qy!, z: qz!, w: qw! });
+  return { ...transform, position: sunPositionFor(elevationDeg, azimuthDeg, distance < MIN_SUN_DISTANCE ? MIGRATED_SUN_DISTANCE : distance) };
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
 
 const invalid = (message: string): ParseResult => ({ ok: false, reason: 'invalid', message });
 

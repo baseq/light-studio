@@ -5,7 +5,7 @@ import { createEmptyScene, DEFAULT_ENVIRONMENT } from '../core/schema/factory'
 import { setMeterProbe } from '../engine/metering'
 import { registerObject } from '../engine/objectRegistry'
 import { LIGHT_PRESETS } from '../core/light/presets'
-import { sunAnglesOf } from '../core/light/sunAngles'
+import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import type { LightNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
@@ -20,21 +20,31 @@ beforeEach(() => {
   useEditorStore.setState({ ...EDITOR_DEFAULTS })
 })
 
-it.each(LIGHT_PRESETS)('adds the $label preset 2 m above the origin, selects it and switches to Lit view', (preset) => {
+it.each(LIGHT_PRESETS)('adds the $label preset, selects it and switches to Lit view', (preset) => {
   addLight(preset.id)
   const [l] = lights()
   expect(lights()).toHaveLength(1)
   expect(l).toMatchObject({ name: `${preset.label} 1`, lightType: preset.lightType, ...preset.patch })
-  expect(l!.transform.position).toEqual({ x: 0, y: 2, z: 0 })
   expect(useEditorStore.getState().selectedId).toBe(l!.id)
   expect(useEditorStore.getState().viewMode).toBe('lit')
 })
 
-it('points a new sun at elevation 45, azimuth 135', () => {
-  addLight('sun')
-  const a = sunAnglesOf(lights()[0]!.transform.rotation)
+it.each(LIGHT_PRESETS.filter((p) => p.lightType !== 'sun'))('puts the $label preset 2 m above the origin', (preset) => {
+  addLight(preset.id)
+  expect(lights()[0]!.transform.position).toEqual({ x: 0, y: 2, z: 0 })
+})
+
+it.each(LIGHT_PRESETS.filter((p) => p.lightType === 'sun'))('places a new $label 5 m from the origin at elevation 45, azimuth 135, unrotated', (preset) => {
+  addLight(preset.id)
+  const t = lights()[0]!.transform
+  const want = sunPositionFor(45, 135, 5)
+  expect(t.position.x).toBeCloseTo(want.x, 9)
+  expect(t.position.y).toBeCloseTo(want.y, 9)
+  expect(t.position.z).toBeCloseTo(want.z, 9)
+  const a = sunAnglesOfPosition(t.position)
   expect(a.elevationDeg).toBeCloseTo(45, 6)
   expect(a.azimuthDeg).toBeCloseTo(135, 6)
+  expect(t.rotation).toEqual({ x: 0, y: 0, z: 0, w: 1 })
 })
 
 it('is one undo step that adds the light and nothing else', () => {
