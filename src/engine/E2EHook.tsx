@@ -9,7 +9,9 @@ import { shadowFitCount } from './ShadowFitter'
 import { prepareCineCamera } from './views/activeCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
 import { liveViews } from './views/viewState'
-import { probePresent, renderFrameNow, viewStats } from './views/viewStats'
+import { cameraImage, probePresent, renderFrameNow, viewStats } from './views/viewStats'
+import { luminanceOf } from '../core/light/luminance'
+import { useEditorStore, type QualityTier } from '../store/editorStore'
 import { cameraPipeline } from './views/cameraView'
 
 type Point = { x: number; y: number }
@@ -114,6 +116,49 @@ export function E2EHook() {
         const out = probePresent(values, exposure)
         requestFrame()
         return out
+      },
+      /**
+       * The depth of field's blur circle (diameter in pixels of the camera view's image, signed: negative in front of the focus) at a page
+       * point in the gate, as the last frame's blur-circle pass computed it; null when depth of field did not run. Reads the GPU.
+       */
+      blurCircleAt(p: Point): number | null {
+        const gate = pageRect('gate')
+        const device = liveViews()?.device.gate
+        const probe = cameraImage()
+        if (!gate || !device || !probe) return null
+        return probe.blurCircleAt(((p.x - gate.left) / gate.width) * device.width, ((p.y - gate.top) / gate.height) * device.height)
+      },
+      /** The blur-circle pass's GLSL formula for one object distance (metres; 'Infinity' allowed), for comparing with src/core/optics. */
+      blurCircleOfDistance(lens: { focalLength: number; fNumber: number; focusDistance: number; sensorWidth: number }, objectM: number | string, imageWidthPx: number, maxDiameterPx: number): number | null {
+        const probe = cameraImage()
+        // Drawn into a target of its own: the canvas is untouched, no frame is needed.
+        return probe ? probe.probeBlurCircle(lens, Number(objectM), imageWidthPx, maxDiameterPx) : null
+      },
+      /**
+       * The linear luminance (Rec. 709, before exposure) of the image the camera view last presented (after depth of field when it ran), over a
+       * page rectangle in the gate, one value per device pixel, rows from the top, with the rectangle's origin in the image's device pixels
+       * (from the gate's top left). Premultiplied: an uncovered pixel reads 0, as it is shown.
+       */
+      cameraImageLuminance(r: PageRect): { x: number; y: number; width: number; height: number; values: number[] } | null {
+        const gate = pageRect('gate')
+        const device = liveViews()?.device.gate
+        const probe = cameraImage()
+        if (!gate || !device || !probe) return null
+        const sx = device.width / gate.width
+        const sy = device.height / gate.height
+        const x = Math.max(0, Math.floor((r.x - gate.left) * sx))
+        const y = Math.max(0, Math.floor((r.y - gate.top) * sy))
+        const width = Math.max(1, Math.min(device.width - x, Math.round(r.width * sx)))
+        const height = Math.max(1, Math.min(device.height - y, Math.round(r.height * sy)))
+        const rgba = probe.readImage(x, y, width, height) // copied through a target of its own: the canvas is untouched
+        if (!rgba) return null
+        const values: number[] = []
+        for (let i = 0; i < rgba.length; i += 4) values.push(luminanceOf(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!))
+        return { x, y, width, height, values }
+      },
+      /** Test only: the rendering quality tier (the user cannot choose it until Task 8). */
+      setQualityTier(tier: QualityTier): void {
+        useEditorStore.getState().setQualityTier(tier)
       },
       /** The editor camera's position and the point it orbits around, in the world. */
       editorCamera(): { position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } } {

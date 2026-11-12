@@ -28,3 +28,43 @@ it('switches the layout without touching the document history', async () => {
   }
   expect(useDocumentStore.getState().canUndo).toBe(false)
 })
+
+describe('depth of field', () => {
+  const toggle = () => screen.getByRole('button', { name: 'Depth of field' })
+
+  it('a pressed toggle, on by default, a 44 px target, that switches it without touching the document history', async () => {
+    render(<ViewLayoutControls />)
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true')
+    expect(toggle().className).toContain('min-h-11')
+    expect(toggle().className).toContain('min-w-11')
+    await userEvent.click(toggle())
+    expect(useEditorStore.getState().depthOfField).toBe(false)
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(toggle())
+    expect(useEditorStore.getState().depthOfField).toBe(true)
+    expect(useDocumentStore.getState().canUndo).toBe(false)
+  })
+
+  it('without the linear camera view: disabled, described as not available on this device', () => {
+    useEditorStore.setState({ depthOfFieldUnavailable: true })
+    render(<ViewLayoutControls />)
+    expect(toggle()).toBeDisabled()
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false')
+    expect(toggle()).toHaveAccessibleDescription('Not available on this device')
+  })
+
+  it('"Blur limited" shows while the camera view is shown, depth of field is on and the camera view says so', () => {
+    useEditorStore.setState({ blurLimited: true, viewLayout: 'split' })
+    const { rerender } = render(<ViewLayoutControls />)
+    expect(screen.getByRole('status')).toHaveTextContent('Blur limited')
+    useEditorStore.setState({ viewLayout: 'editor' })
+    rerender(<ViewLayoutControls />)
+    expect(screen.queryByText('Blur limited')).toBeNull()
+    useEditorStore.setState({ viewLayout: 'camera', depthOfField: false })
+    rerender(<ViewLayoutControls />)
+    expect(screen.queryByText('Blur limited')).toBeNull()
+    useEditorStore.setState({ depthOfField: true, blurLimited: false })
+    rerender(<ViewLayoutControls />)
+    expect(screen.queryByText('Blur limited')).toBeNull()
+  })
+})

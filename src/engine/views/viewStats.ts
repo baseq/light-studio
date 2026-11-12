@@ -13,6 +13,17 @@ export const viewStats = {
   /** The camera view's offscreen image in device pixels as last drawn (0 by 0 when none was): it must match the gate rectangle. */
   cameraImageWidth: 0,
   cameraImageHeight: 0,
+  /** Depth of field in the last camera-view frame: whether its passes ran (and how many), or why not ('off', 'unavailable', 'under-a-pixel'). */
+  dofRan: false,
+  dofPassesLastFrame: 0,
+  dofSkipReason: null as string | null,
+  /** The nearest content in view (m, from bounding boxes), the largest blur circle it allows and the most drawn (px); whether that limited it. */
+  dofNearestM: 0,
+  dofLargestPx: 0,
+  dofMaxDiameterPx: 0,
+  blurLimited: false,
+  /** Render targets the depth of field holds (0 until it first runs). */
+  dofTargets: 0,
 }
 
 /** Renders one frame now, synchronously, outside react-three-fiber's loop (for timing it in the browser tests); null before the renderer is up. */
@@ -37,4 +48,24 @@ export function setPresentProbe(fn: typeof presentProbe): void {
 
 export function probePresent(texel: readonly number[], exposure: number): [number, number, number] | null {
   return presentProbe ? presentProbe(texel, exposure) : null
+}
+
+/** For the browser tests: reads of the camera view's last image and blur circles (see `ViewLayout`); null without the linear pipeline. */
+export type CameraImageProbe = {
+  /** The blur-circle pass's value (px, signed) at a device pixel of the gate counted from its top left; null when depth of field did not run. */
+  blurCircleAt(x: number, y: number): number | null
+  /** The GLSL `blurCirclePx` for one object distance. */
+  probeBlurCircle(lens: { focalLength: number; fNumber: number; focusDistance: number; sensorWidth: number }, objectM: number, imageWidthPx: number, maxDiameterPx: number): number
+  /** The linear image the last frame presented (after depth of field when it ran), as RGBA floats of a gate rectangle in device pixels, rows from the top. */
+  readImage(x: number, y: number, width: number, height: number): Float32Array | null
+}
+
+let cameraImageProbe: CameraImageProbe | null = null
+
+export function setCameraImageProbe(probe: CameraImageProbe | null): void {
+  cameraImageProbe = probe
+}
+
+export function cameraImage(): CameraImageProbe | null {
+  return cameraImageProbe
 }

@@ -5,13 +5,16 @@ import type { CameraNode } from '../../core/schema/types'
 import { viewRects, type Rect, type ViewRects } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
+import { createDepthOfField, planDepthOfField, type DepthOfField, type DofPlan, type DofPlanInput, type DofRun } from '../effects/dof'
+import { nearestContentM } from '../effects/nearestContent'
+import { dofQuality, MAX_BLUR_FRACTION } from '../quality'
 import { useResolvedNode } from '../../store/resolvedNode'
 import { activeCameraExposure, activeCameraNode, prepareCineCamera, setActiveCameraNode } from './activeCamera'
 import { createCameraView, type CameraView } from './cameraView'
 import { fitEditorCamera, showLitLayer, takeAspectFromRenderer } from './cineCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook, type SavedLook } from './viewLook'
 import { liveViews, liveViewsOf, sameRects, setLiveViews } from './viewState'
-import { setPresentProbe, setRenderNow, viewStats } from './viewStats'
+import { setCameraImageProbe, setPresentProbe, setRenderNow, viewStats } from './viewStats'
 
 /** Runs after every other frame callback (controls, shadow fitting, frame counting) and, being positive, replaces react-three-fiber's own render. */
 const RENDER_PRIORITY = 1
@@ -38,6 +41,16 @@ type FrameContext = {
   rects: ViewRects | null
   shadowPasses: number
   sceneRenders: number
+  /** Depth of field, made the first time it runs. */
+  dof: DepthOfField | null
+  /** The nearest content in the camera's view this frame (m), measured while the camera look is on; Infinity when not measured. */
+  nearestM: number
+  /** Depth of field's decision and inputs, reused every frame. */
+  plan: DofPlan
+  planInput: DofPlanInput
+  run: DofRun
+  /** What the last camera-view frame presented, for the browser tests' reads (one object, updated in place). */
+  presented: { texture: THREE.Texture | null; width: number; height: number }
 }
 
 const BLACK = new THREE.Color(0x000000)
@@ -162,6 +175,8 @@ function renderViews(state: RootState, ctx: FrameContext): void {
  */
 function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.PerspectiveCamera, gate: Rect, bufferHeight: number, ratio: number, editorToneMapping: THREE.ToneMapping): void {
   const { gl, scene } = state
+  const node = activeCameraNode()
+  const dofOn = useEditorStore.getState().depthOfField
   // The editor view is drawn after this one, with the viewer's exposure: whatever is changed here is put back before returning.
   const editorExposure = gl.toneMappingExposure
   const image = ctx.view.image(gate.width, gate.height)
@@ -177,6 +192,8 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
       gl.clear()
       renderScene(gl, scene, cine, ctx)
       gl.setRenderTarget(null)
+      // Measured here, while editor objects are hidden and world matrices are current; only when depth of field is on (off costs nothing).
+      ctx.nearestM = dofOn && node ? nearestContentM(scene, cine, node.sensorWidth, node.sensorHeight, node.focalLength) : Infinity
     } else {
       // No half-float target here: drawn straight into the gate, exposed and tone-mapped by the renderer as the editor view is.
       setRect(gl, gate, bufferHeight, ratio)
@@ -192,10 +209,76 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
     gl.toneMapping = editorToneMapping
     gl.toneMappingExposure = editorExposure
   }
-  if (!image) return
-  // Task 5 (depth of field) inserts its passes here, between the scene render and the presentation, on `image`.
+  if (!image) {
+    noteDepthOfField(ctx, null, 'unavailable')
+    return
+  }
+  const shown = node ? depthOfField(gl, ctx, image, node, cine, dofOn) : image.texture
+  ctx.presented.texture = shown
+  ctx.presented.width = image.width
+  ctx.presented.height = image.height
   setRect(gl, gate, bufferHeight, ratio)
-  ctx.view.present(gl, image.texture, activeCameraExposure())
+  ctx.view.present(gl, shown, activeCameraExposure())
+}
+
+/**
+ * Depth of field between the scene render and the presentation: returns the image to present (the blurred one, or `image` itself when depth
+ * of field is off, unavailable, or could not change any pixel by a whole pixel, in which case no pass runs and nothing is allocated).
+ */
+function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.WebGLRenderTarget, node: CameraNode, cine: THREE.PerspectiveCamera, on: boolean): THREE.Texture {
+  const input = ctx.planInput
+  const lens = input.lens
+  lens.focalLength = node.focalLength
+  lens.fNumber = node.fNumber
+  lens.focusDistance = node.focusDistance
+  lens.sensorWidth = node.sensorWidth
+  input.enabled = on
+  input.nearestM = ctx.nearestM
+  input.imageWidthPx = image.width
+  const plan = planDepthOfField(input, ctx.plan)
+  viewStats.dofNearestM = ctx.nearestM
+  viewStats.dofLargestPx = plan.largestPx
+  viewStats.dofMaxDiameterPx = plan.maxDiameterPx
+  if (!plan.run) {
+    noteDepthOfField(ctx, null, plan.reason)
+    return image.texture
+  }
+  ctx.dof ??= createDepthOfField(gl)
+  const run = ctx.run
+  run.lens = lens
+  run.near = cine.near
+  run.far = cine.far
+  run.maxDiameterPx = plan.maxDiameterPx
+  run.largestReachPx = Math.min(plan.largestPx, plan.maxDiameterPx) / 2 + 0.5
+  run.quality = dofQuality(useEditorStore.getState().qualityTier)
+  const out = ctx.dof.apply(gl, image, run)
+  noteDepthOfField(ctx, plan.limited, null)
+  return out
+}
+
+/** Records what depth of field did this frame; tells the editor store when "Blur limited" changes (a DOM note shows it). */
+function noteDepthOfField(ctx: FrameContext, limited: boolean | null, reason: string | null): void {
+  const ran = limited !== null
+  viewStats.dofRan = ran
+  viewStats.dofPassesLastFrame = ran && ctx.dof ? ctx.dof.passes : 0
+  viewStats.dofSkipReason = reason
+  viewStats.dofTargets = ctx.dof ? ctx.dof.targets() : 0
+  viewStats.blurLimited = limited === true
+  if (useEditorStore.getState().blurLimited !== viewStats.blurLimited) useEditorStore.setState({ blurLimited: viewStats.blurLimited })
+}
+
+/** The browser tests' reads of the camera view's image and blur circles (outside frames; they read pixels back). */
+function cameraImageProbe(get: () => RootState, ctx: FrameContext) {
+  const dof = () => (ctx.dof ??= createDepthOfField(get().gl))
+  return {
+    blurCircleAt: (x: number, y: number) => (viewStats.dofRan && ctx.dof ? ctx.dof.blurCircleAt(get().gl, x, y) : null),
+    probeBlurCircle: (lens: { focalLength: number; fNumber: number; focusDistance: number; sensorWidth: number }, objectM: number, imageWidthPx: number, maxDiameterPx: number) =>
+      dof().probeBlurCircle(get().gl, lens, objectM, imageWidthPx, maxDiameterPx),
+    readImage: (x: number, y: number, width: number, height: number) => {
+      const p = ctx.presented
+      return p.texture ? dof().readTexture(get().gl, p.texture, p.height, x, y, width, height) : null
+    },
+  }
 }
 
 /**
@@ -207,8 +290,33 @@ export function ViewLayout() {
   const camera = useThree((s) => s.camera)
   const get = useThree((s) => s.get)
   const lit = useEditorStore((s) => s.viewMode === 'lit')
-  const ctx = useMemo<FrameContext>(() => ({ view: createCameraView(gl), saved: createSavedLook(), clearColour: new THREE.Color(), key: [], rects: null, shadowPasses: 0, sceneRenders: 0 }), [gl])
-  useEffect(() => () => ctx.view.dispose(), [ctx])
+  const ctx = useMemo<FrameContext>(
+    () => ({
+      view: createCameraView(gl),
+      saved: createSavedLook(),
+      clearColour: new THREE.Color(),
+      key: [],
+      rects: null,
+      shadowPasses: 0,
+      sceneRenders: 0,
+      dof: null,
+      nearestM: Infinity,
+      plan: { run: false, reason: null, largestPx: 0, maxDiameterPx: 0, limited: false },
+      planInput: { enabled: true, available: true, lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, nearestM: Infinity, imageWidthPx: 1, maxFraction: MAX_BLUR_FRACTION },
+      run: { lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, near: 0.05, far: 500, maxDiameterPx: 8, largestReachPx: 4.5, quality: dofQuality('high') },
+      presented: { texture: null, width: 0, height: 0 },
+    }),
+    [gl],
+  )
+  useEffect(() => {
+    useEditorStore.setState({ depthOfFieldUnavailable: ctx.view.format.kind !== 'half-float' })
+    return () => {
+      ctx.view.dispose()
+      ctx.dof?.dispose()
+      ctx.dof = null
+      ctx.presented.texture = null
+    }
+  }, [ctx])
   // The editor camera's aspect is the editor rectangle's, set here each frame: react-three-fiber must not set it to the canvas's.
   useLayoutEffect(() => takeAspectFromRenderer(camera), [camera])
   // Lights and the Lit ground are on their own layer: the editor view sees them in Lit view only (set here too, not only in a frame, so a
@@ -217,9 +325,11 @@ export function ViewLayout() {
   useEffect(() => {
     setRenderNow(() => renderViews(get(), ctx))
     setPresentProbe(ctx.view.format.kind === 'half-float' ? (texel, exposure) => ctx.view.probe(get().gl, texel, exposure) : null)
+    setCameraImageProbe(ctx.view.format.kind === 'half-float' ? cameraImageProbe(get, ctx) : null)
     return () => {
       setRenderNow(null)
       setPresentProbe(null)
+      setCameraImageProbe(null)
       setLiveViews(null)
     }
   }, [get, ctx])

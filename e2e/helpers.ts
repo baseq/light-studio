@@ -623,8 +623,12 @@ export async function viewRects(page: Page): Promise<ViewRects> {
   return (await handle.jsonValue()) as ViewRects
 }
 
-/** Chooses a view layout with the toolbar and waits until a frame has drawn it. */
-export async function chooseLayout(page: Page, layout: 'Editor view' | 'Camera view' | 'Split view'): Promise<ViewRects> {
+/**
+ * Chooses a view layout with the toolbar and waits until a frame has drawn it, for up to `timeout` ms. The first frame that shows a camera
+ * view with depth of field allocates its targets and runs every pass: on the software renderer, with the whole suite running in parallel,
+ * that took more than the 5 s an `expect.poll` waits by default, so the wait is 15 s unless given.
+ */
+export async function chooseLayout(page: Page, layout: 'Editor view' | 'Camera view' | 'Split view', timeout = 15_000): Promise<ViewRects> {
   await press(page, layout)
   await expect(page.getByRole('button', { name: layout, exact: true })).toHaveAttribute('aria-pressed', 'true')
   const want = layout === 'Editor view' ? 'editor' : layout === 'Camera view' ? 'camera' : 'split'
@@ -632,7 +636,7 @@ export async function chooseLayout(page: Page, layout: 'Editor view' | 'Camera v
     .poll(async () => {
       const r = await viewRects(page)
       return want === 'editor' ? r.camera === null : want === 'camera' ? r.editor === null && r.camera !== null : r.editor !== null && r.camera !== null
-    })
+    }, { timeout })
     .toBe(true)
   return viewRects(page)
 }
@@ -699,4 +703,30 @@ export async function fingers(page: Page): Promise<{ down(id: number, p: Point):
       await cdp.detach()
     },
   }
+}
+
+// ---- Scenes written straight into storage ----
+
+/**
+ * Opens `doc` (a whole scene document) as the app's scene: clears storage, writes it where the app keeps scenes (OPFS `scenes/`), points the
+ * next boot at it and reloads with `/?e2e`. For scenes whose exact geometry a test depends on.
+ */
+export async function openSceneDocument(page: Page, doc: { metadata: { title: string } }): Promise<void> {
+  await page.goto('/?e2e')
+  // Booted first: the app remembers the scene it opened, which must not overwrite the pointer written here.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+  await page.evaluate(async (text) => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+    const id = 'e2e-scene'
+    const scenes = await root.getDirectoryHandle('scenes', { create: true })
+    const w = await (await scenes.getFileHandle(`${id}.scene.json`, { create: true })).createWritable()
+    await w.write(text)
+    await w.close()
+    localStorage.setItem('light-studio:lastSceneId', id)
+  }, JSON.stringify(doc))
+  await page.goto('/?e2e')
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: `Scene menu: ${doc.metadata.title}` })).toBeVisible()
 }

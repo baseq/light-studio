@@ -8,6 +8,9 @@ export type GizmoMode = 'translate' | 'rotate' | 'scale';
 
 export type ViewMode = 'layout' | 'lit';
 
+/** Rendering quality tiers (the engine's table in src/engine/quality.ts gives what each means). */
+export type QualityTier = 'high' | 'medium' | 'low';
+
 export type { ViewLayout };
 
 export type EditorState = {
@@ -28,6 +31,16 @@ export type EditorState = {
   clay: boolean;
   /** Which views the viewport shows: the editor view, the active camera's view, or both. Not saved, not undoable. */
   viewLayout: ViewLayout;
+  /** Depth of field in the camera view (on by default). Not saved, not undoable. */
+  depthOfField: boolean;
+  /**
+   * Set by the camera view, not the user. `blurLimited`: the last frame had blur circles larger than the depth of field draws (they were drawn
+   * at its maximum); `depthOfFieldUnavailable`: this device cannot render the camera view's linear image, so there is no depth of field.
+   */
+  blurLimited: boolean;
+  depthOfFieldUnavailable: boolean;
+  /** The rendering quality tier (fixed at High until Task 8 chooses it per device; tests set it). */
+  qualityTier: QualityTier;
   select(id: string | null): void;
   setGizmoMode(m: GizmoMode): void;
   setSnapEnabled(on: boolean): void;
@@ -37,6 +50,8 @@ export type EditorState = {
   setViewMode(m: ViewMode): void;
   setClay(on: boolean): void;
   setViewLayout(l: ViewLayout): void;
+  setDepthOfField(on: boolean): void;
+  setQualityTier(t: QualityTier): void;
 };
 
 export const EDITOR_DEFAULTS = {
@@ -50,6 +65,10 @@ export const EDITOR_DEFAULTS = {
   viewMode: 'layout',
   clay: false,
   viewLayout: 'editor',
+  depthOfField: true,
+  blurLimited: false,
+  depthOfFieldUnavailable: false,
+  qualityTier: 'high',
 } as const satisfies Partial<EditorState>;
 
 export const useEditorStore = create<EditorState>()((set) => ({
@@ -63,6 +82,8 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setViewMode: (m) => set({ viewMode: m }),
   setClay: (on) => set({ clay: on }),
   setViewLayout: (l) => set({ viewLayout: l }),
+  setDepthOfField: (on) => set({ depthOfField: on }),
+  setQualityTier: (t) => set({ qualityTier: t }),
 }));
 
 /** The view a scene opens in: Lit when it has any light or an environment source other than none, otherwise Layout. */
