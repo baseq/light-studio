@@ -1,13 +1,32 @@
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import type { Plugin } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vitest/config'
+
+/**
+ * three's DRACOLoader and KTX2Loader name their default decoders with `new URL(..., import.meta.url)`, so the build emits hashed copies of them
+ * into assets/. The app points both loaders at the copies in public/draco and public/basis (see src/engine/assets/loaders.ts), so the
+ * emitted ones are never fetched: drop them from the output, which also keeps them out of the service worker's precache.
+ */
+const UNUSED_DECODER_COPY = /^assets\/(draco_decoder|draco_wasm_wrapper|basis_transcoder)-[\w-]+\.(js|wasm)$/
+
+function dropUnusedDecoderCopies(): Plugin {
+  return {
+    name: 'light-studio:drop-unused-decoder-copies',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      for (const fileName of Object.keys(bundle)) if (UNUSED_DECODER_COPY.test(fileName)) delete bundle[fileName]
+    },
+  }
+}
 
 export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    dropUnusedDecoderCopies(),
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {

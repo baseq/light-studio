@@ -33,3 +33,10 @@ test('serves a valid manifest', async ({ page }) => {
   expect(m.icons.some((i: { purpose?: string }) => i.purpose === 'maskable')).toBe(true)
   for (const icon of m.icons as { src: string }[]) expect((await page.request.get(icon.src)).ok()).toBe(true)
 })
+
+test('precaches each decoder once: the copies the loaders use, not the hashed ones the build would emit', async ({ page }) => {
+  const sw = await (await page.request.get('/sw.js')).text()
+  for (const used of ['draco/draco_decoder.wasm', 'draco/draco_decoder.js', 'draco/draco_wasm_wrapper.js', 'basis/basis_transcoder.wasm', 'basis/basis_transcoder.js']) expect(sw).toContain(`"${used}"`)
+  expect(sw).not.toMatch(/assets\/(draco_decoder|draco_wasm_wrapper|basis_transcoder)-/)
+  for (const path of ['/draco/draco_decoder.wasm', '/basis/basis_transcoder.wasm']) expect((await page.request.get(path)).ok()).toBe(true)
+})
