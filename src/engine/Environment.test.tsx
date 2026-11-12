@@ -3,13 +3,14 @@ import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { useEffect } from 'react'
 import * as THREE from 'three'
-import { setEnvironment } from '../core/scene/edit'
+import { addAsset, setEnvironment } from '../core/scene/edit'
 import { createEmptyScene } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { AssetCacheProvider } from './assets/AssetCacheProvider'
 import { noEnvironments } from './assets/cacheFakes'
-import { AssetError, type AssetCache } from './assets/assetCache'
+import { AssetError, createAssetCache, type AssetCache } from './assets/assetCache'
+import { makeHdr } from './assets/hdriTestData'
 import { getEnvironmentStatus } from './assets/environmentStatus'
 import { Environment } from './Environment'
 
@@ -119,5 +120,30 @@ it('reports a missing image as such, lights nothing, and keeps the source in the
   log.mockRestore()
   expect(scene!.environment).toBeNull()
   expect(S().doc.environment.source).toEqual({ kind: 'builtin', name: 'sky' })
+  await r.unmount()
+})
+
+it('with a cache that has no blob source a stored image is loading, not missing, and loads when the source returns', async () => {
+  const ID = 'c'.repeat(64)
+  S().apply((d) => {
+    addAsset(d, { id: ID, kind: 'hdri', name: 'a.hdr', ext: 'hdr', bytes: 1 })
+    setEnvironment(d, { source: { kind: 'asset', assetId: ID }, illuminanceLux: 10000 })
+  })
+  const hdr = makeHdr(32, 16, () => [4, 4, 4])
+  const tree = (c: AssetCache) => (
+    <AssetCacheProvider cache={c}>
+      <Environment />
+      <CaptureScene />
+    </AssetCacheProvider>
+  )
+  const r = await ReactThreeTestRenderer.create(tree(createAssetCache({ getBlob: null, parseModel: () => Promise.reject(new Error('none')) })))
+  await settle()
+  expect(getEnvironmentStatus()).toBe('loading')
+  expect(scene!.environment).toBeNull()
+  await r.update(tree(createAssetCache({ getBlob: () => Promise.resolve(new Blob([hdr])), parseModel: () => Promise.reject(new Error('none')) })))
+  await settle()
+  await settle()
+  expect(getEnvironmentStatus()).toBe('ready')
+  expect(scene!.environment).not.toBeNull()
   await r.unmount()
 })

@@ -9,7 +9,7 @@ import { clayMaterialFor } from './clay'
 import { getModelStatus } from './assets/modelStatus'
 import { AssetCacheProvider } from './assets/AssetCacheProvider'
 import { noEnvironments } from './assets/cacheFakes'
-import type { AssetCache } from './assets/assetCache'
+import { createAssetCache, type AssetCache } from './assets/assetCache'
 import { getObject } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
 
@@ -102,6 +102,31 @@ it('with no asset source the node shows the neutral placeholder and is not marke
   const placeholder = getObject('M')!.children[0] as THREE.Mesh
   expect((placeholder.material as THREE.MeshBasicMaterial).color.getHexString()).not.toBe('ff3b30')
   expect(getModelStatus('M')).toEqual({ state: 'loading' })
+  await r.unmount()
+})
+
+it('through the app wiring (a cache that exists but has no blob source) a model is loading, not missing, and loads when the source returns', async () => {
+  const doc = createEmptyScene('t', 0)
+  doc.assets[ID] = { id: ID, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
+  useDocumentStore.getState().load(doc)
+  useDocumentStore.getState().apply((d) => addNode(d, { ...createModel(ID, 'M'), id: 'M' }))
+  const parseModel = () => Promise.resolve(template().scene)
+  const withoutStorage = createAssetCache({ getBlob: null, parseModel })
+  const tree = (cache: AssetCache) => (
+    <AssetCacheProvider cache={cache}>
+      <SceneNodes />
+    </AssetCacheProvider>
+  )
+  const r = await ReactThreeTestRenderer.create(tree(withoutStorage))
+  await ReactThreeTestRenderer.act(async () => {})
+  const placeholder = getObject('M')!.children[0] as THREE.Mesh
+  expect((placeholder.material as THREE.MeshBasicMaterial).color.getHexString()).not.toBe('ff3b30')
+  expect(getModelStatus('M')).toEqual({ state: 'loading' })
+  // Storage comes back: the app makes a new cache, and the model loads without a remount.
+  const withStorage = createAssetCache({ getBlob: () => Promise.resolve(new Blob([new Uint8Array(4)])), parseModel })
+  await r.update(tree(withStorage))
+  await ReactThreeTestRenderer.act(async () => {})
+  expect(getModelStatus('M')).toMatchObject({ state: 'ready' })
   await r.unmount()
 })
 

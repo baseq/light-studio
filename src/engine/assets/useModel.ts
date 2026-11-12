@@ -24,6 +24,8 @@ export function useModel(cache: AssetCache | null, assetId: string): ModelState 
       (template) => current && setSettled({ cache, assetId, state: { status: 'ready', template } }),
       (e: unknown) => {
         held = false
+        // No storage right now is not a missing file: stay loading; a new cache (storage is back) re-runs this effect.
+        if (e instanceof AssetError && e.code === 'unavailable') return
         if (current) setSettled({ cache, assetId, state: { status: 'error', code: e instanceof AssetError ? e.code : 'invalid' } })
       },
     )

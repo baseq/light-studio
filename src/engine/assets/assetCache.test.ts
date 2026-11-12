@@ -205,3 +205,11 @@ describe('environments', () => {
     await expect(cache.acquireEnvironment({ kind: 'none' })).rejects.toMatchObject({ code: 'invalid' })
   })
 })
+
+it('a cache with no blob source says unavailable (not missing) for a stored model, and bundled environments still load', async () => {
+  const cache = createAssetCache({ getBlob: null, parseModel: () => Promise.reject(new Error('unused')), getBuiltin: () => Promise.resolve(makeHdr(32, 16, () => [1, 1, 1])) })
+  await expect(cache.acquireModel(ID)).rejects.toMatchObject({ code: 'unavailable' })
+  await expect(cache.acquireEnvironment({ kind: 'asset', assetId: ID })).rejects.toMatchObject({ code: 'unavailable' })
+  expect(cache.stats()).toEqual({ models: 0, references: 0 })
+  await expect(cache.acquireEnvironment({ kind: 'builtin', name: 'sky' })).resolves.toBeDefined()
+})

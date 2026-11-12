@@ -48,9 +48,9 @@ function SceneApp() {
   const session = useSceneSession()
   const { assets } = session
   // The engine and the import flow get their file access from here, so neither imports storage.
-  // Always there: bundled HDRIs come from the app's own origin and need no storage. Stored files (models, imported HDRIs) are missing without it.
+  // Always there: bundled HDRIs come from the app's own origin and need no storage. Stored files (models, imported HDRIs) are 'unavailable', which shows as loading, not missing, until storage is back.
   const cache = useMemo(
-    () => createAssetCache({ getBlob: (id) => (assets ? assets.get(id) : Promise.reject(new Error('asset storage is not available'))), parseModel, getBuiltin }),
+    () => createAssetCache({ getBlob: assets ? (id) => assets.get(id) : null, parseModel, getBuiltin }),
     [assets],
   )
   const onImportModel = useMemo(() => (assets ? (file: File) => importModelFile(file, { assets, parseModel, hash: sha256Hex }) : null), [assets])

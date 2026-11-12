@@ -27,6 +27,7 @@ export function useEnvironmentImage(cache: AssetCache | null, source: Environmen
       (image) => current && setSettled({ cache, source, state: { status: 'ready', image } }),
       (e: unknown) => {
         held = false
+        if (e instanceof AssetError && e.code === 'unavailable') return // no storage right now: stay loading
         console.error('The environment image could not be loaded', e)
         if (current) setSettled({ cache, source, state: { status: 'error', code: e instanceof AssetError ? e.code : 'invalid' } })
       },

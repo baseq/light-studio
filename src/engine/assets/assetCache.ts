@@ -12,7 +12,8 @@ export type ModelTemplate = { scene: THREE.Object3D; size: THREE.Vector3 }
  */
 export type EnvironmentImage = { texture: THREE.Texture; upIrradiance: number }
 
-export type AssetErrorCode = 'missing' | 'invalid' | 'too-large' | 'unsupported'
+/** 'unavailable': there is no asset storage to look in right now (not a missing file: storage may come back). */
+export type AssetErrorCode = 'missing' | 'invalid' | 'too-large' | 'unsupported' | 'unavailable'
 
 export class AssetError extends Error {
   code: AssetErrorCode
@@ -40,7 +41,8 @@ export interface AssetCache {
 }
 
 export type AssetCacheDeps = {
-  getBlob(id: string): Promise<Blob>
+  /** Reads a stored file. Null while there is no asset storage (it failed, or is not open yet): stored files are then 'unavailable', not 'missing'. */
+  getBlob: ((id: string) => Promise<Blob>) | null
   parseModel(data: ArrayBuffer): Promise<THREE.Object3D>
   /** The bytes of a bundled HDRI (served from the app's own origin). Without it, bundled environments are missing. */
   getBuiltin?(name: string): Promise<ArrayBuffer>
@@ -117,6 +119,7 @@ export function createAssetCache(deps: AssetCacheDeps): AssetCache {
         if (!deps.getBuiltin) throw new Error('no bundled environments')
         bytes = await deps.getBuiltin(source.name)
       } else if (source.kind === 'asset') {
+        if (!deps.getBlob) throw new AssetError('unavailable', 'There is no asset storage')
         bytes = await (await deps.getBlob(source.assetId)).arrayBuffer()
       } else {
         throw new AssetError('invalid', 'The environment "none" has no image')
@@ -136,6 +139,7 @@ export function createAssetCache(deps: AssetCacheDeps): AssetCache {
   }
 
   async function load(id: string): Promise<ModelTemplate> {
+    if (!deps.getBlob) throw new AssetError('unavailable', 'There is no asset storage')
     let blob: Blob
     try {
       blob = await deps.getBlob(id)
