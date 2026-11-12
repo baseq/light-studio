@@ -1,7 +1,7 @@
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import * as THREE from 'three'
-import { kelvinToLinearRgb } from '../core/light/kelvin'
+import { kelvinToLightRgb, kelvinToLinearRgb } from '../core/light/kelvin'
 import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
 import { addNode, addShot, setTransform, setVisible, updateNode } from '../core/scene/edit'
 import { createEmptyScene, createLight } from '../core/schema/factory'
@@ -43,7 +43,7 @@ describe('mapping', () => {
     const r = await ReactThreeTestRenderer.create(<SceneNodes />)
     const l = (await litLight()) as THREE.SpotLight
     expect(l.type).toBe('SpotLight')
-    expect(l.intensity).toBeCloseTo(spotCandela(1000, 60), 6)
+    expect(l.intensity).toBeCloseTo(spotCandela(1000, 60, 0.3), 6)
     expect(l.angle).toBeCloseTo(Math.PI / 6, 6)
     expect(l.penumbra).toBeCloseTo(0.3, 6)
     expect(l.decay).toBe(2)
@@ -87,7 +87,7 @@ describe('mapping', () => {
     const r = await ReactThreeTestRenderer.create(<SceneNodes />)
     await act(async () => S().apply((d) => updateNode(d, null, 'L', { coneDeg: 20, intensity: 4000 })))
     const l = (await litLight()) as THREE.SpotLight
-    expect(l.intensity).toBeCloseTo(spotCandela(4000, 20), 6)
+    expect(l.intensity).toBeCloseTo(spotCandela(4000, 20, 0.2), 6)
     expect(l.angle).toBeCloseTo(degToRad(10), 6)
     await r.unmount()
   })
@@ -95,14 +95,16 @@ describe('mapping', () => {
 
 const degToRad = (d: number) => (d * Math.PI) / 180
 
-it('uses the kelvin colour as a linear colour', async () => {
+it('uses the luminance-1 kelvin colour as a linear colour', async () => {
   load('point', { colorKelvin: 3200 })
   const r = await ReactThreeTestRenderer.create(<SceneNodes />)
   const l = await litLight()
-  const c = kelvinToLinearRgb(3200)
+  const c = kelvinToLightRgb(3200)
   expect(l.color.r).toBeCloseTo(c.r, 6)
   expect(l.color.g).toBeCloseTo(c.g, 6)
   expect(l.color.b).toBeCloseTo(c.b, 6)
+  // The stated output is the photometric output: the colour has a luminance of 1.
+  expect(0.2126 * l.color.r + 0.7152 * l.color.g + 0.0722 * l.color.b).toBeCloseTo(1, 6)
   await r.unmount()
 })
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { kelvinToLinearRgb, kelvinToXy } from "./kelvin";
+import { kelvinToLightRgb, kelvinToLinearRgb, kelvinToXy } from "./kelvin";
 
 describe("kelvinToLinearRgb", () => {
   it("normalises the largest channel to 1 and stays in range", () => {
@@ -92,3 +92,36 @@ describe("kelvinToLinearRgb", () => {
     }
   });
 });
+
+describe("kelvinToLightRgb", () => {
+  const Y = (c: { r: number; g: number; b: number }) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  it("has a Rec. 709 luminance of exactly 1, so a light's lux or lumens are its photometric output", () => {
+    for (const k of [2000, 2700, 3200, 5600, 6500, 10000])
+      expect(Math.abs(Y(kelvinToLightRgb(k)) - 1)).toBeLessThan(1e-9);
+  });
+  it("has the same chromaticity (channel ratios) as the max-normalised colour", () => {
+    for (const k of [2000, 2700, 3200, 5600, 6500, 10000]) {
+      const a = kelvinToLinearRgb(k);
+      const b = kelvinToLightRgb(k);
+      expect(b.g / b.r).toBeCloseTo(a.g / a.r, 9);
+      expect(b.b / b.r).toBeCloseTo(a.b / a.r, 9);
+    }
+  });
+  it("is the max-normalised colour divided by its luminance (3200 K pinned)", () => {
+    const a = kelvinToLinearRgb(3200);
+    const y = Y(a);
+    const b = kelvinToLightRgb(3200);
+    expect(b.r).toBeCloseTo(a.r / y, 9);
+    expect(b.g).toBeCloseTo(a.g / y, 9);
+    expect(b.b).toBeCloseTo(a.b / y, 9);
+    expect(b.r).toBeCloseTo(PIN.r, 3);
+    expect(b.g).toBeCloseTo(PIN.g, 3);
+    expect(b.b).toBeCloseTo(PIN.b, 3);
+  });
+  it("may exceed 1 in a channel and stays finite for bad input", () => {
+    expect(kelvinToLightRgb(2000).r).toBeGreaterThan(1);
+    const c = kelvinToLightRgb(NaN);
+    expect(Number.isFinite(c.r + c.g + c.b)).toBe(true);
+  });
+});
+const PIN = { r: 1.677, g: 0.867, b: 0.326 };

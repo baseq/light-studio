@@ -68,3 +68,14 @@ export function kelvinToLinearRgb(kelvin: number): LinearRgb {
   const m = Math.max(r, g, b);
   return { r: r / m, g: g / m, b: b / m };
 }
+
+/**
+ * The colour to give a light so that its stated lux or lumens are its photometric output at any temperature:
+ * `kelvinToLinearRgb` divided by its Rec. 709 luminance (0.2126 r + 0.7152 g + 0.0722 b), so the result has
+ * a luminance of exactly 1. Channels may exceed 1 (2000 K red is about 2.5).
+ */
+export function kelvinToLightRgb(kelvin: number): LinearRgb {
+  const c = kelvinToLinearRgb(kelvin);
+  const y = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  return { r: c.r / y, g: c.g / y, b: c.b / y };
+}

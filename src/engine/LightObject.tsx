@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
-import { kelvinToLinearRgb } from '../core/light/kelvin'
+import { kelvinToLightRgb, kelvinToLinearRgb } from '../core/light/kelvin'
 import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
 import { degToRad } from '../core/math/snap'
 import type { LightNode, LightType } from '../core/schema/types'
@@ -16,8 +16,16 @@ function initAreaLights() {
   areaLightsReady = true
 }
 
-/** The light's colour as a linear working-space colour. */
+/** Linear working-space colour of a light: luminance 1, so the stated lux or lumens are the photometric output at any temperature. */
 function useLightColour(kelvin: number): THREE.Color {
+  return useMemo(() => {
+    const c = kelvinToLightRgb(kelvin)
+    return new THREE.Color().setRGB(c.r, c.g, c.b, THREE.LinearSRGBColorSpace)
+  }, [kelvin])
+}
+
+/** The helper's tint: the colour at full brightness (largest channel 1), which a display can show. */
+function useTintColour(kelvin: number): THREE.Color {
   return useMemo(() => {
     const c = kelvinToLinearRgb(kelvin)
     return new THREE.Color().setRGB(c.r, c.g, c.b, THREE.LinearSRGBColorSpace)
@@ -48,7 +56,7 @@ function Sun({ node, colour }: { node: LightNode; colour: THREE.Color }) {
 function Spot({ node, colour }: { node: LightNode; colour: THREE.Color }) {
   const light = useThreeLight(() => new THREE.SpotLight())
   return (
-    <primitive object={light} position={ORIGIN} color={colour} intensity={spotCandela(node.intensity, node.coneDeg)} angle={degToRad(node.coneDeg / 2)} penumbra={node.penumbra} decay={2} distance={0}>
+    <primitive object={light} position={ORIGIN} color={colour} intensity={spotCandela(node.intensity, node.coneDeg, node.penumbra)} angle={degToRad(node.coneDeg / 2)} penumbra={node.penumbra} decay={2} distance={0}>
       <primitive object={light.target} position={AIM} />
     </primitive>
   )
@@ -142,6 +150,7 @@ function LightHelper({ node, colour }: { node: LightNode; colour: THREE.Color })
 export function LightObject({ node }: { node: LightNode }) {
   const lit = useEditorStore((s) => s.viewMode === 'lit')
   const colour = useLightColour(node.colorKelvin)
+  const tint = useTintColour(node.colorKelvin)
   const contributes = lit && node.enabled && node.visible
   return (
     <>
@@ -149,7 +158,7 @@ export function LightObject({ node }: { node: LightNode }) {
       {contributes && node.lightType === 'spot' && <Spot node={node} colour={colour} />}
       {contributes && node.lightType === 'point' && <Point node={node} colour={colour} />}
       {contributes && node.lightType === 'softbox' && <Softbox node={node} colour={colour} />}
-      <LightHelper node={node} colour={colour} />
+      <LightHelper node={node} colour={tint} />
     </>
   )
 }
