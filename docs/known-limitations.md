@@ -21,3 +21,10 @@
 - **Shown:** the Environment panel says beside the source: "The brightest part of this image was limited. Total light is correct; the sun is slightly less intense than in the file."
 - **Why:** half-float textures are what WebGL2 filters on every target device; a float32 environment would double the memory and is not filterable everywhere.
 - **Status:** accepted on 2026-11-12. `e2e/environment.spec.ts` checks the ground at the set lux and the notice for a one-pixel 1e6-nit sun.
+
+## The editor camera cannot look up at the sky
+
+- **What:** the editor camera orbits a point and is kept above the floor, so the top of the view never rises more than about 24 degrees above the horizon. A high sun or the upper part of a sky image cannot be seen directly.
+- **Workaround:** a chrome reference ball shows where the light comes from, including from above.
+- **Why:** changing the editor camera's orbit model risks the touch, gizmo and orbit behaviour hardened in M0. M2 adds the scene camera, which aims freely.
+- **Status:** deferred to M2 on 2026-11-12.

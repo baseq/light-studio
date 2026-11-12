@@ -131,7 +131,7 @@ Round-trip rule: save then load reproduces an identical document (deep equality)
   - Rect area (softbox/window): lumens or nits; width and height.
 - Colour temperature 2000 K to 10000 K converted to RGB via a Planckian-locus approximation.
 - Shadows: soft shadow maps for directional and spot lights, with shadow frustum fitted to scene bounds and both bias and normal bias set per light. **Rect area lights do not cast shadows in three.js.** First version: softboxes light correctly but cast no shadow, and the UI says so [call]. A paired hidden spot as a shadow proxy is a possible later addition.
-- HDRI environment via PMREM, with separate background and lighting intensity.
+- HDRI environment via PMREM. Lighting and background share one scale, set by the environment's illuminance in lux (section 17); the background can be hidden.
 - Clay mode: global override to neutral grey (roughness 0.5, metalness 0), keeping normal maps and skinning.
 - Chrome and matte reference spheres placeable in front of the active camera.
 - Effect order: scene, ambient occlusion, depth of field, tone mapping (ACES Filmic), then false colour as an optional final view. Renderer tone mapping is off; tone mapping happens in the effect stack.
@@ -251,7 +251,7 @@ The actor asset pipeline (11.1, 11.2) is offline Blender work with licence check
 
 ## 17. Decisions added while planning M1 (all [call])
 
-- **Layout view and Lit view.** The viewport has two view modes (editor state, not saved). Layout view uses a fixed, non-physical work light and ignores scene lights, environment and exposure, so a set can be blocked before it is lit. Lit view uses only the scene's lights and environment, with exposure. A scene with at least one light opens in Lit view.
+- **Layout view and Lit view.** The viewport has two view modes (editor state, not saved). Layout view uses a fixed, non-physical work light and ignores scene lights, environment and exposure, so a set can be blocked before it is lit. Lit view uses only the scene's lights and environment, with exposure. A scene with at least one light, or with an environment image, opens in Lit view.
 - **Interim exposure.** Until M2 gives cameras ISO, shutter, aperture and ND, the scene stores one exposure value, `environment.exposureEv` (EV at ISO 100). The image is scaled by `1 / (1.2 * 2^EV)` before tone mapping. An "Auto" button meters the rendered frame once and sets EV so the average luminance lands on 18% grey. There is no continuous auto-exposure. M2 migrates this value onto cameras.
 - **Spot lumens to candela.** A spot's lumens are the total flux through the beam as rendered, soft edge included: `cd = lm / omega`, where `omega = 2*pi*((1 - cosP) + (cosP - cosHalf)/2)`, `cosHalf = cos(coneAngle/2)` and `cosP = cos((coneAngle/2) * (1 - edgeSoftness))`. With a hard edge this is the plain cone, `2*pi*(1 - cosHalf)`. Narrowing the beam or softening its edge at the same lumens raises the centre intensity, as on a real fixture; the inspector shows the centre intensity in candela. (Revised during M1: the first version ignored the soft edge and under-delivered up to half the stated lumens.) Point: `cd = lm / (4*pi)`. Soft box: `nits = lm / (pi * width * height)`. Sun: lux directly.
 - **Stated output is photometric at every colour temperature.** The light's colour is the kelvin colour scaled so its luminance is 1, so 1000 lm is 1000 lm at 2700 K and at 10000 K. (Revised during M1: the first version normalised the colour's largest channel and lost up to 60% of the output at warm temperatures.)
@@ -260,5 +260,40 @@ The actor asset pipeline (11.1, 11.2) is offline Blender work with licence check
 - **Shadow limit.** At most four lights may cast shadows at once; the UI refuses a fifth and says why. Soft boxes never cast shadows (section 10).
 - **Barn doors are deferred** to a later milestone. They need a projected mask on the spot light and are not part of the M1 result in section 13.
 - **Light presets** ship with typical values for each fixture class. They are estimates, not manufacturer data, and are kept in one file so they can be corrected.
-- **Assets are stored once, by content hash,** shared between scenes, and removed when no scene refers to them.
+- **Assets are stored once, by content hash,** shared between scenes. A file is removed only after it has been seen unreferenced by every scene on two checks at least 24 hours apart and is itself at least 24 hours old; what counts as referenced is read from each scene's own contents, including its asset table. If any scene cannot be read, nothing is removed.
 - **Missing assets.** A scene whose model or HDRI file is missing still opens: the model shows as a labelled placeholder box and the scene keeps its reference.
+
+## 18. Decisions and corrections made while building M1 (all [call])
+
+Rendering and view
+- **The viewport draws only when something changes** (document, editor state, camera, an asset loading, an interaction). An idle scene draws no frames.
+- **Auto exposure meters what the user sees.** It averages the pixels covered by the scene and by an image background that is shown; empty plain background is left out. It is a one-shot.
+- **Adding the first light sets the exposure once,** in the same undo step, only when the scene had no light source at all (no lights and no environment image).
+- **Exposure convention.** The stored EV maps `1.2 * 2^EV` nits to full scale (the saturation-based relation), and Auto targets 18% grey. This differs from a handheld reflected-light meter by about 0.8 stop. M2, which moves exposure onto cameras, must choose and state one convention.
+- **The Lit-view floor is an ideal matte 18% grey card** (see `docs/known-limitations.md`).
+- **Clay mode keeps cut-outs:** masked surfaces stay cut out and cast the same shadows.
+
+Lights and shadows
+- **Point lights cast shadows too,** using half the selected shadow size per cube face, capped at 1024, because they render six directions.
+- **Shadow cameras** fit near and far by depth along the light's axis (the first formula, by distance, clipped casters).
+
+Environment images
+- **Import limit 4096 by 2048;** larger files are refused with a message naming the limit. Images above 2048 by 1024 are reduced at load with an area filter and re-normalised, to fit tablet memory.
+- **Calibration survives the GPU's value limit:** the image is normalised to unit horizontal illuminance before it is stored in half-float form. A sun too bright to store is limited, with total light kept exact and a notice in the panel (see known limitations).
+
+Storage and failures
+- **No file a scene may still need is deleted** (the two-phase rule in section 17).
+- **A scene stays on screen when saving stops:** loaded models and skies remain; files not yet loaded show as loading, never as missing.
+- **Moving scenes from fallback storage to file storage** must complete before the app starts on file storage; if it cannot, the app reports it and offers Retry rather than starting empty. Open issue at the end of M1: a move that can never complete (for example one unreadable record) currently blocks start-up; see the M1 summary.
+- **A scene saved by a newer version** can be downloaded or left, not deleted from the recovery dialog.
+
+Interface
+- **A tap outside an open menu only closes the menu.**
+- **The toolbar is always one row;** it scrolls sideways when it does not fit. The save status sits in the header.
+- **Warning banners overlay the viewport only,** never the panels.
+
+Deferred to M2
+- **Looking up at the sky.** The editor camera cannot go below the floor, so the view's top edge reaches at most about 24 degrees above the horizon. M2's scene camera aims freely.
+- **Shared engine state assumes one viewport** (object registry, tap claim, frame requests, metering, shadow fitting, camera pose). M2's split view needs one canvas with two views, or per-view state; the plan must choose.
+- **Meshopt and KTX2 model compression are configured but untested;** only Draco has a fixture.
+- **Bundled third-party licence texts** (the UI font's OFL, the decoders' Apache 2.0) are recorded in `ASSETS.md` but not yet shipped with the build.
