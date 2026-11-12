@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { floorPointInView } from './placement';
+import { clearOfBoxes, floorPointInView } from './placement';
 
 const R = 0.125;
 const close = (v: { x: number; y: number; z: number }) => [v.x, v.y, v.z].map((n) => Math.round(n * 1e9) / 1e9 + 0);
@@ -39,5 +39,58 @@ describe('floorPointInView', () => {
 
   it('straight up, with no horizontal direction, uses the origin', () => {
     expect(close(floorPointInView({ x: 4, y: 1, z: 4 }, { x: 0, y: 1, z: 0 }, R))).toEqual([0, R, 0]);
+  });
+});
+
+describe('clearOfBoxes', () => {
+  const R = 0.125;
+  const MARGIN = 0.1;
+  type Box = { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
+  const box = (min: [number, number, number], max: [number, number, number]): Box => ({ min: { x: min[0], y: min[1], z: min[2] }, max: { x: max[0], y: max[1], z: max[2] } });
+  /** The distance from a point to a box (0 inside it). */
+  const gap = (p: { x: number; y: number; z: number }, b: Box) =>
+    Math.hypot(Math.max(b.min.x - p.x, 0, p.x - b.max.x), Math.max(b.min.y - p.y, 0, p.y - b.max.y), Math.max(b.min.z - p.z, 0, p.z - b.max.z));
+  const origin = { x: 0, y: R, z: 0 };
+  // From the default camera at (4, 3, 6) toward the origin: the camera lies along (4, 6) horizontally.
+  const towardCamera = { x: 4, y: 0, z: 6 };
+
+  it('leaves the ball where it is when nothing is in the way', () => {
+    expect(clearOfBoxes(origin, towardCamera, R, [])).toEqual(origin);
+    expect(clearOfBoxes(origin, towardCamera, R, [box([3, 0, 3], [4, 1, 4])])).toEqual(origin);
+  });
+
+  it('moves a ball out of a 1 m box at the origin, toward the camera, until it clears the box by the margin', () => {
+    const b = box([-0.5, 0, -0.5], [0.5, 1, 0.5]);
+    const p = clearOfBoxes(origin, towardCamera, R, [b]);
+    expect(gap(p, b)).toBeGreaterThanOrEqual(R + MARGIN - 1e-9);
+    // On the line from the start toward the camera, in steps of 0.25 m, and the first step that clears.
+    const along = Math.hypot(p.x, p.z);
+    expect(p.y).toBe(R);
+    expect(p.x / along).toBeCloseTo(4 / Math.hypot(4, 6), 9);
+    expect(p.z / along).toBeCloseTo(6 / Math.hypot(4, 6), 9);
+    expect(along / 0.25).toBeCloseTo(Math.round(along / 0.25), 9);
+    const before = { x: p.x - (0.25 * 4) / Math.hypot(4, 6), y: R, z: p.z - (0.25 * 6) / Math.hypot(4, 6) };
+    expect(gap(before, b)).toBeLessThan(R + MARGIN);
+    expect(Math.hypot(p.x - 4, p.z - 6)).toBeLessThan(Math.hypot(4, 6)); // between the box and the camera
+  });
+
+  it('clears every one of several overlapping boxes in a row', () => {
+    const boxes = [box([-0.5, 0, -0.5], [0.5, 1, 0.5]), box([-0.5, 0, 0.3], [0.5, 1, 1.3]), box([-0.5, 0, 1.2], [0.5, 2, 2.2])];
+    const p = clearOfBoxes(origin, { x: 0, y: 0, z: 1 }, R, boxes);
+    for (const b of boxes) expect(gap(p, b)).toBeGreaterThanOrEqual(R + MARGIN - 1e-9);
+    expect(p.z).toBeCloseTo(2.5, 9); // the first 0.25 m step at least 0.225 m past z = 2.2
+  });
+
+  it('stops after 40 steps (10 m) when it never clears', () => {
+    const floor = box([-50, -1, -50], [50, 0.2, 50]);
+    const p = clearOfBoxes(origin, { x: 0, y: 0, z: -1 }, R, [floor]);
+    expect(p.x).toBeCloseTo(0, 9);
+    expect(p.z).toBeCloseTo(-10, 9);
+  });
+
+  it('moves along +X when the camera is straight above', () => {
+    const p = clearOfBoxes(origin, { x: 0, y: 1, z: 0 }, R, [box([-0.5, 0, -0.5], [0.5, 1, 0.5])]);
+    expect(p.z).toBe(0);
+    expect(p.x).toBeCloseTo(0.75, 9);
   });
 });

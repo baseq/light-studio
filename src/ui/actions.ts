@@ -1,11 +1,12 @@
 import { addNode, duplicateNode, removeNode, setEnvironment, setTransform } from '../core/scene/edit'
 import { LIGHT_PRESETS } from '../core/light/presets'
-import { floorPointInView } from '../core/scene/placement'
+import { clearOfBoxes, floorPointInView } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/light/exposure'
 import { createLight, createProp, newId } from '../core/schema/factory'
 import type { PropShape, Transform } from '../core/schema/types'
 import { getCameraPose } from '../engine/cameraPose'
+import { getObstacleBoxes } from '../engine/obstacleBoxes'
 import { afterNextFrame, hasMeterProbe, meterAverageLuminance } from '../engine/metering'
 import { getObject, SCENE_ROOT_ID, subscribeRegistry } from '../engine/objectRegistry'
 import { dropHeight } from '../engine/placement'
@@ -174,14 +175,17 @@ export const REFERENCE_LABELS = { chrome: 'Chrome ball', grey18: 'Grey ball' } a
 const BALL_RADIUS = 0.125
 
 /**
- * Adds a 25 cm chrome or 18% grey ball resting on the floor where the editor camera looks (see `floorPointInView`), and selects it.
- * One undo step.
+ * Adds a 25 cm chrome or 18% grey ball resting on the floor where the editor camera looks (see `floorPointInView`), moved toward the
+ * camera until it is clear of every visible prop and model (see `clearOfBoxes`), and selects it. One undo step.
  */
 export function addReferenceSphere(surface: 'chrome' | 'grey18'): void {
   if (doc().readOnly) return
   const label = REFERENCE_LABELS[surface]
   const pose = getCameraPose()
-  const at = pose ? floorPointInView(pose.position, pose.direction, BALL_RADIUS) : { x: 0, y: BALL_RADIUS, z: 0 }
+  const onFloor = pose ? floorPointInView(pose.position, pose.direction, BALL_RADIUS) : { x: 0, y: BALL_RADIUS, z: 0 }
+  // Not hidden inside an object standing there: moved toward the camera until it is clear of every visible prop and model.
+  const toCamera = pose ? { x: pose.position.x - onFloor.x, y: 0, z: pose.position.z - onFloor.z } : { x: 0, y: 0, z: 0 }
+  const at = clearOfBoxes(onFloor, toCamera, BALL_RADIUS, getObstacleBoxes() ?? [])
   let created = ''
   doc().apply((draft) => {
     const base = createProp('sphere', nextName(draft.nodes, label))

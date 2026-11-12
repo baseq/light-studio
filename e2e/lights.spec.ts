@@ -660,6 +660,11 @@ test('a new reference ball rests on the floor where the camera looks, and slight
   // The default camera looks at the origin.
   expect(Math.abs(at.x)).toBeLessThan(0.5)
   expect(Math.abs(at.z)).toBeLessThan(0.5)
+  await threeImpreciseClicks(page, ball)
+})
+
+/** Deselects, then clicks the ball three times, each click moving 3 px diagonally between press and release; the ball stays within 40 px. */
+async function threeImpreciseClicks(page: Page, ball: string): Promise<void> {
   await deselect(page) // as reported: nothing selected, so a click lands on the ball and not on its gizmo
   await settledFrames(page)
   const start = await screenPointOf(page, ball)
@@ -671,6 +676,29 @@ test('a new reference ball rests on the floor where the camera looks, and slight
   const end = await screenPointOf(page, ball)
   console.log('reference ball on screen before and after three 3 px clicks', start, end)
   expect(Math.hypot(end.x - start.x, end.y - start.y)).toBeLessThan(40)
+}
+
+test('a new reference ball is moved toward the camera out of a box standing where the camera looks, and stays put when clicked imprecisely', async ({ page }) => {
+  await emptyScene(page)
+  await press(page, 'Add')
+  await press(page, 'Box') // 1 m, resting on the floor at the origin, where the default camera looks
+  await field(page, 'Colour').fill('#ff0000')
+  await press(page, 'Add')
+  await press(page, 'Grey ball')
+  const ball = await nodeIdOf(page, 'Grey ball 1')
+  let stored: StoredNode | undefined
+  await expect.poll(async () => (stored = (await storedNodes(page)).find((n) => n.name === 'Grey ball 1')) !== undefined, { timeout: 15_000 }).toBe(true)
+  const at = stored!.transform.position
+  expect(at.y).toBeCloseTo(0.125, 6)
+  // Outside the box, on the side toward the camera at (4, 3, 6): its centre at least 0.725 m (half the box, the radius and 0.1 m) from the box's centre plane.
+  expect(at.x).toBeGreaterThan(0)
+  expect(at.z).toBeGreaterThanOrEqual(0.725)
+  await deselect(page)
+  await settledFrames(page)
+  // The ball is seen, not the red box around it.
+  const [r, g] = await pixelColour(page, await screenPointOf(page, ball))
+  expect(r - g, `ball pixel ${r}, ${g}`).toBeLessThan(40)
+  await threeImpreciseClicks(page, ball)
 })
 
 async function rotateEnvironment(page: Page, deg: number): Promise<void> {

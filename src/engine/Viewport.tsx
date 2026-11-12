@@ -5,6 +5,7 @@ import { PCFShadowMap } from 'three'
 import { useEditorStore } from '../store/editorStore'
 import { configureKtx2 } from './assets/loaders'
 import { CameraPoseRegistrar } from './cameraPose'
+import { ObstacleBoxesRegistrar } from './obstacleBoxes'
 import { Environment } from './Environment'
 import { Exposure } from './Exposure'
 import { FrameRequester } from './FrameRequester'
@@ -85,6 +86,7 @@ export function Viewport() {
         <Environment />
         <FrameRequester />
         <CameraPoseRegistrar />
+        <ObstacleBoxesRegistrar />
         <ShadowFitter />
         {viewMode === 'lit' && <GroundPlane />}
         <group userData={{ [EDITOR_ONLY]: true }}>

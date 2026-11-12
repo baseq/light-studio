@@ -1,5 +1,6 @@
 import { createEmptyScene } from '../core/schema/factory'
 import type { PropNode } from '../core/schema/types'
+import type { Box } from '../core/scene/placement'
 import type { CameraPose } from '../engine/cameraPose'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
@@ -11,6 +12,8 @@ vi.mock('../engine/cameraPose', () => ({ getCameraPose: () => camera.pose }))
 const setCameraPoseForTest = (pose: CameraPose | null) => {
   camera.pose = pose
 }
+const obstacles = vi.hoisted(() => ({ boxes: null as Box[] | null }))
+vi.mock('../engine/obstacleBoxes', () => ({ getObstacleBoxes: () => obstacles.boxes }))
 
 const S = () => useDocumentStore.getState()
 const props = () => Object.values(S().doc.nodes).filter((n): n is PropNode => n.kind === 'prop')
@@ -20,7 +23,10 @@ beforeEach(() => {
   S().load(createEmptyScene('t', 0))
   useEditorStore.setState({ ...EDITOR_DEFAULTS })
 })
-afterEach(() => setCameraPoseForTest(null))
+afterEach(() => {
+  setCameraPoseForTest(null)
+  obstacles.boxes = null
+})
 
 it('adds a 25 cm chrome ball resting on the floor where the camera looks, selects it, in one undo step', () => {
   // From (0, 2, 6) looking at (0, 0, 3): the view ray meets the floor at (0, 0, 3).
@@ -52,4 +58,19 @@ it('rests the ball on the floor 3 m ahead when the camera looks level, and numbe
 it('rests the ball at the origin when there is no camera', () => {
   addReferenceSphere('grey18')
   expect(props()[0]!.transform.position).toEqual({ x: 0, y: 0.125, z: 0 })
+})
+
+it('moves the ball toward the camera, out of an object standing where the camera looks', () => {
+  // The default camera at (4, 3, 6) looking at the origin, where a 1 m box stands.
+  const len = Math.hypot(4, 3, 6)
+  setCameraPoseForTest({ position: { x: 4, y: 3, z: 6 }, direction: { x: -4 / len, y: -3 / len, z: -6 / len } })
+  obstacles.boxes = [{ min: { x: -0.5, y: 0, z: -0.5 }, max: { x: 0.5, y: 1, z: 0.5 } }]
+  addReferenceSphere('grey18')
+  const p = props()[0]!.transform.position
+  expect(p.y).toBeCloseTo(0.125, 9)
+  // Four 0.25 m steps along (4, 6) / |(4, 6)|: the first that clears the box by 0.1 m.
+  expect(p.x).toBeCloseTo((1 * 4) / Math.hypot(4, 6), 9)
+  expect(p.z).toBeCloseTo((1 * 6) / Math.hypot(4, 6), 9)
+  S().undo()
+  expect(props()).toHaveLength(0) // still one undo step
 })
