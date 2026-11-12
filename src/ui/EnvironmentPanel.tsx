@@ -2,15 +2,17 @@ import { useState } from 'react'
 import { evForAverageLuminance, MAX_EV, MIN_EV } from '../core/light/exposure'
 import { setEnvironment } from '../core/scene/edit'
 import type { Environment, EnvironmentSource } from '../core/schema/types'
-import { meterAverageLuminance } from '../engine/metering'
+import { useEnvironmentStatus } from '../engine/assets/environmentStatus'
+import { afterNextFrame, meterAverageLuminance } from '../engine/metering'
 import { useDocumentStore } from '../store/documentStore'
+import { useEditorStore } from '../store/editorStore'
 import { Button, buttonVariants } from './components/ui/button'
 import type { ImportHdriResult } from './importHdri'
 import { cn } from './lib/utils'
 import { SliderField } from './SliderField'
 
-/** A bundled HDRI, as `public/hdri/manifest.json` lists it. */
-export type BundledHdri = { name: string; label: string }
+/** A bundled HDRI, as `public/hdri/manifest.json` lists it: `defaultLux` is the illuminance a scene gets when the sky is first chosen. */
+export type BundledHdri = { name: string; label: string; defaultLux: number }
 
 export const NOTHING_TO_METER = 'Nothing to meter'
 const LUX_PRESETS = [
@@ -19,8 +21,9 @@ const LUX_PRESETS = [
   { label: 'Overcast', lux: 10000 },
   { label: 'Sunny', lux: 100000 },
 ] as const
-/** What a scene that has no illuminance yet gets when an image is chosen, so the choice shows. */
-const DEFAULT_LUX = 10000
+/** What a scene that has no illuminance yet gets when an imported image is chosen, so the choice shows. */
+const IMPORTED_DEFAULT_LUX = 10000
+export const LAYOUT_METER_HINT = 'Switch to Lit view to meter'
 
 const sameSource = (a: EnvironmentSource, b: EnvironmentSource): boolean =>
   a.kind === b.kind && (a.kind === 'builtin' ? a.name === (b as typeof a).name : a.kind === 'asset' ? a.assetId === (b as typeof a).assetId : true)
@@ -42,22 +45,29 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
-  const choose = (source: EnvironmentSource) => commit({ source, ...(source.kind !== 'none' && env.illuminanceLux === 0 ? { illuminanceLux: DEFAULT_LUX } : {}) })
+  const lit = useEditorStore((s) => s.viewMode === 'lit')
+  const status = useEnvironmentStatus()
+  // A scene with no illuminance yet gets the sky's own default, so the choice shows; one that has an illuminance keeps it.
+  const choose = (source: EnvironmentSource, defaultLux: number) => commit({ source, ...(source.kind !== 'none' && env.illuminanceLux === 0 ? { illuminanceLux: defaultLux } : {}) })
   const imported = Object.values(assets).filter((a) => a.kind === 'hdri')
-  const options: { key: string; label: string; source: EnvironmentSource }[] = [
-    { key: 'none', label: 'None', source: { kind: 'none' } },
-    ...bundled.map((b) => ({ key: `builtin:${b.name}`, label: b.label, source: { kind: 'builtin', name: b.name } as const })),
-    ...imported.map((a) => ({ key: `asset:${a.id}`, label: a.name, source: { kind: 'asset', assetId: a.id } as const })),
+  const options: { key: string; label: string; source: EnvironmentSource; defaultLux: number }[] = [
+    { key: 'none', label: 'None', source: { kind: 'none' }, defaultLux: 0 },
+    ...bundled.map((b) => ({ key: `builtin:${b.name}`, label: b.label, source: { kind: 'builtin', name: b.name } as const, defaultLux: b.defaultLux })),
+    ...imported.map((a) => ({ key: `asset:${a.id}`, label: a.name, source: { kind: 'asset', assetId: a.id } as const, defaultLux: IMPORTED_DEFAULT_LUX })),
   ]
   const importDisabled = readOnly || busy || onImportHdri === null
 
+  // Meters on the next rendered frame, so an edit just made (a shadow refit, a texture that has just arrived) is in what is metered.
   const auto = () => {
-    const average = meterAverageLuminance()
-    if (average === null || !(average > 0)) {
-      setNothingAt(env)
-      return
+    const meter = () => {
+      const average = meterAverageLuminance()
+      if (average === null || !(average > 0)) {
+        setNothingAt(env)
+        return
+      }
+      commit({ exposureEv: evForAverageLuminance(average) })
     }
-    commit({ exposureEv: evForAverageLuminance(average) })
+    if (!afterNextFrame(meter)) setNothingAt(env)
   }
 
   return (
@@ -67,7 +77,7 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
         {options.map((o) => {
           const on = sameSource(env.source, o.source)
           return (
-            <Button key={o.key} role="radio" aria-checked={on} variant={on ? 'active' : 'default'} disabled={readOnly} className="justify-start" onClick={() => choose(o.source)}>
+            <Button key={o.key} role="radio" aria-checked={on} variant={on ? 'active' : 'default'} disabled={readOnly} className="justify-start" onClick={() => choose(o.source, o.defaultLux)}>
               {o.label}
             </Button>
           )
@@ -97,6 +107,16 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
             }}
           />
         </label>
+        {status === 'missing' && (
+          <p role="status" className="text-sm text-destructive">
+            Missing file
+          </p>
+        )}
+        {status === 'unreadable' && (
+          <p role="status" className="text-sm text-destructive">
+            Unreadable file
+          </p>
+        )}
         {message && (
           <p role="alert" className="text-sm text-destructive">
             {message}
@@ -126,9 +146,10 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
       <div className="flex flex-col gap-1">
         <SliderField label="Exposure" value={env.exposureEv} min={MIN_EV} max={MAX_EV} step={0.1} unit="EV" disabled={readOnly} onChange={(exposureEv) => commit({ exposureEv })} />
         <div className="flex items-center gap-2">
-          <Button disabled={readOnly} onClick={auto}>
+          <Button disabled={readOnly || !lit} onClick={auto}>
             {nothing ? NOTHING_TO_METER : 'Auto'}
           </Button>
+          {!lit && <span className="text-xs text-muted-foreground">{LAYOUT_METER_HINT}</span>}
         </div>
       </div>
     </div>

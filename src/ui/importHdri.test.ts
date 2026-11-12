@@ -1,3 +1,4 @@
+import { HdriError } from '../engine/assets/hdri'
 import { createEmptyScene } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { importHdriFile, MAX_HDRI_BYTES, type ImportHdriDeps } from './importHdri'
@@ -19,7 +20,7 @@ function setup(over: Partial<ImportHdriDeps> = {}) {
     },
     parseHdri: async (data) => {
       if (new TextDecoder().decode(data) !== 'sky') throw new Error('not an hdri')
-      return { ext: 'hdr', upIrradiance: 3.5 }
+      return { ext: 'hdr' }
     },
     hash,
     ...over,
@@ -32,19 +33,29 @@ beforeEach(() => {
   S().setReadOnly(false)
 })
 
-it('stores the file, records its irradiance and makes it the environment in one undo step', async () => {
+it('stores the file and makes it the environment in one undo step', async () => {
   const { blobs, deps } = setup()
   const r = await importHdriFile(new File(['sky'], 'studio.hdr'), deps)
   expect(r.ok).toBe(true)
   const id = (r as { assetId: string }).assetId
   expect(blobs.has(id)).toBe(true)
-  expect(S().doc.assets[id]).toEqual({ id, kind: 'hdri', name: 'studio.hdr', ext: 'hdr', bytes: 3, upIrradiance: 3.5 })
+  expect(S().doc.assets[id]).toEqual({ id, kind: 'hdri', name: 'studio.hdr', ext: 'hdr', bytes: 3 }) // nothing photometric is stored: the image is measured when it is loaded
   expect(S().doc.environment.source).toEqual({ kind: 'asset', assetId: id })
   expect(S().doc.environment.illuminanceLux).toBe(10000) // it was 0
   S().undo()
   expect(S().doc.environment.source).toEqual({ kind: 'none' })
   expect(S().doc.assets[id]).toBeUndefined()
   expect(S().canUndo).toBe(false)
+})
+
+it('refuses an all-black image as unreadable instead of dividing by zero', async () => {
+  const deps = setup({ parseHdri: async () => Promise.reject(new HdriError('invalid', 'The image has no light above the horizon')) }).deps
+  expect(await importHdriFile(new File(['sky'], 'a.hdr'), deps)).toEqual({ ok: false, message: 'That file could not be read as an HDRI image.' })
+})
+
+it('refuses an oversize image with its own message', async () => {
+  const deps = setup({ parseHdri: async () => Promise.reject(new HdriError('too-large', 'x')) }).deps
+  expect(await importHdriFile(new File(['sky'], 'a.hdr'), deps)).toEqual({ ok: false, message: 'That image is larger than 4096 × 2048. Use a 4k version.' })
 })
 
 it('keeps an illuminance the user already set', async () => {
@@ -61,11 +72,10 @@ it('refuses a file that is not an HDRI and changes nothing', async () => {
   expect(blobs.size).toBe(0)
 })
 
-it('refuses a file over 100 MB, an all-dark image, a read-only scene and a full disk', async () => {
+it('refuses a file over 100 MB, a read-only scene and a full disk', async () => {
   const big = new File(['sky'], 'big.hdr')
   Object.defineProperty(big, 'size', { value: MAX_HDRI_BYTES + 1 })
   expect(await importHdriFile(big, setup().deps)).toEqual({ ok: false, message: 'That file is larger than 100 MB.' })
-  expect(await importHdriFile(new File(['sky'], 'a.hdr'), setup({ parseHdri: async () => ({ ext: 'hdr', upIrradiance: 0 }) }).deps)).toMatchObject({ ok: false })
   S().setReadOnly(true)
   expect(await importHdriFile(new File(['sky'], 'a.hdr'), setup().deps)).toEqual({ ok: false, message: 'This scene cannot be changed right now.' })
   S().setReadOnly(false)

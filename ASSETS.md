@@ -13,5 +13,5 @@ dedication, no attribution required"), and https://polyhaven.com/license states 
 | `overcast` | Kloofendal Overcast (Pure Sky) | https://polyhaven.com/a/kloofendal_overcast_puresky | Greg Zaal | CC0 1.0 | 2026-11-12 |
 | `sunny` | Kloofendal 48d Partly Cloudy (Pure Sky) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edit) | CC0 1.0 | 2026-11-12 |
 
-`public/hdri/manifest.json` lists them with each image's horizontal illuminance (`upIrradiance`). Regenerate it with `npm run hdri-manifest`
-after changing a file; a unit test fails if the two disagree. Each file is under 2 MiB, Workbox's default limit for precaching.
+`public/hdri/manifest.json` lists them (name, label, file and the illuminance a scene gets when the sky is first chosen). The app measures each image's own
+horizontal illuminance when it loads it, so the manifest holds no photometric value. Each file is under 2 MiB, Workbox's default limit for precaching.

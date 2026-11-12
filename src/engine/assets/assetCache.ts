@@ -2,11 +2,14 @@ import * as THREE from 'three'
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
 import type { EnvironmentSource } from '../../core/schema/types'
 import { disposeClayFor } from '../clay'
-import { decodeHdri, hdriTexture, hdriUpIrradiance } from './hdri'
+import { decodeHdri, hdriTexture, HdriError } from './hdri'
 
 export type ModelTemplate = { scene: THREE.Object3D; size: THREE.Vector3 }
 
-/** A decoded environment: the equirectangular texture and the horizontal illuminance of its image (lux for an image in nits). */
+/**
+ * A decoded environment: the equirectangular texture, normalised so that its own horizontal illuminance is 1 (scale it by the lux the scene
+ * should get), and the horizontal illuminance of the original image (informational: nothing scales by it).
+ */
 export type EnvironmentImage = { texture: THREE.Texture; upIrradiance: number }
 
 export type AssetErrorCode = 'missing' | 'invalid' | 'too-large' | 'unsupported'
@@ -123,11 +126,11 @@ export function createAssetCache(deps: AssetCacheDeps): AssetCache {
       throw new AssetError('missing', `The environment image is not available: ${e instanceof Error ? e.message : String(e)}`)
     }
     try {
-      const image = decodeHdri(bytes)
-      const upIrradiance = hdriUpIrradiance(image)
-      if (!(upIrradiance > 0)) throw new Error('the image has no light above the horizon')
-      return { texture: hdriTexture(image), upIrradiance }
+      // The texture is normalised by the image's up-irradiance, computed here, once: that is the only place the value is made.
+      const { texture, upIrradiance } = hdriTexture(decodeHdri(bytes))
+      return { texture, upIrradiance }
     } catch (e) {
+      if (e instanceof HdriError && e.code === 'too-large') throw new AssetError('too-large', e.message)
       throw new AssetError('invalid', `The environment image is not readable: ${e instanceof Error ? e.message : String(e)}`)
     }
   }

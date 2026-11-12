@@ -9,7 +9,8 @@ import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { AssetCacheProvider } from './assets/AssetCacheProvider'
 import { noEnvironments } from './assets/cacheFakes'
-import type { AssetCache } from './assets/assetCache'
+import { AssetError, type AssetCache } from './assets/assetCache'
+import { getEnvironmentStatus } from './assets/environmentStatus'
 import { Environment } from './Environment'
 
 const S = () => useDocumentStore.getState()
@@ -47,16 +48,16 @@ beforeEach(() => {
   S().load(createEmptyScene('t', 0))
 })
 
-it('scales the image so its horizontal illuminance is the document lux, for lighting and for the background', async () => {
+it('uses the document lux as the intensity of the normalised image, for lighting and for the background (the image up-irradiance is not read)', async () => {
   S().apply((d) => setEnvironment(d, { source: { kind: 'builtin', name: 'sky' }, illuminanceLux: 10000, showBackground: true }))
   const r = await mount()
   await settle()
   expect(scene!.environment).toBe(texture)
   expect(scene!.background).toBe(texture)
-  expect(scene!.environmentIntensity).toBeCloseTo(2500, 9)
-  expect(scene!.backgroundIntensity).toBeCloseTo(2500, 9)
+  expect(scene!.environmentIntensity).toBeCloseTo(10000, 9)
+  expect(scene!.backgroundIntensity).toBeCloseTo(10000, 9)
   await ReactThreeTestRenderer.act(async () => S().apply((d) => setEnvironment(d, { illuminanceLux: 400 })))
-  expect(scene!.environmentIntensity).toBeCloseTo(100, 9)
+  expect(scene!.environmentIntensity).toBeCloseTo(400, 9)
   await r.unmount()
 })
 
@@ -99,5 +100,24 @@ it('Layout view has no environment and the M0 background even with a source', as
   expect((scene!.background as THREE.Color).getHexString()).toBe(new THREE.Color('#1f2328').getHexString())
   await ReactThreeTestRenderer.act(async () => useEditorStore.setState({ viewMode: 'lit' }))
   expect(scene!.environment).toBe(texture)
+  await r.unmount()
+})
+
+it('reports a missing image as such, lights nothing, and keeps the source in the document', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const missing: AssetCache = { ...cache, acquireEnvironment: () => Promise.reject(new AssetError('missing', 'gone')) }
+  S().apply((d) => setEnvironment(d, { source: { kind: 'builtin', name: 'sky' }, illuminanceLux: 10000 }))
+  const r = await ReactThreeTestRenderer.create(
+    <AssetCacheProvider cache={missing}>
+      <Environment />
+      <CaptureScene />
+    </AssetCacheProvider>,
+  )
+  await settle()
+  expect(getEnvironmentStatus()).toBe('missing')
+  expect(log).toHaveBeenCalled()
+  log.mockRestore()
+  expect(scene!.environment).toBeNull()
+  expect(S().doc.environment.source).toEqual({ kind: 'builtin', name: 'sky' })
   await r.unmount()
 })

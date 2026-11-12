@@ -13,8 +13,7 @@
     "lint": "eslint .",
     "copy-decoders": "node scripts/copy-decoders.mjs",
     "postinstall": "npm run copy-decoders",
-    "fixtures": "node scripts/make-fixtures.mjs",
-    "hdri-manifest": "node scripts/hdri-manifest.mjs"
+    "fixtures": "node scripts/make-fixtures.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",

@@ -5,6 +5,7 @@ import type { EnvironmentSource } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { useAssetCache } from './assets/AssetCacheProvider'
+import { setEnvironmentStatus, type EnvironmentStatus } from './assets/environmentStatus'
 import { useEnvironmentImage } from './assets/useEnvironmentImage'
 
 /** Layout view's background (the M0 look). */
@@ -20,9 +21,10 @@ const sourceOfKey = (key: string): EnvironmentSource =>
  * Owns the scene's background and image-based lighting.
  *
  * Layout view: no environment, the M0 background. Lit view: the document's HDRI lights the scene and, when `showBackground`, is the
- * background. The image is scaled so that its horizontal illuminance equals `illuminanceLux`: both `environmentIntensity` and
- * `backgroundIntensity` are `lux / upIrradiance`, where `upIrradiance` is the illuminance the unscaled image gives an upward-facing surface.
- * Source `none` (or an image still loading, or one that failed) leaves no environment light and the neutral dark grey background.
+ * background. The cached texture is normalised so that its own horizontal illuminance is 1, so both `environmentIntensity` and
+ * `backgroundIntensity` are simply `illuminanceLux`: the scene is lit with that many lux on an upward-facing surface.
+ * Source `none` (or an image still loading, or one that is missing or failed) leaves no environment light and the neutral dark grey
+ * background; a document whose image is missing keeps its reference, and the panel says "Missing file".
  *
  * Rotation: `rotationDeg` turns the sky about the vertical axis; positive is clockwise seen from above, like the sun's azimuth (north is -Z, so
  * 90 degrees moves what was in the north to the east, +X). three.js samples the image with the inverse of the rotation it is given, so
@@ -40,6 +42,12 @@ export function Environment() {
   const source = useMemo(() => sourceOfKey(key), [key])
   const state = useEnvironmentImage(cache, source)
   const image = state.status === 'ready' ? state.image : null
+  const status: EnvironmentStatus =
+    state.status === 'error' ? (state.code === 'missing' ? 'missing' : 'unreadable') : state.status === 'ready' || state.status === 'loading' || state.status === 'none' ? state.status : 'none'
+  useEffect(() => {
+    setEnvironmentStatus(status)
+    return () => setEnvironmentStatus('none')
+  }, [status])
 
   useEffect(() => {
     const { scene } = get()
@@ -47,7 +55,7 @@ export function Environment() {
       scene.environment = null
       scene.background = new THREE.Color(LAYOUT_BACKGROUND)
     } else if (image) {
-      const intensity = lux / image.upIrradiance
+      const intensity = lux
       scene.environment = image.texture
       scene.environmentIntensity = intensity
       scene.backgroundIntensity = intensity

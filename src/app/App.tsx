@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AssetCacheProvider } from '../engine/assets/AssetCacheProvider'
 import { createAssetCache } from '../engine/assets/assetCache'
-import { decodeHdri, hdriUpIrradiance, isExr } from '../engine/assets/hdri'
+import { decodeHdri, hdriUpIrradiance, HdriError, isExr } from '../engine/assets/hdri'
 import { parseModel } from '../engine/assets/loaders'
 import { Viewport } from '../engine/Viewport'
 import { sha256Hex } from '../storage/sha256'
@@ -23,7 +23,7 @@ function useBundledHdris(): BundledHdri[] {
     let current = true
     fetch('/hdri/manifest.json')
       .then((r) => (r.ok ? (r.json() as Promise<BundledHdri[]>) : []))
-      .then((m) => current && setList(m.map(({ name, label }) => ({ name, label }))))
+      .then((m) => current && setList(m.map(({ name, label, defaultLux }) => ({ name, label, defaultLux }))))
       .catch(() => {})
     return () => {
       current = false
@@ -38,13 +38,21 @@ const getBuiltin = async (name: string): Promise<ArrayBuffer> => {
   return r.arrayBuffer()
 }
 
-const parseHdri = async (data: ArrayBuffer) => ({ ext: isExr(data) ? ('exr' as const) : ('hdr' as const), upIrradiance: hdriUpIrradiance(decodeHdri(data)) })
+/** Decodes the file (throws HdriError when it is not an image or is too large) and checks there is light to normalise by. */
+const parseHdri = async (data: ArrayBuffer) => {
+  if (!(hdriUpIrradiance(decodeHdri(data)) > 0)) throw new HdriError('invalid', 'The image has no light above the horizon')
+  return { ext: isExr(data) ? ('exr' as const) : ('hdr' as const) }
+}
 
 function SceneApp() {
   const session = useSceneSession()
   const { assets } = session
   // The engine and the import flow get their file access from here, so neither imports storage.
-  const cache = useMemo(() => (assets ? createAssetCache({ getBlob: (id) => assets.get(id), parseModel, getBuiltin }) : null), [assets])
+  // Always there: bundled HDRIs come from the app's own origin and need no storage. Stored files (models, imported HDRIs) are missing without it.
+  const cache = useMemo(
+    () => createAssetCache({ getBlob: (id) => (assets ? assets.get(id) : Promise.reject(new Error('asset storage is not available'))), parseModel, getBuiltin }),
+    [assets],
+  )
   const onImportModel = useMemo(() => (assets ? (file: File) => importModelFile(file, { assets, parseModel, hash: sha256Hex }) : null), [assets])
   const onImportHdri = useMemo(() => (assets ? (file: File) => importHdriFile(file, { assets, parseHdri, hash: sha256Hex }) : null), [assets])
   const bundledHdris = useBundledHdris()

@@ -73,8 +73,12 @@ test('switching the environment 20 times returns GPU memory to baseline', async 
     await expect(page.getByRole('radio', { name: label, exact: true })).toHaveAttribute('aria-checked', 'true')
     await page.keyboard.press('Escape')
   }
+  const lighting = () => page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): { environmentId: string | null } } }).__lightStudioE2E.sceneEnvironment().environmentId)
   const loaded = async (label: string) => {
+    const before = await lighting()
     await choose(label)
+    // The image has been decoded and is the scene's lighting: a different texture than before (or none, for None).
+    await expect.poll(async () => (label === 'None' ? (await lighting()) === null : (await lighting()) !== null && (await lighting()) !== before), { timeout: 20_000 }).toBe(true)
     await expect.poll(() => environmentStats(page)).toEqual({ environments: label === 'None' ? 0 : 1, references: label === 'None' ? 0 : 1 })
     return settled()
   }

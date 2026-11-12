@@ -6,3 +6,10 @@
 - **How large:** measured on a white matte plane at 2 m: soft box 330.1 nits against 316.8 for a point light (ratio 1.042). The offset is the same for soft box sizes from 0.05 to 0.2 m and for different view angles. On a black plane (specular only) the two agree.
 - **Why:** three.js applies a (1 - F0) energy-conservation factor to the diffuse term of its punctual lights and not to its area lights. `softboxNits` is the physically right conversion and is deliberately not adjusted: a correction would be wrong for any surface other than a dielectric with F0 0.04.
 - **Status:** accepted on 2026-11-12. `e2e/lights.spec.ts` pins the ratio between 1.00 and 1.06.
+
+## The Lit-view floor is an ideal matte grey card
+
+- **What:** the floor of Lit view is a perfectly diffuse 18% grey surface. It shows no highlights and no reflection of the sky or of lights, and it reads about 4% brighter under sun, spot and point lights than a real matte non-metal floor would (a real one reflects F0 4% of the light as a specular term and passes only (1 - F0) of it to the diffuse term; the floor does neither).
+- **How large:** under an image sky a real matte floor would add its reflection of the sky: about 6% looking straight down and 12% from the default camera (measured by switching the floor's specular back on). The floor does not, so its luminance under a sky of E lux is exactly 0.18 E / pi.
+- **Why:** it is the reference the environment's lux calibration is measured against (`e2e/environment.spec.ts`); a view-dependent reflection would make that measurement depend on the camera.
+- **Status:** accepted on 2026-11-12.

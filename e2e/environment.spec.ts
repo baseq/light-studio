@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
-import { activate, environmentStats, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, storedAssetIds } from './helpers.js'
+import { activate, dragEmptyArea, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, storedAssetIds } from './helpers.js'
 
 const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
@@ -165,29 +165,51 @@ test('the sky turns clockwise seen from above as the rotation grows', async ({ p
   expect(north!).toBeGreaterThan(1.5 * west)
 })
 
-test('Auto exposure brings a lit scene to mid grey', async ({ page }) => {
+/** A box on an overcast sky at EV 20 (everything displays black), then Auto; `showBackground` says whether the sky stays in the picture. */
+async function autoOnOvercast(page: Page, showBackground: boolean): Promise<void> {
   await fresh(page)
   await press(page, 'Add')
   await press(page, 'Box')
   await press(page, 'Lit')
   await chooseSource(page, 'Overcast sky')
   await environmentLit(page)
+  if (showBackground) {
+    await dragEmptyArea(page, { dx: 0, dy: -400 }) // down to the horizon: about half the picture is sky
+    await settled(page) // the orbit's damping has finished
+  }
   await openPanel(page)
   await fill(page, 'Exposure value', '20')
+  if (!showBackground) await activate(page, field(page, 'Show background'))
   await closePanel(page)
-  await expect.poll(() => canvasBrightness(page)).toBeLessThan(0.05)
+  await expect.poll(() => canvasBrightness(page)).toBeLessThan(0.15)
+  const before = await canvasBrightness(page)
+  expect(before).toBeLessThan(0.15)
   await openPanel(page)
   await press(page, 'Auto')
   await expect.poll(() => exposureEv(page)).not.toBe(20)
   await expect(field(page, 'Exposure value')).not.toHaveValue('20')
-  await field(page, 'Show background').uncheck()
   await closePanel(page)
+}
+
+test('Auto exposure brings a lit scene to mid grey, with the sky hidden', async ({ page }) => {
+  await autoOnOvercast(page, false)
   await expect.poll(() => canvasBrightness(page)).toBeGreaterThan(0.25)
   expect(await canvasBrightness(page)).toBeLessThan(0.6)
 })
 
+test('Auto exposure brings a lit scene to mid grey, with the sky shown: the sky counts as light', async ({ page }) => {
+  await autoOnOvercast(page, true)
+  await expect.poll(() => canvasBrightness(page)).toBeGreaterThan(0.25)
+  expect(await canvasBrightness(page)).toBeLessThan(0.6)
+  // The sky the user sees is not blown out: metering it as black would have raised the exposure until it clipped.
+  const box = (await page.locator('canvas').boundingBox())!
+  const sky = await pixelColour(page, { x: box.x + box.width / 2, y: box.y + 8 })
+  expect(Math.max(...sky)).toBeLessThan(240)
+})
+
 test('Auto says so when there is nothing to meter, and changes nothing', async ({ page }) => {
   await fresh(page)
+  await press(page, 'Lit') // Auto is for Lit view
   await openPanel(page)
   await press(page, 'Auto')
   await expect(page.getByRole('button', { name: 'Nothing to meter', exact: true })).toBeVisible()
@@ -203,7 +225,8 @@ test('importing an HDRI stores it, uses it, and it survives a reload', async ({ 
   await expect.poll(() => storedAssetIds(page)).toHaveLength(1)
   await expect.poll(async () => (await storedEnvironment(page)).source?.kind).toBe('asset')
   const stored = JSON.parse(await readStoredScene(page))
-  expect(Object.values(stored.assets)).toEqual([expect.objectContaining({ kind: 'hdri', name: 'overcast.hdr', ext: 'hdr', upIrradiance: expect.any(Number) })])
+  // Nothing photometric is stored: the image is measured when it is loaded.
+  expect(Object.values(stored.assets)).toEqual([{ id: expect.stringMatching(/^[0-9a-f]{64}$/), kind: 'hdri', name: 'overcast.hdr', ext: 'hdr', bytes: expect.any(Number) }])
   await page.reload()
   await entered(page)
   await press(page, 'Lit')
@@ -231,6 +254,20 @@ test('an imported HDR and an imported EXR with a bright top half light the groun
   }
 })
 
+test('an image with a sun far above the half-float maximum still lights the ground at the set lux', async ({ page }) => {
+  await fresh(page)
+  await press(page, 'Lit')
+  // 2k: one dim sky and one pixel at 45 degrees from the zenith that is 1e6 nits (above 65504 in the file, and after normalising).
+  const sun = makeHdr(2048, 1024, (x, y) => (x === 700 && y === 256 ? [1e6, 1e6, 1e6] : [0.001, 0.001, 0.001]))
+  await importHdri(page, { name: 'sun.hdr', mimeType: 'application/octet-stream', buffer: Buffer.from(sun) })
+  await expect(radio(page, 'sun.hdr')).toHaveAttribute('aria-checked', 'true')
+  await fill(page, 'Illuminance value', '20000')
+  await closePanel(page)
+  await environmentLit(page)
+  const l = await ground(page)
+  expect(Math.abs(l / groundNits(20000) - 1)).toBeLessThan(0.1)
+})
+
 test('a broken HDRI shows a message and changes nothing', async ({ page }) => {
   await fresh(page)
   await importHdri(page, { name: 'broken.hdr', mimeType: 'application/octet-stream', buffer: Buffer.from('this is not an image') })
@@ -239,6 +276,21 @@ test('a broken HDRI shows a message and changes nothing', async ({ page }) => {
   expect(await storedAssetIds(page)).toEqual([])
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   expect((await storedEnvironment(page)).source ?? { kind: 'none' }).toEqual({ kind: 'none' })
+})
+
+test('an imported HDRI whose file is missing says so, lights nothing, and keeps the source', async ({ page }) => {
+  await fresh(page)
+  await importHdri(page, OVERCAST)
+  await expect(radio(page, 'overcast.hdr')).toHaveAttribute('aria-checked', 'true')
+  await expect.poll(() => storedAssetIds(page)).toHaveLength(1)
+  await expect.poll(async () => (await storedEnvironment(page)).source?.kind).toBe('asset')
+  await removeStoredAssets(page)
+  await page.reload()
+  await entered(page)
+  await openPanel(page)
+  await expect(page.getByRole('status').filter({ hasText: 'Missing file' })).toBeVisible()
+  await expect(radio(page, 'overcast.hdr')).toHaveAttribute('aria-checked', 'true')
+  expect((await sceneEnvironment(page)).hasEnvironment).toBe(false)
 })
 
 test('adding the first light is one undo step including its exposure', async ({ page }) => {

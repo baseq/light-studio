@@ -16,8 +16,9 @@ export function GroundPlane() {
     <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow castShadow={false} raycast={() => null}>
       <planeGeometry args={[GROUND_SIZE, GROUND_SIZE]} />
       {/* A physically based material: only those are lit by area lights (soft boxes). specularIntensity 0 takes the dielectric's reflection
-          (F0 = 4%) away, so the ground is a pure 18% diffuse card: under a sky of E lux its luminance is 0.18 E / pi. With the reflection, a sky
-          adds a view-dependent 10 to 15% on top of that (measured), which would make the ground a poor reference for the environment's calibration. */}
+          (F0 = 4%) away, so the ground is an ideal 18% diffuse card: under a sky of E lux its luminance is 0.18 E / pi, the reference the
+          environment's calibration is measured on. The sky reflection this removes is about 6% looking straight down and 12% from the default
+          camera (measured). See docs/known-limitations.md. */}
       {/* The offset keeps the grid, at the same height, from fighting the ground for the depth test. */}
       <meshPhysicalMaterial color={color} roughness={1} metalness={0} specularIntensity={0} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
     </mesh>

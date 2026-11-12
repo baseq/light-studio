@@ -1,19 +1,31 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { evForAverageLuminance } from '../core/light/exposure'
 import { addAsset, setEnvironment } from '../core/scene/edit'
 import { createEmptyScene } from '../core/schema/factory'
+import { setEnvironmentStatus } from '../engine/assets/environmentStatus'
 import { useDocumentStore } from '../store/documentStore'
+import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { EnvironmentPanel, NOTHING_TO_METER } from './EnvironmentPanel'
 
-const metering = vi.hoisted(() => ({ average: vi.fn<() => number | null>() }))
-vi.mock('../engine/metering', () => ({ meterAverageLuminance: () => metering.average() }))
+const metering = vi.hoisted(() => ({ average: vi.fn<() => number | null>(), pending: [] as (() => void)[], probe: true }))
+vi.mock('../engine/metering', () => ({
+  meterAverageLuminance: () => metering.average(),
+  hasMeterProbe: () => metering.probe,
+  afterNextFrame: (cb: () => void) => {
+    if (!metering.probe) return false
+    metering.pending.push(cb)
+    return true
+  },
+}))
+const frame = () => act(() => metering.pending.splice(0).forEach((cb) => cb()))
 
 const S = () => useDocumentStore.getState()
 const BUNDLED = [
-  { name: 'interior', label: 'Interior sky' },
-  { name: 'overcast', label: 'Overcast sky' },
+  { name: 'interior', label: 'Interior', defaultLux: 300 },
+  { name: 'overcast', label: 'Overcast sky', defaultLux: 10000 },
+  { name: 'sunny', label: 'Sunny sky', defaultLux: 100000 },
 ]
 const ID = 'b'.repeat(64)
 
@@ -30,12 +42,16 @@ beforeEach(() => {
   S().setReadOnly(false)
   S().load(createEmptyScene('t', 0))
   metering.average.mockReset()
+  metering.pending = []
+  metering.probe = true
+  useEditorStore.setState({ ...EDITOR_DEFAULTS, viewMode: 'lit' })
+  setEnvironmentStatus('none')
 })
 
 it('lists None, the bundled HDRIs by label, imported ones by name, and Import', () => {
-  S().apply((d) => addAsset(d, { id: ID, kind: 'hdri', name: 'studio.hdr', ext: 'hdr', bytes: 1, upIrradiance: 2 }))
+  S().apply((d) => addAsset(d, { id: ID, kind: 'hdri', name: 'studio.hdr', ext: 'hdr', bytes: 1 }))
   render(<EnvironmentPanel bundled={BUNDLED} onImportHdri={null} />)
-  expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual(['None', 'Interior sky', 'Overcast sky', 'studio.hdr'])
+  expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual(['None', 'Interior', 'Overcast sky', 'Sunny sky', 'studio.hdr'])
   expect(screen.getByRole('radio', { name: 'None' })).toHaveAttribute('aria-checked', 'true')
   expect(screen.getByLabelText('Import HDRI')).toBeDisabled() // no storage
 })
@@ -46,7 +62,7 @@ it('with nothing bundled lists only None and Import', () => {
   expect(screen.getByLabelText('Import HDRI')).toBeEnabled()
 })
 
-it('choosing a bundled source sets it (and a visible illuminance when there was none) in one edit; choosing None clears it', async () => {
+it('choosing a bundled source sets it, and at 0 lux the default illuminance of that sky, in one edit; choosing None clears it', async () => {
   render(<EnvironmentPanel bundled={BUNDLED} onImportHdri={null} />)
   await userEvent.click(screen.getByRole('radio', { name: 'Overcast sky' }))
   expect(S().doc.environment.source).toEqual({ kind: 'builtin', name: 'overcast' })
@@ -55,6 +71,16 @@ it('choosing a bundled source sets it (and a visible illuminance when there was 
   await userEvent.click(screen.getByRole('radio', { name: 'None' }))
   expect(S().doc.environment.source).toEqual({ kind: 'none' })
   expect(undoDepth()).toBe(2)
+})
+
+it.each([['Interior', 300], ['Overcast sky', 10000], ['Sunny sky', 100000]] as const)('%s gives %i lux when there was none, and keeps a set illuminance', async (label, lux) => {
+  render(<EnvironmentPanel bundled={BUNDLED} onImportHdri={null} />)
+  await userEvent.click(screen.getByRole('radio', { name: label }))
+  expect(S().doc.environment.illuminanceLux).toBe(lux)
+  S().apply((d) => setEnvironment(d, { illuminanceLux: 42 }))
+  await userEvent.click(screen.getByRole('radio', { name: 'None' }))
+  await userEvent.click(screen.getByRole('radio', { name: label }))
+  expect(S().doc.environment.illuminanceLux).toBe(42)
 })
 
 it('lux presets commit one edit each', async () => {
@@ -81,10 +107,13 @@ it('a typed illuminance is one edit, rotation and exposure and background commit
   expect(undoDepth()).toBe(4)
 })
 
-it('Auto commits the metered value as one edit', async () => {
+it('Auto waits for the next rendered frame, then commits the metered value as one edit', async () => {
   metering.average.mockReturnValue(40)
   render(<EnvironmentPanel bundled={[]} onImportHdri={null} />)
   await userEvent.click(screen.getByRole('button', { name: 'Auto' }))
+  expect(metering.average).not.toHaveBeenCalled() // not before the frame that shows the last edit
+  expect(S().canUndo).toBe(false)
+  await frame()
   expect(S().doc.environment.exposureEv).toBe(evForAverageLuminance(40))
   expect(undoDepth()).toBe(1)
 })
@@ -95,6 +124,7 @@ it('Auto with nothing to meter changes nothing and says so', async () => {
   for (const reading of [0, null]) {
     metering.average.mockReturnValue(reading)
     await userEvent.click(screen.getByRole('button', { name: /^(Auto|Nothing to meter)$/ }))
+    await frame()
     expect(screen.getByRole('button', { name: NOTHING_TO_METER })).toBeInTheDocument()
     expect(S().doc).toBe(before)
     expect(S().canUndo).toBe(false)
@@ -102,6 +132,31 @@ it('Auto with nothing to meter changes nothing and says so', async () => {
   // The notice goes away when the environment changes.
   await userEvent.click(screen.getByRole('button', { name: 'Night 1 lux' }))
   expect(screen.getByRole('button', { name: 'Auto' })).toBeInTheDocument()
+})
+
+it('Auto without a canvas says there is nothing to meter', async () => {
+  metering.probe = false
+  render(<EnvironmentPanel bundled={[]} onImportHdri={null} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Auto' }))
+  expect(screen.getByRole('button', { name: NOTHING_TO_METER })).toBeInTheDocument()
+})
+
+it('Auto is disabled in Layout view, with a hint', () => {
+  useEditorStore.setState({ viewMode: 'layout' })
+  render(<EnvironmentPanel bundled={[]} onImportHdri={null} />)
+  expect(screen.getByRole('button', { name: 'Auto' })).toBeDisabled()
+  expect(screen.getByText('Switch to Lit view to meter')).toBeInTheDocument()
+})
+
+it('says "Missing file" beside the source when the stored image is missing, and keeps the source', () => {
+  S().apply((d) => {
+    addAsset(d, { id: ID, kind: 'hdri', name: 'studio.hdr', ext: 'hdr', bytes: 1 })
+    setEnvironment(d, { source: { kind: 'asset', assetId: ID } })
+  })
+  setEnvironmentStatus('missing')
+  render(<EnvironmentPanel bundled={[]} onImportHdri={null} />)
+  expect(screen.getByRole('status')).toHaveTextContent('Missing file')
+  expect(screen.getByRole('radio', { name: 'studio.hdr' })).toHaveAttribute('aria-checked', 'true')
 })
 
 it('shows the message of a refused import and changes nothing', async () => {

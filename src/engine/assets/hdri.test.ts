@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { upIrradianceOfEquirect } from '../../core/light/irradiance'
-import { decodeHdri, hdriTexture, hdriUpIrradiance, isExr } from './hdri'
+import * as THREE from 'three'
+import { decodeHdri, hdriTexture, hdriUpIrradiance, HdriError, isExr, readHdriSize } from './hdri'
 import { makeExr, makeHdr } from './hdriTestData'
 
 const file = (name: string) => {
@@ -38,17 +39,72 @@ describe('decodeHdri', () => {
     expect(() => decodeHdri(new TextEncoder().encode('not an image').buffer as ArrayBuffer)).toThrow()
   })
 
-  it('makes a half-float equirectangular texture that keeps its values', () => {
-    const texture = hdriTexture(decodeHdri(makeHdr(16, 8, () => [2, 2, 2])))
-    expect(texture.image.width).toBe(16)
-    expect((texture.image.data as Uint16Array).length).toBe(16 * 8 * 4)
-    texture.dispose()
-  })
-
   it('reads a bundled file with a plausible irradiance', () => {
     const image = decodeHdri(file('overcast'))
     expect(image.width).toBe(1024)
     expect(hdriUpIrradiance(image)).toBeGreaterThan(0)
     expect(hdriUpIrradiance(image)).toBe(upIrradianceOfEquirect(image.rgba, image.width, image.height, 4))
+  })
+})
+
+/** The up-irradiance of a texture's half-float data, read back as floats. */
+function irradianceOfTexture(texture: THREE.DataTexture): number {
+  const half = texture.image.data as Uint16Array
+  const rgba = Float32Array.from(half, (h) => THREE.DataUtils.fromHalfFloat(h))
+  return upIrradianceOfEquirect(rgba, texture.image.width, texture.image.height, 4)
+}
+
+describe('hdriTexture normalises by the up-irradiance', () => {
+  it('makes a half-float equirectangular texture whose up-irradiance is 1', () => {
+    const { texture, upIrradiance, clipped } = hdriTexture(decodeHdri(makeHdr(64, 32, () => [2, 2, 2])))
+    expect(texture.image.width).toBe(64)
+    expect(texture.type).toBe(THREE.HalfFloatType)
+    expect(upIrradiance).toBeGreaterThan(Math.PI * 2 * 0.95)
+    expect(clipped).toBe(false)
+    expect(Math.abs(irradianceOfTexture(texture) - 1)).toBeLessThan(1e-3)
+    texture.dispose()
+  })
+
+  it('keeps the up-irradiance at 1 when a small sun is far above the half-float maximum', () => {
+    const width = 2048
+    const height = 1024
+    const rgba = new Float32Array(width * height * 4).fill(0.001)
+    // One sun pixel at 45 degrees from the zenith, 1e6 times brighter than anything else: unscaled it is above 65504, and so is it after
+    // dividing by the image's irradiance, since a single 2k pixel carries only about 7e-6 sr.
+    const at = (Math.floor(height / 4) * width + 700) * 4
+    rgba.set([1e6, 1e6, 1e6, 1], at)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { texture, clipped } = hdriTexture({ width, height, rgba })
+    expect(clipped).toBe(true)
+    expect(warn).toHaveBeenCalledTimes(1)
+    warn.mockRestore()
+    const half = texture.image.data as Uint16Array
+    expect(half.reduce((m, h) => Math.max(m, THREE.DataUtils.fromHalfFloat(h)), 0)).toBeLessThanOrEqual(65504)
+    expect(Math.abs(irradianceOfTexture(texture) - 1)).toBeLessThan(1e-3)
+  })
+
+  it('refuses an all-black image instead of dividing by zero', () => {
+    expect(() => hdriTexture({ width: 8, height: 4, rgba: new Float32Array(8 * 4 * 4) })).toThrow(HdriError)
+    expect(() => hdriTexture({ width: 8, height: 4, rgba: new Float32Array(8 * 4 * 4).fill(NaN) })).toThrow(HdriError)
+  })
+})
+
+describe('readHdriSize and the size limit', () => {
+  const radianceHeader = (w: number, h: number) => new TextEncoder().encode(`#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y ${h} +X ${w}\n`).buffer as ArrayBuffer
+  it('reads the Radiance resolution line and the EXR data window from the header alone', () => {
+    expect(readHdriSize(radianceHeader(4096, 2048))).toEqual({ width: 4096, height: 2048 })
+    expect(readHdriSize(makeExr(40, 20, () => [1, 1, 1]).slice(0, 300))).toEqual({ width: 40, height: 20 })
+  })
+
+  it('refuses an image larger than 4096 x 2048 before decoding it, for both formats', () => {
+    for (const data of [radianceHeader(8192, 4096), radianceHeader(4096, 4096), makeExr(8192, 2, () => [1, 1, 1]).slice(0, 300)]) {
+      expect(() => decodeHdri(data)).toThrow(expect.objectContaining({ code: 'too-large' }))
+    }
+    // The largest allowed size passes the check (this truncated file then fails as unreadable, not as too large).
+    expect(() => decodeHdri(radianceHeader(4096, 2048))).toThrow(expect.objectContaining({ code: 'invalid' }))
+  })
+
+  it('returns null for bytes that are not an image header', () => {
+    expect(readHdriSize(new TextEncoder().encode('nothing').buffer as ArrayBuffer)).toBeNull()
   })
 })
