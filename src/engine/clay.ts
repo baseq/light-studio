@@ -9,13 +9,12 @@ export const CLAY = { color: '#808080', roughness: 0.5, metalness: 0 } as const
 /** One clay material per original, so every instance of a model shares them and a toggle never builds new ones. */
 const clays = new WeakMap<THREE.Material, THREE.Material>()
 
-type Maps = Partial<Pick<THREE.MeshStandardMaterial, 'normalMap' | 'normalScale' | 'alphaMap' | 'alphaTest'>>
+type Maps = Partial<Pick<THREE.MeshStandardMaterial, 'normalMap' | 'normalScale' | 'alphaMap' | 'alphaTest' | 'alphaHash' | 'map'>>
 
 /**
- * The clay material for an original: neutral grey, keeping only what shapes the surface and not what colours it. Kept: `side`,
+ * The clay material for an original: neutral grey, keeping only what shapes the surface and not what colours it. Kept: `side`, the base-colour map's alpha for a cut-out (alphaTest or alphaHash; colour is not read),
  * `flatShading`, the normal map (and its scale), and, for a cut-out (alphaTest above 0 with an alpha map), the alpha map and threshold.
- * Dropped: colour, roughness, metalness, emissive, every other map, vertex colours and transparency (clay is drawn opaque). A cut-out
- * whose holes come from the base-colour texture's alpha has no alpha map to keep and so renders as a solid in clay.
+ * Dropped: colour, roughness, metalness, emissive, every other map, vertex colours and transparency (clay is drawn opaque).
  * Skinning and morph targets are per mesh in three, so the material needs nothing for them.
  */
 export function clayMaterialFor(original: THREE.Material): THREE.Material {
@@ -30,6 +29,18 @@ export function clayMaterialFor(original: THREE.Material): THREE.Material {
   if (src.alphaMap && src.alphaTest > 0) {
     m.alphaMap = src.alphaMap
     m.alphaTest = src.alphaTest
+  }
+  // A glTF MASK material (GLTFLoader never sets alphaMap) cuts out by its base-colour map's alpha. Clay keeps that map, shared and never
+  // cloned, but only reads its alpha. The shadow pass also tests `map && alphaTest > 0` (three WebGLShadowMap.js), so shadows stay cut.
+  if (src.map && (src.alphaTest > 0 || src.alphaHash)) {
+    m.map = src.map
+    if (src.alphaTest > 0) m.alphaTest = src.alphaTest
+    if (src.alphaHash) m.alphaHash = true
+    m.onBeforeCompile = (shader) => {
+      // map_fragment is `diffuseColor *= texture2D( map, vMapUv )` (vMapUv comes from uv_pars_fragment); this keeps the alpha only.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', '#ifdef USE_MAP\n diffuseColor.a *= texture2D( map, vMapUv ).a;\n#endif')
+    }
+    m.customProgramCacheKey = () => 'clay-alpha-map'
   }
   if (src.flatShading) m.flatShading = true
   m.name = `clay:${original.name}`

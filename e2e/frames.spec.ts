@@ -115,3 +115,13 @@ test('orbit damping keeps rendering until the camera settles, then stops', async
   await settled(page)
   expect(await framesRenderedDuring(page)).toBe(0)
 })
+
+test('an idle scene with clay on and a model renders no frames', async ({ page }) => {
+  await fresh(page)
+  await importModel(page, 'e2e/fixtures/cube.glb')
+  await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
+  await press(page, 'Clay')
+  await expect(page.getByRole('button', { name: 'Clay', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await settled(page)
+  expect(await framesRenderedDuring(page)).toBe(0)
+})

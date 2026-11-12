@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { activate, distinctPixelColours, fill, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, tapNode } from './helpers.js'
+import { activate, deselect, distinctPixelColours, fill, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, tapNode } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -597,3 +597,63 @@ test('a grey ball reflects 18% of the light: 0.18 E / pi, and 0.18 of a white ma
   expect(Math.abs((l as number) / expected - 1)).toBeLessThan(0.1)
   expect(Math.abs((l as number) / (0.18 * white) - 1)).toBeLessThan(0.15)
 })
+
+// ---- Cut-outs (a glTF MASK material) in clay ----
+
+const MASK_QUAD = 'e2e/fixtures/mask-quad.glb'
+
+/** The 1 m mask quad (opaque red on x < 0, a hole on x > 0) standing on the floor, and a sun from +Z at 30 degrees elevation; nothing selected. */
+async function maskQuadUnderSun(page: Page, castShadow: boolean): Promise<void> {
+  await emptyScene(page)
+  await importModel(page, MASK_QUAD)
+  await expect(page.getByRole('treeitem', { name: 'mask-quad', exact: true })).toBeVisible()
+  if (!castShadow) await page.getByLabel('Cast shadow', { exact: true }).uncheck()
+  await press(page, 'Add')
+  await press(page, 'Sun')
+  await fill(page, 'Elevation value', '30')
+  await fill(page, 'Azimuth value', '180')
+  await deselect(page)
+}
+
+test('in clay mode a cut-out stays cut out: the solid part is grey and the hole shows what is behind', async ({ page }) => {
+  await maskQuadUnderSun(page, false) // no shadow, so hiding the model changes only the model's own pixels
+  const solid = { x: -0.25, y: 0.7, z: 0 }
+  const hole = { x: 0.25, y: 0.7, z: 0 }
+  await expect.poll(async () => { const [r, g] = await reading(page, solid); return r - g }, { timeout: 20_000 }).toBeGreaterThan(40)
+  await activate(page, pressed(page, 'Clay'))
+  await expect(pressed(page, 'Clay')).toHaveAttribute('aria-pressed', 'true')
+  await expect
+    .poll(async () => { const [r, g, b] = await reading(page, solid); return Math.max(Math.abs(r - g), Math.abs(g - b)) }, { timeout: 15_000 })
+    .toBeLessThan(12)
+  expect((await reading(page, solid))[1]).toBeGreaterThan(20) // lit grey, not the background
+  const withModel = await reading(page, hole)
+  const solidShown = await reading(page, solid)
+  await activate(page, page.getByRole('treeitem', { name: 'mask-quad', exact: true }))
+  await page.getByLabel('Visible', { exact: true }).uncheck()
+  await deselect(page)
+  await expect(page.getByRole('treeitem', { name: 'mask-quad', exact: true })).toBeVisible()
+  // The same pixel with the model hidden: that is the hole. (Once the hide has been drawn the two agree.)
+  await expect.poll(async () => (await reading(page, solid)).some((v, i) => Math.abs(v - solidShown[i]!) > 3), { timeout: 15_000 }).toBe(true) // the solid half is gone, so the hide has been drawn
+  const hidden = await reading(page, hole)
+  expect(hidden.every((v, i) => Math.abs(v - withModel[i]!) <= 3), `hole ${withModel} vs hidden ${hidden}`).toBe(true)
+})
+
+for (const clay of [false, true]) {
+  test(`a cut-out casts a holed shadow, with clay ${clay ? 'on' : 'off'}`, async ({ page }) => {
+    await maskQuadUnderSun(page, true)
+    if (clay) await activate(page, pressed(page, 'Clay'))
+    const read = async (p: { x: number; y: number; z: number }) => {
+      const l = await luminanceAtWorld(page, p)
+      test.skip(l === null, 'float render targets are unavailable in this browser')
+      return l as number
+    }
+    // The sun shines toward -Z at 30 degrees: a point of the quad at height h shades the ground at z = -h / tan 30, so h = 0.5 gives z = -0.87.
+    const lit = await read({ x: 0.3, y: 0, z: 2 })
+    const underHole = await read({ x: 0.3, y: 0, z: -0.87 })
+    const underSolid = await read({ x: -0.3, y: 0, z: -0.87 })
+    console.log(`cut-out shadow, clay ${clay}: unshadowed`, lit, 'under the hole', underHole, 'under the solid half', underSolid)
+    expect(lit).toBeGreaterThan(0)
+    expect(Math.abs(underHole / lit - 1)).toBeLessThan(0.05)
+    expect(underSolid).toBeLessThan(lit * 0.5)
+  })
+}

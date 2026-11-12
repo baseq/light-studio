@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { clayMaterialFor } from '../clay'
 import { AssetError, createAssetCache } from './assetCache'
 import { makeHdr } from './hdriTestData'
 
@@ -51,6 +52,18 @@ it('disposes only when the last reference is released', async () => {
   expect(fake.spies.texture).toHaveBeenCalledTimes(1)
   expect(fake.geometry.boundsTree).toBeFalsy()
   expect(cache.stats()).toEqual({ models: 0, references: 0 })
+})
+
+it('disposing a template also disposes the clay twins of its materials, once, and not the shared map', async () => {
+  const { cache, fake } = setup()
+  const t = await cache.acquireModel(ID)
+  const original = (t.scene.children[0] as THREE.Mesh).material as THREE.Material
+  const twin = clayMaterialFor(original)
+  const twinDispose = vi.spyOn(twin, 'dispose')
+  cache.releaseModel(ID)
+  expect(twinDispose).toHaveBeenCalledTimes(1)
+  expect(fake.spies.texture).toHaveBeenCalledTimes(1) // the original's map, freed by the template, not by the twin
+  expect(clayMaterialFor(original)).not.toBe(twin) // forgotten
 })
 
 it('loads again after everything was released', async () => {

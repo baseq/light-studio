@@ -18,16 +18,24 @@ export const SHAPE_LABELS: Record<PropShape, string> = { box: 'Box', sphere: 'Sp
 const doc = () => useDocumentStore.getState()
 const editor = () => useEditorStore.getState()
 
+/** `label` with the next free counter: "Box 1", then "Box 2" (one more than the highest "<label> <n>" in use). */
+function nextName(nodes: Record<string, { name: string }>, label: string): string {
+  const prefix = `${label} `
+  let max = 0
+  for (const n of Object.values(nodes)) {
+    const rest = n.name.startsWith(prefix) ? n.name.slice(prefix.length) : ''
+    if (/^\d+$/.test(rest)) max = Math.max(max, Number(rest))
+  }
+  return `${prefix}${max + 1}`
+}
+
 /** Adds a prop named by shape with the next free counter ("Box 1", "Box 2") and selects it. */
 export function addProp(shape: PropShape): void {
   if (doc().readOnly) return
   const label = SHAPE_LABELS[shape]
-  const pattern = new RegExp(`^${label} (\\d+)$`)
   let created = ''
   doc().apply((draft) => {
-    let max = 0
-    for (const n of Object.values(draft.nodes)) max = Math.max(max, Number(pattern.exec(n.name)?.[1] ?? 0))
-    const prop = createProp(shape, `${label} ${max + 1}`)
+    const prop = createProp(shape, nextName(draft.nodes, label))
     addNode(draft, prop)
     created = prop.id
   })
@@ -52,7 +60,6 @@ export function addLight(presetId: string): void {
   if (doc().readOnly) return
   const preset = LIGHT_PRESETS.find((p) => p.id === presetId)
   if (!preset) throw new Error(`Unknown light preset: ${presetId}`)
-  const prefix = `${preset.label} `
   let created = ''
   const first = !Object.values(doc().doc.nodes).some((n) => n.kind === 'light')
   // One gesture around everything the document gets, so anything added to this action later joins the same undo step.
@@ -69,12 +76,7 @@ export function addLight(presetId: string): void {
   }
   try {
     doc().apply((draft) => {
-      let max = 0
-      for (const n of Object.values(draft.nodes)) {
-        const rest = n.name.startsWith(prefix) ? n.name.slice(prefix.length) : ''
-        if (/^\d+$/.test(rest)) max = Math.max(max, Number(rest))
-      }
-      const light = { ...createLight(preset.lightType, `${preset.label} ${max + 1}`), ...preset.patch }
+      const light = { ...createLight(preset.lightType, nextName(draft.nodes, preset.label)), ...preset.patch }
       if (preset.lightType === 'sun') light.transform = { ...light.transform, rotation: sunRotation(NEW_SUN.elevationDeg, NEW_SUN.azimuthDeg) }
       addNode(draft, light)
       created = light.id
@@ -176,16 +178,13 @@ const BALL_MIN_Y = 0.125
 export function addReferenceSphere(surface: 'chrome' | 'grey18'): void {
   if (doc().readOnly) return
   const label = REFERENCE_LABELS[surface]
-  const pattern = new RegExp(`^${label} (\\d+)$`)
   const pose = getCameraPose()
   const at = pose
     ? { x: pose.position.x + pose.direction.x * BALL_DISTANCE, y: pose.position.y + pose.direction.y * BALL_DISTANCE, z: pose.position.z + pose.direction.z * BALL_DISTANCE }
     : { x: 0, y: BALL_MIN_Y, z: 0 }
   let created = ''
   doc().apply((draft) => {
-    let max = 0
-    for (const n of Object.values(draft.nodes)) max = Math.max(max, Number(pattern.exec(n.name)?.[1] ?? 0))
-    const base = createProp('sphere', `${label} ${max + 1}`)
+    const base = createProp('sphere', nextName(draft.nodes, label))
     const ball = {
       ...base,
       surface,

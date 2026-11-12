@@ -1,5 +1,6 @@
 // Writes e2e/fixtures/cube.glb, cube-draco.glb, cube-red.glb and broken.glb. Run with `npm run fixtures`; see e2e/fixtures/README.md.
 import { writeFileSync } from 'node:fs'
+import { deflateSync } from 'node:zlib'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Document, NodeIO } from '@gltf-transform/core'
@@ -43,6 +44,61 @@ function cubeDocument(name = 'grey', colour = [0.8, 0.8, 0.8, 1]) {
   return doc
 }
 
+/** A PNG, 32 x 32, the left half opaque red and the right half fully transparent (written by hand: no image library). */
+function halfRedPng() {
+  const n = 32
+  const raw = Buffer.alloc(n * (1 + n * 4))
+  for (let y = 0; y < n; y++) {
+    const row = y * (1 + n * 4)
+    for (let x = 0; x < n; x++) raw.set(x < n / 2 ? [220, 20, 20, 255] : [220, 20, 20, 0], row + 1 + x * 4)
+  }
+  const crcTable = Array.from({ length: 256 }, (_, i) => {
+    let c = i
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    return c >>> 0
+  })
+  const crc = (buf) => {
+    let c = 0xffffffff
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8)
+    return (c ^ 0xffffffff) >>> 0
+  }
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data])
+    const out = Buffer.alloc(8 + data.length + 4)
+    out.writeUInt32BE(data.length, 0)
+    body.copy(out, 4)
+    out.writeUInt32BE(crc(body), 8 + data.length)
+    return out
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(n, 0)
+  header.writeUInt32BE(n, 4)
+  header.set([8, 6, 0, 0, 0], 8) // 8 bit, RGBA
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
+
+/**
+ * A 1 m square in the XY plane, centred on its origin, with a glTF MASK material (cut-off 0.5): its base-colour texture is opaque red
+ * on the left half (x < 0) and transparent on the right half, so the right half is a hole. Nearest filtering keeps the edge sharp.
+ */
+function maskQuadDocument() {
+  const doc = new Document()
+  const buffer = doc.createBuffer()
+  const texture = doc.createTexture('half-red').setImage(halfRedPng()).setMimeType('image/png')
+  const material = doc.createMaterial('mask').setBaseColorTexture(texture).setAlphaMode('MASK').setAlphaCutoff(0.5).setDoubleSided(true).setRoughnessFactor(0.6).setMetallicFactor(0)
+  material.getBaseColorTextureInfo().setMagFilter(9728).setMinFilter(9728) // 9728 = NEAREST
+  const accessor = (type, array) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer)
+  const prim = doc
+    .createPrimitive()
+    .setAttribute('POSITION', accessor('VEC3', new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0])))
+    .setAttribute('NORMAL', accessor('VEC3', new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1])))
+    .setAttribute('TEXCOORD_0', accessor('VEC2', new Float32Array([0, 1, 1, 1, 1, 0, 0, 0])))
+    .setIndices(accessor('SCALAR', new Uint16Array([0, 1, 2, 0, 2, 3])))
+    .setMaterial(material)
+  doc.createScene('scene').addChild(doc.createNode('mask-quad').setMesh(doc.createMesh('mask-quad').addPrimitive(prim)))
+  return doc
+}
+
 const io = new NodeIO()
   .registerExtensions([KHRDracoMeshCompression])
   .registerDependencies({ 'draco3d.encoder': await draco3d.createEncoderModule(), 'draco3d.decoder': await draco3d.createDecoderModule() })
@@ -56,5 +112,7 @@ writeFileSync(path.join(out, 'cube-draco.glb'), Buffer.from(await io.writeBinary
 
 // The same cube in saturated red, so a test can tell a model's own colour from Clay's neutral grey.
 writeFileSync(path.join(out, 'cube-red.glb'), Buffer.from(await io.writeBinary(cubeDocument('red', [0.8, 0.05, 0.05, 1]))))
+
+writeFileSync(path.join(out, 'mask-quad.glb'), Buffer.from(await io.writeBinary(maskQuadDocument())))
 
 writeFileSync(path.join(out, 'broken.glb'), plain.subarray(0, 64))

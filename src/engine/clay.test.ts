@@ -30,6 +30,31 @@ describe('clay materials', () => {
     expect(blended.alphaMap).toBeNull()
   })
 
+  it('keeps a cut-out made from the base-colour alpha (glTF MASK, alphaHash too): the same map object and threshold, still clay grey, its own program', () => {
+    const map = new THREE.Texture()
+    const mask = new THREE.MeshStandardMaterial({ color: 'red', map, alphaTest: 0.5 })
+    const clay = clayMaterialFor(mask) as THREE.MeshStandardMaterial
+    expect(clay.map).toBe(map)
+    expect(clay.alphaTest).toBe(0.5)
+    expect(clay.color.getHexString(THREE.SRGBColorSpace)).toBe('808080')
+    expect(clay.customProgramCacheKey()).not.toBe(clayMaterialFor(new THREE.MeshStandardMaterial()).customProgramCacheKey())
+    const hash = clayMaterialFor(new THREE.MeshStandardMaterial({ map, alphaHash: true })) as THREE.MeshStandardMaterial
+    expect(hash.map).toBe(map)
+    expect(hash.alphaHash).toBe(true)
+    // The patched shader takes the map's alpha and not its colour.
+    const shader = { fragmentShader: 'a\n#include <map_fragment>\nb' } as THREE.WebGLProgramParametersWithUniforms
+    clay.onBeforeCompile(shader, {} as THREE.WebGLRenderer)
+    expect(shader.fragmentShader).not.toContain('#include <map_fragment>')
+    expect(shader.fragmentShader).toContain('diffuseColor.a *= texture2D( map, vMapUv ).a;')
+    expect(shader.fragmentShader).not.toContain('diffuseColor *=')
+  })
+
+  it('gives no map to an original without a cut-out', () => {
+    const map = new THREE.Texture()
+    expect((clayMaterialFor(new THREE.MeshStandardMaterial({ map })) as THREE.MeshStandardMaterial).map).toBeNull()
+    expect((clayMaterialFor(new THREE.MeshStandardMaterial({ map, transparent: true, opacity: 0.5 })) as THREE.MeshStandardMaterial).map).toBeNull()
+  })
+
   it('returns the same clay material for the same original', () => {
     const original = new THREE.MeshStandardMaterial()
     expect(clayMaterialFor(original)).toBe(clayMaterialFor(original))
