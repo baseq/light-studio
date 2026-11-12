@@ -138,16 +138,15 @@ describe('IndexedDB failing to open while OPFS works', () => {
     expect(local.get(BACKEND_KEY)).toBe('opfs')
   })
 
-  it('with IndexedDB remembered, runs on OPFS and says the move is pending (the scenes are still in IndexedDB), keeping IndexedDB remembered', async () => {
+  it('with IndexedDB remembered, fails the open (Retry), writing nothing to OPFS and keeping IndexedDB remembered: running on OPFS could edit a stale copy', async () => {
     local.set(BACKEND_KEY, 'idb')
     await createIdbStorage().write(summary('old'), 'told')
     const opfs = fakeOpfsRoot()
     stubOpfs(async () => opfs.root)
     idbBroken()
-    const opened = await openStorage()
-    expect(opened.movePending).toBe(true)
-    await opened.scenes.write(summary('new'), 'tn')
-    expect(opfs.files.get('new.scene.json')).toBe('tn')
+    await expect(openStorage()).rejects.toMatchObject({ name: 'StorageError', code: 'failed' })
+    expect(opfs.files.size).toBe(0)
+    expect(opfs.blobs.size).toBe(0)
     expect(local.get(BACKEND_KEY)).toBe('idb')
   })
 })

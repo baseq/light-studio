@@ -24,7 +24,7 @@ import {
 const T0 = 1_000_000_000_000
 const DAY = 24 * 60 * 60 * 1000
 
-function setup(opts: { lockHeld?: boolean } = {}) {
+function setup(opts: { lockHeld?: boolean; autosaveOnClock?: boolean } = {}) {
   const files = new Map<string, { summary: SceneSummary; text: string }>()
   const writes: { id: string; title: string }[] = []
   const entered: SceneDocument[] = []
@@ -85,7 +85,7 @@ function setup(opts: { lockHeld?: boolean } = {}) {
           docListeners.add(cb)
           return () => void docListeners.delete(cb)
         },
-        now: () => 5,
+        now: () => (opts.autosaveOnClock ? hooks.clock : 5),
         delayMs: 60_000,
       }),
     docs: {
@@ -709,18 +709,52 @@ describe('a copy of the IndexedDB scenes into OPFS that does not finish (a table
     expect(localStorage.getItem(BACKEND_KEY)).toBe('idb')
   })
 
-  it('IndexedDB failing to open while OPFS works: with IndexedDB used before, the user works on OPFS and is told their scenes are still in the older storage', async () => {
+  it('IndexedDB failing to open while OPFS works, with IndexedDB remembered: start-up fails with Retry, so a stale OPFS copy is never edited (boots A, B, C)', async () => {
+    // Boot A: the copy writes 'mine' to OPFS, then fails on 'other'; the user edits 'mine' on IndexedDB at t1.
     await userScenesInIdb()
-    stubOpfs()
-    vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(() => {
+    await createIdbStorage().write({ id: 'other', title: 'Other set', modified: 3 }, sceneTextWith('Other set', []))
+    let failOther = true
+    const opfs = stubOpfs({ failWrite: (data) => (failOther && typeof data === 'string' && data.includes('Other set') ? new Error('disk error') : undefined) })
+    const clocked = (t: ReturnType<typeof setup>): SessionDeps => ({ ...depsOf(t), openStorage })
+    const a = setup({ autosaveOnClock: true })
+    a.hooks.clock = 1_000
+    const sA = createSceneSession(clocked(a))
+    await sA.boot()
+    expect(sA.getView()).toMatchObject({ banner: MOVE_PENDING_BANNER, sceneId: 'mine' })
+    expect(opfs.files.has('mine.scene.json')).toBe(true) // the copy reached it before failing
+    a.edit('Edited at t1')
+    await sA.getView().autosave!.flush()
+    expect(parseScene(await createIdbStorage().read('mine'))).toMatchObject({ ok: true, doc: { metadata: { title: 'Edited at t1' } } })
+
+    // Boot B: IndexedDB will not open. The app must not open the stale OPFS copy of 'mine' for editing.
+    const opfsBefore = new Map(opfs.files)
+    const blobsBefore = new Map(opfs.blobs)
+    const broken = vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(() => {
       throw new Error('idb broken')
     })
-    const t = setup()
-    const s = await bootOn(t)
-    expect(s.getView()).toMatchObject({ banner: MOVE_PENDING_BANNER, bootFailed: false, booting: false })
-    expect(s.getView().sceneId).not.toBeNull()
-    expect(t.readOnly()).toBe(false)
+    const b = setup({ autosaveOnClock: true })
+    b.hooks.clock = 2_000
+    const sB = createSceneSession(clocked(b))
+    await sB.boot()
+    expect(sB.getView()).toMatchObject({ banner: BOOT_FAILED_BANNER, bootFailed: true, sceneId: null, autosave: null, booting: false })
+    expect(b.readOnly()).toBe(true)
+    expect(b.entered).toHaveLength(0)
+    expect(opfs.files).toEqual(opfsBefore)
+    expect(opfs.blobs).toEqual(blobsBefore)
+    expect(localStorage.getItem(LAST_SCENE_KEY)).toBe('mine')
     expect(localStorage.getItem(BACKEND_KEY)).toBe('idb')
+
+    // Boot C: IndexedDB opens again and the disk has room: the copy completes with the t1 edits, and 'mine' opens with them.
+    broken.mockRestore()
+    expect(parseScene(await createIdbStorage().read('mine'))).toMatchObject({ ok: true, doc: { metadata: { title: 'Edited at t1' } } })
+    failOther = false
+    const c = setup({ autosaveOnClock: true })
+    const sC = createSceneSession(clocked(c))
+    await sC.boot()
+    expect(sC.getView()).toMatchObject({ banner: null, bootFailed: false, sceneId: 'mine' })
+    expect(c.doc().metadata.title).toBe('Edited at t1')
+    expect(parseScene(String(opfs.files.get('mine.scene.json')))).toMatchObject({ ok: true, doc: { metadata: { title: 'Edited at t1' } } })
+    expect(localStorage.getItem(BACKEND_KEY)).toBe('opfs')
   })
 
   it('IndexedDB failing to open while OPFS works, with no backend remembered: the app runs on OPFS with no banner', async () => {
