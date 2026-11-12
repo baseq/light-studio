@@ -1,0 +1,11 @@
+{
+  // Tests: the application's settings, plus Node's types (tests read files under public/ and use Node's crypto). Everything the tests import
+  // is checked here too, but only this project has Node's globals, so application code cannot use them.
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test.tsbuildinfo",
+    "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom", "node"]
+  },
+  "include": ["src"],
+  "exclude": []
+}
