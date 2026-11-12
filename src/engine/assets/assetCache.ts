@@ -41,6 +41,8 @@ export interface AssetCache {
    * and on screen when the source goes away. Lookups made while there is none reject AssetError('unavailable').
    */
   setBlobSource(source: ((id: string) => Promise<Blob>) | null): void
+  /** True while there is a blob source. */
+  hasBlobSource(): boolean
   /** Calls `listener` whenever the blob source changes (the hooks retry lookups that were unavailable). Returns the unsubscribe function. */
   subscribeSource(listener: () => void): () => void
   stats(): { models: number; references: number }
@@ -178,6 +180,7 @@ export function createAssetCache(deps: AssetCacheDeps): AssetCache {
       getBlob = source
       for (const l of [...sourceListeners]) l()
     },
+    hasBlobSource: () => getBlob !== null,
     subscribeSource(listener) {
       sourceListeners.add(listener)
       return () => void sourceListeners.delete(listener)

@@ -31,6 +31,11 @@ export function useEnvironmentImage(cache: AssetCache | null, source: Environmen
         held = false
         if (e instanceof AssetError && e.code === 'unavailable') {
           // No storage right now: stay loading, and look again when the cache is given a source.
+          // (A source that arrived while the rejection was on its way has nothing left to announce: look again now.)
+          if (cache.hasBlobSource()) {
+            if (current) setRetry((n) => n + 1)
+            return
+          }
           unsubscribe = cache.subscribeSource(() => {
             unsubscribe()
             if (current) setRetry((n) => n + 1)

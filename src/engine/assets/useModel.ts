@@ -29,6 +29,11 @@ export function useModel(cache: AssetCache | null, assetId: string): ModelState 
         // No storage right now is not a missing file: stay loading; a new cache (storage is back) re-runs this effect.
         if (e instanceof AssetError && e.code === 'unavailable') {
           // Look again when the cache is given a source (the same cache lives for the whole app: no remount).
+          // (A source that arrived while the rejection was on its way has nothing left to announce: look again now.)
+          if (cache.hasBlobSource()) {
+            if (current) setRetry((n) => n + 1)
+            return
+          }
           unsubscribe = cache.subscribeSource(() => {
             unsubscribe()
             if (current) setRetry((n) => n + 1)

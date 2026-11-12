@@ -100,3 +100,25 @@ it('without a cache the model stays loading (not missing), as one stable object'
   rerender()
   expect(result.current).toBe(first)
 })
+
+it('retries at once when the source arrived while the rejected lookup was on its way', async () => {
+  // The source is set in the same stretch of code as the acquire call, before the rejection reaches the hook: there is nothing to subscribe for.
+  let hasSource = false
+  let acquires = 0
+  const { cache } = fakeCache()
+  const racing: AssetCache = {
+    ...cache,
+    hasBlobSource: () => hasSource,
+    acquireModel: () => {
+      acquires++
+      if (acquires === 1) {
+        hasSource = true
+        return Promise.reject(new AssetError('unavailable', 'no storage yet'))
+      }
+      return Promise.resolve(template())
+    },
+  }
+  const { result } = renderHook(() => useModel(racing, 'a'))
+  await waitFor(() => expect(result.current.status).toBe('ready'))
+  expect(acquires).toBe(2)
+})
