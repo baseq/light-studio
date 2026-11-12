@@ -118,6 +118,33 @@ it('Auto waits for the next rendered frame, then commits the metered value as on
   expect(undoDepth()).toBe(1)
 })
 
+it('Auto drops its commit when another scene is loaded between the click and the frame', async () => {
+  metering.average.mockReturnValue(40)
+  render(<EnvironmentPanel bundled={[]} onImportHdri={null} />)
+  await userEvent.click(screen.getByRole('button', { name: 'Auto' }))
+  const other = createEmptyScene('other', 0)
+  act(() => S().load(other))
+  await frame()
+  expect(metering.average).not.toHaveBeenCalled()
+  expect(S().doc).toBe(other)
+  expect(S().canUndo).toBe(false)
+})
+
+it('Auto gives up when no frame arrives within the bounded wait, and a late frame commits nothing', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    metering.average.mockReturnValue(40)
+    render(<EnvironmentPanel bundled={[]} onImportHdri={null} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Auto' }))
+    await act(async () => void vi.advanceTimersByTime(2500))
+    await frame() // a hidden tab shows up much later
+    expect(metering.average).not.toHaveBeenCalled()
+    expect(S().canUndo).toBe(false)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('Auto with nothing to meter changes nothing and says so', async () => {
   const before = S().doc
   render(<EnvironmentPanel bundled={[]} onImportHdri={null} />)

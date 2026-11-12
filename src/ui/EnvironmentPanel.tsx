@@ -23,6 +23,8 @@ const LUX_PRESETS = [
 ] as const
 /** What a scene that has no illuminance yet gets when an imported image is chosen, so the choice shows. */
 const IMPORTED_DEFAULT_LUX = 10000
+/** How long Auto waits for a rendered frame before giving up. */
+const AUTO_WAIT_MS = 2000
 export const LAYOUT_METER_HINT = 'Switch to Lit view to meter'
 
 const sameSource = (a: EnvironmentSource, b: EnvironmentSource): boolean =>
@@ -57,9 +59,19 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
   ]
   const importDisabled = readOnly || busy || onImportHdri === null
 
-  // Meters on the next rendered frame, so an edit just made (a shadow refit, a texture that has just arrived) is in what is metered.
+  // Meters on the next rendered frame, so an edit just made (a shadow refit, a texture that has just arrived) is in what is metered. The wait is
+  // bounded (a hidden tab renders no frames), and the result is committed only into the scene that was loaded at the click.
   const auto = () => {
+    const loaded = useDocumentStore.getState().loadGeneration()
+    let done = false
+    const timer = setTimeout(() => {
+      done = true
+    }, AUTO_WAIT_MS)
     const meter = () => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      if (useDocumentStore.getState().loadGeneration() !== loaded) return
       const average = meterAverageLuminance()
       if (average === null || !(average > 0)) {
         setNothingAt(env)
@@ -67,7 +79,10 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
       }
       commit({ exposureEv: evForAverageLuminance(average) })
     }
-    if (!afterNextFrame(meter)) setNothingAt(env)
+    if (!afterNextFrame(meter)) {
+      clearTimeout(timer)
+      setNothingAt(env)
+    }
   }
 
   return (

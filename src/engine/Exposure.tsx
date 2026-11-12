@@ -5,8 +5,8 @@ import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { createMeter, setMeterProbe, type Meter } from './metering'
 
-/** Side of the square float target a frame average is metered in. */
-const METER_SIZE = 64
+/** Pixels on the long side of the float target a frame average is metered in (the canvas's aspect is kept). */
+const METER_SIZE = 256
 
 /**
  * The one owner of the renderer's tone-mapping exposure: Lit view shows the scene at the document's exposure, Layout view at the fixed

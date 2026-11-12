@@ -35,9 +35,9 @@ function luminance(rgba: Float32Array, i: number): number {
  * A meter that renders with the given renderer into a RGBA float target the size of its drawing buffer:
  * no tone mapping, no exposure, no output colour conversion, and without the editor-only objects or a plain-colour background (an image background is metered). Returns
  * null when float render targets are unavailable. The target is created on first use and resized to follow the canvas, or, given
- * `fixedSize`, is that many pixels square whatever the canvas (the whole view squeezed into it: a cheap frame average).
+ * `longSide`, has that many pixels on its long side at the canvas's aspect (a cheap frame average that is all the samples of a small render).
  */
-export function createMeter(gl: THREE.WebGLRenderer, fixedSize?: number): Meter | null {
+export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter | null {
   if (!floatTargetsSupported(gl)) return null
   let target: THREE.WebGLRenderTarget | null = null
   const size = new THREE.Vector2()
@@ -46,8 +46,10 @@ export function createMeter(gl: THREE.WebGLRenderer, fixedSize?: number): Meter 
   return {
     capture(scene, camera) {
       gl.getDrawingBufferSize(size)
-      const width = fixedSize ?? Math.max(1, Math.floor(size.x))
-      const height = fixedSize ?? Math.max(1, Math.floor(size.y))
+      // Given `longSide`, the target keeps the canvas's aspect (so every sample covers the same screen area) with that many pixels on its long side.
+      const scale = longSide ? longSide / Math.max(size.x, size.y, 1) : 1
+      const width = Math.max(1, Math.round(size.x * scale))
+      const height = Math.max(1, Math.round(size.y * scale))
       if (!target || target.width !== width || target.height !== height) {
         target?.dispose()
         target = new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: true, samples: 0 })
