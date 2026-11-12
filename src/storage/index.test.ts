@@ -225,7 +225,34 @@ describe('a scene deleted while the move is pending', () => {
     expect(await createIdbStorage().listIds()).toEqual(['b'])
   })
 
-  it('is not recorded when no move is pending', async () => {
+  it('also when OPFS would not open: a scene a failed move already copied, deleted then, stays deleted after the move (boots 1, 2, 3)', async () => {
+    // Boot 1: the copy writes 'a' to OPFS, then fails on 'b'.
+    local.set(BACKEND_KEY, 'idb')
+    const idb = createIdbStorage()
+    await idb.write(summary('a', 2), 'ta')
+    await idb.write(summary('b', 1), 'tb')
+    let failB = true
+    let opfsOpens = true
+    const opfs = fakeOpfsRoot({ failWrite: (data) => (failB && data === 'tb' ? new Error('disk error') : undefined) })
+    stubOpfs(async () => (opfsOpens ? opfs.root : Promise.reject(new DOMException('transient', 'UnknownError'))))
+    expect((await openStorage()).movePending).toBe(true)
+    expect(opfs.files.get('a.scene.json')).toBe('ta')
+    // Boot 2: OPFS will not open, so the app runs on IndexedDB; the user deletes 'a'.
+    opfsOpens = false
+    const second = await openStorage()
+    await second.scenes.remove('a')
+    expect(await createIdbStorage().listIds()).toEqual(['b'])
+    // Boot 3: OPFS opens and the copy completes without 'a'.
+    opfsOpens = true
+    failB = false
+    const third = await openStorage()
+    expect(local.get(BACKEND_KEY)).toBe('opfs')
+    expect((await third.scenes.list()).map((x) => x.id)).toEqual(['b'])
+    expect(opfs.files.has('a.scene.json')).toBe(false)
+    expect(local.has(PENDING_MOVE_DELETIONS_KEY)).toBe(false)
+  })
+
+  it('is not recorded when OPFS is unsupported, so no move can follow', async () => {
     const opfs = fakeOpfsRoot()
     stubOpfs(async () => opfs.root, false) // no createWritable: IndexedDB is the backend, with nothing to move to
     await createIdbStorage().write(summary('a'), 'ta')

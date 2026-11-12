@@ -70,6 +70,14 @@ function clearPendingMoveDeletions(): void {
   }
 }
 
+/**
+ * IndexedDB storage whose deletions are remembered for a later move to OPFS: a copy an earlier, failed move made of a deleted scene must
+ * not bring it back. Used for every IndexedDB run on a browser that supports OPFS; a deletion is recorded once it has succeeded.
+ */
+function recordingDeletions(idb: AppStorage): AppStorage {
+  return { ...idb, scenes: { ...idb.scenes, remove: async (id: string) => (await idb.scenes.remove(id), recordPendingMoveDeletion(id)) } }
+}
+
 function opfsSupported(): boolean {
   return (
     typeof navigator !== 'undefined' &&
@@ -169,10 +177,7 @@ export async function openStorage(): Promise<OpenedStorage> {
         // Opening OPFS without every scene would hide them: work on IndexedDB, where every scene is, and try again next time.
         console.warn(`Could not copy the scenes from IndexedDB to OPFS: ${String(copyError)}`)
         try {
-          const idb = await openIdb()
-          // A deletion now must not be undone by a copy an earlier attempt already made: remember it once it has succeeded.
-          const scenes = { ...idb.scenes, remove: async (id: string) => (await idb.scenes.remove(id), recordPendingMoveDeletion(id)) }
-          storage = { ...idb, scenes, movePending: true }
+          storage = { ...recordingDeletions(await openIdb()), movePending: true }
           rememberBackend('idb')
         } catch (idbError) {
           // IndexedDB cannot be opened at all. When it was the backend before, its scenes are the current ones and OPFS may hold stale
@@ -189,7 +194,9 @@ export async function openStorage(): Promise<OpenedStorage> {
     throw new StorageError('failed', 'OPFS was used before but is no longer available')
   }
   if (!storage) {
-    storage = await openIdb()
+    // On a browser that supports OPFS (it failed to open this time), a move may follow later: remember deletions for it.
+    const idb = await openIdb()
+    storage = opfsSupported() ? recordingDeletions(idb) : idb
     rememberBackend('idb')
   }
   try {
