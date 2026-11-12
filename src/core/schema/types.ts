@@ -105,6 +105,11 @@ export const AssetEntrySchema = z.object({
   id: z.string().regex(/^[0-9a-f]{64}$/),
   kind: z.enum(['model', 'hdri']),
   name: z.string(),
+  /**
+   * The loader family the stored bytes are read with, not the file's extension: 'glb' is any glTF 2.0 model, binary (.glb) or a
+   * self-contained text .gltf stored as its original bytes (`name` keeps the real file name). A 'gltf' value is not added because a
+   * build that reads version 2 without it would refuse the whole scene as invalid.
+   */
   ext: z.enum(['glb', 'hdr', 'exr']),
   bytes: num.int().min(0),
   /** Unused: written by early M1 builds, no longer read or written (the image is measured when it loads). Kept so those scenes still parse; removing it needs a migration. */

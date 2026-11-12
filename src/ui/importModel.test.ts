@@ -205,3 +205,11 @@ it('adds nothing when another scene is loaded while the file is being stored', a
   expect(S().doc.nodes).toEqual({})
   expect(S().doc.assets).toEqual({})
 })
+
+it('records a self-contained .gltf by its own name, with ext naming the glTF loader family', async () => {
+  const { deps } = setup()
+  const r = await importModelFile(new File([JSON.stringify({ asset: { version: '2.0' } })], 'lamp.gltf'), deps)
+  if (!r.ok) throw new Error(r.message)
+  const id = (S().doc.nodes[r.nodeId] as { assetId: string }).assetId
+  expect(S().doc.assets[id]).toMatchObject({ kind: 'model', name: 'lamp.gltf', ext: 'glb' })
+})

@@ -121,6 +121,7 @@ export async function importModelFile(file: File, deps: ImportDeps): Promise<Imp
   if (useDocumentStore.getState().loadGeneration() !== generation) return fail(MESSAGES.sceneChanged)
   if (useDocumentStore.getState().readOnly) return fail(MESSAGES.readOnly)
   docs.apply((d) => {
+    // `ext` names the loader family (glTF), not the file extension: a self-contained .gltf is recorded as 'glb' too (see AssetEntrySchema).
     addAsset(d, { id, kind: 'model', name: file.name, ext: 'glb', bytes: file.size })
     addNode(d, node)
   })
