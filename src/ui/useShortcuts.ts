@@ -4,9 +4,15 @@ import { useEditorStore } from '../store/editorStore'
 import { deleteSelected, duplicateSelected } from './actions'
 import { isModalOpen } from './Modal'
 
+/** Input types that take no typed text: a slider, a checkbox, a radio, a colour well or a button keeps the shortcuts working. */
+const NON_TEXT_INPUTS = new Set(['range', 'checkbox', 'radio', 'color', 'button', 'submit', 'reset', 'image', 'file'])
+
+/** True when the key belongs to a field the user types into: a text-entry input, a textarea, a select or editable content. */
 function typingInField(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
-  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+  if (target instanceof HTMLInputElement) return !NON_TEXT_INPUTS.has(target.type)
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true
+  return target.isContentEditable || target.closest('[contenteditable]:not([contenteditable="false"])') !== null
 }
 
 /** Keyboard shortcuts. Ignored while a text field has focus or a modal dialog is open. */

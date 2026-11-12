@@ -26,7 +26,7 @@ const decimals = (step: number): number => {
 
 type Range = { min: number; max: number; step: number; scale: Scale }
 
-/** Clamps to the range and snaps: to `step` when linear, to 3 significant figures when log. */
+/** Clamps to the range and snaps: to `step` when linear, to 3 significant figures when log (dragged values only; see `parse`). */
 function normalise(v: number, { min, max, step, scale }: Range): number {
   const clamped = Math.min(max, Math.max(min, v))
   const snapped = scale === 'log' ? Number(clamped.toPrecision(3)) : Number((Math.round((clamped - min) / step) * step + min).toFixed(decimals(step)))
@@ -66,9 +66,11 @@ export function SliderField(props: { label: string; value: number; min: number; 
     return el ? bindGestureInput(el, (raw) => latest.current.onChange(fromRangeValue(raw, latest.current.range))) : undefined
   }, [])
 
+  // A typed value is kept as typed on a log scale (3 significant figures is only how a drag position is shown); a linear field snaps to its step.
   const parse = (text: string): number | null => {
     const n = parseFiniteNumber(text)
-    return n === null || n < min || n > max ? null : normalise(n, range)
+    if (n === null || n < min || n > max) return null
+    return scale === 'log' ? n : normalise(n, range)
   }
 
   return (

@@ -46,3 +46,43 @@ it('ignores Delete, Ctrl+Z and mode keys while a modal dialog is open', async ()
   expect(useEditorStore.getState().gizmoMode).toBe('translate')
   expect(useEditorStore.getState().selectedId).toBe('p')
 })
+
+function fire(target: HTMLElement, key: string, ctrl = false) {
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: ctrl, bubbles: true, cancelable: true }))
+}
+
+it.each(['range', 'checkbox', 'radio', 'color'])('a focused %s input does not block Delete and Ctrl+Z', (type) => {
+  render(<Harness modal={false} />)
+  const input = document.createElement('input')
+  input.type = type
+  document.body.append(input)
+  fire(input, 'Delete')
+  expect(S().doc.nodes.p).toBeUndefined()
+  fire(input, 'z', true)
+  expect(S().doc.nodes.p).toBeDefined()
+  input.remove()
+})
+
+it.each(['text', 'number', 'search', 'email', 'url', 'tel', 'password', ''])('a focused text-entry input (type "%s") keeps its keys', (type) => {
+  render(<Harness modal={false} />)
+  const input = document.createElement('input')
+  if (type) input.type = type
+  document.body.append(input)
+  fire(input, 'Delete')
+  fire(input, 'z', true)
+  expect(S().doc.nodes.p).toBeDefined()
+  expect(S().canUndo).toBe(true)
+  input.remove()
+})
+
+it('a textarea, a select and contenteditable keep their keys', () => {
+  render(<Harness modal={false} />)
+  const editable = document.createElement('div')
+  editable.setAttribute('contenteditable', 'true')
+  for (const el of [document.createElement('textarea'), document.createElement('select'), editable]) {
+    document.body.append(el)
+    fire(el, 'Delete')
+    expect(S().doc.nodes.p).toBeDefined()
+    el.remove()
+  }
+})

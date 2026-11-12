@@ -114,6 +114,20 @@ it('typing in the number field commits like the slider, and moves the range', as
   expect(range()).toHaveValue('1')
 })
 
+it('keeps a value typed into a log slider exactly; only dragged values are rounded', async () => {
+  render(<Harness scale="log" min={1} max={100000} step={1} />)
+  await userEvent.clear(number())
+  await userEvent.type(number(), '12345{Enter}')
+  expect(x()).toBe(12345)
+  expect(number()).toHaveValue('12345')
+  await userEvent.clear(number())
+  await userEvent.type(number(), '1.2345{Enter}')
+  expect(x()).toBe(1.2345)
+  act(() => void fireEvent.input(range(), { target: { value: '0.3333' } }))
+  expect(x()).toBe(Number(x().toPrecision(3))) // a drag still rounds
+  expect(x()).not.toBe(positionToValue(0.3333, 1, 100000))
+})
+
 it('rejects typed values outside the range and keeps the previous one', async () => {
   render(<Harness />)
   await userEvent.clear(number())
