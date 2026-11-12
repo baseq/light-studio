@@ -664,10 +664,11 @@ export async function viewRects(page: Page): Promise<ViewRects> {
 }
 
 /**
- * Chooses a view layout with the toolbar and waits until a frame has drawn it (`timeout` ms: by default `expect.poll`'s 5 s; longer for a
- * first frame that allocates and runs depth of field at a large size on the software renderer).
+ * Chooses a view layout with the toolbar and waits until a frame has drawn it (`timeout` ms, 10 s by default: the first frame that shows a
+ * camera view with depth of field allocates and runs every pass, which takes over a second on the software renderer and, under the full
+ * parallel suite, occasionally more than 5 s).
  */
-export async function chooseLayout(page: Page, layout: 'Editor view' | 'Camera view' | 'Split view', timeout?: number): Promise<ViewRects> {
+export async function chooseLayout(page: Page, layout: 'Editor view' | 'Camera view' | 'Split view', timeout = 10_000): Promise<ViewRects> {
   await press(page, layout)
   await expect(page.getByRole('button', { name: layout, exact: true })).toHaveAttribute('aria-pressed', 'true')
   const want = layout === 'Editor view' ? 'editor' : layout === 'Camera view' ? 'camera' : 'split'
@@ -675,7 +676,7 @@ export async function chooseLayout(page: Page, layout: 'Editor view' | 'Camera v
     .poll(async () => {
       const r = await viewRects(page)
       return want === 'editor' ? r.camera === null : want === 'camera' ? r.editor === null && r.camera !== null : r.editor !== null && r.camera !== null
-    }, timeout === undefined ? {} : { timeout })
+    }, { timeout })
     .toBe(true)
   return viewRects(page)
 }
