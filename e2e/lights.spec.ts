@@ -199,7 +199,7 @@ async function luminanceUnder(page: Page, kind: 'sun' | 'point' | 'spot' | 'soft
   const preset = { sun: 'Sun', point: 'Practical bulb', spot: 'Fresnel spot', softbox: 'Small LED panel' }[kind]
   const { plane } = await stage(page, preset, D, colour)
   if (kind === 'sun') {
-    // Along -Z, at the plane: the angles move the sun onto the horizon to the south, at (0, 0, 2.24), and it shines toward the origin.
+    // Along -Z, at the plane: the angles move the sun onto the horizon to the south, at (0, 0, 3.35) (it keeps its distance from the origin), and it shines toward the origin.
     await fill(page, 'Elevation value', '0')
     await fill(page, 'Azimuth value', '180')
     await fill(page, 'Illuminance (lux) value', String(LUX))
