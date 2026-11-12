@@ -42,7 +42,8 @@ describe("hyperfocal and focus limits", () => {
     const h = hyperfocalM(50, 2.8, coc);
     const l = focusLimitsM(50, 2.8, coc, h);
     expect(l.farM).toBe(Infinity);
-    expect(l.nearM).toBeCloseTo(h / 2, 1);
+    // Focused at H, near = s (H - f) / (H + s - 2 f) = H / 2 exactly.
+    expect(l.nearM).toBeCloseTo(h / 2, 9);
     expect(focusLimitsM(50, 2.8, coc, h * 2).farM).toBe(Infinity);
   });
   it("clamps the focus to minFocusM", () => {
@@ -76,6 +77,10 @@ describe("blur circle", () => {
   it("an object in front of focus blurs by f^2 (s - d) / (N d (s - f))", () => {
     const d = 2;
     expect(blurCircleMm(50, 2.8, 3, d)).toBeCloseTo((2500 * 1000) / (2.8 * 2000 * 2950), 9);
+  });
+  it("50 mm f/2.8 focused at 3 m, object at 0.5 m: 1.51332 mm (a metre-to-millimetre slip in the object clamp would change it)", () => {
+    // f^2 |d - s| / (N d (s - f)) = 2500 * |500 - 3000| / (2.8 * 500 * 2950) = 6250000 / 4130000 = 1.5133172
+    expect(blurCircleMm(50, 2.8, 3, 0.5)).toBeCloseTo(1.5133, 4);
   });
   it("clamps the focus to minFocusM and the object to a small positive distance", () => {
     expect(blurCircleMm(50, 2.8, 0.01, 6)).toBe(blurCircleMm(50, 2.8, minFocusM(50), 6));

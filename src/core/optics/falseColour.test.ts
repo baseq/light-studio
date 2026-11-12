@@ -34,4 +34,14 @@ describe("false colour", () => {
   it("null between bands and outside 0..100", () => {
     for (const v of [4, 20, 37.99, 42, 50, 51.99, 56, 80, 96.99, -0.1, 100.1, NaN]) expect(falseColourOf(v)).toBeNull();
   });
+  it("the shared table cannot be changed by a caller", () => {
+    expect(Object.isFrozen(FALSE_COLOUR_BANDS)).toBe(true);
+    for (const b of FALSE_COLOUR_BANDS) {
+      expect(Object.isFrozen(b)).toBe(true);
+      expect(Object.isFrozen(b.rgb)).toBe(true);
+    }
+    const c = falseColourOf(40) as unknown as number[]; // green band, 40
+    expect(() => { c[0] = 9; }).toThrow();
+    expect(falseColourOf(40)).toEqual([0.1, 0.8, 0.2]);
+  });
 });

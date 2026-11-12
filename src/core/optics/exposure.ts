@@ -36,6 +36,8 @@ export function evForAverageLuminance(nits: number): number {
 /** The ISO range a camera offers. */
 const MIN_ISO = 50;
 const MAX_ISO = 25600;
+/** How far from ISO 100 `isoForEv` lets a wanted ISO be, so its result stays finite. */
+const MAX_STOPS = 64;
 
 /**
  * Exposure time in seconds for a shutter angle (degrees) at a frame rate (frames per second):
@@ -59,6 +61,9 @@ export function cameraEv100(fNumber: number, shutterS: number, iso: number, ndSt
  * and the ND (stops): the exact inverse of {@link cameraEv100} in ISO, `100 * 2^(log2(N^2 / t) + ndStops - ev100)`,
  * clamped to 50..25600. `clampedStops` is how far the clamped result is off, in stops: positive when the image is still
  * too dark (more ISO than the camera has would be needed), negative when still too bright, 0 when not clamped.
+ * Both results are always finite: a NaN input gives ISO 100 and 0 stops; an infinite or zero shutter time (or any input
+ * that puts the wanted ISO more than 64 stops from ISO 100) is treated as 64 stops, so it gives the nearest limit
+ * and a `clampedStops` of at most 64 stops either way.
  */
 export function isoForEv(
   ev100: number,
@@ -66,7 +71,9 @@ export function isoForEv(
   shutterS: number,
   ndStops: number,
 ): { iso: number; clampedStops: number } {
-  const wanted = 100 * 2 ** (Math.log2((fNumber * fNumber) / shutterS) + ndStops - ev100);
+  const stops = Math.log2((fNumber * fNumber) / shutterS) + ndStops - ev100;
+  if (Number.isNaN(stops)) return { iso: 100, clampedStops: 0 };
+  const wanted = 100 * 2 ** Math.min(MAX_STOPS, Math.max(-MAX_STOPS, stops));
   const iso = Math.min(MAX_ISO, Math.max(MIN_ISO, wanted));
   return { iso, clampedStops: iso === wanted ? 0 : Math.log2(wanted / iso) };
 }

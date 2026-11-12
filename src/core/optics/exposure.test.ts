@@ -73,6 +73,17 @@ describe("camera exposure", () => {
     expect(bright.iso).toBe(50);
     expect(bright.clampedStops).toBeCloseTo(-3, 9);
   });
+  it("isoForEv returns finite values for NaN, zero and infinite inputs: NaN gives ISO 100, an unbounded wish gives the nearest limit", () => {
+    for (const r of [isoForEv(NaN, 2.8, 1 / 48, 0), isoForEv(10, NaN, 1 / 48, 0), isoForEv(10, 2.8, 0, 0), isoForEv(10, 2.8, Infinity, 0), isoForEv(Infinity, 2.8, 1 / 48, 0), isoForEv(-Infinity, 2.8, 1 / 48, 0), isoForEv(10, 0, 0, 0)]) {
+      expect(Number.isFinite(r.iso)).toBe(true);
+      expect(Number.isFinite(r.clampedStops)).toBe(true);
+      expect(r.iso).toBeGreaterThanOrEqual(50);
+      expect(r.iso).toBeLessThanOrEqual(25600);
+    }
+    expect(isoForEv(NaN, 2.8, 1 / 48, 0)).toEqual({ iso: 100, clampedStops: 0 });
+    expect(isoForEv(10, 2.8, 0, 0).iso).toBe(25600);
+    expect(isoForEv(10, 2.8, Infinity, 0).iso).toBe(50);
+  });
   it("is finite at the schema's range limits", () => {
     for (const n of [0.95, 32])
       for (const angle of [1, 360])
