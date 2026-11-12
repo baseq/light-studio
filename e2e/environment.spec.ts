@@ -39,13 +39,18 @@ async function fresh(page: Page): Promise<void> {
 }
 
 async function openPanel(page: Page): Promise<void> {
-  if ((await page.getByRole('button', { name: 'Environment', exact: true }).getAttribute('aria-expanded')) !== 'true') await press(page, 'Environment')
-  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeVisible()
+  // Software WebGL keeps the page busy for seconds at a time after an orbit or an Auto (measured: a touch drag takes 7 s or more). Chrome reads a
+  // touch whose start and end reach a busy page more than about half a second apart as a long press, which produces no click, so now and then a
+  // tap on the button is dropped. Opening is idempotent (it is looked at first), so a dropped tap is tapped again, once the panel has stayed shut for 3 s.
+  await expect(async () => {
+    if ((await page.getByRole('button', { name: 'Environment', exact: true }).getAttribute('aria-expanded')) !== 'true') await press(page, 'Environment')
+    await expect(page.getByRole('region', { name: 'Environment panel' })).toBeVisible({ timeout: 3000 })
+  }).toPass({ timeout: 25_000 })
 }
 
 async function closePanel(page: Page): Promise<void> {
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden({ timeout: 20_000 })
 }
 
 /** Chooses a source by its label in the panel, then closes the panel. */
