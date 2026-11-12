@@ -464,3 +464,20 @@ export async function redPixelNear(page: Page, p: Point, radius = 4): Promise<bo
     return false
   }, base64)
 }
+
+/** The mean brightness (Rec. 709 weights on the displayed sRGB values, 0 to 1) of the canvas as it looks on the page, from a real screenshot. */
+export async function frameBrightness(page: Page): Promise<number> {
+  const base64 = (await page.locator('canvas').screenshot()).toString('base64')
+  return page.evaluate(async (b64) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
+    const c = document.createElement('canvas')
+    c.width = bmp.width
+    c.height = bmp.height
+    const ctx = c.getContext('2d')!
+    ctx.drawImage(bmp, 0, 0)
+    const d = ctx.getImageData(0, 0, c.width, c.height).data
+    let sum = 0
+    for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!
+    return sum / (d.length / 4) / 255
+  }, base64)
+}
