@@ -33,7 +33,7 @@ function luminance(rgba: Float32Array, i: number): number {
 
 /**
  * A meter that renders with the given renderer into a RGBA float target the size of its drawing buffer:
- * no tone mapping, no exposure, no output colour conversion, and without the editor-only objects. Returns
+ * no tone mapping, no exposure, no output colour conversion, and without the editor-only objects or a plain-colour background (an image background is metered). Returns
  * null when float render targets are unavailable. The target is created on first use and resized to follow the canvas, or, given
  * `fixedSize`, is that many pixels square whatever the canvas (the whole view squeezed into it: a cheap frame average).
  */
@@ -64,7 +64,9 @@ export function createMeter(gl: THREE.WebGLRenderer, fixedSize?: number): Meter 
       try {
         gl.toneMapping = THREE.NoToneMapping
         gl.toneMappingExposure = 1
-        scene.background = null
+        // The sky an image gives is part of what is seen, at its calibrated intensity; a plain colour (the neutral grey of source none, the hidden
+        // background) is not light and is left out.
+        if (!(scene.background as THREE.Texture | null)?.isTexture) scene.background = null
         gl.setRenderTarget(rt)
         gl.clear()
         gl.render(scene, camera)
@@ -103,7 +105,7 @@ export function createMeter(gl: THREE.WebGLRenderer, fixedSize?: number): Meter 
 
 /** What the viewport offers to the rest of the app: metering the frame as it would be drawn, and a callback after a frame is. */
 export type MeterProbe = {
-  /** Mean linear luminance of the view without editor objects and background, or null when float targets are unavailable. */
+  /** Mean linear luminance of the view without editor objects and without a plain-colour background (an image background is included), or null when float targets are unavailable. */
   average(): number | null
   /** Runs `callback` once, after the next frame is rendered, and asks for that frame. */
   afterNextFrame(callback: () => void): void
