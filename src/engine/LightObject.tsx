@@ -1,0 +1,155 @@
+import { useEffect, useMemo, useState } from 'react'
+import * as THREE from 'three'
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
+import { kelvinToLinearRgb } from '../core/light/kelvin'
+import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
+import { degToRad } from '../core/math/snap'
+import type { LightNode, LightType } from '../core/schema/types'
+import { useEditorStore } from '../store/editorStore'
+import { EDITOR_ONLY } from './metering'
+
+let areaLightsReady = false
+/** RectAreaLight needs the renderer's uniform library extended once, before the first one is drawn. */
+function initAreaLights() {
+  if (areaLightsReady) return
+  RectAreaLightUniformsLib.init()
+  areaLightsReady = true
+}
+
+/** The light's colour as a linear working-space colour. */
+function useLightColour(kelvin: number): THREE.Color {
+  return useMemo(() => {
+    const c = kelvinToLinearRgb(kelvin)
+    return new THREE.Color().setRGB(c.r, c.g, c.b, THREE.LinearSRGBColorSpace)
+  }, [kelvin])
+}
+
+/** A three.js light that is disposed with its component. */
+function useThreeLight<T extends THREE.Light>(make: () => T): T {
+  const [light] = useState(make)
+  useEffect(() => () => light.dispose(), [light])
+  return light
+}
+
+/** Aims along the node's local -Z: the target is a child at (0, 0, -1). */
+const AIM: [number, number, number] = [0, 0, -1]
+/** Directional and spot lights start at (0, 1, 0), like any Object3D's up vector: put them on the node's origin. */
+const ORIGIN: [number, number, number] = [0, 0, 0]
+
+function Sun({ node, colour }: { node: LightNode; colour: THREE.Color }) {
+  const light = useThreeLight(() => new THREE.DirectionalLight())
+  return (
+    <primitive object={light} position={ORIGIN} color={colour} intensity={node.intensity}>
+      <primitive object={light.target} position={AIM} />
+    </primitive>
+  )
+}
+
+function Spot({ node, colour }: { node: LightNode; colour: THREE.Color }) {
+  const light = useThreeLight(() => new THREE.SpotLight())
+  return (
+    <primitive object={light} position={ORIGIN} color={colour} intensity={spotCandela(node.intensity, node.coneDeg)} angle={degToRad(node.coneDeg / 2)} penumbra={node.penumbra} decay={2} distance={0}>
+      <primitive object={light.target} position={AIM} />
+    </primitive>
+  )
+}
+
+function Point({ node, colour }: { node: LightNode; colour: THREE.Color }) {
+  const light = useThreeLight(() => new THREE.PointLight())
+  return <primitive object={light} color={colour} intensity={pointCandela(node.intensity)} decay={2} distance={0} />
+}
+
+function Softbox({ node, colour }: { node: LightNode; colour: THREE.Color }) {
+  initAreaLights()
+  const light = useThreeLight(() => new THREE.RectAreaLight())
+  return <primitive object={light} color={colour} intensity={softboxNits(node.intensity, node.width, node.height)} width={node.width} height={node.height} />
+}
+
+const BODY_RADIUS = 0.075
+const PICK_RADIUS = 0.25
+const BEAM_LENGTH = 1
+
+function circle(radius: number, axis: 'x' | 'y' | 'z', z = 0, segments = 48): THREE.Vector3[] {
+  const pts: THREE.Vector3[] = []
+  for (let i = 0; i < segments; i++) {
+    const a0 = (i / segments) * Math.PI * 2
+    const a1 = ((i + 1) / segments) * Math.PI * 2
+    for (const a of [a0, a1]) {
+      const c = Math.cos(a) * radius
+      const s = Math.sin(a) * radius
+      pts.push(axis === 'z' ? new THREE.Vector3(c, s, z) : axis === 'y' ? new THREE.Vector3(c, 0, s) : new THREE.Vector3(0, c, s))
+    }
+  }
+  return pts
+}
+
+const axes = (d: number): [number, number][] => [[d, 0], [-d, 0], [0, d], [0, -d]]
+const seg = (...p: number[]) => new THREE.Vector3(p[0], p[1], p[2])
+
+/** Line-segment end points, in the light's local space, outlining its beam; the light points along -Z. */
+function outlinePoints(lightType: LightType, coneDeg: number, width: number, height: number): THREE.Vector3[] {
+  switch (lightType) {
+    case 'sun': {
+      // An arrow along -Z with a four-sided head.
+      const h = 0.12
+      return [seg(0, 0, 0), seg(0, 0, -BEAM_LENGTH), ...axes(h).flatMap(([x, y]) => [seg(x, y, -BEAM_LENGTH + 0.25), seg(0, 0, -BEAM_LENGTH)])]
+    }
+    case 'spot': {
+      // A cone to 1 m: the rim and four edges. The half angle is kept short of 90 degrees so the rim stays finite.
+      const r = Math.tan(Math.min(degToRad(coneDeg / 2), degToRad(85))) * BEAM_LENGTH
+      return [...circle(r, 'z', -BEAM_LENGTH), ...axes(r).flatMap(([x, y]) => [seg(0, 0, 0), seg(x, y, -BEAM_LENGTH)])]
+    }
+    case 'point':
+      return [...circle(0.5, 'x'), ...circle(0.5, 'y'), ...circle(0.5, 'z')]
+    case 'softbox': {
+      const w = width / 2
+      const h = height / 2
+      return [seg(-w, -h, 0), seg(w, -h, 0), seg(w, -h, 0), seg(w, h, 0), seg(w, h, 0), seg(-w, h, 0), seg(-w, h, 0), seg(-w, -h, 0), seg(0, 0, 0), seg(0, 0, -0.3)]
+    }
+  }
+}
+
+/**
+ * What a light looks like in the editor, in both views: a small body, an outline of its beam, and a larger invisible
+ * sphere to tap. Unlit, never casts or receives shadows, and left out of metering.
+ */
+function LightHelper({ node, colour }: { node: LightNode; colour: THREE.Color }) {
+  const { lightType, coneDeg, width, height } = node
+  const geometry = useMemo(() => new THREE.BufferGeometry().setFromPoints(outlinePoints(lightType, coneDeg, width, height)), [lightType, coneDeg, width, height])
+  useEffect(() => () => geometry.dispose(), [geometry])
+  const opacity = node.enabled ? 1 : 0.3
+  return (
+    <group userData={{ [EDITOR_ONLY]: true }}>
+      <mesh castShadow={false} receiveShadow={false}>
+        <sphereGeometry args={[BODY_RADIUS, 16, 12]} />
+        <meshBasicMaterial color={colour} transparent={!node.enabled} opacity={opacity} toneMapped={false} />
+      </mesh>
+      <lineSegments geometry={geometry} raycast={() => null} castShadow={false} receiveShadow={false}>
+        <lineBasicMaterial color={colour} transparent={!node.enabled} opacity={opacity} toneMapped={false} />
+      </lineSegments>
+      <mesh castShadow={false} receiveShadow={false}>
+        <sphereGeometry args={[PICK_RADIUS, 8, 6]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
+    </group>
+  )
+}
+
+/**
+ * A light node: its helper always, and the three.js light only while the node is enabled and visible and the view is Lit.
+ * `node` is already resolved for the active shot.
+ */
+export function LightObject({ node }: { node: LightNode }) {
+  const lit = useEditorStore((s) => s.viewMode === 'lit')
+  const colour = useLightColour(node.colorKelvin)
+  const contributes = lit && node.enabled && node.visible
+  return (
+    <>
+      {contributes && node.lightType === 'sun' && <Sun node={node} colour={colour} />}
+      {contributes && node.lightType === 'spot' && <Spot node={node} colour={colour} />}
+      {contributes && node.lightType === 'point' && <Point node={node} colour={colour} />}
+      {contributes && node.lightType === 'softbox' && <Softbox node={node} colour={colour} />}
+      <LightHelper node={node} colour={colour} />
+    </>
+  )
+}

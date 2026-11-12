@@ -1,16 +1,31 @@
 import { OrbitControls } from '@react-three/drei'
-import { Canvas } from '@react-three/fiber'
+import { Canvas, useThree } from '@react-three/fiber'
 import { useEffect, useRef, useState } from 'react'
+import { exposureFromEv } from '../core/light/exposure'
+import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { configureKtx2 } from './assets/loaders'
 import { E2EHook } from './E2EHook'
 import { Gizmo } from './Gizmo'
 import { GridFloor } from './GridFloor'
+import { EDITOR_ONLY } from './metering'
 import { SceneNodes } from './SceneNodes'
 import { resetTapClaim, tapClaimed, TAP_SLOP_PX } from './tap'
 import { WorkLight } from './WorkLight'
 
+/** Layout view keeps the fixed work-light exposure; Lit view shows the scene at the document's exposure. */
+function ViewExposure() {
+  const get = useThree((s) => s.get)
+  const lit = useEditorStore((s) => s.viewMode === 'lit')
+  const ev = useDocumentStore((s) => s.doc.environment.exposureEv)
+  useEffect(() => {
+    get().gl.toneMappingExposure = lit ? exposureFromEv(ev) : 1
+  }, [get, lit, ev])
+  return null
+}
+
 export function Viewport() {
+  const viewMode = useEditorStore((s) => s.viewMode)
   const [paused, setPaused] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   // Context events do not bubble, so listen in the capture phase on the wrapper. That is set up
@@ -63,8 +78,11 @@ export function Viewport() {
         }}
       >
         <color attach="background" args={['#1f2328']} />
-        <WorkLight />
-        <GridFloor />
+        {viewMode === 'layout' && <WorkLight />}
+        <ViewExposure />
+        <group userData={{ [EDITOR_ONLY]: true }}>
+          <GridFloor />
+        </group>
         <SceneNodes />
         <Gizmo />
         <E2EHook />

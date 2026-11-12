@@ -5,7 +5,8 @@ import type { PropShape } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import type { GizmoMode } from '../store/editorStore'
 import { useEditorStore } from '../store/editorStore'
-import { addProp, SHAPE_LABELS } from './actions'
+import { LIGHT_PRESETS } from '../core/light/presets'
+import { addLight, addProp, SHAPE_LABELS } from './actions'
 import { Button } from './components/ui/button'
 import { ImportModelButton } from './ImportModelButton'
 import type { ImportResult } from './importModel'
@@ -28,6 +29,8 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
   const canUndo = useDocumentStore((s) => s.canUndo)
   const canRedo = useDocumentStore((s) => s.canRedo)
   const readOnly = useDocumentStore((s) => s.readOnly)
+  const selectedId = useEditorStore((s) => s.selectedId)
+  const lightSelected = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'light')
   const editor = useEditorStore.getState
   return (
     <div role="toolbar" aria-label="Toolbar" className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-2 py-1">
@@ -38,7 +41,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
           Add
         </Button>
         {addOpen && (
-          <div className="absolute left-0 top-full z-20 mt-1 flex flex-col gap-1 rounded-md border border-border bg-popover p-1 shadow-md">
+          <div className="absolute left-0 top-full z-20 mt-1 flex max-h-[70vh] flex-col gap-1 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md">
             {(Object.keys(SHAPE_LABELS) as PropShape[]).map((shape) => (
               <Button
                 key={shape}
@@ -51,12 +54,25 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
                 {SHAPE_LABELS[shape]}
               </Button>
             ))}
+            <span className="px-2 pt-1 text-xs font-medium text-muted-foreground">Lights</span>
+            {LIGHT_PRESETS.map((p) => (
+              <Button
+                key={p.id}
+                aria-label={p.label}
+                onClick={() => {
+                  addLight(p.id)
+                  setAddOpen(false)
+                }}
+              >
+                {p.label}
+              </Button>
+            ))}
           </div>
         )}
       </div>
       <ImportModelButton onImport={props.onImportModel ?? null} />
       {MODES.map(([m, label]) => (
-        <Button key={m} aria-label={label} aria-pressed={mode === m} variant={mode === m ? 'active' : 'default'} onClick={() => editor().setGizmoMode(m)}>
+        <Button key={m} aria-label={label} aria-pressed={mode === m} disabled={m === 'scale' && lightSelected} variant={mode === m ? 'active' : 'default'} onClick={() => editor().setGizmoMode(m)}>
           {label}
         </Button>
       ))}

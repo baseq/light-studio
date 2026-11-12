@@ -1,0 +1,164 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { sunAnglesOf, sunRotation } from '../core/light/sunAngles'
+import { addNode, addShot } from '../core/scene/edit'
+import { createEmptyScene, createLight } from '../core/schema/factory'
+import type { LightNode, LightType } from '../core/schema/types'
+import { resolveNode } from '../core/scene/resolve'
+import { useDocumentStore } from '../store/documentStore'
+import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
+import { InspectorPanel } from './InspectorPanel'
+
+const S = () => useDocumentStore.getState()
+const light = () => S().doc.nodes.L as LightNode
+
+function load(type: LightType) {
+  useEditorStore.setState({ ...EDITOR_DEFAULTS })
+  S().load(createEmptyScene('t', 0))
+  S().apply((d) => addNode(d, { ...createLight(type, 'L'), id: 'L' }))
+  S().load(S().doc) // a clean history
+  useEditorStore.setState({ selectedId: 'L' })
+}
+
+async function typeInto(label: string, text: string) {
+  const input = screen.getByLabelText(label)
+  await userEvent.clear(input)
+  await userEvent.type(input, `${text}{Enter}`)
+}
+
+const undoDepth = () => {
+  let n = 0
+  while (S().canUndo) {
+    S().undo()
+    n++
+  }
+  return n
+}
+
+it('shows lux for the sun and lumens for the others', () => {
+  load('sun')
+  const { unmount } = render(<InspectorPanel />)
+  expect(screen.getByLabelText('Illuminance (lux)')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Output (lumens)')).toBeNull()
+  unmount()
+  for (const type of ['spot', 'point', 'softbox'] as const) {
+    load(type)
+    const r = render(<InspectorPanel />)
+    expect(screen.getByLabelText('Output (lumens)')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Illuminance (lux)')).toBeNull()
+    r.unmount()
+  }
+})
+
+it('shows the controls of each type and no Scale row for a light', () => {
+  load('spot')
+  const { unmount } = render(<InspectorPanel />)
+  for (const l of ['On', 'Colour temperature', 'Cone angle', 'Edge softness', 'Position X', 'Rotation X', 'Visible', 'Name']) expect(screen.getByLabelText(l)).toBeInTheDocument()
+  expect(screen.queryByLabelText('Scale X')).toBeNull()
+  expect(screen.queryByLabelText('Width')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+  unmount()
+  load('softbox')
+  render(<InspectorPanel />)
+  expect(screen.getByLabelText('Width')).toBeInTheDocument()
+  expect(screen.getByLabelText('Height')).toBeInTheDocument()
+  expect(screen.getByText('Soft boxes do not cast shadows in this version.')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Cone angle')).toBeNull()
+})
+
+it('the On toggle writes enabled', async () => {
+  load('point')
+  render(<InspectorPanel />)
+  await userEvent.click(screen.getByLabelText('On'))
+  expect(light().enabled).toBe(false)
+  expect(undoDepth()).toBe(1)
+})
+
+it('every colour temperature preset button sets its kelvin', async () => {
+  load('point')
+  render(<InspectorPanel />)
+  for (const k of [2700, 3200, 4300, 5600, 6500]) {
+    await userEvent.click(screen.getByRole('button', { name: `${k} K` }))
+    expect(light().colorKelvin).toBe(k)
+    expect(screen.getByRole('button', { name: `${k} K` })).toHaveAttribute('aria-pressed', 'true')
+  }
+})
+
+it('colour temperature preset buttons commit one edit each', async () => {
+  load('point')
+  render(<InspectorPanel />)
+  await userEvent.click(screen.getByRole('button', { name: '3200 K' }))
+  expect(light().colorKelvin).toBe(3200)
+  expect(undoDepth()).toBe(1)
+  expect(light().colorKelvin).toBe(5600)
+})
+
+it('typing an intensity commits one edit; a drag of the log slider is one entry', () => {
+  load('point')
+  render(<InspectorPanel />)
+  fireEvent.input(screen.getByLabelText('Output (lumens)'), { target: { value: '0.2' } })
+  fireEvent.input(screen.getByLabelText('Output (lumens)'), { target: { value: '0.5' } })
+  fireEvent.change(screen.getByLabelText('Output (lumens)'), { target: { value: '0.5' } })
+  expect(light().intensity).toBeCloseTo(Math.pow(200000, 0.5), -1)
+  expect(undoDepth()).toBe(1)
+})
+
+it('typing a value commits it through the document', async () => {
+  load('spot')
+  render(<InspectorPanel />)
+  await typeInto('Cone angle value', '25')
+  expect(light().coneDeg).toBe(25)
+  await typeInto('Edge softness value', '0.5')
+  expect(light().penumbra).toBe(0.5)
+  await typeInto('Output (lumens) value', '5000')
+  expect(light().intensity).toBe(5000)
+  expect(undoDepth()).toBe(3)
+})
+
+it('writes to the active shot override, not the base light', async () => {
+  load('point')
+  S().apply((d) => addShot(d, { id: 's1', name: 'S', notes: '', cameraId: null, overrides: {} }, null))
+  useEditorStore.setState({ activeShotId: 's1' })
+  render(<InspectorPanel />)
+  await typeInto('Colour temperature value', '3200')
+  expect(light().colorKelvin).toBe(5600)
+  expect((resolveNode(S().doc, 's1', 'L') as LightNode).colorKelvin).toBe(3200)
+})
+
+it('elevation and azimuth round-trip through the rotation', async () => {
+  load('sun')
+  render(<InspectorPanel />)
+  await typeInto('Elevation value', '30')
+  await typeInto('Azimuth value', '200')
+  expect(screen.getByLabelText('Elevation value')).toHaveValue('30')
+  expect(screen.getByLabelText('Azimuth value')).toHaveValue('200')
+  const a = sunAnglesOf(light().transform.rotation)
+  expect(a.elevationDeg).toBeCloseTo(30, 6)
+  expect(a.azimuthDeg).toBeCloseTo(200, 6)
+  const want = sunRotation(30, 200)
+  const q = light().transform.rotation
+  expect(Math.abs(q.x * want.x + q.y * want.y + q.z * want.z + q.w * want.w)).toBeCloseTo(1, 9)
+  // The position is untouched.
+  expect(light().transform.position).toEqual({ x: 0, y: 2, z: 0 })
+})
+
+it('rejects out-of-range typed values', async () => {
+  load('spot')
+  render(<InspectorPanel />)
+  await typeInto('Colour temperature value', '500')
+  expect(light().colorKelvin).toBe(5600)
+  await typeInto('Cone angle value', '170')
+  expect(light().coneDeg).toBe(40)
+  expect(S().canUndo).toBe(false)
+  expect(screen.getByLabelText('Cone angle value')).toHaveValue('40')
+})
+
+it('rejects a zero soft box width', async () => {
+  load('softbox')
+  render(<InspectorPanel />)
+  await typeInto('Width value', '0')
+  expect(light().width).toBe(1)
+  expect(S().canUndo).toBe(false)
+})

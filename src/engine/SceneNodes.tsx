@@ -6,6 +6,7 @@ import { useEditorStore } from '../store/editorStore'
 import { useResolvedNode } from '../store/resolvedNode'
 import type { ThreeEvent } from '@react-three/fiber'
 import { registerObject, SCENE_ROOT_ID } from './objectRegistry'
+import { LightObject } from './LightObject'
 import { ModelMesh } from './ModelMesh'
 import { PropMesh } from './PropMesh'
 import { claimTap, TAP_SLOP_PX } from './tap'
@@ -50,6 +51,7 @@ const NodeView = memo(function NodeView({ id }: { id: string }) {
     >
       {node.kind === 'prop' && <PropMesh node={node} />}
       {node.kind === 'model' && <ModelMesh node={node} />}
+      {node.kind === 'light' && <LightObject node={node} />}
       {childIds.map((c) => (
         <NodeView key={c} id={c} />
       ))}

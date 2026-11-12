@@ -244,3 +244,26 @@ export async function cacheStats(page: Page): Promise<{ models: number; referenc
   await page.waitForFunction(() => '__lightStudioE2E' in window)
   return page.evaluate(() => (window as unknown as { __lightStudioE2E: MemoryHook }).__lightStudioE2E.cacheStats())
 }
+
+// ---- Lighting helpers ----
+
+/**
+ * The linear scene luminance at a page point (before exposure and tone mapping), once two consecutive readings agree so a
+ * pending React update cannot be caught half way. Null when the browser has no float render targets.
+ */
+export async function luminanceAt(page: Page, p: Point): Promise<number | null> {
+  await page.waitForFunction(() => '__lightStudioE2E' in window)
+  const read = () => page.evaluate((pt) => (window as unknown as { __lightStudioE2E: { luminanceAt(p: Point): number | null } }).__lightStudioE2E.luminanceAt(pt), p)
+  let last = await read()
+  if (last === null) return null
+  let value = last
+  await expect
+    .poll(async () => {
+      value = (await read()) ?? NaN
+      const settled = Math.abs(value - last!) <= 1e-9 + 1e-6 * Math.abs(last!)
+      last = value
+      return settled
+    })
+    .toBe(true)
+  return value
+}

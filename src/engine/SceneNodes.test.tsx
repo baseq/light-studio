@@ -106,12 +106,15 @@ it('keeps the registered object when a node is edited', async () => {
   await r.unmount()
 })
 
-it('renders a group and no mesh for a light node', async () => {
+it('renders a light node as a group holding only its helper in Layout view', async () => {
   useDocumentStore.getState().load(createEmptyScene('t', 0))
   useDocumentStore.getState().apply((d) => addNode(d, { ...createLight('point', 'L'), id: 'L' }))
   const r = await ReactThreeTestRenderer.create(<SceneNodes />)
   expect(getObject('L')).toBeDefined()
-  expect(getObject('L')!.children).toHaveLength(0)
+  const lights: THREE.Object3D[] = []
+  getObject('L')!.traverse((o) => (o as THREE.Light).isLight && lights.push(o))
+  expect(lights).toEqual([])
+  expect(getObject('L')!.children).toHaveLength(1)
   await r.unmount()
 })
 

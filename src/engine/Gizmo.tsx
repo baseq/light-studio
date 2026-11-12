@@ -5,6 +5,7 @@ import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { commitTransform } from './commitTransform'
 import { getObject, subscribeRegistry } from './objectRegistry'
+import { EDITOR_ONLY } from './metering'
 import { claimTap } from './tap'
 import { useDisposeControls } from './useDisposeControls'
 
@@ -18,6 +19,11 @@ const coarsePointer = () => typeof window.matchMedia === 'function' && window.ma
 
 export function Gizmo() {
   const [controls, setControls] = useState<ComponentRef<typeof TransformControls> | null>(null)
+  // The gizmo is an editor aid: a metered render leaves it out.
+  const setEditorControls = useCallback((c: ComponentRef<typeof TransformControls> | null) => {
+    if (c) c.userData[EDITOR_ONLY] = true
+    setControls(c)
+  }, [])
   useDisposeControls(controls)
   const { selectedId, object } = useSelectedObject()
   const mode = useEditorStore((s) => s.gizmoMode)
@@ -25,12 +31,14 @@ export function Gizmo() {
   const translateStep = useEditorStore((s) => s.translateStep)
   const rotateStepDeg = useEditorStore((s) => s.rotateStepDeg)
   const readOnly = useDocumentStore((s) => s.readOnly)
+  const isLight = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'light')
   if (readOnly || selectedId === null || !object) return null
   return (
     <TransformControls
-      ref={setControls}
+      ref={setEditorControls}
       object={object}
-      mode={mode}
+      // A light has no size to scale, so it shows the move handles instead.
+      mode={isLight && mode === 'scale' ? 'translate' : mode}
       size={coarsePointer() ? 1.5 : 1}
       translationSnap={snap ? translateStep : null}
       rotationSnap={snap ? degToRad(rotateStepDeg) : null}

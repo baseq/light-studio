@@ -2,6 +2,7 @@ import { useThree } from '@react-three/fiber'
 import { useEffect } from 'react'
 import * as THREE from 'three'
 import { useAssetCache } from './assets/AssetCacheProvider'
+import { createMeter, type Meter } from './metering'
 import { getObject } from './objectRegistry'
 
 type Point = { x: number; y: number }
@@ -35,6 +36,7 @@ export function E2EHook() {
       const r = rect()
       return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height }
     }
+    let meter: Meter | null | undefined
     const hook = {
       /** The renderer's live GPU resource counts. */
       rendererMemory(): { geometries: number; textures: number } {
@@ -43,6 +45,18 @@ export function E2EHook() {
       },
       cacheStats(): { models: number; references: number } {
         return cache?.stats() ?? { models: 0, references: 0 }
+      },
+      /**
+       * The linear scene luminance (Rec. 709, nits) at a page point, before exposure and tone mapping, from a float-target
+       * render without helpers, gizmo and grid. Null when float render targets are unavailable.
+       */
+      luminanceAt(p: Point): number | null {
+        if (meter === undefined) meter = createMeter(gl)
+        if (!meter) return null
+        camera.updateMatrixWorld()
+        const frame = meter.capture(scene, camera)
+        const r = rect()
+        return frame.luminanceAt(((p.x - r.left) / r.width) * frame.width, ((p.y - r.top) / r.height) * frame.height)
       },
       screenPointOf(nodeId: string): Point | null {
         const object = getObject(nodeId)
@@ -95,6 +109,7 @@ export function E2EHook() {
     ;(window as unknown as { __lightStudioE2E?: typeof hook }).__lightStudioE2E = hook
     return () => {
       delete (window as unknown as { __lightStudioE2E?: typeof hook }).__lightStudioE2E
+      meter?.dispose()
     }
   }, [camera, canvas, scene, gl, cache])
   return null
