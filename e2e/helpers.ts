@@ -150,10 +150,10 @@ export async function pixelColour(page: Page, p: Point): Promise<[number, number
   }, base64)
 }
 
-/** Drags across empty canvas (an orbit). */
-export async function dragEmptyArea(page: Page, d: { dx: number; dy: number }): Promise<void> {
+/** Drags across empty canvas (an orbit), from near the bottom left, or from the middle of the left side (room to drag down). */
+export async function dragEmptyArea(page: Page, d: { dx: number; dy: number }, start: 'bottom' | 'middle' = 'bottom'): Promise<void> {
   const b = (await page.locator('canvas').boundingBox())!
-  const from = { x: b.x + 60, y: b.y + b.height - 80 }
+  const from = { x: b.x + 60, y: start === 'bottom' ? b.y + b.height - 80 : b.y + b.height / 2 }
   await dragBetween(page, from, { x: from.x + d.dx, y: from.y + d.dy })
 }
 

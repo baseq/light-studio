@@ -222,6 +222,35 @@ test('Auto exposure brings a lit scene to mid grey, with the sky shown: the sky 
   expect(Math.max(...sky)).toBeLessThan(240)
 })
 
+test('Auto meters only what is covered: a lit ground filling the frame and filling half of it read the same, and match the ground', async ({ page }, testInfo) => {
+  await fresh(page)
+  await press(page, 'Add')
+  await press(page, 'Sun') // source none: the sun is the only light, and it lights the ground uniformly
+  await expect(page.getByRole('button', { name: 'Lit', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await deselect(page)
+  /** Auto's EV for the view as it is, and the EV of the ground's own luminance at the orbit target. */
+  const readings = async (): Promise<{ auto: number; ground: number }> => {
+    await settled(page)
+    await openPanelAfterLoad(page)
+    await fill(page, 'Exposure value', '20')
+    await press(page, 'Auto')
+    await expect(field(page, 'Exposure value')).not.toHaveValue('20')
+    const auto = Number(await field(page, 'Exposure value').inputValue())
+    await closePanel(page)
+    const l = await luminanceAtWorld(page, GROUND)
+    expect(l, 'float render targets are required for the accuracy tests').not.toBeNull()
+    return { auto, ground: evForAverageLuminance(l as number) }
+  }
+  await dragEmptyArea(page, { dx: 0, dy: 100 }, 'middle') // looking steeply down: the ground fills the frame
+  const full = await readings()
+  await dragEmptyArea(page, { dx: 0, dy: -400 }) // down to the horizon: the ground fills about half of it, the rest is empty
+  const half = await readings()
+  testInfo.annotations.push({ type: 'Auto EV', description: `ground filling the frame ${full.auto} (ground ${full.ground.toFixed(3)}), ground filling half ${half.auto} (ground ${half.ground.toFixed(3)})` })
+  expect(Math.abs(full.auto - half.auto)).toBeLessThan(0.15)
+  expect(Math.abs(full.auto - full.ground)).toBeLessThan(0.2)
+  expect(Math.abs(half.auto - half.ground)).toBeLessThan(0.2)
+})
+
 /** The three camera positions one orbit pixel apart, with the sky shown and the camera at the horizon; a test measures two of them, and the three pairs together are the three-way comparison. */
 const ORBIT_PAIRS: [number, number][] = [
   [0, 1],

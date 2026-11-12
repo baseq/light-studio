@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { luminanceOf } from '../core/light/luminance'
+import { averageCoveredLuminance, luminanceOf } from '../core/light/luminance'
 
 /** Objects with this `userData` flag (editor helpers, the gizmo, the grid, the work light) are left out of a metered render. */
 export const EDITOR_ONLY = 'editorOnly'
@@ -10,8 +10,11 @@ export type MeterFrame = {
   height: number
   /** Linear luminance (Rec. 709) of the pixel at `x`, `y`, counted from the top left. Reads the GPU. */
   luminanceAt(x: number, y: number): number
-  /** Mean linear luminance over the whole frame. Non-finite pixels count as 0. Reads the GPU. */
-  averageLuminance(): number
+  /**
+   * Mean linear luminance over the covered pixels: scene geometry and an image background. Empty space against a plain background is left
+   * out (not counted as black); null when nothing is covered. Non-finite pixels count as 0. Reads the GPU.
+   */
+  averageLuminance(): number | null
 }
 
 export type Meter = {
@@ -28,7 +31,8 @@ const luminance = (rgba: Float32Array, i: number): number => luminanceOf(rgba[i]
 
 /**
  * A meter that renders with the given renderer into a RGBA float target the size of its drawing buffer:
- * no tone mapping, no exposure, no output colour conversion, and without the editor-only objects or a plain-colour background (an image background is metered). Returns
+ * no tone mapping, no exposure, no output colour conversion, and without the editor-only objects or a plain-colour background (an image background is metered),
+ * cleared to alpha 0 so the frame average can leave out what nothing covers. Returns
  * null when float render targets are unavailable. The target is created on first use and resized to follow the canvas, or, given
  * `longSide`, has that many pixels on its long side at the canvas's aspect (a cheap frame average that is all the samples of a small render).
  */
@@ -37,6 +41,7 @@ export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter |
   let target: THREE.WebGLRenderTarget | null = null
   const size = new THREE.Vector2()
   const one = new Float32Array(4)
+  const clearColor = new THREE.Color()
 
   return {
     capture(scene, camera) {
@@ -57,10 +62,13 @@ export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter |
           hidden.push(o)
         }
       })
-      const previous = { rt: gl.getRenderTarget(), tone: gl.toneMapping, exposure: gl.toneMappingExposure, background: scene.background }
+      const previous = { rt: gl.getRenderTarget(), tone: gl.toneMapping, exposure: gl.toneMappingExposure, background: scene.background, clearAlpha: gl.getClearAlpha() }
+      gl.getClearColor(clearColor)
       try {
         gl.toneMapping = THREE.NoToneMapping
         gl.toneMappingExposure = 1
+        // Cleared to alpha 0: what the scene draws (geometry, an image background) writes alpha 1, so a pixel's alpha says whether it is covered.
+        gl.setClearColor(0x000000, 0)
         // The sky an image gives is part of what is seen, at its calibrated intensity; a plain colour (the neutral grey of source none, the hidden
         // background) is not light and is left out.
         if (!(scene.background as THREE.Texture | null)?.isTexture) scene.background = null
@@ -69,6 +77,7 @@ export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter |
         gl.render(scene, camera)
       } finally {
         gl.setRenderTarget(previous.rt)
+        gl.setClearColor(clearColor, previous.clearAlpha)
         gl.toneMapping = previous.tone
         gl.toneMappingExposure = previous.exposure
         scene.background = previous.background
@@ -87,9 +96,7 @@ export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter |
         averageLuminance() {
           const all = new Float32Array(width * height * 4)
           gl.readRenderTargetPixels(rt, 0, 0, width, height, all)
-          let sum = 0
-          for (let i = 0; i < all.length; i += 4) sum += luminance(all, i)
-          return sum / (width * height)
+          return averageCoveredLuminance(all)
         },
       }
     },
@@ -102,7 +109,10 @@ export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter |
 
 /** What the viewport offers to the rest of the app: metering the frame as it would be drawn, and a callback after a frame is. */
 export type MeterProbe = {
-  /** Mean linear luminance of the view without editor objects and without a plain-colour background (an image background is included), or null when float targets are unavailable. */
+  /**
+   * Mean linear luminance of the covered part of the view (scene geometry and an image background; editor objects and empty space against a
+   * plain-colour background are left out), or null when float targets are unavailable or nothing is covered.
+   */
   average(): number | null
   /** Runs `callback` once, after the next frame is rendered, and asks for that frame. */
   afterNextFrame(callback: () => void): void
@@ -120,7 +130,7 @@ export function hasMeterProbe(): boolean {
   return probe !== null
 }
 
-/** The average luminance of the current view (nits, linear, before exposure), or null when it cannot be metered (no canvas, no float targets). */
+/** The average luminance of the covered part of the current view (nits, linear, before exposure), or null when it cannot be metered (no canvas, no float targets, nothing covered). */
 export function meterAverageLuminance(): number | null {
   return probe?.average() ?? null
 }
