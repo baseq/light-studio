@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { activate, deselect, distinctPixelColours, fill, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, tapNode, uncheck, requireFloatTargets } from './helpers.js'
+import { activate, deselect, distinctPixelColours, dragFromNode, fill, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, storedNodes, type StoredNode, tapNode, uncheck, requireFloatTargets } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -568,7 +568,7 @@ test('an imported model turns neutral in clay mode, comes back, and needs no poi
   await expect.poll(redness, { timeout: 15_000 }).toBeGreaterThan(40)
 })
 
-/** Under the Sunny sky, a chrome ball added 1.5 m in front of the camera, and how its centre looks. */
+/** Under the Sunny sky, a chrome ball added where the camera looks, and how its centre looks. */
 async function chromeBallUnderSunny(page: Page) {
   await emptyScene(page)
   await press(page, 'Lit')
@@ -582,6 +582,31 @@ async function chromeBallUnderSunny(page: Page) {
   await expect(field(page, 'Surface')).toHaveText('Chrome ball')
   return nodeIdOf(page, 'Chrome ball 1')
 }
+
+test('a new reference ball rests on the floor where the camera looks, and slightly imprecise clicks on it do not send it away', async ({ page }) => {
+  await emptyScene(page)
+  await press(page, 'Add')
+  await press(page, 'Grey ball')
+  const ball = await nodeIdOf(page, 'Grey ball 1')
+  let stored: StoredNode | undefined
+  await expect.poll(async () => (stored = (await storedNodes(page)).find((n) => n.name === 'Grey ball 1')) !== undefined, { timeout: 15_000 }).toBe(true)
+  const at = stored!.transform.position
+  expect(at.y).toBeCloseTo(0.125, 6)
+  // The default camera looks at the origin.
+  expect(Math.abs(at.x)).toBeLessThan(0.5)
+  expect(Math.abs(at.z)).toBeLessThan(0.5)
+  await deselect(page) // as reported: nothing selected, so a click lands on the ball and not on its gizmo
+  await settledFrames(page)
+  const start = await screenPointOf(page, ball)
+  // Three clicks that each move 3 px diagonally between press and release: past the tap slop, so each is a small orbit.
+  for (let i = 0; i < 3; i++) {
+    await dragFromNode(page, ball, { dx: 3, dy: 3 })
+    await settledFrames(page)
+  }
+  const end = await screenPointOf(page, ball)
+  console.log('reference ball on screen before and after three 3 px clicks', start, end)
+  expect(Math.hypot(end.x - start.x, end.y - start.y)).toBeLessThan(40)
+})
 
 async function rotateEnvironment(page: Page, deg: number): Promise<void> {
   await press(page, 'Environment')

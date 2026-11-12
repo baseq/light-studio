@@ -22,24 +22,34 @@ beforeEach(() => {
 })
 afterEach(() => setCameraPoseForTest(null))
 
-it('adds a 25 cm chrome ball 1.5 m in front of the camera, selects it, in one undo step', () => {
-  setCameraPoseForTest({ position: { x: 0, y: 2, z: 6 }, direction: { x: 0, y: 0, z: -1 } })
+it('adds a 25 cm chrome ball resting on the floor where the camera looks, selects it, in one undo step', () => {
+  // From (0, 2, 6) looking at (0, 0, 3): the view ray meets the floor at (0, 0, 3).
+  const len = Math.hypot(2, 3)
+  setCameraPoseForTest({ position: { x: 0, y: 2, z: 6 }, direction: { x: 0, y: -2 / len, z: -3 / len } })
   addReferenceSphere('chrome')
   const [ball] = props()
   expect(ball).toMatchObject({ name: 'Chrome ball 1', shape: 'sphere', surface: 'chrome' })
   expect(ball!.transform.scale).toEqual({ x: 0.25, y: 0.25, z: 0.25 })
-  expect(ball!.transform.position).toEqual({ x: 0, y: 2, z: 4.5 })
+  const p = ball!.transform.position
+  expect(p.x).toBeCloseTo(0, 9)
+  expect(p.y).toBeCloseTo(0.125, 9)
+  expect(p.z).toBeCloseTo(3, 9)
   expect(useEditorStore.getState().selectedId).toBe(ball!.id)
   S().undo()
   expect(props()).toHaveLength(0)
 })
 
-it('never puts the ball below resting on the floor, and numbers the balls', () => {
-  setCameraPoseForTest({ position: { x: 1, y: 1, z: 0 }, direction: { x: 0, y: -1, z: 0 } })
+it('rests the ball on the floor 3 m ahead when the camera looks level, and numbers the balls', () => {
+  setCameraPoseForTest({ position: { x: 1, y: 1, z: 0 }, direction: { x: 0, y: 0, z: -1 } })
   addReferenceSphere('grey18')
   addReferenceSphere('grey18')
   const balls = props()
   expect(balls.map((b) => b.name)).toEqual(['Grey ball 1', 'Grey ball 2'])
   expect(balls[0]).toMatchObject({ surface: 'grey18' })
-  expect(balls[0]!.transform.position).toEqual({ x: 1, y: 0.125, z: 0 })
+  expect(balls[0]!.transform.position).toEqual({ x: 1, y: 0.125, z: -3 })
+})
+
+it('rests the ball at the origin when there is no camera', () => {
+  addReferenceSphere('grey18')
+  expect(props()[0]!.transform.position).toEqual({ x: 0, y: 0.125, z: 0 })
 })

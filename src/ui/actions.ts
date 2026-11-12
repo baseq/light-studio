@@ -1,5 +1,6 @@
 import { addNode, duplicateNode, removeNode, setEnvironment, setTransform } from '../core/scene/edit'
 import { LIGHT_PRESETS } from '../core/light/presets'
+import { floorPointInView } from '../core/scene/placement'
 import { sunRotation } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/light/exposure'
 import { createLight, createProp, newId } from '../core/schema/factory'
@@ -168,28 +169,25 @@ export function dropSelectedToFloor(current: Transform): void {
 
 export const REFERENCE_LABELS = { chrome: 'Chrome ball', grey18: 'Grey ball' } as const
 
-/** How far in front of the camera a new reference ball goes, and the lowest its centre may be (a 25 cm ball resting on the floor). */
-const BALL_DISTANCE = 1.5
-const BALL_MIN_Y = 0.125
+/** The radius of a reference ball: a 25 cm ball. */
+const BALL_RADIUS = 0.125
 
 /**
- * Adds a 25 cm chrome or 18% grey ball 1.5 m in front of the editor camera along its view direction, never lower than resting on the
- * floor, and selects it. One undo step.
+ * Adds a 25 cm chrome or 18% grey ball resting on the floor where the editor camera looks (see `floorPointInView`), and selects it.
+ * One undo step.
  */
 export function addReferenceSphere(surface: 'chrome' | 'grey18'): void {
   if (doc().readOnly) return
   const label = REFERENCE_LABELS[surface]
   const pose = getCameraPose()
-  const at = pose
-    ? { x: pose.position.x + pose.direction.x * BALL_DISTANCE, y: pose.position.y + pose.direction.y * BALL_DISTANCE, z: pose.position.z + pose.direction.z * BALL_DISTANCE }
-    : { x: 0, y: BALL_MIN_Y, z: 0 }
+  const at = pose ? floorPointInView(pose.position, pose.direction, BALL_RADIUS) : { x: 0, y: BALL_RADIUS, z: 0 }
   let created = ''
   doc().apply((draft) => {
     const base = createProp('sphere', nextName(draft.nodes, label))
     const ball = {
       ...base,
       surface,
-      transform: { ...base.transform, position: { x: at.x, y: Math.max(at.y, BALL_MIN_Y), z: at.z }, scale: { x: 0.25, y: 0.25, z: 0.25 } },
+      transform: { ...base.transform, position: at, scale: { x: 0.25, y: 0.25, z: 0.25 } },
     }
     addNode(draft, ball)
     created = ball.id
