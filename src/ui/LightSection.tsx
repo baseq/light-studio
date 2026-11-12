@@ -65,6 +65,8 @@ function ShadowControls({ node, readOnly }: { node: LightNode; readOnly: boolean
 
 /** Setting a sun's angles keeps its distance from the origin, but moves one closer than this out to it (metres). */
 const MIN_SUN_DISTANCE = 1
+/** The highest elevation the inspector sets: just short of overhead, so the sun's position still carries its azimuth. */
+const MAX_SUN_ELEVATION = 89.99
 
 /** Angles read back from a position carry float noise; four decimals is far finer than any control. */
 const clean = (v: number): number => Math.round(v * 1e4) / 1e4
@@ -84,7 +86,9 @@ export function LightSection({ node }: { node: LightNode }) {
   const { elevationDeg, azimuthDeg } = sunAnglesOfPosition(position)
   const setSunAngles = (elevation: number, azimuth: number) => {
     const distance = Math.max(MIN_SUN_DISTANCE, Math.hypot(position.x, position.y, position.z))
-    commit(id, { transform: { ...node.transform, position: sunPositionFor(elevation, azimuth, distance) } })
+    // Never onto the vertical axis, where the position would lose the azimuth (a sun read there by a gizmo move writes 89.99).
+    const e = Math.min(elevation, MAX_SUN_ELEVATION)
+    commit(id, { transform: { ...node.transform, position: sunPositionFor(e, azimuth, distance) } })
   }
 
   return (
@@ -135,7 +139,7 @@ export function LightSection({ node }: { node: LightNode }) {
       )}
       {sun && (
         <>
-          <SliderField label="Elevation" value={clean(elevationDeg)} min={0} max={90} step={1} unit="°" disabled={readOnly} onChange={(e) => setSunAngles(e, azimuthDeg)} />
+          <SliderField label="Elevation" value={clean(elevationDeg)} min={0} max={MAX_SUN_ELEVATION} step={1} unit="°" disabled={readOnly} onChange={(e) => setSunAngles(e, azimuthDeg)} />
           <SliderField label="Azimuth" value={clean(azimuthDeg)} min={0} max={360} step={1} unit="°" disabled={readOnly} onChange={(a) => setSunAngles(elevationDeg, a)} />
           <p className="text-xs text-muted-foreground">The sun shines from where it is placed toward the centre of the grid.</p>
         </>

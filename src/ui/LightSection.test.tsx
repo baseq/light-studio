@@ -173,20 +173,44 @@ describe('a sun is aimed by where it is placed', () => {
     place(0, 0.2, 0)
     await typeInto('Azimuth value', '90')
     expect(distance()).toBeCloseTo(1, 9)
-    expect(angles().elevationDeg).toBeCloseTo(90, 6) // straight above the origin: the azimuth has no meaning there
+    expect(angles().elevationDeg).toBeCloseTo(89.99, 6) // just off the vertical axis, so the position carries the azimuth
+    expect(angles().azimuthDeg).toBeCloseTo(90, 6)
     await typeInto('Elevation value', '0')
     expect(distance()).toBeCloseTo(1, 9)
     expect(angles().elevationDeg).toBeCloseTo(0, 6)
   })
 
-  it('at elevation 90 puts the sun straight above the origin, where the azimuth reads 0', async () => {
+  it('keeps the azimuth through the highest elevation: the inspector never puts the sun on the vertical axis', async () => {
     load('sun')
     render(<InspectorPanel />)
     place(0, 0, -3)
     await typeInto('Azimuth value', '200')
+    await typeInto('Elevation value', '89.99')
+    expect(angles().elevationDeg).toBeCloseTo(89.99, 6)
+    expect(screen.getByLabelText('Azimuth value')).toHaveValue('200')
+    await typeInto('Elevation value', '30')
+    expect(Math.abs(angles().azimuthDeg - 200)).toBeLessThan(0.01)
+    expect(screen.getByLabelText('Azimuth value')).toHaveValue('200')
+    // The light comes from elevation 30, azimuth 200: its direction is the one sunRotation(30, 200) gives.
+    const want = sunPositionFor(30, 200, 1)
+    const p = light().transform.position
+    const d = distance()
+    expect(p.x / d).toBeCloseTo(want.x, 6)
+    expect(p.y / d).toBeCloseTo(want.y, 6)
+    expect(p.z / d).toBeCloseTo(want.z, 6)
+  })
+
+  it('rejects a typed elevation of 90, like any value out of range; the slider and field end at 89.99', async () => {
+    load('sun')
+    render(<InspectorPanel />)
+    place(0, 0, -3)
+    S().load(S().doc)
     await typeInto('Elevation value', '90')
-    expect(light().transform.position).toEqual({ x: 0, y: 3, z: 0 })
-    expect(screen.getByLabelText('Azimuth value')).toHaveValue('0')
+    expect(light().transform.position).toEqual({ x: 0, y: 0, z: -3 })
+    expect(S().canUndo).toBe(false)
+    expect(screen.getByLabelText('Elevation value')).toHaveValue('0')
+    const slider = screen.getByLabelText('Elevation')
+    expect(slider).toHaveAttribute('max', '89.99')
   })
 
   it('keeps the Position row, hides the Rotation row, and says how it is aimed; a spot keeps its Rotation row', () => {
