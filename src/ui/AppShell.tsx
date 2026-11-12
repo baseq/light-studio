@@ -61,24 +61,30 @@ export function AppShell(props: {
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex items-center px-3 py-1">
+      {/* A fixed height, whatever the status shows: its text and Retry button must not change the layout below. */}
+      <header className="flex h-11 shrink-0 items-center justify-between gap-3 px-3">
         <h1 className="text-base font-semibold">Light Studio</h1>
+        <div data-slot="save-indicator" className="flex items-center whitespace-nowrap">
+          {props.saveIndicator}
+        </div>
       </header>
-      <Toolbar drawerButtons={drawerButtons} sceneMenu={props.sceneMenu} saveIndicator={props.saveIndicator} onImportModel={props.onImportModel} bundledHdris={props.bundledHdris} onImportHdri={props.onImportHdri} />
+      <Toolbar drawerButtons={drawerButtons} sceneMenu={props.sceneMenu} onImportModel={props.onImportModel} bundledHdris={props.bundledHdris} onImportHdri={props.onImportHdri} />
       <div className="relative flex min-h-0 flex-1">
-        {/* Over the content, not in the flow: a notice that arrives after boot must not move the canvas. */}
-        {props.banner && (
-          <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 border-b border-border bg-accent px-3 py-2 text-sm shadow-md">
-            <span role="status">{props.banner}</span>
-            {props.bannerAction}
-          </div>
-        )}
         {!narrow && (
           <aside aria-label="Hierarchy panel" className="w-[260px] shrink-0 overflow-y-auto border-r border-border bg-card">
             <HierarchyPanel />
           </aside>
         )}
-        <main className="min-w-0 flex-1">{viewport}</main>
+        <main className="relative min-w-0 flex-1">
+          {viewport}
+          {/* Over the viewport only, never in the flow (a notice that arrives after boot must not move the canvas) and never over the side panels. */}
+          {props.banner && (
+            <div className="absolute inset-x-0 top-0 z-10 flex flex-wrap items-center gap-x-3 border-b border-border bg-accent px-3 py-2 text-sm shadow-md">
+              <span role="status">{props.banner}</span>
+              {props.bannerAction}
+            </div>
+          )}
+        </main>
         {!narrow && (
           <aside aria-label="Inspector panel" className="w-[300px] shrink-0 overflow-y-auto border-l border-border bg-card">
             <InspectorPanel />

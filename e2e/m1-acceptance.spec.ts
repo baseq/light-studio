@@ -43,14 +43,14 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await fill(page, 'Cone angle value', '100') // wide, so every aim the drag can land on still reaches the cube
   const spot = await nodeIdOf(page, 'Fresnel spot 1')
   const litSide = { x: 0.2, y: 0.5, z: 0.5 } // on the cube's +Z face
+  // Without float render targets the luminance cannot be read: only those assertions are left out, and the rest of the journey runs.
   const before = await luminanceAtWorld(page, litSide)
-  test.skip(before === null, 'float render targets are unavailable in this browser')
+  if (before === null) test.info().annotations.push({ type: 'note', description: 'float render targets are unavailable: the luminance assertions were left out' })
   await expect(pressed(page, 'Lit')).toHaveAttribute('aria-pressed', 'true')
   await press(page, 'Rotate')
   await dragGizmoHandle(page, spot, 'Y', { dx: 40, dy: 0 })
   await expect.poll(async () => Math.abs(Number(await field(page, 'Rotation Y').inputValue()))).toBeGreaterThan(0)
-  const aimed = await luminanceAtWorld(page, litSide)
-  expect(aimed!).toBeGreaterThan(before! * 1.5 + 1)
+  if (before !== null) await expect.poll(() => luminanceAtWorld(page, litSide), { timeout: 15_000 }).toBeGreaterThan(before * 1.5 + 1)
   const spotLumens = await field(page, 'Output (lumens) value').inputValue()
   const spotRotation = await field(page, 'Rotation Y').inputValue()
 
@@ -60,6 +60,7 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await expect(item(page, 'Large soft box 1')).toHaveAttribute('aria-selected', 'true')
   const boxLumens = await field(page, 'Output (lumens) value').inputValue()
   const boxWidth = await field(page, 'Width value').inputValue()
+  const boxHeight = await field(page, 'Height value').inputValue()
 
   // 4. The Overcast sky at 2000 lux.
   await press(page, 'Environment')
@@ -115,8 +116,14 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   expect(scene.environment.exposureEv).toBeCloseTo(Number(exposure), 2)
   const byName = (name: string) => Object.values(scene.nodes).find((n) => n.name === name)
   expect(byName('cube')).toMatchObject({ kind: 'model' })
-  expect(byName('Fresnel spot 1')).toMatchObject({ kind: 'light', lightType: 'spot' })
-  expect(byName('Large soft box 1')).toMatchObject({ kind: 'light', lightType: 'softbox' })
+  const spotNode = byName('Fresnel spot 1')!
+  const boxNode = byName('Large soft box 1')!
+  expect(spotNode).toMatchObject({ kind: 'light', lightType: 'spot', coneDeg: 100, transform: { position: { x: 3, y: 1, z: 1.7 } } })
+  expect(spotNode.intensity).toBeCloseTo(Number(spotLumens), 0)
+  const q = spotNode.transform!.rotation
+  expect(((2 * Math.atan2(q.y, q.w)) * 180) / Math.PI).toBeCloseTo(Number(spotRotation), 1) // the aim the gizmo drag left, as a quaternion
+  expect(boxNode).toMatchObject({ kind: 'light', lightType: 'softbox', width: Number(boxWidth), height: Number(boxHeight) })
+  expect(boxNode.intensity).toBeCloseTo(Number(boxLumens), 0)
   expect(byName('Grey ball 1')).toMatchObject({ kind: 'prop', shape: 'sphere', surface: 'grey18' })
 
   await expect(page.getByRole('treeitem')).toHaveCount(4)
@@ -130,6 +137,7 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await activate(page, item(page, 'Large soft box 1'))
   await expect(field(page, 'Output (lumens) value')).toHaveValue(boxLumens)
   await expect(field(page, 'Width value')).toHaveValue(boxWidth)
+  await expect(field(page, 'Height value')).toHaveValue(boxHeight)
   await press(page, 'Environment')
   await expect(page.getByRole('radio', { name: 'Overcast sky', exact: true })).toHaveAttribute('aria-checked', 'true')
   await expect(field(page, 'Illuminance value')).toHaveValue('2000')
@@ -146,6 +154,6 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
 })
 
 type StoredScene = {
-  nodes: Record<string, { name: string; kind: string; lightType?: string; shape?: string; surface?: string }>
+  nodes: Record<string, { name: string; kind: string; lightType?: string; shape?: string; surface?: string; intensity?: number; coneDeg?: number; width?: number; height?: number; transform?: { position: { x: number; y: number; z: number }; rotation: { x: number; y: number; z: number; w: number } } }>
   environment: { source: { kind: string; name?: string }; illuminanceLux: number; exposureEv: number }
 }

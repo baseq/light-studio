@@ -34,6 +34,6 @@ it.each([
   expect(button).toHaveAttribute('aria-expanded', 'false')
   await userEvent.click(button)
   await deeper()
-  await userEvent.click(screen.getByTestId('outside'))
+  await userEvent.click(screen.getByTestId('menu-backdrop'))
   expect(button).toHaveAttribute('aria-expanded', 'false')
 })

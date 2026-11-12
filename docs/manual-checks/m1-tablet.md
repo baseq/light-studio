@@ -25,7 +25,7 @@ Installing the app to the Home Screen and using it offline need the app served o
 4. **Add each light preset.** Tap Add and choose, one after another: Practical bulb, Small LED panel, Large soft box, Fresnel spot, Sun, Moon.
    Expected: each light appears in the object list under its name, the view switches to Lit the first time, and a small marker for the light shows in the 3D view. Each menu closes by itself after you choose.
 5. **Menus close on a tap outside.** Open the Add menu, then tap an empty part of the 3D view. Do the same for the scene menu (the scene name at the left of the toolbar) and for the Environment panel.
-   Expected: each one closes with that single tap, and the tap does not also select or move anything.
+   Expected: each one closes with that single tap, and the tap does not also select, deselect or press anything underneath it. A tap on a toolbar button while a menu is open only closes the menu, and a drag that starts on the 3D view while a menu is open does not turn the camera.
 6. **Sliders with a finger.** Select a light. In the Inspector drag the Output slider and the Colour temperature slider slowly with one finger, from end to end.
    Expected: the picture changes continuously while your finger is still down (not only when you lift it), the number beside the slider follows, and the page does not scroll or zoom. Tap Undo once afterwards.
    Expected: one Undo returns the slider to where it was before the drag.

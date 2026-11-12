@@ -7,6 +7,8 @@
     <meta name="theme-color" content="#111111" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <!-- The UI font starts loading with the page, not when the first text needs it, so text rarely re-flows. -->
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2" />
     <title>Light Studio</title>
   </head>
   <body>

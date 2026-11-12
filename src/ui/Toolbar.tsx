@@ -1,5 +1,5 @@
 import { Redo2, Undo2 } from 'lucide-react'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { ROTATE_STEPS_DEG, TRANSLATE_STEPS } from '../core/math/snap'
 import type { PropShape } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
@@ -12,6 +12,7 @@ import { EnvironmentPanel, type BundledHdri } from './EnvironmentPanel'
 import { ImportModelButton } from './ImportModelButton'
 import type { ImportHdriResult } from './importHdri'
 import type { ImportResult } from './importModel'
+import { MenuBackdrop } from './MenuBackdrop'
 import { useDismiss } from './useDismiss'
 import { ViewControls } from './ViewControls'
 
@@ -24,11 +25,11 @@ const MODES: [GizmoMode, string][] = [
 /** The environment panel as a popover under its button: it closes on Escape and on a press anywhere outside it. */
 function EnvironmentPopover({ bundled, onImportHdri }: { bundled: BundledHdri[]; onImportHdri: ((file: File) => Promise<ImportHdriResult>) | null }) {
   const [open, setOpen] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setOpen(false), [])
-  useDismiss(open, root, close)
+  useDismiss(open, close)
   return (
-    <div ref={root} className="relative">
+    <div className={open ? 'relative z-20' : 'relative'}>
+      {open && <MenuBackdrop onClose={close} />}
       <Button aria-label="Environment" aria-expanded={open} aria-haspopup="true" variant={open ? 'active' : 'default'} onClick={() => setOpen((o) => !o)}>
         Environment
       </Button>
@@ -43,11 +44,10 @@ function EnvironmentPopover({ bundled, onImportHdri }: { bundled: BundledHdri[];
 
 const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text-sm'
 
-export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: React.ReactNode; saveIndicator?: React.ReactNode; onImportModel?: ((file: File) => Promise<ImportResult>) | null; bundledHdris?: BundledHdri[]; onImportHdri?: ((file: File) => Promise<ImportHdriResult>) | null }) {
+export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: React.ReactNode; onImportModel?: ((file: File) => Promise<ImportResult>) | null; bundledHdris?: BundledHdri[]; onImportHdri?: ((file: File) => Promise<ImportHdriResult>) | null }) {
   const [addOpen, setAddOpen] = useState(false)
-  const addRoot = useRef<HTMLDivElement>(null)
   const closeAdd = useCallback(() => setAddOpen(false), [])
-  useDismiss(addOpen, addRoot, closeAdd)
+  useDismiss(addOpen, closeAdd)
   const mode = useEditorStore((s) => s.gizmoMode)
   const snap = useEditorStore((s) => s.snapEnabled)
   const translateStep = useEditorStore((s) => s.translateStep)
@@ -59,12 +59,13 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
   const lightSelected = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'light')
   const editor = useEditorStore.getState
   return (
-    <div role="toolbar" aria-label="Toolbar" className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-2 py-1">
-      <div data-slot="scene-menu" className="flex min-h-11 w-44 shrink-0 items-center">
+    <div role="toolbar" aria-label="Toolbar" className="flex flex-wrap items-center gap-1 border-b border-border bg-card px-2 py-1 [&_button]:px-2">
+      <div data-slot="scene-menu" className="flex min-h-11 w-32 shrink-0 items-center">
         {props.sceneMenu}
       </div>
       {props.drawerButtons}
-      <div ref={addRoot} className="relative">
+      <div className={addOpen ? 'relative z-20' : 'relative'}>
+        {addOpen && <MenuBackdrop onClose={closeAdd} />}
         <Button aria-label="Add" aria-expanded={addOpen} aria-haspopup="true" disabled={readOnly} onClick={() => setAddOpen((o) => !o)}>
           Add
         </Button>
@@ -142,10 +143,6 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
       <Button aria-label="Redo" disabled={readOnly || !canRedo} onClick={() => useDocumentStore.getState().redo()}>
         <Redo2 size={18} />
       </Button>
-      {/* A fixed slot: the status text changing ("Opening your scene…", "Saved", "Unsaved changes") must not change how the toolbar wraps. */}
-      <div data-slot="save-indicator" className="ml-auto flex min-h-11 w-40 shrink-0 items-center justify-end whitespace-nowrap">
-        {props.saveIndicator}
-      </div>
     </div>
   )
 }

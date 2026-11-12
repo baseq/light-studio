@@ -5,6 +5,10 @@ import { render, screen, waitFor } from '@testing-library/react'
 vi.mock('../engine/Viewport', () => ({ Viewport: () => <div data-testid="viewport" /> }))
 
 beforeEach(() => vi.resetModules())
+afterEach(() => {
+  vi.doUnmock('../storage')
+  vi.doUnmock('../storage/sceneLock')
+})
 
 it('renders the app name and the viewport', async () => {
   const { App } = await import('./App')
@@ -25,7 +29,6 @@ it('says "Opening your scene…" where the save status goes while the session bo
   expect(screen.getByText('Opening your scene…')).toBeInTheDocument()
   open()
   await waitFor(() => expect(screen.queryByText('Opening your scene…')).toBeNull())
-  vi.doUnmock('../storage')
 })
 
 it('offers Reload on the read-only banner', async () => {
@@ -50,6 +53,4 @@ it('offers Reload on the read-only banner', async () => {
   render(<App />)
   expect(await screen.findByText('This scene is open in another tab. This tab is read-only.')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
-  vi.doUnmock('../storage/sceneLock')
-  vi.doUnmock('../storage')
 })

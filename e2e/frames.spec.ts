@@ -257,7 +257,6 @@ test('the scene comes back after the WebGL context is lost and restored', async 
   await page.evaluate(() => (window as unknown as { __lose: WEBGL_lose_context }).__lose.restoreContext())
   await expect(page.getByText('Graphics paused', { exact: true })).toBeHidden()
   await expect.poll(async () => differs(await pixelAt(page, face), before), { timeout: 15_000 }).toBe(false)
-  expect(await framesRenderedDuring(page, 5)).toBeGreaterThanOrEqual(0)
 })
 
 test('switching to another scene repaints with that scene, and back', async ({ page }) => {

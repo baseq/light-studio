@@ -1,8 +1,9 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { setTitle } from '../core/scene/edit'
 import { useDocumentStore } from '../store/documentStore'
 import { Button } from './components/ui/button'
 import { Modal } from './Modal'
+import { MenuBackdrop } from './MenuBackdrop'
 import { useDismiss } from './useDismiss'
 
 type SceneSummary = { id: string; title: string; modified: number }
@@ -31,9 +32,8 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
   const [scenes, setScenes] = useState<SceneSummary[]>([])
   const [draft, setDraft] = useState('')
 
-  const root = useRef<HTMLDivElement>(null)
   const closeMenu = useCallback(() => setView('closed'), [])
-  useDismiss(view !== 'closed', root, closeMenu)
+  useDismiss(view !== 'closed', closeMenu)
 
   if (!storage) return <span className="block w-full truncate px-2 text-sm font-medium">{title}</span>
 
@@ -56,7 +56,8 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
   }
 
   return (
-    <div ref={root} className="relative w-full">
+    <div className={view !== 'closed' ? 'relative z-20 w-full' : 'relative w-full'}>
+      {view !== 'closed' && <MenuBackdrop onClose={closeMenu} />}
       <Button aria-label="Scene menu" aria-haspopup="true" aria-expanded={view !== 'closed'} className="w-full" onClick={() => setView(view === 'closed' ? 'menu' : 'closed')}>
         <span className="truncate">{title}</span>
       </Button>
