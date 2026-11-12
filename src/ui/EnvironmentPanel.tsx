@@ -14,6 +14,17 @@ import { SliderField } from './SliderField'
 /** A bundled HDRI, as `public/hdri/manifest.json` lists it: `defaultLux` is the illuminance a scene gets when the sky is first chosen. */
 export type BundledHdri = { name: string; label: string; defaultLux: number }
 
+/** Resolves after the browser has had a chance to paint (a display frame, or a short time when none comes: a hidden tab draws none). */
+const afterPaint = (): Promise<void> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, 100)
+    requestAnimationFrame(() => {
+      clearTimeout(timer)
+      setTimeout(resolve, 0)
+    })
+  })
+
+export const PROCESSING_IMAGE = 'Processing image…'
 export const NOTHING_TO_METER = 'Nothing to meter'
 const LUX_PRESETS = [
   { label: 'Night', lux: 1 },
@@ -112,7 +123,9 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
               if (!file || !onImportHdri) return
               setBusy(true)
               setMessage(null)
-              onImportHdri(file)
+              // Decoding and measuring a large image blocks the page: let the message paint first.
+              void afterPaint()
+                .then(() => onImportHdri(file))
                 .then((r) => setMessage(r.ok ? null : r.message))
                 .catch((err: unknown) => {
                   console.error(err)
@@ -122,6 +135,11 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
             }}
           />
         </label>
+        {busy && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {PROCESSING_IMAGE}
+          </p>
+        )}
         {status === 'missing' && (
           <p role="status" className="text-sm text-destructive">
             Missing file

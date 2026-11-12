@@ -207,3 +207,52 @@ it('reflects the document: an environment set elsewhere is shown', () => {
   render(<EnvironmentPanel bundled={[]} onImportHdri={null} />)
   expect(screen.getByRole('button', { name: 'Interior 300 lux' })).toHaveAttribute('aria-pressed', 'true')
 })
+
+describe('importing an image', () => {
+  const choose = () => fireEvent.change(screen.getByLabelText('Import HDRI'), { target: { files: [new File(['x'], 'a.hdr')] } })
+
+  it('shows "Processing image…" and lets it paint before the heavy work starts, then clears it', async () => {
+    const steps: string[] = []
+    let finish!: (r: { ok: true; assetId: string }) => void
+    const onImport = vi.fn(() => {
+      steps.push(screen.queryByText('Processing image…') ? 'work started, message shown' : 'work started, no message')
+      return new Promise<{ ok: true; assetId: string }>((r) => (finish = r))
+    })
+    render(<EnvironmentPanel bundled={[]} onImportHdri={onImport} />)
+    choose()
+    expect(screen.getByText('Processing image…')).toBeInTheDocument()
+    expect(onImport).not.toHaveBeenCalled() // a frame is yielded first, so the message can be painted
+    expect(screen.getByLabelText('Import HDRI')).toBeDisabled()
+    await waitFor(() => expect(onImport).toHaveBeenCalledOnce())
+    expect(steps).toEqual(['work started, message shown'])
+    expect(screen.getByText('Processing image…')).toBeInTheDocument() // still there while the work runs
+    await act(async () => finish({ ok: true, assetId: ID }))
+    expect(screen.queryByText('Processing image…')).toBeNull()
+    expect(screen.getByLabelText('Import HDRI')).toBeEnabled()
+  })
+
+  it('clears it when the import is refused, showing the refusal instead', async () => {
+    render(<EnvironmentPanel bundled={[]} onImportHdri={async () => ({ ok: false, message: 'That file could not be read as an HDRI image.' })} />)
+    choose()
+    expect(screen.getByText('Processing image…')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('could not be read'))
+    expect(screen.queryByText('Processing image…')).toBeNull()
+  })
+
+  it('clears it when the import throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<EnvironmentPanel bundled={[]} onImportHdri={async () => Promise.reject(new Error('boom'))} />)
+    choose()
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
+    expect(screen.queryByText('Processing image…')).toBeNull()
+    expect(screen.getByLabelText('Import HDRI')).toBeEnabled()
+  })
+
+  it('starts the work even when the display never produces a frame (a hidden tab)', async () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0)
+    const onImport = vi.fn(async () => ({ ok: true as const, assetId: ID }))
+    render(<EnvironmentPanel bundled={[]} onImportHdri={onImport} />)
+    choose()
+    await waitFor(() => expect(onImport).toHaveBeenCalledOnce())
+  })
+})
