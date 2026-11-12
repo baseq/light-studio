@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sunAnglesOf, sunRotation } from "./sunAngles";
+import { sunAnglesOf, sunAzimuthAtZenith, sunRotation } from "./sunAngles";
 import type { Quat } from "../schema/types";
 
 /** The direction of travel: the rotation applied to local -Z. */
@@ -53,10 +53,16 @@ describe("sunAnglesOf", () => {
     }
   });
 
-  it("reports azimuth 0 at elevation 90", () => {
-    const a = sunAnglesOf(sunRotation(90, 200));
-    expect(a.elevationDeg).toBeCloseTo(90, 6);
-    expect(a.azimuthDeg).toBe(0);
+  it("round-trips at the zenith, where the azimuth is carried by the roll", () => {
+    for (const az of [0, 45, 123.4, 200, 300, 359.9]) {
+      const a = sunAnglesOf(sunRotation(90, az));
+      expect(a.elevationDeg).toBeCloseTo(90, 6);
+      expect(a.azimuthDeg).toBeCloseTo(az, 6);
+    }
+  });
+
+  it("is continuous into the zenith", () => {
+    expect(sunAnglesOf(sunRotation(89.999, 200)).azimuthDeg).toBeCloseTo(sunAnglesOf(sunRotation(90, 200)).azimuthDeg, 3);
   });
 
   it("reads the identity (light travelling along -Z, from the south) as elevation 0 azimuth 180", () => {
@@ -69,5 +75,42 @@ describe("sunAnglesOf", () => {
     const q = sunRotation(20, 300);
     const a = sunAnglesOf({ x: -q.x, y: -q.y, z: -q.z, w: -q.w });
     expect(a.azimuthDeg).toBeCloseTo(300, 6);
+  });
+});
+
+describe("sunAzimuthAtZenith", () => {
+  /** Turns `q` by `deg` about the world vertical (counter-clockwise seen from above): q' = Ry(deg) * q. */
+  function turnAboutVertical(q: Quat, deg: number): Quat {
+    const s = Math.sin((deg * Math.PI) / 360);
+    const c = Math.cos((deg * Math.PI) / 360);
+    return { x: c * q.x + s * q.z, y: c * q.y + s * q.w, z: c * q.z - s * q.x, w: c * q.w - s * q.y };
+  }
+
+  it("returns the azimuth a rotation was made with", () => {
+    for (const az of [0, 45, 123.4, 200, 300, 359.9]) expect(sunAzimuthAtZenith(sunRotation(90, az))).toBeCloseTo(az, 6);
+  });
+
+  it("reads a rotation made another way: a counter-clockwise turn (seen from above) lowers the bearing, a clockwise one raises it", () => {
+    const base = sunRotation(90, 0);
+    expect(sunAzimuthAtZenith(turnAboutVertical(base, 37.5))).toBeCloseTo(360 - 37.5, 6);
+    expect(sunAzimuthAtZenith(turnAboutVertical(base, -37.5))).toBeCloseTo(37.5, 6);
+    expect(sunAnglesOf(turnAboutVertical(base, 37.5)).azimuthDeg).toBeCloseTo(322.5, 6);
+  });
+
+  it("reproduces the rotation: sunRotation(90, result) equals the input up to sign", () => {
+    const q = turnAboutVertical(sunRotation(90, 80), 12.3);
+    const r = sunRotation(90, sunAzimuthAtZenith(q));
+    const dot = q.x * r.x + q.y * r.y + q.z * r.z + q.w * r.w;
+    expect(Math.abs(dot)).toBeCloseTo(1, 9);
+  });
+
+  it("reads q and -q alike and stays in [0, 360)", () => {
+    const q = sunRotation(90, 250);
+    expect(sunAzimuthAtZenith({ x: -q.x, y: -q.y, z: -q.z, w: -q.w })).toBeCloseTo(250, 6);
+    for (let az = 0; az < 360; az += 17) {
+      const v = sunAzimuthAtZenith(sunRotation(90, az));
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(360);
+    }
   });
 });

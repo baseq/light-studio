@@ -281,3 +281,17 @@ it('shows the azimuth of a rotation set by another route at the zenith', async (
   act(() => S().apply((d) => updateNode(d, null, 'L', { transform: { ...light().transform, rotation: sunRotation(90, 45) } })))
   expect(screen.getByLabelText('Azimuth value')).toHaveValue('45')
 })
+
+it('reads a fractional azimuth from a roll at the zenith and keeps it through an elevation edit', async () => {
+  load('sun')
+  render(<InspectorPanel />)
+  // As a gizmo turn about the vertical would leave it: straight down, rolled by a fractional angle.
+  const down = sunRotation(90, 0)
+  const half = (37.5 * Math.PI) / 360
+  const q = { x: Math.cos(half) * down.x + Math.sin(half) * down.z, y: Math.cos(half) * down.y + Math.sin(half) * down.w, z: Math.cos(half) * down.z - Math.sin(half) * down.x, w: Math.cos(half) * down.w - Math.sin(half) * down.y }
+  act(() => S().apply((d) => updateNode(d, null, 'L', { transform: { ...light().transform, rotation: q } })))
+  expect(screen.getByLabelText('Azimuth value')).toHaveValue('322.5')
+  await typeInto('Elevation value', '30')
+  expect(screen.getByLabelText('Azimuth value')).toHaveValue('322.5')
+  expect(sunAnglesOf(light().transform.rotation).azimuthDeg).toBeCloseTo(322.5, 6)
+})

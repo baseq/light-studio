@@ -1,8 +1,7 @@
-import { useState } from 'react'
 import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
 import { sunAnglesOf, sunRotation } from '../core/light/sunAngles'
 import { updateNode } from '../core/scene/edit'
-import type { LightNode, Quat } from '../core/schema/types'
+import type { LightNode } from '../core/schema/types'
 import { otherShadowCasterCount, useShadowCasterIds } from '../engine/shadowCasters'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
@@ -71,36 +70,14 @@ function commit(id: string, patch: Record<string, unknown>) {
   useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, patch))
 }
 
-/** The same rotation up to quaternion sign (q and -q are one rotation). */
-function sameRotation(a: Quat, b: Quat): boolean {
-  const near = (s: number) => Math.abs(a.x - s * b.x) < 1e-6 && Math.abs(a.y - s * b.y) < 1e-6 && Math.abs(a.z - s * b.z) < 1e-6 && Math.abs(a.w - s * b.w) < 1e-6
-  return near(1) || near(-1)
-}
-
-/**
- * The azimuth of a sun pointing straight down, which the direction alone cannot tell: `sunRotation(90, a)` differs in roll for each
- * `a`, so the stored rotation records it. Tries the azimuth remembered for this light, then every whole degree (the controls set whole
- * degrees); a rotation that matches none (a gizmo turn about the vertical) reads 0.
- */
-function zenithAzimuth(rotation: Quat, remembered: number | undefined): number {
-  if (remembered !== undefined && sameRotation(sunRotation(90, remembered), rotation)) return remembered
-  for (let a = 0; a < 360; a++) if (sameRotation(sunRotation(90, a), rotation)) return a
-  return 0
-}
-
 /** The inspector controls of a light, by type. `node` is resolved for the active shot. */
 export function LightSection({ node }: { node: LightNode }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
   const id = node.id
   const sun = node.lightType === 'sun'
-  // The azimuth the user last set per light, used while it still matches the stored rotation (see zenithAzimuth).
-  // Not saved, not undoable.
-  const [azimuths, setAzimuths] = useState<Record<string, number>>({})
-  const read = sunAnglesOf(node.transform.rotation)
-  const elevationDeg = read.elevationDeg
-  const azimuthDeg = elevationDeg > 90 - 1e-6 ? zenithAzimuth(node.transform.rotation, Object.hasOwn(azimuths, id) ? azimuths[id] : undefined) : read.azimuthDeg
+  // The rotation carries the azimuth, even straight down (where it is the roll).
+  const { elevationDeg, azimuthDeg } = sunAnglesOf(node.transform.rotation)
   const setSunAngles = (elevation: number, azimuth: number) => {
-    setAzimuths((m) => ({ ...m, [id]: azimuth }))
     commit(id, { transform: { ...node.transform, rotation: sunRotation(elevation, azimuth) } })
   }
 
