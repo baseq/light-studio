@@ -258,3 +258,26 @@ describe('shadows', () => {
     expect(screen.queryByText(MESSAGE)).toBeNull()
   })
 })
+
+it('drops a remembered azimuth that no longer matches the rotation (undo at the zenith)', async () => {
+  load('sun')
+  render(<InspectorPanel />)
+  await typeInto('Elevation value', '90')
+  await typeInto('Azimuth value', '300')
+  await typeInto('Azimuth value', '100')
+  expect(screen.getByLabelText('Azimuth value')).toHaveValue('100')
+  await act(async () => S().undo())
+  expect(screen.getByLabelText('Azimuth value')).toHaveValue('300')
+  await typeInto('Elevation value', '30')
+  expect(screen.getByLabelText('Azimuth value')).toHaveValue('300')
+  expect(sunAnglesOf(light().transform.rotation).azimuthDeg).toBeCloseTo(300, 6)
+})
+
+it('shows the azimuth of a rotation set by another route at the zenith', async () => {
+  load('sun')
+  render(<InspectorPanel />)
+  await typeInto('Elevation value', '90')
+  await typeInto('Azimuth value', '200')
+  act(() => S().apply((d) => updateNode(d, null, 'L', { transform: { ...light().transform, rotation: sunRotation(90, 45) } })))
+  expect(screen.getByLabelText('Azimuth value')).toHaveValue('45')
+})

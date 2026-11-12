@@ -220,8 +220,8 @@ test('the same illuminance from a sun, a point light and a spot gives the same l
   const lum = {} as Record<string, number>
   for (const kind of ['sun', 'point', 'spot'] as const) lum[kind] = await luminanceUnder(page, kind)
   console.log('cross-type luminance', JSON.stringify(lum))
-  const mean = (lum.sun! + lum.point! + lum.spot!) / 3
-  for (const [kind, l] of Object.entries(lum)) expect(Math.abs(l / mean - 1), kind).toBeLessThan(0.03)
+  const all = Object.values(lum)
+  expect(Math.max(...all) / Math.min(...all)).toBeLessThan(1.03)
 })
 
 // Three applies a (1 - F0) energy-conservation factor to the diffuse of its punctual lights (sun, spot, point) and not to area lights.
@@ -249,7 +249,7 @@ test('colour temperature does not change the output', async ({ page }) => {
     lum.push(await measure(page, plane))
   }
   console.log('kelvin luminance', JSON.stringify(lum))
-  for (const l of lum) expect(Math.abs(l / lum[1]! - 1)).toBeLessThan(0.02)
+  expect(Math.max(...lum) / Math.min(...lum)).toBeLessThan(1.02)
 })
 
 test('a sun of 1000 lux gives 1000 / pi nits on a white surface', async ({ page }) => {
@@ -271,6 +271,8 @@ test('a softer spot edge raises the centre luminance by the ratio of the effecti
   const expected = softCd / hardCd
   console.log('penumbra luminance', hard, soft, 'ratio', soft / hard, 'expected', expected)
   expect(Math.abs(soft / hard / expected - 1)).toBeLessThan(0.03)
+  // Penumbra 1 halves the effective solid angle (closed form), so the centre is twice as bright.
+  expect(Math.abs(soft / hard / 2 - 1)).toBeLessThan(0.03)
 })
 
 // ---- Shadows ----
