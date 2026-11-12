@@ -6,6 +6,7 @@ import { exposureFromEv } from '../core/light/exposure'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { configureKtx2 } from './assets/loaders'
+import { FrameRequester } from './FrameRequester'
 import { E2EHook } from './E2EHook'
 import { Gizmo } from './Gizmo'
 import { GroundPlane } from './GroundPlane'
@@ -19,11 +20,13 @@ import { WorkLight } from './WorkLight'
 /** Layout view keeps the fixed work-light exposure; Lit view shows the scene at the document's exposure. */
 function ViewExposure() {
   const get = useThree((s) => s.get)
+  const invalidate = useThree((s) => s.invalidate)
   const lit = useEditorStore((s) => s.viewMode === 'lit')
   const ev = useDocumentStore((s) => s.doc.environment.exposureEv)
   useEffect(() => {
     get().gl.toneMappingExposure = lit ? exposureFromEv(ev) : 1
-  }, [get, lit, ev])
+    invalidate() // set on the renderer, not through a prop: ask for the frame that shows it
+  }, [get, invalidate, lit, ev])
   return null
 }
 
@@ -79,16 +82,19 @@ export function Viewport() {
       <style>{'.light-studio-viewport, .light-studio-viewport * { touch-action: none; }'}</style>
       <Canvas
         dpr={[1, 2]}
+        frameloop="demand"
         shadows={viewMode === 'lit' ? LIT_SHADOWS : false}
         camera={{ fov: 50, position: [4, 3, 6], near: 0.05, far: 500 }}
-        onCreated={({ camera, gl }) => {
+        onCreated={({ camera, gl, invalidate }) => {
           camera.lookAt(0, 0, 0)
+          invalidate()
           configureKtx2(gl)
         }}
       >
         <color attach="background" args={['#1f2328']} />
         {viewMode === 'layout' && <WorkLight />}
         <ViewExposure />
+        <FrameRequester />
         <ShadowFitter />
         {viewMode === 'lit' && <GroundPlane />}
         <group userData={{ [EDITOR_ONLY]: true }}>

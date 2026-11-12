@@ -319,3 +319,37 @@ export async function luminanceAtWorld(page: Page, world: { x: number; y: number
     .toBe(true)
   return value
 }
+
+/** Where a world point is on the page, for the camera as it is now (needs `/?e2e`). */
+export async function screenPointAtWorld(page: Page, world: { x: number; y: number; z: number }): Promise<Point> {
+  const handle = await page.waitForFunction((w) => (window as unknown as { __lightStudioE2E?: { screenPointAt(w: unknown): Point } }).__lightStudioE2E?.screenPointAt(w) ?? null, world)
+  return (await handle.jsonValue()) as Point
+}
+
+/** How many frames the viewport has rendered so far. */
+export function frameCount(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { __lightStudioE2E: { frameCount(): number } }).__lightStudioE2E.frameCount())
+}
+
+/** Waits until the viewport stops rendering frames (a run of 60 display frames, about a second, in which none was rendered: the canvas can still be re-measured once after a layout change). */
+export async function settled(page: Page): Promise<number> {
+  await page.waitForFunction(() => '__lightStudioE2E' in window)
+  let last = -1
+  await expect
+    .poll(async () => {
+      const before = await frameCount(page)
+      await page.evaluate(() => new Promise<void>((r) => { let n = 0; const f = () => (++n >= 60 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }))
+      const same = (await frameCount(page)) === before
+      last = before
+      return same
+    }, { timeout: 20_000 })
+    .toBe(true)
+  return last
+}
+
+/** Lets `n` display frames pass (about a second at 60 Hz) and returns how many frames the viewport rendered meanwhile. */
+export async function framesRenderedDuring(page: Page, displayFrames = 60): Promise<number> {
+  const before = await frameCount(page)
+  await page.evaluate((n) => new Promise<void>((r) => { let i = 0; const f = () => (++i >= n ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }), displayFrames)
+  return (await frameCount(page)) - before
+}

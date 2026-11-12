@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import * as THREE from 'three'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
+import { requestFrame } from './frames'
 import { EDITOR_ONLY } from './metering'
 import { getObject, SCENE_ROOT_ID, subscribeRegistry } from './objectRegistry'
 import { fitDirectionalShadow, fitSpotShadow } from './shadows'
@@ -23,6 +24,7 @@ export function shadowFitCount(): number {
  */
 export function invalidateShadows(): void {
   dirty = true
+  requestFrame() // the refit and the redraw happen in the next frame
 }
 
 /** The world box of the visible, shadow-casting meshes of props and models, with the shadow-casting lights found on the way. */

@@ -1,5 +1,5 @@
-import { useThree } from '@react-three/fiber'
-import { useEffect } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useAssetCache } from './assets/AssetCacheProvider'
 import { createMeter, type Meter } from './metering'
@@ -29,6 +29,10 @@ export function E2EHook() {
   const scene = useThree((s) => s.scene)
   const gl = useThree((s) => s.gl)
   const cache = useAssetCache()
+  const frames = useRef(0)
+  useFrame(() => {
+    frames.current++
+  })
   useEffect(() => {
     if (!new URLSearchParams(window.location.search).has('e2e')) return
     const rect = () => canvas.getBoundingClientRect()
@@ -73,6 +77,15 @@ export function E2EHook() {
         const ndc = object.getWorldPosition(new THREE.Vector3()).project(camera)
         const frame = meter.capture(scene, camera)
         return frame.luminanceAt(((ndc.x + 1) / 2) * frame.width, ((1 - ndc.y) / 2) * frame.height)
+      },
+      /** How many frames the viewport has rendered: it renders on demand, so an idle scene does not advance it. */
+      frameCount(): number {
+        return frames.current
+      },
+      /** Where a world point is on the page. */
+      screenPointAt(world: { x: number; y: number; z: number }): Point {
+        camera.updateMatrixWorld()
+        return toScreen(new THREE.Vector3(world.x, world.y, world.z))
       },
       /** Shadow bookkeeping: how often the shadow cameras were refitted, and whether the renderer redraws the maps every frame. */
       shadowStats(): { fits: number; autoUpdate: boolean; enabled: boolean } {
