@@ -107,6 +107,7 @@ export const AssetEntrySchema = z.object({
   name: z.string(),
   ext: z.enum(['glb', 'hdr', 'exr']),
   bytes: num.int().min(0),
+  /** Unused: written by early M1 builds, no longer read or written (the image is measured when it loads). Kept so those scenes still parse; removing it needs a migration. */
   upIrradiance: num.min(0).optional(),
 });
 

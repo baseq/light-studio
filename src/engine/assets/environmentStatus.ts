@@ -12,5 +12,3 @@ export const useEnvironmentStatus = (): EnvironmentStatus => useStatusStore((s) 
 
 /** True while the image in use had its brightest part limited (see `setEnvironmentStatus`). */
 export const useEnvironmentClipped = (): boolean => useStatusStore((s) => s.clipped)
-
-export const getEnvironmentStatus = (): EnvironmentStatus => useStatusStore.getState().status

@@ -11,11 +11,6 @@ export function getCameraPose(): CameraPose | null {
   return provider ? provider() : null
 }
 
-/** Test-only: stands in for the registered camera. */
-export function setCameraPoseForTest(pose: CameraPose | null): void {
-  provider = pose ? () => pose : null
-}
-
 /** Inside the canvas: registers the editor camera's pose for `getCameraPose`. */
 export function CameraPoseRegistrar() {
   const camera = useThree((s) => s.camera)

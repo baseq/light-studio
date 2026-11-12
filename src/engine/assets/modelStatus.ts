@@ -21,5 +21,3 @@ export const setModelStatus = (nodeId: string, status: ModelStatus | null): void
 export function useModelStatus(nodeId: string): ModelStatus | undefined {
   return useStatusStore((s) => (Object.hasOwn(s.byNode, nodeId) ? s.byNode[nodeId] : undefined))
 }
-
-export const getModelStatus = (nodeId: string): ModelStatus | undefined => (Object.hasOwn(useStatusStore.getState().byNode, nodeId) ? useStatusStore.getState().byNode[nodeId] : undefined)

@@ -1,12 +1,13 @@
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import ReactThreeTestRenderer from '@react-three/test-renderer'
+import { useEffect } from 'react'
 import * as THREE from 'three'
 import { addNode, updateNode } from '../core/scene/edit'
 import { createEmptyScene, createModel } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { clayMaterialFor } from './clay'
-import { getModelStatus } from './assets/modelStatus'
+import { useModelStatus, type ModelStatus } from './assets/modelStatus'
 import { AssetCacheProvider } from './assets/AssetCacheProvider'
 import { noEnvironments } from './assets/cacheFakes'
 import { createAssetCache, type AssetCache } from './assets/assetCache'
@@ -14,6 +15,17 @@ import { getObject } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
 
 const ID = 'b'.repeat(64)
+
+/** What the panels read: node M's status through the hook, as last rendered. */
+let statusOfM: ModelStatus | undefined
+function StatusProbe() {
+  const status = useModelStatus('M')
+  useEffect(() => {
+    statusOfM = status
+  }, [status])
+  return null
+}
+const statusOf = (id: string) => (id === 'M' ? statusOfM : undefined)
 
 function template() {
   const geometry = new THREE.BoxGeometry(1, 1, 1)
@@ -40,6 +52,7 @@ it('draws a clone that shares the template geometry and material, and never disp
   const r = await ReactThreeTestRenderer.create(
     <AssetCacheProvider cache={cache}>
       <SceneNodes />
+      <StatusProbe />
     </AssetCacheProvider>,
   )
   await ReactThreeTestRenderer.act(async () => {})
@@ -74,6 +87,7 @@ it('unmounting an instance frees the clone\'s instance buffers, not the template
   const r = await ReactThreeTestRenderer.create(
     <AssetCacheProvider cache={cache}>
       <SceneNodes />
+      <StatusProbe />
     </AssetCacheProvider>,
   )
   await ReactThreeTestRenderer.act(async () => {})
@@ -96,12 +110,13 @@ it('with no asset source the node shows the neutral placeholder and is not marke
   const r = await ReactThreeTestRenderer.create(
     <AssetCacheProvider cache={null}>
       <SceneNodes />
+      <StatusProbe />
     </AssetCacheProvider>,
   )
   await ReactThreeTestRenderer.act(async () => {})
   const placeholder = getObject('M')!.children[0] as THREE.Mesh
   expect((placeholder.material as THREE.MeshBasicMaterial).color.getHexString()).not.toBe('ff3b30')
-  expect(getModelStatus('M')).toEqual({ state: 'loading' })
+  expect(statusOf('M')).toEqual({ state: 'loading' })
   await r.unmount()
 })
 
@@ -114,21 +129,22 @@ it('through the app wiring (one cache whose blob source comes and goes) a model 
   const r = await ReactThreeTestRenderer.create(
     <AssetCacheProvider cache={cache}>
       <SceneNodes />
+      <StatusProbe />
     </AssetCacheProvider>,
   )
   await ReactThreeTestRenderer.act(async () => {})
   const placeholder = getObject('M')!.children[0] as THREE.Mesh
   expect((placeholder.material as THREE.MeshBasicMaterial).color.getHexString()).not.toBe('ff3b30')
-  expect(getModelStatus('M')).toEqual({ state: 'loading' })
+  expect(statusOf('M')).toEqual({ state: 'loading' })
   // Storage arrives: the same cache is given it, and the model loads without a remount.
   await ReactThreeTestRenderer.act(async () => cache.setBlobSource(() => Promise.resolve(new Blob([new Uint8Array(4)]))))
   await ReactThreeTestRenderer.act(async () => {})
-  expect(getModelStatus('M')).toMatchObject({ state: 'ready' })
+  expect(statusOf('M')).toMatchObject({ state: 'ready' })
   const shown = getObject('M')!.children[0]
   // Storage goes away (saving stopped): what is on screen stays.
   await ReactThreeTestRenderer.act(async () => cache.setBlobSource(null))
   await ReactThreeTestRenderer.act(async () => {})
-  expect(getModelStatus('M')).toMatchObject({ state: 'ready' })
+  expect(statusOf('M')).toMatchObject({ state: 'ready' })
   expect(getObject('M')!.children[0]).toBe(shown)
   await r.unmount()
 })

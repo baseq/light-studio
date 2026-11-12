@@ -1,9 +1,16 @@
 import { createEmptyScene } from '../core/schema/factory'
 import type { PropNode } from '../core/schema/types'
-import { setCameraPoseForTest } from '../engine/cameraPose'
+import type { CameraPose } from '../engine/cameraPose'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { addReferenceSphere } from './actions'
+
+const camera = vi.hoisted(() => ({ pose: null as CameraPose | null }))
+vi.mock('../engine/cameraPose', () => ({ getCameraPose: () => camera.pose }))
+/** Stands in for the editor camera the canvas would register. */
+const setCameraPoseForTest = (pose: CameraPose | null) => {
+  camera.pose = pose
+}
 
 const S = () => useDocumentStore.getState()
 const props = () => Object.values(S().doc.nodes).filter((n): n is PropNode => n.kind === 'prop')

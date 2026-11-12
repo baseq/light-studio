@@ -11,19 +11,26 @@ import { AssetCacheProvider } from './assets/AssetCacheProvider'
 import { noEnvironments } from './assets/cacheFakes'
 import { AssetError, createAssetCache, type AssetCache } from './assets/assetCache'
 import { makeHdr } from './assets/hdriTestData'
-import { getEnvironmentStatus, useEnvironmentClipped } from './assets/environmentStatus'
+import { useEnvironmentClipped, useEnvironmentStatus, type EnvironmentStatus } from './assets/environmentStatus'
 import { Environment } from './Environment'
 
 const S = () => useDocumentStore.getState()
 
 let scene: THREE.Scene | null = null
+let status: EnvironmentStatus | null = null
+/** Captures the scene, and the environment status as the panel reads it (through the hook). */
 function CaptureScene() {
   const three = useThree((s) => s.scene)
+  const shown = useEnvironmentStatus()
   useEffect(() => {
     scene = three
   }, [three])
+  useEffect(() => {
+    status = shown
+  }, [shown])
   return null
 }
+const getEnvironmentStatus = () => status
 
 const texture = new THREE.DataTexture(new Uint16Array(4), 1, 1)
 const cache: AssetCache = {
