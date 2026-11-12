@@ -1,15 +1,67 @@
 import { useState } from 'react'
-import { spotCandela } from '../core/light/photometry'
+import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
 import { sunAnglesOf, sunRotation } from '../core/light/sunAngles'
 import { updateNode } from '../core/scene/edit'
 import type { LightNode } from '../core/schema/types'
+import { otherShadowCasterCount, useShadowCasterIds } from '../engine/shadowCasters'
 import { useDocumentStore } from '../store/documentStore'
+import { useEditorStore } from '../store/editorStore'
 import { activeShot } from '../store/resolvedNode'
 import { Button } from './components/ui/button'
 import { SliderField } from './SliderField'
 
 const KELVIN_PRESETS = [2700, 3200, 4300, 5600, 6500] as const
 const MAX_OUTPUT = 200000
+const SHADOW_QUALITIES = [
+  { label: 'Low', size: 512 },
+  { label: 'Medium', size: 1024 },
+  { label: 'High', size: 2048 },
+  { label: 'Very high', size: 4096 },
+] as const
+export const SHADOW_LIMIT_MESSAGE = 'Only four lights can cast shadows at once. Turn shadows off on another light first.'
+
+/**
+ * Shadow controls of a sun, spot or point light. Which lights cast is decided by `shadowCasterIds`, as the renderer does: a light that is
+ * over the limit shows as off, and turning one on while four others cast is refused.
+ */
+function ShadowControls({ node, readOnly }: { node: LightNode; readOnly: boolean }) {
+  const casting = useShadowCasterIds()
+  const shotId = useEditorStore((s) => s.activeShotId)
+  const refusedFifth = useDocumentStore((s) => otherShadowCasterCount(s.doc, shotId, node.id) >= MAX_SHADOW_CASTERS)
+  // A light that is off, hidden, or over the limit does not cast; one that is merely switched off keeps its own setting.
+  const counted = node.enabled && node.visible
+  const on = node.castShadow && (casting.includes(node.id) || !counted)
+  const refused = !on && refusedFifth
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          aria-label="Cast shadows"
+          disabled={readOnly}
+          checked={on}
+          className="size-11"
+          onChange={(e) => {
+            if (e.target.checked && refused) return
+            commit(node.id, { castShadow: e.target.checked })
+          }}
+        />
+        Cast shadows
+      </label>
+      {refused && <p role="status" className="text-xs text-muted-foreground">{SHADOW_LIMIT_MESSAGE}</p>}
+      <div role="group" aria-label="Shadow quality" className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-muted-foreground">Shadow quality</span>
+        <div className="flex flex-wrap gap-1">
+          {SHADOW_QUALITIES.map(({ label, size }) => (
+            <Button key={size} aria-label={label} aria-pressed={node.shadowMapSize === size} variant={node.shadowMapSize === size ? 'active' : 'default'} disabled={readOnly} onClick={() => commit(node.id, { shadowMapSize: size })}>
+              {label}
+            </Button>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 /** Angles read back from a quaternion carry float noise; four decimals is far finer than any control. */
 const clean = (v: number): number => Math.round(v * 1e4) / 1e4
@@ -61,6 +113,7 @@ export function LightSection({ node }: { node: LightNode }) {
         disabled={readOnly}
         onChange={(intensity) => commit(id, { intensity })}
       />
+      {node.lightType !== 'softbox' && <ShadowControls node={node} readOnly={readOnly} />}
       {node.lightType === 'spot' && (
         <>
           <SliderField label="Cone angle" value={node.coneDeg} min={2} max={160} step={1} unit="°" disabled={readOnly} onChange={(coneDeg) => commit(id, { coneDeg })} />

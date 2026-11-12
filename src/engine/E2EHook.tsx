@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { useAssetCache } from './assets/AssetCacheProvider'
 import { createMeter, type Meter } from './metering'
 import { getObject } from './objectRegistry'
+import { shadowFitCount } from './ShadowFitter'
 
 type Point = { x: number; y: number }
 
@@ -70,6 +71,20 @@ export function E2EHook() {
         camera.updateMatrixWorld()
         scene.updateMatrixWorld()
         const ndc = object.getWorldPosition(new THREE.Vector3()).project(camera)
+        const frame = meter.capture(scene, camera)
+        return frame.luminanceAt(((ndc.x + 1) / 2) * frame.width, ((1 - ndc.y) / 2) * frame.height)
+      },
+      /** Shadow bookkeeping: how often the shadow cameras were refitted, and whether the renderer redraws the maps every frame. */
+      shadowStats(): { fits: number; autoUpdate: boolean; enabled: boolean } {
+        return { fits: shadowFitCount(), autoUpdate: gl.shadowMap.autoUpdate, enabled: gl.shadowMap.enabled }
+      },
+      /** Like `luminanceAt`, at a world point, located with the camera the frame was rendered with (a resizing canvas cannot move it). */
+      luminanceAtWorld(world: { x: number; y: number; z: number }): number | null {
+        if (meter === undefined) meter = createMeter(gl)
+        if (!meter) return null
+        camera.updateMatrixWorld()
+        scene.updateMatrixWorld()
+        const ndc = new THREE.Vector3(world.x, world.y, world.z).project(camera)
         const frame = meter.capture(scene, camera)
         return frame.luminanceAt(((ndc.x + 1) / 2) * frame.width, ((1 - ndc.y) / 2) * frame.height)
       },

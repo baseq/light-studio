@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { deselect, distinctPixelColours, nodeIdOf, pixelColour, press, screenPointOf } from './helpers.js'
+import { deselect, distinctPixelColours, fill, luminanceAtWorld, nodeIdOf, pixelColour, press, screenPointOf } from './helpers.js'
 
 test('draws something other than the background', async ({ page }) => {
   await page.goto('/')
@@ -52,4 +52,41 @@ test('survives a lost WebGL context, keeping and redrawing the scene', async ({ 
   await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toBeVisible()
   await expect.poll(async () => close(await pixelColour(page, boxPoint), before), { timeout: 20_000 }).toBe(true)
   expect(close(await pixelColour(page, emptyPoint), before)).toBe(false)
+})
+
+test('shadows come back after a lost WebGL context is restored', async ({ page }) => {
+  await page.goto('/?e2e')
+  await page.evaluate(async () => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+  })
+  await page.goto('/?e2e')
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await press(page, 'Add')
+  await press(page, 'Sun')
+  await fill(page, 'Elevation value', '45')
+  await fill(page, 'Azimuth value', '270')
+  const shadowed = { x: 1, y: 0, z: 0 }
+  const litPoint = { x: 1, y: 0, z: 3 }
+  const ratio = async () => {
+    const [s, l] = [await luminanceAtWorld(page, shadowed), await luminanceAtWorld(page, litPoint)]
+    test.skip(s === null || l === null, 'float render targets are unavailable in this browser')
+    return (s as number) / (l as number)
+  }
+  expect(await ratio()).toBeLessThan(0.5)
+  await page.evaluate(() => {
+    const gl = document.querySelector('canvas')!.getContext('webgl2')!
+    const w = window as unknown as { __lose: WEBGL_lose_context }
+    w.__lose = gl.getExtension('WEBGL_lose_context')!
+    w.__lose.loseContext()
+  })
+  await expect(page.getByText('Graphics paused')).toBeVisible()
+  await page.evaluate(() => (window as unknown as { __lose: WEBGL_lose_context }).__lose.restoreContext())
+  await expect(page.getByText('Graphics paused')).toBeHidden()
+  await expect.poll(ratio, { timeout: 20_000 }).toBeLessThan(0.5)
+  // And the ground is not shadowed where nothing blocks the light.
+  const [s2, l2] = [await luminanceAtWorld(page, { x: -2, y: 0, z: 3 }), await luminanceAtWorld(page, litPoint)]
+  expect(Math.abs((s2 as number) / (l2 as number) - 1)).toBeLessThan(0.05)
 })

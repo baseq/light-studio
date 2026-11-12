@@ -7,6 +7,7 @@ import { useAssetCache } from './assets/AssetCacheProvider'
 import { disposeInstanceResources } from './assets/assetCache'
 import { setModelStatus } from './assets/modelStatus'
 import { useModel } from './assets/useModel'
+import { invalidateShadows } from './ShadowFitter'
 
 function applyShadows(root: THREE.Object3D, cast: boolean, receive: boolean) {
   root.traverse((o) => {
@@ -35,7 +36,11 @@ function Placeholder({ colour, label }: { colour: string; label?: string }) {
 function Instance({ template, cast, receive }: { template: THREE.Object3D; cast: boolean; receive: boolean }) {
   // Shares the template's geometries and materials; skinned meshes get their own skeleton.
   const instance = useMemo(() => cloneWithSkeleton(template), [template])
-  useEffect(() => applyShadows(instance, cast, receive), [instance, cast, receive])
+  useEffect(() => {
+    applyShadows(instance, cast, receive)
+    invalidateShadows()
+    return () => invalidateShadows()
+  }, [instance, cast, receive])
   useEffect(() => () => disposeInstanceResources(instance), [instance])
   // dispose={null}: the geometries and materials are the cache's, which frees them when its last reference goes.
   return <primitive object={instance} dispose={null} />

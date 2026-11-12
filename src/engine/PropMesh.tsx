@@ -1,9 +1,15 @@
+import { useEffect } from 'react'
 import { DoubleSide, FrontSide } from 'three'
 import type { PropNode } from '../core/schema/types'
+import { invalidateShadows } from './ShadowFitter'
 
 export function PropMesh({ node }: { node: PropNode }) {
+  useEffect(() => {
+    invalidateShadows()
+    return () => invalidateShadows()
+  }, [node.shape, node.castShadow])
   return (
-    <mesh>
+    <mesh castShadow={node.castShadow} receiveShadow={node.receiveShadow}>
       {node.shape === 'box' && <boxGeometry args={[1, 1, 1]} />}
       {node.shape === 'sphere' && <sphereGeometry args={[0.5, 32, 16]} />}
       {node.shape === 'cylinder' && <cylinderGeometry args={[0.5, 0.5, 1, 32]} />}

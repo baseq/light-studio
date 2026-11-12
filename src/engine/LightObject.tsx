@@ -7,6 +7,9 @@ import { degToRad } from '../core/math/snap'
 import type { LightNode, LightType } from '../core/schema/types'
 import { useEditorStore } from '../store/editorStore'
 import { EDITOR_ONLY } from './metering'
+import { invalidateShadows } from './ShadowFitter'
+import { useShadowCasterIds } from './shadowCasters'
+import { SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
 
 let areaLightsReady = false
 /** RectAreaLight needs the renderer's uniform library extended once, before the first one is drawn. */
@@ -39,13 +42,38 @@ function useThreeLight<T extends THREE.Light>(make: () => T): T {
   return light
 }
 
+/**
+ * Makes a sun, spot or point light cast a shadow, or not, with a map of `size` pixels. A new size needs a new map: the old one is disposed and
+ * dropped so the renderer allocates one of the right size. A light that does not cast holds no map.
+ */
+function configureShadow(light: THREE.DirectionalLight | THREE.SpotLight | THREE.PointLight, casts: boolean, size: number) {
+  const shadow = light.shadow
+  light.castShadow = casts
+  shadow.bias = SHADOW_BIAS
+  shadow.normalBias = SHADOW_NORMAL_BIAS
+  if (!casts || shadow.mapSize.x !== size || shadow.mapSize.y !== size) {
+    shadow.dispose()
+    shadow.map = null
+  }
+  shadow.mapSize.set(size, size)
+}
+
+function useShadow(light: THREE.DirectionalLight | THREE.SpotLight | THREE.PointLight, casts: boolean, size: number) {
+  useEffect(() => {
+    configureShadow(light, casts, size)
+    invalidateShadows()
+    return () => invalidateShadows()
+  }, [light, casts, size])
+}
+
 /** Aims along the node's local -Z: the target is a child at (0, 0, -1). */
 const AIM: [number, number, number] = [0, 0, -1]
 /** Directional and spot lights start at (0, 1, 0), like any Object3D's up vector: put them on the node's origin. */
 const ORIGIN: [number, number, number] = [0, 0, 0]
 
-function Sun({ node, colour }: { node: LightNode; colour: THREE.Color }) {
+function Sun({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new THREE.DirectionalLight())
+  useShadow(light, casts, node.shadowMapSize)
   return (
     <primitive object={light} position={ORIGIN} color={colour} intensity={node.intensity}>
       <primitive object={light.target} position={AIM} />
@@ -53,8 +81,9 @@ function Sun({ node, colour }: { node: LightNode; colour: THREE.Color }) {
   )
 }
 
-function Spot({ node, colour }: { node: LightNode; colour: THREE.Color }) {
+function Spot({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new THREE.SpotLight())
+  useShadow(light, casts, node.shadowMapSize)
   return (
     <primitive object={light} position={ORIGIN} color={colour} intensity={spotCandela(node.intensity, node.coneDeg, node.penumbra)} angle={degToRad(node.coneDeg / 2)} penumbra={node.penumbra} decay={2} distance={0}>
       <primitive object={light.target} position={AIM} />
@@ -62,8 +91,9 @@ function Spot({ node, colour }: { node: LightNode; colour: THREE.Color }) {
   )
 }
 
-function Point({ node, colour }: { node: LightNode; colour: THREE.Color }) {
+function Point({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new THREE.PointLight())
+  useShadow(light, casts, node.shadowMapSize)
   return <primitive object={light} color={colour} intensity={pointCandela(node.intensity)} decay={2} distance={0} />
 }
 
@@ -151,12 +181,13 @@ export function LightObject({ node }: { node: LightNode }) {
   const lit = useEditorStore((s) => s.viewMode === 'lit')
   const colour = useLightColour(node.colorKelvin)
   const tint = useTintColour(node.colorKelvin)
+  const casts = useShadowCasterIds().includes(node.id)
   const contributes = lit && node.enabled && node.visible
   return (
     <>
-      {contributes && node.lightType === 'sun' && <Sun node={node} colour={colour} />}
-      {contributes && node.lightType === 'spot' && <Spot node={node} colour={colour} />}
-      {contributes && node.lightType === 'point' && <Point node={node} colour={colour} />}
+      {contributes && node.lightType === 'sun' && <Sun node={node} colour={colour} casts={casts} />}
+      {contributes && node.lightType === 'spot' && <Spot node={node} colour={colour} casts={casts} />}
+      {contributes && node.lightType === 'point' && <Point node={node} colour={colour} casts={casts} />}
       {contributes && node.lightType === 'softbox' && <Softbox node={node} colour={colour} />}
       <LightHelper node={node} colour={tint} />
     </>

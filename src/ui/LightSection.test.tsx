@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { spotCandela } from '../core/light/photometry'
 import { sunAnglesOf, sunRotation } from '../core/light/sunAngles'
-import { addNode, addShot } from '../core/scene/edit'
+import { addNode, addShot, updateNode } from '../core/scene/edit'
 import { createEmptyScene, createLight } from '../core/schema/factory'
 import type { LightNode, LightType } from '../core/schema/types'
 import { resolveNode } from '../core/scene/resolve'
@@ -186,4 +186,75 @@ it('shows the spot beam centre in candela and follows cone and edge softness', a
   expect(shown()).toBe(`${Number(spotCandela(1000, 40, 1).toPrecision(3))} cd`)
   await typeInto('Cone angle value', '20')
   expect(shown()).toBe(`${Number(spotCandela(1000, 20, 1).toPrecision(3))} cd`)
+})
+
+describe('shadows', () => {
+  const MESSAGE = 'Only four lights can cast shadows at once. Turn shadows off on another light first.'
+  const addSpots = (ids: string[], patch: Partial<LightNode> = {}) => S().apply((d) => ids.forEach((id) => addNode(d, { ...createLight('spot', id), ...patch, id })))
+
+  it('shows Cast shadows and Shadow quality, and writes them', async () => {
+    load('spot')
+    render(<InspectorPanel />)
+    expect(screen.getByLabelText('Cast shadows')).toBeChecked()
+    await userEvent.click(screen.getByLabelText('Cast shadows'))
+    expect(light().castShadow).toBe(false)
+    expect(undoDepth()).toBe(1)
+    expect(screen.getByRole('button', { name: 'Medium' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('button', { name: 'Very high' }))
+    expect(light().shadowMapSize).toBe(4096)
+    expect(screen.queryByText(MESSAGE)).toBeNull()
+  })
+
+  it.each([['Low', 512], ['Medium', 1024], ['High', 2048], ['Very high', 4096]] as const)('%s is %i', async (name, size) => {
+    load('sun')
+    render(<InspectorPanel />)
+    await userEvent.click(screen.getByRole('button', { name }))
+    expect(light().shadowMapSize).toBe(size)
+  })
+
+  it('a soft box has no toggle and keeps its note', () => {
+    load('softbox')
+    render(<InspectorPanel />)
+    expect(screen.queryByLabelText('Cast shadows')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Medium' })).toBeNull()
+    expect(screen.getByText('Soft boxes do not cast shadows in this version.')).toBeInTheDocument()
+  })
+
+  it('refuses turning shadows on for a fifth light, and says why', async () => {
+    load('spot')
+    addSpots(['b', 'c', 'd'])
+    addSpots(['e'], { castShadow: false })
+    S().load(S().doc)
+    useEditorStore.setState({ selectedId: 'e' })
+    render(<InspectorPanel />)
+    expect(screen.getByLabelText('Cast shadows')).not.toBeChecked()
+    expect(screen.getByText(MESSAGE)).toBeInTheDocument()
+    await userEvent.click(screen.getByLabelText('Cast shadows'))
+    expect((S().doc.nodes.e as LightNode).castShadow).toBe(false)
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('shows a light that is over the limit as off, and allows it once another light stops casting', async () => {
+    load('spot')
+    addSpots(['b', 'c', 'd', 'e']) // 'e' is the fifth in document order, though its own setting is on
+    S().load(S().doc)
+    useEditorStore.setState({ selectedId: 'e' })
+    render(<InspectorPanel />)
+    expect(screen.getByLabelText('Cast shadows')).not.toBeChecked()
+    expect(screen.getByText(MESSAGE)).toBeInTheDocument()
+    act(() => S().apply((d) => updateNode(d, null, 'b', { castShadow: false })))
+    expect(screen.getByLabelText('Cast shadows')).toBeChecked()
+    expect(screen.queryByText(MESSAGE)).toBeNull()
+  })
+
+  it('does not count a disabled light toward the limit', () => {
+    load('spot')
+    addSpots(['b', 'c', 'd'], { enabled: false })
+    addSpots(['e'])
+    S().load(S().doc)
+    useEditorStore.setState({ selectedId: 'e' })
+    render(<InspectorPanel />)
+    expect(screen.getByLabelText('Cast shadows')).toBeChecked()
+    expect(screen.queryByText(MESSAGE)).toBeNull()
+  })
 })

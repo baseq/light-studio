@@ -1,0 +1,85 @@
+import { useFrame, useThree } from '@react-three/fiber'
+import { useEffect } from 'react'
+import * as THREE from 'three'
+import { useDocumentStore } from '../store/documentStore'
+import { useEditorStore } from '../store/editorStore'
+import { EDITOR_ONLY } from './metering'
+import { getObject, SCENE_ROOT_ID, subscribeRegistry } from './objectRegistry'
+import { fitDirectionalShadow, fitSpotShadow } from './shadows'
+
+type ShadowLight = THREE.DirectionalLight | THREE.SpotLight | THREE.PointLight
+
+let dirty = true
+let fits = 0
+
+/** How many times the shadow cameras have been refitted: for the browser tests, which check that a still scene is not refitted. */
+export function shadowFitCount(): number {
+  return fits
+}
+
+/**
+ * Something that shadows depend on changed (a transform, visibility, a model finishing loading, a light's settings): the shadow cameras
+ * are refitted and the shadow maps redrawn on the next frame, once however many changes arrive before it.
+ */
+export function invalidateShadows(): void {
+  dirty = true
+}
+
+/** The world box of the visible, shadow-casting meshes of props and models, with the shadow-casting lights found on the way. */
+export function collectShadowScene(root: THREE.Object3D): { bounds: THREE.Box3; lights: ShadowLight[] } {
+  const bounds = new THREE.Box3()
+  const lights: ShadowLight[] = []
+  const meshBox = new THREE.Box3()
+  root.updateWorldMatrix(true, true)
+  const visit = (o: THREE.Object3D) => {
+    if (!o.visible || o.userData[EDITOR_ONLY] === true) return
+    const mesh = o as THREE.Mesh
+    if (mesh.isMesh && mesh.castShadow && mesh.geometry) {
+      meshBox.setFromObject(mesh)
+      if (!meshBox.isEmpty()) bounds.union(meshBox)
+    }
+    const light = o as ShadowLight & { isDirectionalLight?: boolean; isSpotLight?: boolean; isPointLight?: boolean }
+    if ((light.isDirectionalLight || light.isSpotLight || light.isPointLight) && light.castShadow) lights.push(light)
+    for (const c of o.children) visit(c)
+  }
+  visit(root)
+  return { bounds, lights }
+}
+
+/**
+ * Keeps the shadow cameras fitted to the scene. Shadow maps are drawn only when something changed (`shadowMap.autoUpdate` is off), so
+ * a still scene costs no shadow passes; this component is what asks for a redraw: on a document change, a gizmo drag, a view or shot
+ * change, a model loading, and after a lost WebGL context is restored (the maps are render targets and come back empty).
+ */
+export function ShadowFitter() {
+  const gl = useThree((s) => s.gl)
+  useEffect(() => {
+    const mark = () => invalidateShadows()
+    const unsubscribers = [
+      useDocumentStore.subscribe((state, prev) => state.doc !== prev.doc && mark()),
+      useEditorStore.subscribe((state, prev) => (state.viewMode !== prev.viewMode || state.activeShotId !== prev.activeShotId) && mark()),
+      subscribeRegistry(mark),
+    ]
+    gl.domElement.addEventListener('webglcontextrestored', mark)
+    mark()
+    return () => {
+      for (const u of unsubscribers) u()
+      gl.domElement.removeEventListener('webglcontextrestored', mark)
+    }
+  }, [gl])
+  useFrame((state) => {
+    if (!dirty) return
+    dirty = false
+    fits++
+    const root = getObject(SCENE_ROOT_ID)
+    if (root) {
+      const { bounds, lights } = collectShadowScene(root)
+      for (const l of lights) {
+        if (l.type === 'DirectionalLight') fitDirectionalShadow(l as THREE.DirectionalLight, bounds)
+        else fitSpotShadow(l as THREE.SpotLight | THREE.PointLight, bounds)
+      }
+    }
+    state.gl.shadowMap.needsUpdate = true
+  })
+  return null
+}

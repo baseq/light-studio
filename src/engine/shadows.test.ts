@@ -1,0 +1,112 @@
+import * as THREE from 'three'
+import { fitDirectionalShadow, fitSpotShadow, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
+
+const box = new THREE.Box3(new THREE.Vector3(-2, 0, -3), new THREE.Vector3(2, 1, 3))
+
+function corners(b: THREE.Box3): THREE.Vector3[] {
+  const out: THREE.Vector3[] = []
+  for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) out.push(new THREE.Vector3(x, y, z))
+  return out
+}
+
+/** A world point in the shadow camera's clip space, as the renderer will compute it. */
+function clip(camera: THREE.Camera, p: THREE.Vector3): THREE.Vector3 {
+  return p.clone().applyMatrix4(camera.matrixWorldInverse).applyMatrix4(camera.projectionMatrix)
+}
+
+/** A sun at `position` aiming at `target`, as LightObject builds it. */
+function sun(position: [number, number, number], target: [number, number, number]): THREE.DirectionalLight {
+  const light = new THREE.DirectionalLight()
+  light.position.set(...position)
+  light.target.position.set(...target)
+  return light
+}
+
+function expectContained(light: THREE.DirectionalLight, b: THREE.Box3) {
+  const camera = light.shadow.camera
+  for (const c of corners(b)) {
+    const v = clip(camera, c)
+    for (const axis of ['x', 'y', 'z'] as const) {
+      expect(v[axis], `${axis} of ${c.toArray()}`).toBeGreaterThanOrEqual(-1 - 1e-6)
+      expect(v[axis], `${axis} of ${c.toArray()}`).toBeLessThanOrEqual(1 + 1e-6)
+    }
+  }
+}
+
+it('uses the brief\'s bias constants', () => {
+  expect(SHADOW_BIAS).toBe(-0.0005)
+  expect(SHADOW_NORMAL_BIAS).toBe(0.02)
+})
+
+it('fits a directional shadow camera around the bounds', () => {
+  const light = sun([0, 10, 0], [0, 9, 0]) // straight down
+  fitDirectionalShadow(light, box)
+  expectContained(light, box)
+  const c = light.shadow.camera
+  // The frustum is at most 10% larger than the box: the box is 4 by 6 across and 1 deep when seen from above.
+  const widths = [c.right - c.left, c.top - c.bottom].sort((a, b) => a - b)
+  expect(widths[0]).toBeLessThanOrEqual(4 * 1.1)
+  expect(widths[1]).toBeLessThanOrEqual(6 * 1.1)
+  expect(widths[0]).toBeGreaterThanOrEqual(4)
+  expect(widths[1]).toBeGreaterThanOrEqual(6)
+  expect(c.far - c.near).toBeLessThanOrEqual(1 * 1.1)
+  expect(c.far - c.near).toBeGreaterThanOrEqual(1)
+})
+
+it('fits for an oblique sun', () => {
+  const e = (30 * Math.PI) / 180
+  const light = sun([-5, 4, 0], [-5 + Math.cos(e), 4 - Math.sin(e), 0]) // elevation 30, shining toward +X
+  fitDirectionalShadow(light, box)
+  expectContained(light, box)
+})
+
+it('fits a sun whose position is inside the scene, and one aimed along the vertical', () => {
+  const inside = sun([0, 0.5, 0], [1, 0, 0.5])
+  fitDirectionalShadow(inside, box)
+  expectContained(inside, box)
+  const same = sun([0, 5, 0], [0, 5, 0]) // no direction: falls back to straight down
+  fitDirectionalShadow(same, box)
+  expectContained(same, box)
+})
+
+it('reaches the floor where the shadow of a raised box falls', () => {
+  const raised = new THREE.Box3(new THREE.Vector3(-0.5, 2, -0.5), new THREE.Vector3(0.5, 3, 0.5))
+  const e = (30 * Math.PI) / 180
+  const light = sun([0, 10, 0], [Math.cos(e), 10 - Math.sin(e), 0])
+  fitDirectionalShadow(light, raised)
+  // The ground point where the ray through the box's lowest corner lands is inside the depth range.
+  const landing = new THREE.Vector3(-0.5, 2, 0).add(new THREE.Vector3(Math.cos(e), -Math.sin(e), 0).multiplyScalar(2 / Math.sin(e)))
+  expect(landing.y).toBeCloseTo(0, 6)
+  expect(clip(light.shadow.camera, landing).z).toBeLessThanOrEqual(1)
+})
+
+it('fits a spot near and far to the scene', () => {
+  const light = new THREE.SpotLight()
+  light.position.set(0, 0, 0)
+  const bounds = new THREE.Box3(new THREE.Vector3(-1, -0.5, -5), new THREE.Vector3(1, 0.5, -3))
+  fitSpotShadow(light, bounds)
+  const far = Math.max(...corners(bounds).map((c) => c.length()))
+  expect(light.shadow.camera.near).toBeLessThanOrEqual(3)
+  expect(light.shadow.camera.near).toBeGreaterThanOrEqual(0.05)
+  expect(light.shadow.camera.far).toBeGreaterThanOrEqual(far)
+  expect(light.shadow.camera.far).toBeLessThan(far * 1.1)
+})
+
+it('keeps a spot\'s near plane at 0.05 m when the light is inside the bounds', () => {
+  const light = new THREE.SpotLight()
+  light.position.set(0, 1, 0)
+  fitSpotShadow(light, box)
+  expect(light.shadow.camera.near).toBe(0.05)
+  expect(light.shadow.camera.far).toBeGreaterThan(light.shadow.camera.near)
+})
+
+it('uses a default 10 m box when there is nothing to shadow', () => {
+  const light = sun([0, 10, 0], [0, 9, 0])
+  fitDirectionalShadow(light, new THREE.Box3())
+  expectContained(light, new THREE.Box3(new THREE.Vector3(-5, -5, -5), new THREE.Vector3(5, 5, 5)))
+  const spot = new THREE.SpotLight()
+  spot.position.set(0, 8, 0)
+  fitSpotShadow(spot, new THREE.Box3())
+  expect(spot.shadow.camera.far).toBeGreaterThanOrEqual(new THREE.Vector3(5, 5, 5).distanceTo(spot.position))
+  expect(Number.isFinite(spot.shadow.camera.near)).toBe(true)
+})

@@ -4,13 +4,14 @@ import * as THREE from 'three'
 import { kelvinToLightRgb, kelvinToLinearRgb } from '../core/light/kelvin'
 import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
 import { addNode, addShot, setTransform, setVisible, updateNode } from '../core/scene/edit'
-import { createEmptyScene, createLight } from '../core/schema/factory'
+import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
 import type { LightNode, LightType } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { EDITOR_ONLY } from './metering'
 import { getObject } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
+import { SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
 
 const S = () => useDocumentStore.getState()
 
@@ -237,4 +238,93 @@ it('keeps its helper when the node moves', async () => {
   await act(async () => S().apply((d) => setTransform(d, null, 'L', t)))
   expect(getObject('L')!.position.x).toBeCloseTo(3)
   await r.unmount()
+})
+
+describe('shadows', () => {
+  const addLight = (id: string, type: LightType, patch: Partial<LightNode> = {}) => S().apply((d) => addNode(d, { ...createLight(type, id), ...patch, id }))
+  const threeLight = (id: string) => lightsOf(id)[0] as THREE.DirectionalLight | THREE.SpotLight
+
+  it('a sun, spot and point light cast with the node\'s map size, and a soft box casts nothing', async () => {
+    load('sun', { shadowMapSize: 2048 })
+    addLight('S', 'spot', { shadowMapSize: 512 })
+    addLight('P', 'point')
+    addLight('B', 'softbox')
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    expect(threeLight('L').castShadow).toBe(true)
+    expect(threeLight('L').shadow.mapSize.toArray()).toEqual([2048, 2048])
+    expect(threeLight('S').castShadow).toBe(true)
+    expect(threeLight('S').shadow.mapSize.toArray()).toEqual([512, 512])
+    expect(threeLight('P').castShadow).toBe(true)
+    expect(lightsOf('B')[0]!.castShadow).toBe(false)
+    expect(threeLight('L').shadow.bias).toBe(SHADOW_BIAS)
+    expect(threeLight('L').shadow.normalBias).toBe(SHADOW_NORMAL_BIAS)
+    await r.unmount()
+  })
+
+  it('a light with Cast shadows off does not cast', async () => {
+    load('spot', { castShadow: false })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    expect(threeLight('L').castShadow).toBe(false)
+    await act(async () => S().apply((d) => updateNode(d, null, 'L', { castShadow: true })))
+    expect(threeLight('L').castShadow).toBe(true)
+    await r.unmount()
+  })
+
+  it('only the first four casting lights in document order cast; the document is not changed', async () => {
+    load('spot')
+    for (const id of ['b', 'c', 'd', 'e']) addLight(id, 'spot')
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    expect(['L', 'b', 'c', 'd', 'e'].map((id) => threeLight(id).castShadow)).toEqual([true, true, true, true, false])
+    expect((S().doc.nodes.e as LightNode).castShadow).toBe(true)
+    // Another light stops casting, and the fifth takes its place.
+    await act(async () => S().apply((d) => updateNode(d, null, 'b', { castShadow: false })))
+    expect(['L', 'b', 'c', 'd', 'e'].map((id) => threeLight(id).castShadow)).toEqual([true, false, true, true, true])
+    await r.unmount()
+  })
+
+  it('a disabled light does not take one of the four', async () => {
+    load('spot', { enabled: false })
+    for (const id of ['b', 'c', 'd', 'e']) addLight(id, 'spot')
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    expect(['b', 'c', 'd', 'e'].map((id) => threeLight(id).castShadow)).toEqual([true, true, true, true])
+    await r.unmount()
+  })
+
+  it('a new map size disposes the old shadow map so a new one is allocated', async () => {
+    load('spot', { shadowMapSize: 1024 })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const light = threeLight('L')
+    // Stands in for the map the renderer allocated on the first frame.
+    const old = new THREE.WebGLRenderTarget(1024, 1024)
+    const disposed = vi.fn()
+    old.addEventListener('dispose', disposed)
+    light.shadow.map = old
+    await act(async () => S().apply((d) => updateNode(d, null, 'L', { shadowMapSize: 4096 })))
+    expect(disposed).toHaveBeenCalledTimes(1)
+    expect(light.shadow.map).toBeNull()
+    expect(light.shadow.mapSize.toArray()).toEqual([4096, 4096])
+    await r.unmount()
+  })
+
+  it('keeps its map when something else changes', async () => {
+    load('spot')
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const light = threeLight('L')
+    const map = new THREE.WebGLRenderTarget(1024, 1024)
+    light.shadow.map = map
+    await act(async () => S().apply((d) => updateNode(d, null, 'L', { intensity: 500 })))
+    expect(light.shadow.map).toBe(map)
+    await r.unmount()
+  })
+
+  it('props cast and receive per their node', async () => {
+    S().load(createEmptyScene('t', 0))
+    S().apply((d) => addNode(d, { ...createProp('box', 'P'), id: 'P', castShadow: false, receiveShadow: true }))
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    let mesh: THREE.Mesh | undefined
+    getObject('P')!.traverse((o) => (o as THREE.Mesh).isMesh && (mesh = o as THREE.Mesh))
+    expect(mesh?.castShadow).toBe(false)
+    expect(mesh?.receiveShadow).toBe(true)
+    await r.unmount()
+  })
 })

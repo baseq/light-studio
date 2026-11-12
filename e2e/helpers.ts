@@ -287,3 +287,35 @@ export async function luminanceAt(page: Page, at: Point | string): Promise<numbe
     .toBe(true)
   return value
 }
+
+/** How often the shadow cameras were refitted, and the renderer's shadow-map settings. */
+export function shadowStats(page: Page): Promise<{ fits: number; autoUpdate: boolean; enabled: boolean }> {
+  return page.evaluate(() => (window as unknown as { __lightStudioE2E: { shadowStats(): { fits: number; autoUpdate: boolean; enabled: boolean } } }).__lightStudioE2E.shadowStats())
+}
+
+/**
+ * The linear scene luminance at a world point, located with the camera each frame is rendered with, once three consecutive readings agree.
+ * Null when the browser has no float render targets.
+ */
+export async function luminanceAtWorld(page: Page, world: { x: number; y: number; z: number }): Promise<number | null> {
+  await page.waitForFunction(() => '__lightStudioE2E' in window)
+  type Hook = { luminanceAtWorld(w: unknown): number | null }
+  const read = () =>
+    page.evaluate(async (w) => {
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r))
+      return (window as unknown as { __lightStudioE2E: Hook }).__lightStudioE2E.luminanceAtWorld(w)
+    }, world)
+  let last = await read()
+  if (last === null) return null
+  let value = last
+  let agreeing = 0
+  await expect
+    .poll(async () => {
+      value = (await read()) ?? NaN
+      agreeing = Math.abs(value - last!) <= 1e-9 + 1e-6 * Math.abs(last!) ? agreeing + 1 : 0
+      last = value
+      return agreeing >= 2
+    }, { timeout: 20_000 })
+    .toBe(true)
+  return value
+}

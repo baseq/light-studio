@@ -6,6 +6,7 @@ import { useEditorStore } from '../store/editorStore'
 import { commitTransform } from './commitTransform'
 import { getObject, subscribeRegistry } from './objectRegistry'
 import { EDITOR_ONLY } from './metering'
+import { invalidateShadows } from './ShadowFitter'
 import { claimTap } from './tap'
 import { useDisposeControls } from './useDisposeControls'
 
@@ -45,6 +46,8 @@ export function Gizmo() {
       scaleSnap={snap ? SCALE_STEP : null}
       // three.js fires mouseDown for any hit on a handle, so a tap on it counts as taken by the gizmo.
       onMouseDown={claimTap}
+      // Dragging moves the object without a document change: its shadow follows.
+      onObjectChange={invalidateShadows}
       onMouseUp={() => commitTransform(selectedId, object)}
     />
   )

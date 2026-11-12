@@ -1,15 +1,18 @@
 import { OrbitControls } from '@react-three/drei'
 import { Canvas, useThree } from '@react-three/fiber'
 import { useEffect, useRef, useState } from 'react'
+import { PCFShadowMap } from 'three'
 import { exposureFromEv } from '../core/light/exposure'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { configureKtx2 } from './assets/loaders'
 import { E2EHook } from './E2EHook'
 import { Gizmo } from './Gizmo'
+import { GroundPlane } from './GroundPlane'
 import { GridFloor } from './GridFloor'
 import { EDITOR_ONLY } from './metering'
 import { SceneNodes } from './SceneNodes'
+import { ShadowFitter } from './ShadowFitter'
 import { resetTapClaim, tapClaimed, TAP_SLOP_PX } from './tap'
 import { WorkLight } from './WorkLight'
 
@@ -23,6 +26,12 @@ function ViewExposure() {
   }, [get, lit, ev])
   return null
 }
+
+/**
+ * Lit view only. three.js 0.187 removed PCFSoftShadowMap (it falls back to PCFShadowMap with a warning), so that is asked for directly.
+ * The maps are drawn on request (`ShadowFitter` asks when something changed), not every frame.
+ */
+const LIT_SHADOWS = { type: PCFShadowMap, autoUpdate: false }
 
 export function Viewport() {
   const viewMode = useEditorStore((s) => s.viewMode)
@@ -70,7 +79,7 @@ export function Viewport() {
       <style>{'.light-studio-viewport, .light-studio-viewport * { touch-action: none; }'}</style>
       <Canvas
         dpr={[1, 2]}
-        shadows={false}
+        shadows={viewMode === 'lit' ? LIT_SHADOWS : false}
         camera={{ fov: 50, position: [4, 3, 6], near: 0.05, far: 500 }}
         onCreated={({ camera, gl }) => {
           camera.lookAt(0, 0, 0)
@@ -80,6 +89,8 @@ export function Viewport() {
         <color attach="background" args={['#1f2328']} />
         {viewMode === 'layout' && <WorkLight />}
         <ViewExposure />
+        <ShadowFitter />
+        {viewMode === 'lit' && <GroundPlane />}
         <group userData={{ [EDITOR_ONLY]: true }}>
           <GridFloor />
         </group>
