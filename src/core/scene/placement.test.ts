@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clearOfBoxes, floorPointInView, levelAimToward } from './placement';
+import { clearOfBoxes, floorPointInView, aimAtTarget } from './placement';
 
 const R = 0.125;
 const close = (v: { x: number; y: number; z: number }) => [v.x, v.y, v.z].map((n) => Math.round(n * 1e9) / 1e9 + 0);
@@ -95,42 +95,50 @@ describe('clearOfBoxes', () => {
   });
 });
 
-describe('levelAimToward', () => {
-  /** The camera's -Z axis in the world, from the quaternion. */
-  const forward = (q: { x: number; y: number; z: number; w: number }) => ({
-    x: -2 * (q.x * q.z + q.w * q.y),
-    y: -2 * (q.y * q.z - q.w * q.x),
-    z: -(1 - 2 * (q.x * q.x + q.y * q.y)),
+describe('aimAtTarget', () => {
+  const rotate = (q: { x: number; y: number; z: number; w: number }, v: [number, number, number]): [number, number, number] => {
+    // v + 2 w (u x v) + 2 u x (u x v), u = (q.x, q.y, q.z)
+    const [ux, uy, uz] = [q.x, q.y, q.z];
+    const c1 = [uy * v[2] - uz * v[1], uz * v[0] - ux * v[2], ux * v[1] - uy * v[0]];
+    const c2 = [uy * c1[2]! - uz * c1[1]!, uz * c1[0]! - ux * c1[2]!, ux * c1[1]! - uy * c1[0]!];
+    return [v[0] + 2 * (q.w * c1[0]! + c2[0]!), v[1] + 2 * (q.w * c1[1]! + c2[1]!), v[2] + 2 * (q.w * c1[2]! + c2[2]!)];
+  };
+  const facing = { x: 0, y: 0, z: -1 };
+  it.each([
+    ['below', { x: 0, y: 1.6, z: 4 }, { x: 0, y: 0, z: 0 }],
+    ['below, off to the side', { x: -3, y: 1.6, z: 2 }, { x: 2, y: 0.5, z: -6 }],
+    ['level with', { x: 5, y: 1.6, z: -1 }, { x: -4, y: 1.6, z: -1 }],
+    ['above', { x: 1, y: 1.6, z: 2 }, { x: -2, y: 5, z: -3 }],
+    ['steeply below', { x: 0.6, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0 }],
+  ])('a target %s the camera: -Z passes through it, +X is horizontal, +Y is not pointing down', (_name, pos, target) => {
+    const q = aimAtTarget(pos, target, facing);
+    expect(Math.hypot(q.x, q.y, q.z, q.w)).toBeCloseTo(1, 12);
+    const want = [target.x - pos.x, target.y - pos.y, target.z - pos.z];
+    const len = Math.hypot(...(want as [number, number, number]));
+    const f = rotate(q, [0, 0, -1]);
+    // atan2 of the cross and dot products is exact near zero, where acos loses half its digits
+    const cross = Math.hypot(f[1] * want[2]! - f[2] * want[1]!, f[2] * want[0]! - f[0] * want[2]!, f[0] * want[1]! - f[1] * want[0]!);
+    const angle = Math.atan2(cross / len, (f[0] * want[0]! + f[1] * want[1]! + f[2] * want[2]!) / len);
+    expect(angle).toBeLessThan(1e-9);
+    expect(rotate(q, [1, 0, 0])[1]).toBeCloseTo(0, 12);
+    expect(rotate(q, [0, 1, 0])[1]).toBeGreaterThanOrEqual(0);
   });
-  it('looks level, horizontally at the target, whatever its height', () => {
-    for (const [pos, target] of [
-      [{ x: 0, y: 1.6, z: 4 }, { x: 0, y: 0, z: 0 }],
-      [{ x: -3, y: 1.6, z: 2 }, { x: 2, y: 5, z: -6 }],
-      [{ x: 5, y: 1.6, z: -1 }, { x: -4, y: 0.2, z: -1 }],
-    ] as const) {
-      const q = levelAimToward(pos, target, { x: 0, y: 0, z: -1 });
-      const f = forward(q);
-      expect(f.y).toBeCloseTo(0, 12);
-      const len = Math.hypot(target.x - pos.x, target.z - pos.z);
-      expect(f.x).toBeCloseTo((target.x - pos.x) / len, 9);
-      expect(f.z).toBeCloseTo((target.z - pos.z) / len, 9);
-      expect(q.x).toBe(0);
-      expect(q.z).toBe(0);
-      expect(Math.hypot(q.x, q.y, q.z, q.w)).toBeCloseTo(1, 12);
-    }
+  it('a target below the camera tilts it down', () => {
+    expect(rotate(aimAtTarget({ x: 0, y: 1.6, z: 4 }, { x: 0, y: 0, z: 0 }, facing), [0, 0, -1])[1]).toBeLessThan(0);
   });
-  it('within 0.5 m of the target it faces the way the editor camera faces, level', () => {
-    const q = levelAimToward({ x: 1, y: 1.6, z: 1 }, { x: 1.2, y: 0, z: 1.1 }, { x: 0.6, y: -0.5, z: -0.8 });
-    const f = forward(q);
-    expect(f.y).toBeCloseTo(0, 12);
-    expect(f.x).toBeCloseTo(0.6, 9);
-    expect(f.z).toBeCloseTo(-0.8, 9);
+  it('within 0.5 m of the target horizontally it is level and faces the editor camera\'s horizontal direction', () => {
+    const q = aimAtTarget({ x: 1, y: 1.6, z: 1 }, { x: 1.2, y: 0, z: 1.1 }, { x: 0.6, y: -0.5, z: -0.8 });
+    const f = rotate(q, [0, 0, -1]);
+    expect(f[1]).toBeCloseTo(0, 12);
+    expect(f[0]).toBeCloseTo(0.6, 9);
+    expect(f[2]).toBeCloseTo(-0.8, 9);
   });
   it('at the target and facing straight down it is the identity', () => {
-    expect(levelAimToward({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 })).toEqual({ x: 0, y: 0, z: 0, w: 1 });
+    expect(aimAtTarget({ x: 0, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 })).toEqual({ x: 0, y: 0, z: 0, w: 1 });
   });
-  it('exactly 0.5 m away it still aims at the target', () => {
-    const f = forward(levelAimToward({ x: 0.5, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: -1 }));
-    expect(f.x).toBeCloseTo(-1, 9);
+  it('exactly 0.5 m away it still aims at the target, tilted steeply down', () => {
+    const f = rotate(aimAtTarget({ x: 0.5, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0 }, facing), [0, 0, -1]);
+    expect(f[0]).toBeLessThan(0);
+    expect(f[1]).toBeLessThan(-0.9);
   });
 });

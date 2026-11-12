@@ -63,7 +63,7 @@ describe('addCamera in view of the editor camera', () => {
   }
   const forward = (q: { x: number; y: number; z: number; w: number }) => new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w))
 
-  it('puts it at 1.6 m on the floor point in view, level, looking horizontally at the point the view orbits', () => {
+  it('puts it at 1.6 m on the floor point in view; at the orbit point itself it is level and takes the editor camera\'s horizontal facing', () => {
     camera.pose = editorPose()
     addCamera()
     const c = cameras()[0]!
@@ -75,7 +75,7 @@ describe('addCamera in view of the editor camera', () => {
     expect(f.x).toBeCloseTo(-4 / Math.hypot(4, 6), 9)
     expect(f.z).toBeCloseTo(-6 / Math.hypot(4, 6), 9)
   })
-  it('is pulled toward the editor camera until clear of a prop, and then looks at the orbit point', () => {
+  it('is pulled toward the editor camera until clear of a prop, and then looks at the orbit point, tilted down to it', () => {
     camera.pose = editorPose()
     obstacles.boxes = [{ min: { x: -0.5, y: 0, z: -0.5 }, max: { x: 0.5, y: 1, z: 0.5 } }]
     addCamera()
@@ -84,10 +84,14 @@ describe('addCamera in view of the editor camera', () => {
     expect(p.y).toBe(1.6)
     expect(Math.hypot(p.x, p.z)).toBeGreaterThan(0.9)
     const f = forward(c.transform.rotation)
-    expect(f.y).toBeCloseTo(0, 9)
-    const len = Math.hypot(p.x, p.z)
-    expect(f.x).toBeCloseTo(-p.x / len, 9)
-    expect(f.z).toBeCloseTo(-p.z / len, 9)
+    // It looks at the orbit point itself, pitch included: its -Z points from the camera to the origin, tilted down.
+    const toTarget = new THREE.Vector3(-p.x, -1.6, -p.z).normalize()
+    expect(f.angleTo(toTarget)).toBeLessThan(1e-7)
+    expect(f.y).toBeLessThan(0)
+    // no roll: its X axis is horizontal and its Y axis does not point down
+    const q = new THREE.Quaternion(c.transform.rotation.x, c.transform.rotation.y, c.transform.rotation.z, c.transform.rotation.w)
+    expect(new THREE.Vector3(1, 0, 0).applyQuaternion(q).y).toBeCloseTo(0, 9)
+    expect(new THREE.Vector3(0, 1, 0).applyQuaternion(q).y).toBeGreaterThan(0)
     // toward the editor camera: on its side of the target
     expect(p.x * 4 + p.z * 6).toBeGreaterThan(0)
   })

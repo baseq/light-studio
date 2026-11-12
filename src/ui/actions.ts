@@ -1,6 +1,6 @@
 import { addNode, duplicateNode, removeNode, setActiveCamera, setEnvironment, setTransform } from '../core/scene/edit'
 import { LIGHT_PRESETS } from '../core/light/presets'
-import { clearOfBoxes, floorPointInView, levelAimToward } from '../core/scene/placement'
+import { clearOfBoxes, floorPointInView, aimAtTarget } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/optics/exposure'
 import { createCamera, createLight, createProp, newId } from '../core/schema/factory'
@@ -146,8 +146,8 @@ const NEW_CAMERA_SIDESTEP = 0.75
 
 /**
  * Where a new camera goes in the editor view, as for a reference ball: the floor point in view, moved toward the editor camera until clear of
- * the props and models, lifted to 1.6 m, and turned level (no pitch, no roll) to look horizontally at the point the view orbits around (or the
- * way the editor camera faces when it is within 0.5 m of that point). Editor helpers are not obstacles, so each camera already in the scene
+ * the props and models, lifted to 1.6 m, and turned (pitch included, no roll) to look at the point the view orbits around (or level, the
+ * way the editor camera faces, when it is within 0.5 m of that point horizontally). Editor helpers are not obstacles, so each camera already in the scene
  * moves it 0.75 m further to the editor view's right. Null without a canvas: the caller keeps the factory default.
  */
 function newCameraTransform(cameraCount: number, base: Transform): Transform | null {
@@ -160,7 +160,7 @@ function newCameraTransform(cameraCount: number, base: Transform): Transform | n
   const ahead = Math.hypot(pose.direction.x, pose.direction.z) || 1
   const right = { x: -pose.direction.z / ahead, z: pose.direction.x / ahead }
   const position = { x: clear.x + right.x * NEW_CAMERA_SIDESTEP * cameraCount, y: NEW_CAMERA_HEIGHT, z: clear.z + right.z * NEW_CAMERA_SIDESTEP * cameraCount }
-  return { ...base, position, rotation: levelAimToward(position, pose.target, pose.direction) }
+  return { ...base, position, rotation: aimAtTarget(position, pose.target, pose.direction) }
 }
 
 /**

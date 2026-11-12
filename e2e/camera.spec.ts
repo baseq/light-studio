@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
-import { activate, colourPixelNear, holdDrag, press, readStoredScene, screenPointAtWorld, screenPointOf, tapNode, nodeIdOf, fill } from './helpers.js'
+import { horizontalFovDeg, verticalFovDeg } from '../src/core/optics/lens.js'
+import { activate, deselect, colourPixelNear, holdDrag, press, readStoredScene, screenPointAtWorld, screenPointOf, tapNode, nodeIdOf, fill } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -24,20 +25,33 @@ async function addCamera(page: Page) {
 }
 
 type Vec = { x: number; y: number; z: number }
-type Placed = { position: Vec; yawDeg: number }
+type Placed = { position: Vec; rotationDeg: Vec }
 
-/** Where the selected camera is, from the inspector (position and its yaw: a new camera is level, so only Rotation Y is non-zero). */
+/** Where the selected camera is and how it is turned, from the inspector (the fields' Euler angles, order YXZ). */
 async function placed(page: Page): Promise<Placed> {
   const n = async (label: string) => Number(await field(page, label).inputValue())
-  expect(await n('Rotation X')).toBeCloseTo(0, 2)
-  expect(await n('Rotation Z')).toBeCloseTo(0, 2)
-  return { position: { x: await n('Position X'), y: await n('Position Y'), z: await n('Position Z') }, yawDeg: await n('Rotation Y') }
+  return {
+    position: { x: await n('Position X'), y: await n('Position Y'), z: await n('Position Z') },
+    rotationDeg: { x: await n('Rotation X'), y: await n('Rotation Y'), z: await n('Rotation Z') },
+  }
 }
 
-/** The world point of a point given in the camera's own space (it looks along -Z), for a camera placed by `placed`. */
+/** The world point of a point given in the camera's own space (it looks along -Z), for a camera placed by `placed`: Ry * Rx * Rz. */
 function toWorld(c: Placed, local: Vec): Vec {
-  const a = (c.yawDeg * Math.PI) / 180
-  return { x: c.position.x + local.x * Math.cos(a) + local.z * Math.sin(a), y: c.position.y + local.y, z: c.position.z - local.x * Math.sin(a) + local.z * Math.cos(a) }
+  const [ax, ay, az] = [c.rotationDeg.x, c.rotationDeg.y, c.rotationDeg.z].map((d) => (d * Math.PI) / 180) as [number, number, number]
+  const z = { x: local.x * Math.cos(az) - local.y * Math.sin(az), y: local.x * Math.sin(az) + local.y * Math.cos(az), z: local.z }
+  const x = { x: z.x, y: z.y * Math.cos(ax) - z.z * Math.sin(ax), z: z.y * Math.sin(ax) + z.z * Math.cos(ax) }
+  const y = { x: x.x * Math.cos(ay) + x.z * Math.sin(ay), y: x.y, z: -x.x * Math.sin(ay) + x.z * Math.cos(ay) }
+  return { x: c.position.x + y.x, y: c.position.y + y.y, z: c.position.z + y.z }
+}
+
+/** The camera-space coordinates of a world point: the inverse of `toWorld` (the transpose of Ry * Rx * Rz applied to the offset). */
+function toLocal(c: Placed, world: Vec): Vec {
+  const [ax, ay, az] = [c.rotationDeg.x, c.rotationDeg.y, c.rotationDeg.z].map((d) => (d * Math.PI) / 180) as [number, number, number]
+  const d = { x: world.x - c.position.x, y: world.y - c.position.y, z: world.z - c.position.z }
+  const y = { x: d.x * Math.cos(ay) - d.z * Math.sin(ay), y: d.y, z: d.x * Math.sin(ay) + d.z * Math.cos(ay) }
+  const x = { x: y.x, y: y.y * Math.cos(ax) + y.z * Math.sin(ax), z: -y.y * Math.sin(ax) + y.z * Math.cos(ax) }
+  return { x: x.x * Math.cos(az) + x.y * Math.sin(az), y: -x.x * Math.sin(az) + x.y * Math.cos(az), z: x.z }
 }
 
 /** The canvas rectangle on the page. */
@@ -126,9 +140,16 @@ test('a new camera appears in full view, facing the objects, and its pickable vo
   expect(origin.y).toBeGreaterThan(rect.y + margin)
   expect(origin.y).toBeLessThan(rect.y + rect.height - margin)
   expect(cam.position.y).toBe(1.6)
-  // It looks horizontally at the box at the origin: the origin lies straight ahead of it.
-  const ahead = toWorld(cam, { x: 0, y: 0, z: -Math.hypot(cam.position.x, cam.position.z) })
-  expect(Math.hypot(ahead.x, ahead.z)).toBeLessThan(0.01)
+  // It is not rolled, and the box at the origin is inside its field of view: the direction to the box centre is within half the horizontal
+  // and half the vertical field of view of -Z (35 mm on a 36 x 24 mm sensor, from the core optics functions).
+  expect(cam.rotationDeg.z).toBeCloseTo(0, 2)
+  const box = toLocal(cam, { x: 0, y: 0.5, z: 0 })
+  expect(box.z).toBeLessThan(0)
+  const halfH = horizontalFovDeg(36, 35) / 2
+  const halfV = verticalFovDeg(24, 35) / 2
+  expect((Math.atan2(Math.abs(box.x), -box.z) * 180) / Math.PI).toBeLessThan(halfH)
+  expect((Math.atan2(Math.abs(box.y), -box.z) * 180) / Math.PI).toBeLessThan(halfV)
+  expect(cam.rotationDeg.x).toBeLessThan(0) // tilted down toward it
   // The size of the tap target on screen: the page-space bounds of the eight corners of the pickable volume.
   const corners = [-1, 1].flatMap((sx) => [-1, 1].flatMap((sy) => [PICK.zFront, PICK.zBack].map((z) => ({ x: sx * PICK.x, y: sy * PICK.y, z }))))
   const pts = await Promise.all(corners.map((c) => screenPointAtWorld(page, toWorld(cam, c))))
@@ -169,17 +190,21 @@ const LINE_TOLERANCE = 20
 
 test('the frustum is drawn: the focus rectangle has its corner at the focus distance, in the helper colour', async ({ page }) => {
   await stageScene(page)
+  // Focused at 0.5 m the rectangle is in front of the box (a rectangle behind it would be hidden by it); the camera is tilted, so the points are found with its full rotation.
+  await fill(page, 'Focus distance value', '0.5')
   const cam = await placed(page)
-  // 35 mm lens on 36 x 24 mm, focused at 3 m: the focus plane is 3 m ahead and its half extents are the sensor over twice the focal length, times the distance.
-  const halfW = (3 * 36) / (2 * 35)
-  const halfH = (3 * 24) / (2 * 35)
-  const corner = await screenPointAtWorld(page, toWorld(cam, { x: halfW, y: halfH, z: -3 }))
+  // 35 mm lens on 36 x 24 mm: the focus plane is 0.5 m ahead and its half extents are the sensor over twice the focal length, times the distance.
+  const halfW = (0.5 * 36) / (2 * 35)
+  const halfH = (0.5 * 24) / (2 * 35)
+  // Nothing selected, so the gizmo (drawn at the camera, close to the small rectangle) cannot cover the line.
+  await deselect(page)
+  const corner = await screenPointAtWorld(page, toWorld(cam, { x: halfW, y: halfH, z: -0.5 }))
   await expect.poll(() => colourPixelNear(page, corner, ACTIVE_RGB, 4, LINE_TOLERANCE)).toBe(true)
-  // The middle of the rectangle's right side lies on no edge: only the focus rectangle is drawn there, and it moves away with the focus.
-  const side = await screenPointAtWorld(page, toWorld(cam, { x: halfW, y: 0, z: -3 }))
-  await expect.poll(() => colourPixelNear(page, side, ACTIVE_RGB, 4, LINE_TOLERANCE)).toBe(true)
-  await fill(page, 'Focus distance value', '6')
-  await expect.poll(() => colourPixelNear(page, side, ACTIVE_RGB, 4, LINE_TOLERANCE)).toBe(false)
+  // The middles of the rectangle's sides lie on no edge: only the focus rectangle is drawn there (a side can be hidden by the box, so at least one must show),
+  // so a rectangle at any other distance would miss them.
+  const middles = await Promise.all([{ x: halfW, y: 0 }, { x: -halfW, y: 0 }, { x: 0, y: halfH }, { x: 0, y: -halfH }].map((m) => screenPointAtWorld(page, toWorld(cam, { ...m, z: -0.5 }))))
+  const shows = () => Promise.all(middles.map((m) => colourPixelNear(page, m, ACTIVE_RGB, 4, LINE_TOLERANCE)))
+  await expect.poll(async () => (await shows()).some(Boolean)).toBe(true)
 })
 
 test('Set from view moves a camera in one undo step', async ({ page }) => {

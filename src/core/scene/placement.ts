@@ -58,19 +58,24 @@ export function clearOfBoxes(start: Vec3, toward: Vec3, radius: number, boxes: r
 const MIN_AIM_DISTANCE = 0.5;
 
 /**
- * The orientation of a camera at `position` that is level (no pitch, no roll) with its -Z axis pointing horizontally at the horizontal
- * position of `target`: a turn about Y. When the camera is within 0.5 m of `target` horizontally it takes the horizontal direction of
- * `facing` (the editor camera's view direction) instead, and when that has no horizontal part either, the identity (looking along -Z).
+ * The orientation of a camera at `position` whose -Z axis points at `target` (pitch included), with no roll: +X stays horizontal and +Y
+ * has a non-negative world Y component (a yaw about Y, then a pitch about X). When the camera is within 0.5 m of `target` horizontally it
+ * cannot be aimed at it sensibly (straight up or down at it); it is then level and takes the horizontal direction of `facing` (the editor
+ * camera's view direction), and when that has no horizontal part either, the identity (looking along -Z).
  */
-export function levelAimToward(position: Vec3, target: Vec3, facing: Vec3): Quat {
-  let dx = target.x - position.x;
-  let dz = target.z - position.z;
-  if (Math.hypot(dx, dz) < MIN_AIM_DISTANCE) {
-    dx = facing.x;
-    dz = facing.z;
-  }
-  if (Math.hypot(dx, dz) === 0) return { x: 0, y: 0, z: 0, w: 1 };
-  // A turn of `yaw` about +Y takes -Z to (-sin yaw, 0, -cos yaw).
-  const yaw = Math.atan2(-dx, -dz);
-  return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+export function aimAtTarget(position: Vec3, target: Vec3, facing: Vec3): Quat {
+  const dx = target.x - position.x;
+  const dy = target.y - position.y;
+  const dz = target.z - position.z;
+  const horizontal = Math.hypot(dx, dz);
+  let aim = { x: dx, y: dy, z: dz };
+  if (horizontal < MIN_AIM_DISTANCE) aim = { x: facing.x, y: 0, z: facing.z };
+  const flat = Math.hypot(aim.x, aim.z);
+  if (flat === 0) return { x: 0, y: 0, z: 0, w: 1 };
+  // A yaw of `yaw` about +Y takes -Z to (-sin yaw, 0, -cos yaw); a pitch of `pitch` about +X then lifts it by `pitch` above the horizon.
+  const yaw = Math.atan2(-aim.x, -aim.z);
+  const pitch = Math.atan2(aim.y, flat);
+  const [sy, cy, sp, cp] = [Math.sin(yaw / 2), Math.cos(yaw / 2), Math.sin(pitch / 2), Math.cos(pitch / 2)];
+  // The product of the two rotations, yaw first in the world.
+  return { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp };
 }
