@@ -4,7 +4,7 @@ import 'fake-indexeddb/auto'
 import { createEmptyScene } from '../core/schema/factory'
 import { parseScene } from '../core/schema/parse'
 import type { SceneDocument } from '../core/schema/types'
-import { BACKEND_KEY, createIdbAssets, createIdbStorage, createMemoryAssets, openStorage, StorageError, type AppStorage, type SceneStorage, type SceneSummary } from '../storage'
+import { BACKEND_KEY, createIdbAssets, createIdbStorage, createMemoryAssets, createOpfsAssets, createOpfsStorage, openStorage, StorageError, type AppStorage, type SceneStorage, type SceneSummary } from '../storage'
 import { fakeOpfsRoot } from '../storage/testing/fakeOpfs'
 import { sceneTextWith, sceneWith } from '../storage/testing/testScene'
 import { removeNode, referencedAssetIds } from '../core/scene/edit'
@@ -769,6 +769,33 @@ describe('a copy of the IndexedDB scenes into OPFS that does not finish (a table
     expect(t.readOnly()).toBe(false)
     expect(opfs.files.has(`${s.getView().sceneId}.scene.json`)).toBe(true)
     expect(localStorage.getItem(BACKEND_KEY)).toBeNull()
+  })
+
+  it('asset collection when IndexedDB will not open and no backend was remembered runs on OPFS only: an unused OPFS blob goes, the IndexedDB blobs are untouched', async () => {
+    // IndexedDB holds a scene and a blob it could not hand over; OPFS holds the user's scene with its model and an unused blob.
+    await createIdbAssets().put(UNUSED, new Blob(['idb only']))
+    await createIdbStorage().write({ id: 'stray', title: 'Stray', modified: 1 }, sceneTextWith('Stray', [UNUSED]))
+    const opfs = stubOpfs()
+    await createOpfsAssets(opfs.handle).put(BLOB, new Blob(['model bytes']))
+    await createOpfsAssets(opfs.handle).put(UNUSED, new Blob(['unused in opfs']))
+    await createOpfsStorage(opfs.handle).write({ id: 'mine', title: 'My set', modified: 7 }, sceneTextWith('My set', [BLOB]))
+    localStorage.setItem(LAST_SCENE_KEY, 'mine')
+    const broken = vi.spyOn(IDBFactory.prototype, 'open').mockImplementation(() => {
+      throw new Error('idb broken')
+    })
+    const t = setup()
+    t.hooks.clock = Date.now() + 2 * DAY // the OPFS blobs were stored at the fake files' time, long ago
+    const s = await bootOn(t)
+    expect(s.getView()).toMatchObject({ banner: null, sceneId: 'mine' })
+    const t2 = setup()
+    t2.hooks.clock = t.hooks.clock + DAY + 1000
+    const s2 = await bootOn(t2)
+    expect(s2.getView()).toMatchObject({ banner: null, sceneId: 'mine' })
+    expect(opfs.blobs.has(UNUSED)).toBe(false) // unreferenced by every OPFS scene, seen twice a day apart
+    expect(opfs.blobs.has(BLOB)).toBe(true)
+    expect(localStorage.getItem(BACKEND_KEY)).toBeNull()
+    broken.mockRestore()
+    expect(await createIdbAssets().has(UNUSED)).toBe(true) // the IndexedDB copy is not touched
   })
 
   it('asset collection while the move is pending runs on IndexedDB only: an unused IndexedDB blob goes, the OPFS copies are untouched', async () => {
