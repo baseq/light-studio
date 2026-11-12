@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { MAX_EV, MIN_EV } from '../light/exposure';
 
-export const SCENE_VERSION = 3;
+export const SCENE_VERSION = 4;
 
 const num = z.number().finite();
 const nonEmpty = z.string().refine((s) => s.trim().length > 0, 'must not be blank');
@@ -70,23 +71,54 @@ const LightNodeSchema = z.object({
   shadowMapSize: ShadowMapSizeSchema,
 });
 
+export const SensorPresetSchema = z.enum(['full-frame', 'super-35', 'micro-four-thirds', 'custom']);
+/** The delivery frame shown inside the sensor gate: the whole gate, or a centred frame of that aspect ratio. */
+export const FrameGuideSchema = z.enum(['gate', '16:9', '1.85:1', '2.39:1', '4:3']);
+
+// Fields that exist only on cameras. Lengths in millimetres except the focus distance (metres); shutter as an angle at a frame rate.
+const cameraFields = {
+  focalLength: num.min(8).max(400),
+  fNumber: num.min(0.95).max(32),
+  focusDistance: num.min(0.1).max(1000),
+  iso: num.min(50).max(25600),
+  shutterAngle: num.min(1).max(360),
+  ndStops: num.min(0).max(10),
+  frameGuide: FrameGuideSchema,
+};
+
+/** A film camera: a sensor, a lens and an exposure. It looks along its local -Z axis. */
+const CameraNodeSchema = z.object({
+  ...nodeBase,
+  kind: z.literal('camera'),
+  sensorPreset: SensorPresetSchema,
+  sensorWidth: num.min(4).max(70),
+  sensorHeight: num.min(4).max(70),
+  ...cameraFields,
+  frameRate: num.min(1).max(120),
+});
+
 // Every light field is always present, so lights are told apart by `lightType`, not by a nested union.
-export const SceneNodeSchema = z.discriminatedUnion('kind', [PropNodeSchema, ModelNodeSchema, LightNodeSchema]);
+export const SceneNodeSchema = z.discriminatedUnion('kind', [PropNodeSchema, ModelNodeSchema, LightNodeSchema, CameraNodeSchema]);
 
 /** Field schemas by node kind, used to validate one field of an edit. */
 export const NODE_FIELD_SCHEMAS = {
   prop: PropNodeSchema.shape,
   model: ModelNodeSchema.shape,
   light: LightNodeSchema.shape,
+  camera: CameraNodeSchema.shape,
 } as const;
+
+/** Override keys that only a light has. */
+export const LIGHT_ONLY_OVERRIDE_KEYS = ['enabled', 'colorKelvin', 'intensity', 'coneDeg', 'penumbra', 'width', 'height'] as const;
+
+/** Override keys that only a camera has: the lens and exposure settings a shot may change. The sensor and frame rate are the camera's own. */
+export const CAMERA_OVERRIDABLE_KEYS = ['focalLength', 'fNumber', 'focusDistance', 'iso', 'shutterAngle', 'ndStops', 'frameGuide'] as const;
 
 export const OVERRIDABLE_KEYS = [
   'transform', 'visible', 'enabled', 'colorKelvin', 'intensity',
   'coneDeg', 'penumbra', 'width', 'height', 'castShadow',
+  ...CAMERA_OVERRIDABLE_KEYS,
 ] as const;
-
-/** Override keys that only a light has. */
-export const LIGHT_ONLY_OVERRIDE_KEYS = ['enabled', 'colorKelvin', 'intensity', 'coneDeg', 'penumbra', 'width', 'height'] as const;
 
 const NodeOverrideSchema = z.object({
   transform: TransformSchema.optional(),
@@ -99,6 +131,13 @@ const NodeOverrideSchema = z.object({
   width: lightFields.width.optional(),
   height: lightFields.height.optional(),
   castShadow: z.boolean().optional(),
+  focalLength: cameraFields.focalLength.optional(),
+  fNumber: cameraFields.fNumber.optional(),
+  focusDistance: cameraFields.focusDistance.optional(),
+  iso: cameraFields.iso.optional(),
+  shutterAngle: cameraFields.shutterAngle.optional(),
+  ndStops: cameraFields.ndStops.optional(),
+  frameGuide: cameraFields.frameGuide.optional(),
 });
 
 export const AssetEntrySchema = z.object({
@@ -127,7 +166,7 @@ export const EnvironmentSchema = z.object({
   illuminanceLux: num.min(0),
   rotationDeg: num,
   showBackground: z.boolean(),
-  exposureEv: num.min(-6).max(20),
+  exposureEv: num.min(MIN_EV).max(MAX_EV),
 });
 
 const ShotSchema = z.object({
@@ -152,6 +191,8 @@ export const SceneDocumentSchema = z.object({
   shotOrder: z.array(z.string()),
   assets: z.record(z.string(), AssetEntrySchema),
   environment: EnvironmentSchema,
+  /** The camera the camera view looks through: null, or the id of a camera node. Not overridable per shot. */
+  activeCameraId: z.string().nullable(),
 });
 
 export type Vec3 = z.infer<typeof Vec3Schema>;
@@ -163,6 +204,9 @@ export type PropNode = z.infer<typeof PropNodeSchema>;
 export type ModelNode = z.infer<typeof ModelNodeSchema>;
 export type LightNode = z.infer<typeof LightNodeSchema>;
 export type LightType = z.infer<typeof LightTypeSchema>;
+export type CameraNode = z.infer<typeof CameraNodeSchema>;
+export type SensorPreset = z.infer<typeof SensorPresetSchema>;
+export type FrameGuide = z.infer<typeof FrameGuideSchema>;
 export type ShadowMapSize = z.infer<typeof ShadowMapSizeSchema>;
 export type AssetEntry = z.infer<typeof AssetEntrySchema>;
 export type AssetKind = AssetEntry['kind'];

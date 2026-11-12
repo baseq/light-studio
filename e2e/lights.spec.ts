@@ -85,9 +85,10 @@ test('a narrower spot cone is brighter at its centre', async ({ page }) => {
 test('warm and cool lights tint a grey surface', async ({ page }) => {
   const { plane } = await stage(page, 'Fresnel spot', 2, null)
   await fill(page, 'Output (lumens) value', '300')
-  // The first light metered the exposure for the preset's output; this test reads displayed colour at 300 lm, so it sets the exposure it was written for.
+  // The first light metered the exposure for the preset's output; this test reads displayed colour at 300 lm, so it sets the exposure it was written for
+  // (EV 8 with the exposure constant 1.2, which is EV 8.79 with 0.694; the field takes tenths).
   await press(page, 'Environment')
-  await fill(page, 'Exposure value', '8')
+  await fill(page, 'Exposure value', '8.8')
   await page.keyboard.press('Escape')
   await fill(page, 'Colour temperature value', '3200')
   await expect.poll(async () => { const [r, , b] = await pixelColour(page, await screenPointOf(page, plane)); return r - b }).toBeGreaterThan(10)

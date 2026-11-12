@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { createEmptyScene, createLight, createModel, createProp, DEFAULT_ENVIRONMENT, newId } from './factory';
+import { createCamera, createEmptyScene, createLight, createModel, createProp, DEFAULT_ENVIRONMENT, newId } from './factory';
 
 describe('factory', () => {
   it('creates an empty scene', () => {
     expect(createEmptyScene('My scene', 5)).toEqual({
-      version: 3,
+      version: 4,
       metadata: { title: 'My scene', author: '', created: 5, modified: 5 },
-      nodes: {}, nodeOrder: [], shots: {}, shotOrder: [], assets: {}, environment: DEFAULT_ENVIRONMENT,
+      nodes: {}, nodeOrder: [], shots: {}, shotOrder: [], assets: {}, environment: DEFAULT_ENVIRONMENT, activeCameraId: null,
     });
   });
   it.each(['box', 'sphere', 'cylinder', 'plane'] as const)('rests a %s on the floor', (shape) => {
@@ -37,7 +37,21 @@ describe('model and light factories', () => {
   it('gives an empty scene its own environment object', () => {
     const a = createEmptyScene('a', 1);
     a.environment.exposureEv = 3;
-    expect(DEFAULT_ENVIRONMENT.exposureEv).toBe(8);
+    expect(DEFAULT_ENVIRONMENT.exposureEv).toBe(8.79);
+  });
+  it('a new scene starts at the old default exposure of EV 8 raised for the exposure constant 0.694, rounded to 2 decimals', () => {
+    expect(DEFAULT_ENVIRONMENT.exposureEv).toBe(Math.round((8 + Math.log2(1.2 / 0.694)) * 100) / 100);
+  });
+  it('creates a camera with the documented defaults: full frame, 35 mm, f/2.8, focus 3 m, ISO 800, 180 degrees at 24 fps, no ND, 16:9', () => {
+    const c = createCamera('Camera 1');
+    expect(c).toEqual({
+      id: c.id, kind: 'camera', name: 'Camera 1', parentId: null, visible: true,
+      // Standing eye height, 4 m back from the origin, looking along -Z (the identity rotation): toward the origin.
+      transform: { position: { x: 0, y: 1.6, z: 4 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } },
+      sensorPreset: 'full-frame', sensorWidth: 36, sensorHeight: 24,
+      focalLength: 35, fNumber: 2.8, focusDistance: 3, iso: 800, shutterAngle: 180, frameRate: 24, ndStops: 0, frameGuide: '16:9',
+    });
+    expect(createCamera('x').id).not.toBe(c.id);
   });
 });
 

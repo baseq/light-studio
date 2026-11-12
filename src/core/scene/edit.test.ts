@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { produce } from 'immer';
-import type { AssetEntry, PropNode, SceneDocument, SceneNode, Shot } from '../schema/types';
-import { createEmptyScene, createLight, createModel, createProp } from '../schema/factory';
+import type { AssetEntry, CameraNode, PropNode, SceneDocument, SceneNode, Shot } from '../schema/types';
+import { createCamera, createEmptyScene, createLight, createModel, createProp } from '../schema/factory';
 
 const prop = (id: string, parentId: string | null): PropNode => ({ ...createProp('box', id), id, parentId });
 
@@ -36,7 +36,7 @@ import { childrenOf } from './tree';
 import {
   addNode, addShot, applyToAllShots, duplicateNode, removeNode, removeShot,
   reparent, setTitle, setTransform, setVisible, updateNode,
-  addAsset, pruneAssets, setEnvironment, referencedAssetIds,
+  addAsset, pruneAssets, setEnvironment, referencedAssetIds, setActiveCamera,
 } from './edit';
 
 describe('scene edits', () => {
@@ -449,5 +449,133 @@ describe('version 2 edits', () => {
     duplicateNode(d, 'l', newId);
     removeNode(d, 'p');
     expect(parseScene(serializeScene(d))).toEqual({ ok: true, doc: d });
+  });
+});
+
+describe('cameras', () => {
+  /** Box 'A' with camera 'C2' under it, cameras 'C1' and 'C3' at the root, in node order C1, A, C2, C3; C2 active; shot 's1'. */
+  function rig(): SceneDocument {
+    const d = scene();
+    const cam = (id: string, parentId: string | null): CameraNode => ({ ...createCamera(id), id, parentId });
+    d.nodeOrder = [];
+    d.nodes = {};
+    for (const n of [cam('C1', null), prop('A', null), cam('C2', 'A'), cam('C3', null)]) {
+      d.nodes[n.id] = n;
+      d.nodeOrder.push(n.id);
+    }
+    d.activeCameraId = 'C2';
+    return d;
+  }
+  const cameraNode = (d: SceneDocument, id: string) => node(d, id) as CameraNode;
+
+  it('removing the active camera makes the first remaining camera in node order active', () => {
+    const d = rig();
+    removeNode(d, 'C2');
+    expect(d.activeCameraId).toBe('C1');
+    removeNode(d, 'C1');
+    expect(d.activeCameraId).toBe('C3');
+    removeNode(d, 'C3');
+    expect(d.activeCameraId).toBeNull();
+    expect(parseScene(serializeScene(d)).ok).toBe(true);
+  });
+  it('removing a parent of the active camera removes it too, and picks the next camera', () => {
+    const d = rig();
+    removeNode(d, 'A');
+    expect(d.activeCameraId).toBe('C1');
+  });
+  it('removing another node keeps the active camera', () => {
+    const d = rig();
+    removeNode(d, 'C3');
+    expect(d.activeCameraId).toBe('C2');
+  });
+  it('removing the active camera follows the node order, not the order the nodes were stored in', () => {
+    const d = rig();
+    d.nodeOrder = ['C3', 'A', 'C2', 'C1'];
+    removeNode(d, 'C2');
+    expect(d.activeCameraId).toBe('C3');
+  });
+  it('setActiveCamera makes a camera active, or none', () => {
+    const d = rig();
+    setActiveCamera(d, 'C3');
+    expect(d.activeCameraId).toBe('C3');
+    setActiveCamera(d, null);
+    expect(d.activeCameraId).toBeNull();
+  });
+  it.each(['A', 'ghost', 'constructor', '__proto__'])('setActiveCamera refuses %s, which is not a camera node, changing nothing', (id) => {
+    const d = rig();
+    expect(() => setActiveCamera(d, id)).toThrow();
+    expect(d.activeCameraId).toBe('C2');
+  });
+  it('duplicating a camera copies it, and the copy is not made active', () => {
+    const d = rig();
+    const id = duplicateNode(d, 'C2', () => 'C2b');
+    expect(node(d, id)).toEqual({ ...cameraNode(d, 'C2'), id: 'C2b', name: 'C2 copy', transform: { ...cameraNode(d, 'C2').transform, position: { x: 0.5, y: 1.6, z: 4 } } });
+    expect(d.activeCameraId).toBe('C2');
+    expect(parseScene(serializeScene(d)).ok).toBe(true);
+  });
+  it('a camera key edited in a shot goes to the override; the sensor goes to the base', () => {
+    const d = rig();
+    updateNode(d, 's1', 'C1', { focalLength: 85, fNumber: 1.4, focusDistance: 2, iso: 400, shutterAngle: 90, ndStops: 1, frameGuide: '2.39:1', frameRate: 25, sensorWidth: 30 });
+    expect(shot(d, 's1').overrides.C1).toEqual({ focalLength: 85, fNumber: 1.4, focusDistance: 2, iso: 400, shutterAngle: 90, ndStops: 1, frameGuide: '2.39:1' });
+    expect(cameraNode(d, 'C1')).toMatchObject({ focalLength: 35, frameRate: 25, sensorWidth: 30 });
+    expect(parseScene(serializeScene(d))).toEqual({ ok: true, doc: d });
+  });
+  it.each<[string, unknown]>([
+    ['focalLength', 7], ['focalLength', 401], ['fNumber', 0.9], ['fNumber', 33], ['focusDistance', 0.05], ['focusDistance', 1001],
+    ['iso', 25], ['iso', 51200], ['shutterAngle', 0], ['shutterAngle', 361], ['frameRate', 0], ['frameRate', 121],
+    ['ndStops', -1], ['ndStops', 11], ['sensorWidth', 3], ['sensorHeight', 71], ['frameGuide', '1:1'], ['sensorPreset', 'imax'], ['focalLength', NaN],
+  ])('updateNode refuses %s = %s on a camera, changing nothing', (key, value) => {
+    const d = rig();
+    const before = structuredClone(d);
+    expect(() => updateNode(d, null, 'C1', { [key]: value })).toThrow();
+    expect(d).toEqual(before);
+  });
+  it('a camera has no light, prop or shadow fields', () => {
+    const d = rig();
+    for (const patch of [{ intensity: 5 }, { color: '#ffffff' }, { castShadow: false }, { assetId: 'x' }]) expect(() => updateNode(d, null, 'C1', patch)).toThrow();
+  });
+  it('a light has no camera fields', () => {
+    const d = rig();
+    addNode(d, { ...createLight('spot', 'L'), id: 'L' });
+    expect(() => updateNode(d, 's1', 'L', { focalLength: 50 })).toThrow();
+  });
+  it('choosing a sensor preset sets the width and height', () => {
+    const d = rig();
+    updateNode(d, null, 'C1', { sensorPreset: 'super-35' });
+    expect(cameraNode(d, 'C1')).toMatchObject({ sensorPreset: 'super-35', sensorWidth: 24.89, sensorHeight: 18.66 });
+    updateNode(d, null, 'C1', { sensorPreset: 'micro-four-thirds' });
+    expect(cameraNode(d, 'C1')).toMatchObject({ sensorPreset: 'micro-four-thirds', sensorWidth: 17.3, sensorHeight: 13 });
+    updateNode(d, null, 'C1', { sensorPreset: 'full-frame' });
+    expect(cameraNode(d, 'C1')).toMatchObject({ sensorPreset: 'full-frame', sensorWidth: 36, sensorHeight: 24 });
+  });
+  it('choosing custom keeps the width and height', () => {
+    const d = rig();
+    updateNode(d, null, 'C1', { sensorPreset: 'super-35' });
+    updateNode(d, null, 'C1', { sensorPreset: 'custom' });
+    expect(cameraNode(d, 'C1')).toMatchObject({ sensorPreset: 'custom', sensorWidth: 24.89, sensorHeight: 18.66 });
+  });
+  it('editing the width or the height switches the preset to custom', () => {
+    const d = rig();
+    updateNode(d, null, 'C1', { sensorWidth: 30 });
+    expect(cameraNode(d, 'C1')).toMatchObject({ sensorPreset: 'custom', sensorWidth: 30, sensorHeight: 24 });
+    updateNode(d, null, 'C1', { sensorPreset: 'full-frame' });
+    updateNode(d, null, 'C1', { sensorHeight: 20 });
+    expect(cameraNode(d, 'C1')).toMatchObject({ sensorPreset: 'custom', sensorWidth: 36, sensorHeight: 20 });
+  });
+  it('a preset chosen together with a width and height that differ from it is refused, changing nothing', () => {
+    const d = rig();
+    const before = structuredClone(d);
+    expect(() => updateNode(d, null, 'C1', { sensorPreset: 'super-35', sensorWidth: 30 })).toThrow();
+    expect(d).toEqual(before);
+  });
+  it('camera edits work on an Immer draft', () => {
+    const d = produce(rig(), (draft) => {
+      updateNode(draft, null, 'C1', { sensorPreset: 'super-35', focalLength: 50 });
+      duplicateNode(draft, 'C1', () => 'C1b');
+      setActiveCamera(draft, 'C1b');
+      removeNode(draft, 'C1b');
+    });
+    expect(d.activeCameraId).toBe('C1');
+    expect(cameraNode(d, 'C1')).toMatchObject({ sensorWidth: 24.89, focalLength: 50 });
   });
 });

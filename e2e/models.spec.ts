@@ -138,9 +138,9 @@ async function autoEv(page: Page): Promise<number> {
   const button = page.getByRole('button', { name: 'Environment', exact: true })
   if ((await button.getAttribute('aria-expanded')) !== 'true') await tapUntilOpened(page, button, panel)
   const field = page.getByLabel('Exposure value', { exact: true })
-  await fill(page, 'Exposure value', '20')
+  await fill(page, 'Exposure value', '20.8')
   await press(page, 'Auto')
-  await expect(field).not.toHaveValue('20')
+  await expect(field).not.toHaveValue('20.8')
   const ev = Number(await field.inputValue())
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
@@ -158,7 +158,7 @@ test('in Lit view the missing-file placeholder is clearly red whatever the expos
   await page.reload()
   const row = page.getByRole('treeitem', { name: 'cube', exact: true })
   await expect(row.getByLabel('Missing file')).toBeVisible()
-  // A scene with a light opens in Lit view, at the exposure the sun gave it (about EV 14, where a tone-mapped red would be black).
+  // A scene with a light opens in Lit view, at the exposure the sun gave it (about EV 15, where a tone-mapped red would be black).
   await expect(page.getByRole('button', { name: 'Lit', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await deselect(page)
   // The box's front right edge, half way up: no label, gizmo or grid line is there.

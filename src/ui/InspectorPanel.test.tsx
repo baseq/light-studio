@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import userEvent from '@testing-library/user-event'
 import { addNode, setTransform } from '../core/scene/edit'
-import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
+import { createCamera, createEmptyScene, createLight, createProp } from '../core/schema/factory'
 import type { PropNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
@@ -223,4 +223,23 @@ it('a reference ball shows its surface as read-only text and no colour; a painte
   expect(screen.getByLabelText('Colour')).toBeInTheDocument()
   expect(screen.queryByLabelText('Surface')).toBeNull()
   r.unmount()
+})
+
+it('a camera shows only the common fields: Name, Position, Rotation, Visible, Duplicate and Delete', () => {
+  S().apply((d) => addNode(d, { ...createCamera('Camera 1'), id: 'c' }))
+  useEditorStore.getState().select('c')
+  render(<InspectorPanel />)
+  expect(screen.getByLabelText('Name')).toHaveValue('Camera 1')
+  for (const axis of ['X', 'Y', 'Z']) {
+    expect(screen.getByLabelText(`Position ${axis}`)).toBeInTheDocument()
+    expect(screen.getByLabelText(`Rotation ${axis}`)).toBeInTheDocument()
+    expect(screen.queryByLabelText(`Scale ${axis}`)).toBeNull()
+  }
+  expect(screen.getByLabelText('Position Y')).toHaveValue('1.6')
+  expect(screen.getByLabelText('Visible')).toBeChecked()
+  expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+  for (const label of ['Colour', 'Cast shadow', 'Receive shadow', 'Size']) expect(screen.queryByLabelText(label)).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Drop to floor' })).toBeNull()
+  expect(screen.queryByText('Output (lumens)')).toBeNull()
 })

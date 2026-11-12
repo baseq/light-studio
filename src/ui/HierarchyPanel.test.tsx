@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, render, screen } from '@testing-library/react'
 import { addAsset, addNode } from '../core/scene/edit'
-import { createEmptyScene, createModel } from '../core/schema/factory'
+import { createCamera, createEmptyScene, createModel } from '../core/schema/factory'
 import { setModelStatus } from '../engine/assets/modelStatus'
 import { useDocumentStore } from '../store/documentStore'
 import { HierarchyPanel } from './HierarchyPanel'
@@ -19,4 +19,10 @@ it('shows "Missing file" only for a model whose file is missing, not for one tha
   act(() => setModelStatus('M', { state: 'missing' }))
   expect(screen.getByLabelText('Missing file')).toBeInTheDocument()
   act(() => setModelStatus('M', null))
+})
+
+it('lists a camera node by its name', () => {
+  useDocumentStore.getState().apply((d) => addNode(d, { ...createCamera('Camera 1'), id: 'C' }))
+  render(<HierarchyPanel />)
+  expect(screen.getByRole('treeitem', { name: 'Camera 1' })).toBeInTheDocument()
 })

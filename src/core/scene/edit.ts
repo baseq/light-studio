@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import { AssetEntrySchema, EnvironmentSchema, NODE_FIELD_SCHEMAS, OVERRIDABLE_KEYS } from '../schema/types';
 import type { AssetEntry, Environment, NodeOverride, SceneDocument, SceneNode, Shot, Transform } from '../schema/types';
 import { MIN_SCALE } from '../math/snap';
+import { SENSOR_PRESETS } from '../optics/sensors';
 import { descendantsOf, isAncestor } from './tree';
 
 // Every function mutates `doc` in place (intended for Immer drafts) and validates its
@@ -94,6 +95,32 @@ export function removeNode(doc: SceneDocument, id: string): void {
     for (const rid of removed) delete shot.overrides[rid];
     if (shot.cameraId !== null && removed.has(shot.cameraId)) shot.cameraId = null;
   }
+  if (doc.activeCameraId !== null && removed.has(doc.activeCameraId)) {
+    doc.activeCameraId = doc.nodeOrder.find((nid) => Object.hasOwn(doc.nodes, nid) && doc.nodes[nid]?.kind === 'camera') ?? null;
+  }
+}
+
+/** Makes a camera node the one the camera view looks through, or none. */
+export function setActiveCamera(doc: SceneDocument, id: string | null): void {
+  if (id !== null && requireNode(doc, id).kind !== 'camera') throw new Error(`Not a camera: ${id}`);
+  doc.activeCameraId = id;
+}
+
+/**
+ * A camera's sensor size follows its preset: choosing a preset sets the width and height, and editing either switches the preset to
+ * custom. Returns the patch with that applied; a preset chosen together with a size that is not the preset's is refused.
+ */
+function withSensorRule(node: SceneNode, clean: Record<string, unknown>): Record<string, unknown> {
+  if (node.kind !== 'camera') return clean;
+  const preset = clean.sensorPreset;
+  const sized = 'sensorWidth' in clean || 'sensorHeight' in clean;
+  if (preset === undefined) return sized ? { ...clean, sensorPreset: 'custom' } : clean;
+  if (preset === 'custom') return clean;
+  const size = SENSOR_PRESETS[preset as keyof typeof SENSOR_PRESETS];
+  if ((clean.sensorWidth ?? size.width) !== size.width || (clean.sensorHeight ?? size.height) !== size.height) {
+    throw new Error(`The ${String(preset)} preset is ${size.width} x ${size.height} mm`);
+  }
+  return { ...clean, sensorWidth: size.width, sensorHeight: size.height };
 }
 
 const IDENTITY_KEYS = ['id', 'kind', 'parentId'];
@@ -124,7 +151,7 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
   const shot = shotId === null ? null : requireShot(doc, shotId);
   const writes: Record<string, unknown> = {};
   const overrideWrites: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(clean)) (shot && isOverridable(key) ? overrideWrites : writes)[key] = value;
+  for (const [key, value] of Object.entries(withSensorRule(node, clean))) (shot && isOverridable(key) ? overrideWrites : writes)[key] = value;
   Object.assign(node, writes);
   if (shot && Object.keys(overrideWrites).length > 0) {
     shot.overrides[id] = { ...(Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined), ...overrideWrites };

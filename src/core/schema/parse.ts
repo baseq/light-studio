@@ -1,6 +1,7 @@
+import { EXPOSURE_CONSTANT, MAX_EV, MIN_EV } from '../light/exposure';
 import { sunAnglesOf, sunPositionFor } from '../light/sunAngles';
 import { freshEnvironment } from './factory';
-import { LIGHT_ONLY_OVERRIDE_KEYS, SCENE_VERSION, SceneDocumentSchema } from './types';
+import { CAMERA_OVERRIDABLE_KEYS, LIGHT_ONLY_OVERRIDE_KEYS, NODE_FIELD_SCHEMAS, SCENE_VERSION, SceneDocumentSchema } from './types';
 import type { SceneDocument } from './types';
 
 export type ParseResult =
@@ -26,7 +27,8 @@ const MIGRATIONS: Migrations = {
             ]),
           )
         : nodes;
-    return { ...doc, nodes: migrated, assets: {}, environment: freshEnvironment() };
+    // The environment as version 2 created it: its default exposure was EV 8 (migration 3 raises it like any stored exposure).
+    return { ...doc, nodes: migrated, assets: {}, environment: { ...freshEnvironment(), exposureEv: V2_DEFAULT_EXPOSURE_EV } };
   },
   // 2 -> 3: a sun shines from its position toward the origin, and its rotation is no longer used. Each sun (and each shot's override of
   // its transform) is moved to where its rotation said the light came from, at the same distance from the origin (5 m if under 1 m).
@@ -48,7 +50,23 @@ const MIGRATIONS: Migrations = {
       : doc.shots;
     return { ...doc, nodes, shots };
   },
+  // 3 -> 4: cameras arrive (none is active yet), and the exposure constant changes from 1.2 to 0.694. Raising the stored EV by
+  // log2(1.2 / 0.694) keeps 1 / (constant * 2^EV) the same, so every scene renders as before (clamped to the field's range).
+  3: (old) => {
+    const doc = old as Record<string, unknown>;
+    const env = doc.environment;
+    const environment =
+      isRecord(env) && typeof env.exposureEv === 'number' && Number.isFinite(env.exposureEv)
+        ? { ...env, exposureEv: Math.min(MAX_EV, Math.max(MIN_EV, env.exposureEv + EXPOSURE_SHIFT_V4)) }
+        : env;
+    return { ...doc, environment, activeCameraId: null };
+  },
 };
+
+/** The default exposure of a new scene in versions 2 and 3. */
+const V2_DEFAULT_EXPOSURE_EV = 8;
+/** What migration 3 adds to a stored exposure: the old constant 1.2 against the new one. */
+const EXPOSURE_SHIFT_V4 = Math.log2(1.2 / EXPOSURE_CONSTANT);
 
 /** Where a sun saved before version 3 is moved by the migration: see migration 2. A malformed transform is left for validation to reject. */
 const MIN_SUN_DISTANCE = 1;
@@ -105,6 +123,10 @@ function checkIntegrity(doc: SceneDocument): string | null {
     const problem = assetProblem(doc, doc.environment.source.assetId, 'hdri', 'the environment');
     if (problem) return problem;
   }
+  if (doc.activeCameraId !== null) {
+    const active = Object.hasOwn(doc.nodes, doc.activeCameraId) ? doc.nodes[doc.activeCameraId] : undefined;
+    if (active?.kind !== 'camera') return `the active camera ${doc.activeCameraId} is not a camera node`;
+  }
   for (const [key, shot] of Object.entries(doc.shots)) {
     if (shot.id !== key) return `shot key ${key} does not match its id`;
     if (shot.cameraId !== null && !Object.hasOwn(doc.nodes, shot.cameraId)) {
@@ -117,6 +139,12 @@ function checkIntegrity(doc: SceneDocument): string | null {
       if (target.kind !== 'light' && LIGHT_ONLY_OVERRIDE_KEYS.some((k) => override[k] !== undefined)) {
         return `shot ${key} overrides a light-only field of ${nodeId}`;
       }
+      if (target.kind !== 'camera' && CAMERA_OVERRIDABLE_KEYS.some((k) => override[k] !== undefined)) {
+        return `shot ${key} overrides a camera-only field of ${nodeId}`;
+      }
+      const fields = NODE_FIELD_SCHEMAS[target.kind];
+      const foreign = Object.keys(override).find((k) => override[k] !== undefined && !Object.hasOwn(fields, k));
+      if (foreign) return `shot ${key} overrides ${foreign}, which a ${target.kind} does not have`;
     }
   }
   return null;

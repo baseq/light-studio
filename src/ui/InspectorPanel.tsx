@@ -158,7 +158,8 @@ function NodeInspector({ node }: { node: SceneNode }) {
       <Vec3Row title="Position" unit="m" prefix="Position" values={[t.position.x, t.position.y, t.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} />
       {/* A sun is aimed by where it is (its Elevation and Azimuth), not by its rotation. */}
       {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />}
-      {node.kind !== 'light' && <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />}
+      {/* Lights and cameras have no size to scale. */}
+      {node.kind !== 'light' && node.kind !== 'camera' && <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />}
       {node.kind === 'light' && <LightSection node={node} />}
       {node.kind === 'model' && <ModelSize id={id} scale={t.scale} />}
       <div className="flex flex-wrap items-center gap-4">

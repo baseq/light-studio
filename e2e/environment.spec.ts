@@ -180,7 +180,7 @@ test('the sky turns clockwise seen from above as the rotation grows', async ({ p
   expect(north!).toBeGreaterThan(1.5 * west)
 })
 
-/** A box on an overcast sky at EV 20 (everything displays black), then Auto; `showBackground` says whether the sky stays in the picture. */
+/** A box on an overcast sky at EV 20.8, the darkest (everything displays black), then Auto; `showBackground` says whether the sky stays in the picture. */
 async function autoOnOvercast(page: Page, showBackground: boolean): Promise<void> {
   await fresh(page)
   await press(page, 'Add')
@@ -192,17 +192,17 @@ async function autoOnOvercast(page: Page, showBackground: boolean): Promise<void
     await dragEmptyArea(page, { dx: 0, dy: -400 }) // down to the horizon: about half the picture is sky
     await settled(page) // the orbit's damping has finished
   }
-  await openPanel(page)
-  await fill(page, 'Exposure value', '20')
+  await openPanelAfterLoad(page) // the tap may follow a drag
+  await fill(page, 'Exposure value', '20.8')
   if (!showBackground) await activate(page, field(page, 'Show background'))
   await closePanel(page)
-  // With the sky hidden the neutral grey background alone displays about 13%; with the sky shown everything is dark at EV 20.
+  // With the sky hidden the neutral grey background alone displays about 13%; with the sky shown everything is dark at EV 20.8.
   const limit = showBackground ? 0.05 : 0.15
   await expect.poll(() => canvasBrightness(page)).toBeLessThan(limit)
   await openPanel(page)
   await press(page, 'Auto')
-  await expect.poll(() => exposureEv(page)).not.toBe(20)
-  await expect(field(page, 'Exposure value')).not.toHaveValue('20')
+  await expect.poll(() => exposureEv(page)).not.toBe(20.8)
+  await expect(field(page, 'Exposure value')).not.toHaveValue('20.8')
   await closePanel(page)
 }
 
@@ -232,9 +232,9 @@ test('Auto meters only what is covered: a lit ground filling the frame and filli
   const readings = async (): Promise<{ auto: number; ground: number }> => {
     await settled(page)
     await openPanelAfterLoad(page)
-    await fill(page, 'Exposure value', '20')
+    await fill(page, 'Exposure value', '20.8')
     await press(page, 'Auto')
-    await expect(field(page, 'Exposure value')).not.toHaveValue('20')
+    await expect(field(page, 'Exposure value')).not.toHaveValue('20.8')
     const auto = Number(await field(page, 'Exposure value').inputValue())
     await closePanel(page)
     const l = await luminanceAtWorld(page, GROUND)
@@ -271,9 +271,9 @@ async function autoAtOrbits(page: Page, positions: number[]): Promise<number[]> 
     if (!positions.includes(at)) continue
     await settled(page)
     await openPanelAfterLoad(page)
-    await fill(page, 'Exposure value', '20')
+    await fill(page, 'Exposure value', '20.8')
     await press(page, 'Auto')
-    await expect(field(page, 'Exposure value')).not.toHaveValue('20')
+    await expect(field(page, 'Exposure value')).not.toHaveValue('20.8')
     evs.push(Number(await field(page, 'Exposure value').inputValue()))
     await closePanel(page)
   }
@@ -308,10 +308,10 @@ test('Auto sees a small sun: its exposure is within half a stop of the full-reso
   await environmentLit(page)
   await dragEmptyArea(page, { dx: 0, dy: -400 })
   await settled(page)
-  await openPanel(page)
-  await fill(page, 'Exposure value', '20')
+  await openPanelAfterLoad(page) // the tap follows a drag and a heavy image load
+  await fill(page, 'Exposure value', '20.8')
   await press(page, 'Auto')
-  await expect(field(page, 'Exposure value')).not.toHaveValue('20')
+  await expect(field(page, 'Exposure value')).not.toHaveValue('20.8')
   const autoEv = Number(await field(page, 'Exposure value').inputValue())
   await closePanel(page)
   await settled(page)
@@ -364,14 +364,14 @@ test('the grid looks the same at any exposure in Lit view', async ({ page }) => 
   }
   // A point on the section line along x = 0, in front of the default camera.
   const at = await screenPointAtWorld(page, { x: 0, y: 0, z: 2 })
-  await setEv(2)
+  await setEv(2.8)
   const low = await pixelsAround(page, at, 5)
   const brightness = (c: [number, number, number]) => c[0] + c[1] + c[2]
   const line = low.reduce((best, c, i) => (brightness(c) > brightness(low[best]!) ? i : best), 0) // the brightest pixel is on the line
   expect(brightness(low[line]!), 'a grid line is drawn there').toBeGreaterThan(60)
-  await setEv(14)
+  await setEv(14.8)
   const high = await pixelsAround(page, at, 5)
-  for (let c = 0; c < 3; c++) expect(Math.abs(high[line]![c]! - low[line]![c]!), `channel ${c}: EV 2 ${low[line]}, EV 14 ${high[line]}`).toBeLessThanOrEqual(2)
+  for (let c = 0; c < 3; c++) expect(Math.abs(high[line]![c]! - low[line]![c]!), `channel ${c}: EV 2.8 ${low[line]}, EV 14.8 ${high[line]}`).toBeLessThanOrEqual(2)
 })
 
 test('Auto says so when there is nothing to meter, and changes nothing', async ({ page }) => {
@@ -380,7 +380,7 @@ test('Auto says so when there is nothing to meter, and changes nothing', async (
   await openPanel(page)
   await press(page, 'Auto')
   await expect(page.getByRole('button', { name: 'Nothing to meter', exact: true })).toBeVisible()
-  await expect(field(page, 'Exposure value')).toHaveValue('8')
+  await expect(field(page, 'Exposure value')).toHaveValue('8.79') // a new scene's exposure
 })
 
 test('importing an HDRI stores it, uses it, and it survives a reload', async ({ page }) => {
@@ -551,19 +551,19 @@ test('adding the first light is one undo step including its exposure', async ({ 
   await expect(page.getByRole('treeitem', { name: 'Sun 1', exact: true })).toBeVisible()
   const probe = await luminanceAtWorld(page, GROUND)
   requireFloatTargets(probe === null)
-  await expect.poll(() => exposureEv(page)).not.toBe(8)
+  await expect.poll(() => exposureEv(page)).not.toBe(8.79) // a new scene's exposure
   const metered = await exposureEv(page)
-  // A sun at 45 degrees lighting an 18% ground: the exposure puts that on mid grey, near EV 11 to 12.
-  expect(metered).toBeGreaterThan(9)
-  expect(metered).toBeLessThan(15)
+  // A sun at 45 degrees lighting an 18% ground: the exposure puts that on mid grey, near EV 12 to 13 (11 to 12 with the M1 constant 1.2).
+  expect(metered).toBeGreaterThan(9.79)
+  expect(metered).toBeLessThan(15.79)
   await press(page, 'Undo') // everything the add did, together
   await expect(page.getByRole('treeitem', { name: 'Sun 1', exact: true })).toHaveCount(0)
   await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toBeVisible()
-  await expect.poll(() => exposureEv(page)).toBe(8)
+  await expect.poll(() => exposureEv(page)).toBe(8.79)
   // A second light leaves the exposure alone.
   await press(page, 'Add')
   await press(page, 'Sun')
-  await expect.poll(() => exposureEv(page)).not.toBe(8)
+  await expect.poll(() => exposureEv(page)).not.toBe(8.79)
   const again = await exposureEv(page)
   await press(page, 'Add')
   await press(page, 'Sun')

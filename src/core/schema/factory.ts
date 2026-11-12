@@ -1,5 +1,6 @@
+import { SENSOR_PRESETS } from '../optics/sensors';
 import { IDENTITY_TRANSFORM, SCENE_VERSION } from './types';
-import type { Environment, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument } from './types';
+import type { CameraNode, Environment, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument } from './types';
 
 /** Frozen: copy it (see `freshEnvironment`) before putting it into a document. */
 export const DEFAULT_ENVIRONMENT: Readonly<Environment> = Object.freeze({
@@ -7,7 +8,8 @@ export const DEFAULT_ENVIRONMENT: Readonly<Environment> = Object.freeze({
   illuminanceLux: 0,
   rotationDeg: 0,
   showBackground: true,
-  exposureEv: 8,
+  // EV 8 before version 4, raised (like every stored exposure) by log2(1.2 / 0.694) for the exposure constant 0.694, to 2 decimals.
+  exposureEv: 8.79,
 });
 
 export function freshEnvironment(): Environment {
@@ -37,6 +39,7 @@ export function createEmptyScene(title: string, now: number): SceneDocument {
     shotOrder: [],
     assets: {},
     environment: freshEnvironment(),
+    activeCameraId: null,
   };
 }
 
@@ -94,5 +97,30 @@ export function createLight(lightType: LightType, name: string): LightNode {
     height: 1,
     castShadow: lightType !== 'softbox',
     shadowMapSize: 1024,
+  };
+}
+
+/** A camera at standing eye height 4 m back from the origin, looking along -Z toward it, with a 35 mm lens on a full-frame sensor. */
+export function createCamera(name: string): CameraNode {
+  const { rotation, scale } = IDENTITY_TRANSFORM;
+  const sensor = SENSOR_PRESETS['full-frame'];
+  return {
+    id: newId(),
+    kind: 'camera',
+    name,
+    parentId: null,
+    transform: { position: { x: 0, y: 1.6, z: 4 }, rotation: { ...rotation }, scale: { ...scale } },
+    visible: true,
+    sensorPreset: 'full-frame',
+    sensorWidth: sensor.width,
+    sensorHeight: sensor.height,
+    focalLength: 35,
+    fNumber: 2.8,
+    focusDistance: 3,
+    iso: 800,
+    shutterAngle: 180,
+    frameRate: 24,
+    ndStops: 0,
+    frameGuide: '16:9',
   };
 }

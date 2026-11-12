@@ -1,7 +1,7 @@
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import * as THREE from 'three'
-import { createEmptyScene, createLight, createModel, createProp } from '../core/schema/factory'
+import { createCamera, createEmptyScene, createLight, createModel, createProp } from '../core/schema/factory'
 import { addNode, addShot, removeNode, removeShot, setTransform, setVisible } from '../core/scene/edit'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
@@ -161,4 +161,18 @@ describe('a tap selects, a drag past the 4 px slop does not', () => {
   it('does not select on a click that moved 3 px diagonally (4.24 px, which react-three-fiber rounds to 4)', async () => {
     expect(await clickNode(3)).toBeNull()
   })
+})
+
+it('a camera node renders nothing yet: an empty group at its transform, its children still placed under it', async () => {
+  const doc = createEmptyScene('t', 0)
+  useDocumentStore.getState().load(doc)
+  useDocumentStore.getState().apply((d) => {
+    addNode(d, { ...createCamera('Cam'), id: 'C' })
+    addNode(d, { ...createProp('box', 'Box'), id: 'B', parentId: 'C' })
+  })
+  const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+  const cam = getObject('C')!
+  expect(cam.position.toArray()).toEqual([0, 1.6, 4])
+  expect(cam.children).toEqual([getObject('B')]) // no mesh, light or helper of its own
+  await r.unmount()
 })

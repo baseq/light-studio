@@ -115,11 +115,12 @@ Round-trip rule: save then load reproduces an identical document (deep equality)
 - `CineCamera` wraps `PerspectiveCamera`. Inputs: sensor width/height (presets: Full Frame 36x24, Super 35 24.89x18.66, Micro Four Thirds 17.3x13, plus custom), focal length, f-number, focus distance.
 - three.js `fov` is vertical. The camera view always shows the full sensor gate: the image is fitted inside the viewport with bars, so horizontal FOV equals `2*atan(sensorWidth / (2*f))` regardless of viewport shape.
 - Acceptance: 50 mm on 36 mm width gives 39.6 degrees horizontal (to 0.1 degree).
-- **Exposure [call].** The camera has ISO, shutter (angle or speed), f-number and ND filter stops. These give an exposure value that scales scene luminance before tone mapping, so opening the aperture brightens the image as well as narrowing depth of field. Shutter affects exposure only (no motion blur in a stills tool). An "auto-expose once" button sets ISO for a mid-grey average; there is no continuous auto-exposure, because it would defeat false colour. Defaults: ISO 800, 180 degree shutter at 24 fps, f/2.8, no ND. These fields are part of `CameraNode`.
+- **Exposure [call].** The camera has ISO, shutter (angle or speed), f-number and ND filter stops. These give an exposure value that scales scene luminance before tone mapping, so opening the aperture brightens the image as well as narrowing depth of field. Shutter affects exposure only (no motion blur in a stills tool). An "auto-expose once" button sets ISO for a mid-grey average; there is no continuous auto-exposure, because it would defeat false colour. Defaults: ISO 800, 180 degree shutter at 24 fps, f/2.8, no ND. These fields are part of `CameraNode`. The exposure value at ISO 100 is `EV100 = log2(N^2 / t) - log2(ISO / 100) + ND` (N the f-number, t the shutter time in seconds, ND in stops), and the image is scaled by `1 / (0.694 * 2^EV100)` before tone mapping (section 19, decision 2).
+- **Camera defaults [call].** A new camera is full frame (36 x 24 mm) with a 35 mm lens, f/2.8, focus at 3 m, ISO 800, 180 degree shutter at 24 fps, no ND, and the 16:9 frame guide. Choosing a sensor preset sets the width and height; editing either switches the preset to custom.
 - **Sensor gate versus delivery frame [call].** The camera view shows the full sensor gate. The selected frame guide is the delivery frame: it is centred in the gate, using full gate width when the delivery aspect is wider than the sensor and full gate height when narrower. Stills and storyboard panels export the delivery frame only, at the chosen resolution; an option exports the full gate instead.
 - Circle of confusion scales with the sensor (diagonal / 1500, about 0.029 mm for Full Frame) [call]. Hyperfocal distance and near/far limits of acceptable focus are computed in `core/` and shown in the inspector.
 - Depth of field uses the pmndrs depth-of-field effect driven by those values, not three.js `BokehPass`.
-- Frame guides: 16:9, 2.39:1, 4:3, with action-safe and title-safe lines.
+- Frame guides: the full gate, 16:9 (the default), 1.85:1, 2.39:1, 4:3, with action-safe and title-safe lines.
 - Split view: camera output beside a top-down schematic view.
 
 ## 10. Lighting, materials and monitoring
@@ -252,7 +253,7 @@ The actor asset pipeline (11.1, 11.2) is offline Blender work with licence check
 ## 17. Decisions added while planning M1 (all [call])
 
 - **Layout view and Lit view.** The viewport has two view modes (editor state, not saved). Layout view uses a fixed, non-physical work light and ignores scene lights, environment and exposure, so a set can be blocked before it is lit. Lit view uses only the scene's lights and environment, with exposure. A scene with at least one light, or with an environment image, opens in Lit view.
-- **Interim exposure.** Until M2 gives cameras ISO, shutter, aperture and ND, the scene stores one exposure value, `environment.exposureEv` (EV at ISO 100). The image is scaled by `1 / (1.2 * 2^EV)` before tone mapping. An "Auto" button meters the rendered frame once and sets EV so the average luminance lands on 18% grey. There is no continuous auto-exposure. M2 migrates this value onto cameras.
+- **Interim exposure.** Until M2 gives cameras ISO, shutter, aperture and ND, the scene stores one exposure value, `environment.exposureEv` (EV at ISO 100). The image is scaled by `1 / (1.2 * 2^EV)` before tone mapping (superseded in M2: the constant is 0.694, see section 19). An "Auto" button meters the rendered frame once and sets EV so the average luminance lands on 18% grey. There is no continuous auto-exposure. M2 migrates this value onto cameras.
 - **Spot lumens to candela.** A spot's lumens are the total flux through the beam as rendered, soft edge included: `cd = lm / omega`, where `omega = 2*pi*((1 - cosP) + (cosP - cosHalf)/2)`, `cosHalf = cos(coneAngle/2)` and `cosP = cos((coneAngle/2) * (1 - edgeSoftness))`. With a hard edge this is the plain cone, `2*pi*(1 - cosHalf)`. Narrowing the beam or softening its edge at the same lumens raises the centre intensity, as on a real fixture; the inspector shows the centre intensity in candela. (Revised during M1: the first version ignored the soft edge and under-delivered up to half the stated lumens.) Point: `cd = lm / (4*pi)`. Soft box: `nits = lm / (pi * width * height)`. Sun: lux directly.
 - **Stated output is photometric at every colour temperature.** The light's colour is the kelvin colour scaled so its luminance is 1, so 1000 lm is 1000 lm at 2700 K and at 10000 K. (Revised during M1: the first version normalised the colour's largest channel and lost up to 60% of the output at warm temperatures.)
 - **Known limitation, accepted:** a soft box reads about 4% (0.06 stop) brighter than a sun, spot or point light of equal illuminance on a non-metal surface, because the renderer applies an energy-conservation factor to those lights and not to area lights. See `docs/known-limitations.md`.
@@ -269,7 +270,7 @@ Rendering and view
 - **The viewport draws only when something changes** (document, editor state, camera, an asset loading, an interaction). An idle scene draws no frames.
 - **Auto exposure meters what the user sees.** It averages the pixels covered by the scene and by an image background that is shown; empty plain background is left out. It is a one-shot.
 - **Adding the first light sets the exposure once,** in the same undo step, only when the scene had no light source at all (no lights and no environment image).
-- **Exposure convention.** The stored EV maps `1.2 * 2^EV` nits to full scale (the saturation-based relation), and Auto targets 18% grey. This differs from a handheld reflected-light meter by about 0.8 stop. M2, which moves exposure onto cameras, must choose and state one convention.
+- **Exposure convention.** In M1 the stored EV mapped `1.2 * 2^EV` nits to full scale (the saturation-based relation), about 0.8 stop from a handheld reflected-light meter. Settled in M2: see section 19, decision 2.
 - **The Lit-view floor is an ideal matte 18% grey card** (see `docs/known-limitations.md`).
 - **Clay mode keeps cut-outs:** masked surfaces stay cut out and cast the same shadows.
 
@@ -285,7 +286,7 @@ Environment images
 Storage and failures
 - **No file a scene may still need is deleted** (the two-phase rule in section 17).
 - **A scene stays on screen when saving stops:** loaded models and skies remain; files not yet loaded show as loading, never as missing.
-- **Moving scenes from fallback storage to file storage** must complete before the app starts on file storage; if it cannot, the app reports it and offers Retry rather than starting empty. Open issue at the end of M1: a move that can never complete (for example one unreadable record) currently blocks start-up; see the M1 summary.
+- **Moving scenes from fallback storage to file storage** must complete before the app starts on file storage. Revised in M2: when the move cannot complete (a full disk, an unreadable record), the app runs on the fallback storage, where every scene is, says "Your scenes are still in this browser's older storage. Moving them will be tried again next time.", and tries again at the next start. Start-up fails with Retry only when no usable storage can be opened, or when file storage was used before and now fails.
 - **A scene saved by a newer version** can be downloaded or left, not deleted from the recovery dialog.
 
 Interface
@@ -296,5 +297,18 @@ Interface
 Deferred to M2
 - **Looking up at the sky.** The editor camera cannot go below the floor, so the view's top edge reaches at most about 24 degrees above the horizon. M2's scene camera aims freely.
 - **Shared engine state assumes one viewport** (object registry, tap claim, frame requests, metering, shadow fitting, camera pose). M2's split view needs one canvas with two views, or per-view state; the plan must choose.
-- **Meshopt and KTX2 model compression are configured but untested;** only Draco has a fixture.
-- **Bundled third-party licence texts** (the UI font's OFL, the decoders' Apache 2.0) are recorded in `ASSETS.md` but not yet shipped with the build.
+- **Meshopt and KTX2 model compression are configured but untested;** only Draco has a fixture. Done in M2: generated Meshopt and KTX2 fixtures load offline in e2e tests.
+- **Bundled third-party licence texts** (the UI font's OFL, the decoders' Apache 2.0) are recorded in `ASSETS.md` but not yet shipped with the build. Done in M2: they ship under `public/licenses/`.
+
+## 19. Decisions made while planning M2 (all [call], the planner's calls)
+
+Recorded from the M2 plan (`docs/superpowers/plans/2026-11-12-m2-camera-and-monitoring.md`, "Decisions made in this plan"). The scene is at version 4: cameras are `CameraNode`s, and the document names its active camera (`activeCameraId`, not overridable per shot in M2).
+
+1. **Split view is one canvas with two rectangles**, not two canvases. The editor view keeps all interaction; the camera view is a display. Layouts: Editor, Camera, Split (side by side on wide screens, stacked on narrow ones).
+2. **Exposure convention matches a handheld meter.** A camera's exposure value at ISO 100 is `EV100 = log2(N^2 / t) - log2(ISO / 100) + ND`. The image is scaled by `1 / (0.694 * 2^EV100)`, the constant chosen so that a scene whose average luminance a reflected-light meter with K = 12.5 reads as that EV is rendered at 18%. Stored M1 exposure values are raised by `log2(1.2 / 0.694)` (about 0.79) in the migration to version 4 so every scene looks the same. The exposure field's range moves with them, from -6..20 to -5.2..20.8 (to tenths), so the brightest and darkest images, and Auto on a scene too dark to meter fully, stay M1's to within 0.01 stop; a migrated value is clamped to that range (only M1's -6 to -5.99 is affected). A new scene's exposure is EV 8.79 (M1's EV 8 raised). Recorded while implementing Task 1: the range move is the implementer's call, needed because Auto on a dim scene clamps at the floor.
+3. **Two exposures.** Each camera has its own exposure from ISO, shutter, aperture and ND, used in the camera view. The scene keeps one viewer exposure for the editor view. A camera's Auto sets its ISO; "Copy to viewer" copies the camera's EV to the editor view.
+4. **Depth of field is computed from the thin-lens formula**, not an artistic blur: the blur circle on the sensor for an object at distance d with focus at s is `f^2 * |d - s| / (N * d * (s - f))`.
+5. **False colour is read from the displayed signal** (after tone mapping, as a percentage of full scale) with these bands: 0 to 2.5 purple, 2.5 to 4 blue, 38 to 42 green, 52 to 56 pink, 97 to 99 yellow, 99 to 100 red; everything else is shown as grey at its own brightness. These follow a widely used camera false-colour scheme and are the planner's choice of numbers; they sit in one core table.
+6. **The camera aims freely** (including up at the sky). The editor camera's orbit limits are unchanged. "Set from view" copies the editor view onto the selected camera, and "Look through" switches the layout to the camera.
+7. **Quality tiers** (High, Medium, Low) cap the pixel ratio, shadow map size and depth-of-field sample count. The tier is picked from a short timing test at first start, stored on the device, and can be changed by the user.
+8. **Barn doors, shot lists, stills export and the starter kit are not in M2.**
