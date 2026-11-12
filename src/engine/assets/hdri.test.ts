@@ -84,6 +84,24 @@ describe('hdriTexture normalises by the up-irradiance', () => {
     expect(Math.abs(irradianceOfTexture(texture) - 1)).toBeLessThan(1e-3)
   })
 
+  it('downsamples a 4096 x 2048 image to a 2048 x 1024 texture whose up-irradiance is 1', () => {
+    const width = 4096
+    const height = 2048
+    const rgba = new Float32Array(width * height * 4)
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const v = (y < height / 2 ? 3 : 0.2) * (1 + 0.5 * Math.sin(x / 97 + y / 61))
+        rgba.set([v, v * 0.9, v * 0.8, 1], (y * width + x) * 4)
+      }
+    }
+    rgba.set([5e3, 5e3, 5e3, 1], (400 * width + 1234) * 4) // a small sun
+    const { texture } = hdriTexture({ width, height, rgba })
+    expect([texture.image.width, texture.image.height]).toEqual([2048, 1024])
+    expect((texture.image.data as Uint16Array).length).toBe(2048 * 1024 * 4)
+    expect(Math.abs(irradianceOfTexture(texture) - 1)).toBeLessThan(1e-3)
+    texture.dispose()
+  }, 60_000)
+
   it('refuses an image that cannot reach unit up-irradiance even with every lit pixel at the half-float maximum', () => {
     const width = 2048
     const height = 1024

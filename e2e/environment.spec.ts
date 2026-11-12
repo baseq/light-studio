@@ -7,7 +7,14 @@ const radio = (page: Page, name: string) => page.getByRole('radio', { name, exac
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const OVERCAST = 'public/hdri/overcast.hdr'
 
-type SceneEnv = { hasEnvironment: boolean; hasTextureBackground: boolean; environmentIntensity: number; backgroundIntensity: number }
+type SceneEnv = {
+  hasEnvironment: boolean
+  environmentId: string | null
+  environmentSize: { width: number; height: number } | null
+  hasTextureBackground: boolean
+  environmentIntensity: number
+  backgroundIntensity: number
+}
 
 // What the page logged, attached to a failing test.
 const logs = new WeakMap<Page, string[]>()
@@ -355,6 +362,40 @@ test('an image with a sun far above the half-float maximum still lights the grou
   await environmentLit(page)
   const l = await ground(page)
   expect(Math.abs(l / groundNits(20000) - 1)).toBeLessThan(0.1)
+})
+
+test('a 4k image is reduced to 2k at load and lights the ground as the same sky at 2k does, at the set lux', async ({ page }, testInfo) => {
+  await fresh(page)
+  await press(page, 'Lit')
+  // One sky drawn at both sizes from the same function of direction (u across, v down from the zenith): brighter towards the zenith, with a
+  // broad bright patch 30 degrees up.
+  const skyAt = (u: number, v: number): [number, number, number] => {
+    const up = Math.max(0, 1 - 2 * v)
+    const patch = Math.hypot(u - 0.3, v - 1 / 3) < 0.03 ? 40 : 0
+    const l = 0.2 + 2 * up + patch
+    return [l, l * 0.95, l * 0.85]
+  }
+  const sky = (w: number, h: number) => makeHdr(w, h, (x, y) => skyAt((x + 0.5) / w, (y + 0.5) / h))
+  const lux = 8000
+  const measured: Record<string, number> = {}
+  let previous: string | null = null
+  for (const [name, w, h] of [['sky-2k.hdr', 2048, 1024], ['sky-4k.hdr', 4096, 2048]] as const) {
+    await importHdri(page, { name, mimeType: 'application/octet-stream', buffer: Buffer.from(sky(w, h)) })
+    await expect(radio(page, name)).toHaveAttribute('aria-checked', 'true')
+    await fill(page, 'Illuminance value', String(lux))
+    await closePanel(page)
+    // This image's own environment, not the one before it.
+    await expect.poll(async () => (await sceneEnvironment(page)).environmentId ?? previous, { timeout: 30_000 }).not.toBe(previous)
+    const env = await sceneEnvironment(page)
+    previous = env.environmentId
+    expect(env.environmentSize, name).toEqual({ width: 2048, height: 1024 }) // the 4k image is reduced at load
+    measured[name] = await ground(page)
+  }
+  const fourK = measured['sky-4k.hdr']!
+  const twoK = measured['sky-2k.hdr']!
+  testInfo.annotations.push({ type: 'ground luminance', description: `4k ${fourK.toFixed(2)} nits, 2k ${twoK.toFixed(2)} nits, expected ${groundNits(lux).toFixed(2)}; 4k/2k ${(fourK / twoK).toFixed(4)}, 4k/expected ${(fourK / groundNits(lux)).toFixed(4)}` })
+  expect(Math.abs(fourK / twoK - 1)).toBeLessThan(0.02)
+  expect(Math.abs(fourK / groundNits(lux) - 1)).toBeLessThan(0.1)
 })
 
 test('a broken HDRI shows a message and changes nothing', async ({ page }) => {

@@ -1,12 +1,18 @@
 import * as THREE from 'three'
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js'
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js'
-import { equirectNormalisation, equirectUpIrradiance, HALF_FLOAT_MAX, type EquirectImage } from '../../core/light/equirect'
+import { downsampleEquirect, equirectNormalisation, equirectUpIrradiance, HALF_FLOAT_MAX, type EquirectImage } from '../../core/light/equirect'
 
 /** Largest image accepted: 4096 by 2048 pixels (a 4k HDRI is 128 MB as float32). */
 export const MAX_HDRI_WIDTH = 4096
 export const MAX_HDRI_HEIGHT = 2048
 export const HDRI_TOO_LARGE_MESSAGE = 'That image is larger than 4096 × 2048. Use a 4k version.'
+/**
+ * Largest texture made for lighting and the background: 2048 by 1024. A larger image is reduced at load (a 4k image as a background would
+ * otherwise also get a cube map of about 200 MB, too much for a tablet).
+ */
+export const MAX_HDRI_TEXTURE_WIDTH = 2048
+export const MAX_HDRI_TEXTURE_HEIGHT = 1024
 
 export type HdriErrorCode = 'too-large' | 'invalid'
 export class HdriError extends Error {
@@ -91,7 +97,8 @@ export function decodeHdri(data: ArrayBuffer): HdriImage {
 }
 
 /**
- * The image as a half-float equirectangular texture, linear, for image-based lighting and the background, divided by the image's up-irradiance:
+ * The image as a half-float equirectangular texture, linear, for image-based lighting and the background, at most 2048 by 1024 (a larger image
+ * is reduced with an area filter, see `downsampleEquirect`), divided by its up-irradiance:
  * the texture's own up-irradiance is 1, so scaling it by the document's illuminance in lux (both `environmentIntensity` and
  * `backgroundIntensity`) lights the scene at that many lux. The normalised peak is bounded by the sun's solid angle, but a sun that
  * resolves to a few pixels of a 4k image can still pass the half-float maximum (65504). Then the texels are clamped and the whole image is
@@ -99,7 +106,9 @@ export function decodeHdri(data: ArrayBuffer): HdriImage {
  * stays exact), and one warning is logged.
  * Throws HdriError('invalid') for an image with no light above the horizon (nothing to normalise by).
  */
-export function hdriTexture(image: HdriImage): { texture: THREE.DataTexture; upIrradiance: number; clipped: boolean } {
+export function hdriTexture(source: HdriImage): { texture: THREE.DataTexture; upIrradiance: number; clipped: boolean } {
+  // Reduced first, then normalised: the texture's own up-irradiance is 1 whatever the reduction did to the regrouped rows.
+  const image = downsampleEquirect(source, MAX_HDRI_TEXTURE_WIDTH, MAX_HDRI_TEXTURE_HEIGHT)
   const upIrradiance = equirectUpIrradiance(image)
   if (!(upIrradiance > 0)) throw new HdriError('invalid', 'The image has no light above the horizon')
   const { width, height, rgba } = image

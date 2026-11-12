@@ -55,10 +55,19 @@ export function E2EHook() {
         return cache?.environmentStats() ?? { environments: 0, references: 0 }
       },
       /** The scene's current image-based lighting and background, as the renderer has them. */
-      sceneEnvironment(): { hasEnvironment: boolean; environmentId: string | null; hasTextureBackground: boolean; environmentIntensity: number; backgroundIntensity: number } {
+      sceneEnvironment(): {
+        hasEnvironment: boolean
+        environmentId: string | null
+        environmentSize: { width: number; height: number } | null
+        hasTextureBackground: boolean
+        environmentIntensity: number
+        backgroundIntensity: number
+      } {
+        const image = scene.environment?.image as { width?: number; height?: number } | undefined
         return {
           hasEnvironment: scene.environment !== null,
           environmentId: scene.environment?.uuid ?? null,
+          environmentSize: image?.width && image.height ? { width: image.width, height: image.height } : null,
           hasTextureBackground: scene.background !== null && (scene.background as THREE.Texture).isTexture === true,
           environmentIntensity: scene.environmentIntensity,
           backgroundIntensity: scene.backgroundIntensity,

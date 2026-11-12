@@ -117,3 +117,85 @@ export function equirectNormalisation(image: EquirectImage, upIrradiance: number
   }
   return null;
 }
+
+/** For each destination index, the source indices it covers and the share of each (an area filter from `from` samples to `to`). */
+function areaTaps(from: number, to: number): { index: Int32Array; weight: Float64Array; start: Int32Array } {
+  const ratio = from / to;
+  const start = new Int32Array(to + 1);
+  const index: number[] = [];
+  const weight: number[] = [];
+  for (let d = 0; d < to; d++) {
+    start[d] = index.length;
+    const lo = d * ratio;
+    const hi = (d + 1) * ratio;
+    for (let s = Math.floor(lo); s < Math.min(from, Math.ceil(hi)); s++) {
+      const overlap = Math.min(hi, s + 1) - Math.max(lo, s);
+      if (overlap > 0) {
+        index.push(s);
+        weight.push(overlap / ratio);
+      }
+    }
+  }
+  start[to] = index.length;
+  return { index: Int32Array.from(index), weight: Float64Array.from(weight), start };
+}
+
+/**
+ * The image reduced to fit within `maxWidth` by `maxHeight` (keeping its aspect, by the larger of the two ratios) with an area (box) filter:
+ * each output pixel is the mean of the input area it covers, partly covered input pixels weighted by their overlap. The filter keeps each
+ * region's total light, so the up-irradiance changes only by the slight regrouping of rows (re-normalise the result: see
+ * `equirectNormalisation`). Non-finite and negative values count as black; alpha is 1. An image that already fits is returned as it is.
+ */
+export function downsampleEquirect(image: EquirectImage, maxWidth: number, maxHeight: number): EquirectImage {
+  const { width, height, rgba } = image;
+  if (width <= maxWidth && height <= maxHeight) return image;
+  const factor = Math.max(width / maxWidth, height / maxHeight);
+  const outWidth = Math.max(1, Math.min(maxWidth, Math.round(width / factor)));
+  const outHeight = Math.max(1, Math.min(maxHeight, Math.round(height / factor)));
+
+  // Horizontal pass: width -> outWidth, every input row.
+  const across = areaTaps(width, outWidth);
+  const rows = new Float32Array(outWidth * height * 3);
+  for (let y = 0; y < height; y++) {
+    for (let d = 0; d < outWidth; d++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let t = across.start[d] as number; t < (across.start[d + 1] as number); t++) {
+        const i = (y * width + (across.index[t] as number)) * 4;
+        const w = across.weight[t] as number;
+        r += finite(rgba[i] as number) * w;
+        g += finite(rgba[i + 1] as number) * w;
+        b += finite(rgba[i + 2] as number) * w;
+      }
+      const o = (y * outWidth + d) * 3;
+      rows[o] = r;
+      rows[o + 1] = g;
+      rows[o + 2] = b;
+    }
+  }
+
+  // Vertical pass: height -> outHeight.
+  const down = areaTaps(height, outHeight);
+  const out = new Float32Array(outWidth * outHeight * 4);
+  for (let d = 0; d < outHeight; d++) {
+    for (let x = 0; x < outWidth; x++) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      for (let t = down.start[d] as number; t < (down.start[d + 1] as number); t++) {
+        const i = ((down.index[t] as number) * outWidth + x) * 3;
+        const w = down.weight[t] as number;
+        r += (rows[i] as number) * w;
+        g += (rows[i + 1] as number) * w;
+        b += (rows[i + 2] as number) * w;
+      }
+      const o = (d * outWidth + x) * 4;
+      out[o] = r;
+      out[o + 1] = g;
+      out[o + 2] = b;
+      out[o + 3] = 1;
+    }
+  }
+  return { width: outWidth, height: outHeight, rgba: out };
+}
