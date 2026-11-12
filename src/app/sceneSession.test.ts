@@ -24,12 +24,13 @@ function setup(opts: { lockHeld?: boolean } = {}) {
   const files = new Map<string, { summary: SceneSummary; text: string }>()
   const writes: { id: string; title: string }[] = []
   const entered: SceneDocument[] = []
-  const hooks: { failWrites: boolean; failRemove: boolean; failLock: boolean; gate?: Promise<void>; clock: number; listCalls: number } = {
+  const hooks: { failWrites: boolean; failRemove: boolean; failLock: boolean; heldElsewhere: Set<string>; gate?: Promise<void>; clock: number; listCalls: number } = {
     clock: T0,
     listCalls: 0,
     failWrites: false,
     failRemove: false,
     failLock: false,
+    heldElsewhere: new Set<string>(),
   }
   const storage: SceneStorage = {
     list: async () => [...files.values()].map((v) => v.summary).sort((a, b) => b.modified - a.modified),
@@ -61,7 +62,7 @@ function setup(opts: { lockHeld?: boolean } = {}) {
     openStorage: async () => app,
     acquireLock: async (id) => {
       if (hooks.failLock) throw new Error('lock failed')
-      if (opts.lockHeld === false) return { held: false, release() {} }
+      if (opts.lockHeld === false || hooks.heldElsewhere.has(id)) return { held: false, release() {} }
       locks.add(id)
       return {
         held: true,
@@ -464,5 +465,131 @@ describe('asset blobs', () => {
     expect(console.error).toHaveBeenCalled()
     expect(await t.assets.list()).toEqual([C])
     expect(localStorage.getItem('light-studio:assetGcMarks')).toBeNull()
+  })
+})
+
+it('deleting after opening a scene another tab holds does nothing: the session no longer holds a scene', async () => {
+  const t = await bootedScene()
+  const other = 'other-scene'
+  const text = t.files.get(t.firstId)!.text
+  t.files.set(other, { summary: { id: other, title: 'Theirs', modified: 2 }, text })
+  t.hooks.heldElsewhere.add(other)
+  await t.session.openById(other)
+  expect(t.session.getView()).toMatchObject({ sceneId: other, banner: READ_ONLY_BANNER, autosave: null })
+  expect(t.released).toEqual([t.firstId])
+  await t.session.deleteCurrent()
+  expect([...t.files.keys()].sort()).toEqual([t.firstId, other].sort()) // neither scene was removed
+  expect(t.session.getView()).toMatchObject({ sceneId: other, banner: READ_ONLY_BANNER })
+})
+
+it('deleting while a recovery dialog shows does nothing to the scene that was left', async () => {
+  const t = await bootedScene()
+  const bad = 'bad-scene'
+  t.files.set(bad, { summary: { id: bad, title: 'Bad', modified: 2 }, text: '{' })
+  await t.session.openById(bad)
+  expect(t.session.getView().recovery).toMatchObject({ sceneId: bad })
+  await t.session.deleteCurrent()
+  expect([...t.files.keys()].sort()).toEqual([t.firstId, bad].sort())
+})
+
+describe('booting', () => {
+  it('is true until a scene is entered, then false', async () => {
+    const t = setup()
+    const s = createSceneSession(depsOf(t))
+    expect(s.getView().booting).toBe(true)
+    let open!: () => void
+    const gate = new Promise<void>((r) => (open = r))
+    const slow = createSceneSession({ ...depsOf(t), openStorage: async () => (await gate, t.deps.openStorage()) })
+    const booting = slow.boot()
+    await Promise.resolve()
+    expect(slow.getView().booting).toBe(true)
+    open()
+    await booting
+    expect(slow.getView().booting).toBe(false)
+  })
+
+  it('is false once a recovery dialog shows, when boot failed, when storage is absent and when the scene is read-only', async () => {
+    const t = setup()
+    const first = createSceneSession(depsOf(t))
+    await first.boot()
+    const id = first.getView().sceneId!
+    t.files.set(id, { summary: { id, title: 'X', modified: 1 }, text: '{' })
+    const recovering = createSceneSession(depsOf(t))
+    await recovering.boot()
+    expect(recovering.getView()).toMatchObject({ booting: false, recovery: expect.anything() })
+
+    const failed = createSceneSession({ ...depsOf(t), openStorage: async () => Promise.reject(new Error('boom')) })
+    await failed.boot()
+    expect(failed.getView()).toMatchObject({ booting: false, bootFailed: true })
+
+    const none = createSceneSession({ ...depsOf(t), openStorage: async () => Promise.reject(new StorageError('unavailable', 'no')) })
+    await none.boot()
+    expect(none.getView().booting).toBe(false)
+
+    const held = await bootedScene({ lockHeld: false })
+    expect(held.session.getView().booting).toBe(false)
+  })
+
+  it('is true again while Retry boots', async () => {
+    const t = setup()
+    let fail = true
+    let open!: () => void
+    const gate = new Promise<void>((r) => (open = r))
+    const s = createSceneSession({ ...depsOf(t), openStorage: async () => (fail ? Promise.reject(new Error('boom')) : (await gate, t.deps.openStorage())) })
+    await s.boot()
+    expect(s.getView().booting).toBe(false)
+    fail = false
+    const retry = s.boot()
+    await Promise.resolve()
+    expect(s.getView().booting).toBe(true)
+    open()
+    await retry
+    expect(s.getView().booting).toBe(false)
+  })
+})
+
+describe('deleting the damaged scene from the recovery dialog', () => {
+  async function recovering() {
+    const t = await bootedScene()
+    const bad = 'bad-scene'
+    t.files.set(bad, { summary: { id: bad, title: 'Bad', modified: 1 }, text: '{' })
+    localStorage.setItem(LAST_SCENE_KEY, bad)
+    const s = createSceneSession(depsOf(t))
+    await s.boot()
+    expect(s.getView().recovery).toMatchObject({ sceneId: bad })
+    return { ...t, s, bad }
+  }
+
+  it('removes the damaged file and opens the newest remaining scene', async () => {
+    const t = await recovering()
+    await t.s.deleteRecovered()
+    expect(t.files.has(t.bad)).toBe(false)
+    expect(t.files.has(t.firstId)).toBe(true)
+    expect(t.s.getView()).toMatchObject({ sceneId: t.firstId, recovery: null })
+    expect(t.readOnly()).toBe(false)
+  })
+
+  it('opens a new scene when none remains', async () => {
+    const t = await recovering()
+    t.files.delete(t.firstId)
+    await t.s.deleteRecovered()
+    expect(t.files.has(t.bad)).toBe(false)
+    expect(t.files.size).toBe(1)
+    expect(t.s.getView().sceneId).not.toBeNull()
+    expect(t.s.getView().recovery).toBeNull()
+  })
+
+  it('leaves the file and the dialog when another tab holds that scene', async () => {
+    const t = await recovering()
+    t.hooks.heldElsewhere.add(t.bad)
+    await t.s.deleteRecovered()
+    expect(t.files.has(t.bad)).toBe(true)
+    expect(t.s.getView().recovery).toMatchObject({ sceneId: t.bad })
+  })
+
+  it('does nothing when no recovery dialog is showing', async () => {
+    const t = await bootedScene()
+    await t.session.deleteRecovered()
+    expect(t.files.has(t.firstId)).toBe(true)
   })
 })

@@ -19,6 +19,8 @@ export type SessionView = {
   /** Boot failed for a reason other than missing storage: the banner offers Retry, which calls `boot()` again. */
   bootFailed: boolean
   recovery: Recovery | null
+  /** True from the start until the first boot has entered a scene, shown a recovery dialog or failed (Retry makes it true again). */
+  booting: boolean
 }
 
 export type SessionDeps = {
@@ -50,6 +52,8 @@ export type SceneSession = {
   newScene(): Promise<void>
   openById(id: string): Promise<void>
   deleteCurrent(): Promise<void>
+  /** Removes the damaged scene the recovery dialog is about, then opens the newest remaining scene or a new one. */
+  deleteRecovered(): Promise<void>
   /** Writes pending edits now (page hide). */
   flushNow(): void
 }
@@ -61,7 +65,7 @@ export type SceneSession = {
  */
 export function createSceneSession(deps: SessionDeps): SceneSession {
   const { docs } = deps
-  let view: SessionView = { storage: null, assets: null, sceneId: null, autosave: null, banner: null, bootFailed: false, recovery: null }
+  let view: SessionView = { storage: null, assets: null, sceneId: null, autosave: null, banner: null, bootFailed: false, recovery: null, booting: true }
   const listeners = new Set<() => void>()
   const setView = (next: Partial<SessionView>) => {
     view = { ...view, ...next }
@@ -84,7 +88,8 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
 
   const release = () => {
     const r = live.release
-    live = { ...live, release: () => {} }
+    // Giving up the lock is giving up the scene: `deleteCurrent` must never act on one this tab no longer holds.
+    live = { ...live, release: () => {}, sceneId: null }
     r()
   }
 
@@ -99,7 +104,7 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     dropAutosave()
     release()
     live = { autosave: null, release: () => {}, sceneId: null }
-    setView({ assets: null, sceneId: null, autosave: null, recovery: null, banner: NOT_SAVING_BANNER })
+    setView({ assets: null, sceneId: null, autosave: null, recovery: null, banner: NOT_SAVING_BANNER, booting: false })
   }
 
   /** Writes everything pending. Throws if it cannot. The caller has made the document read-only. */
@@ -141,7 +146,7 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     if (result.kind === 'recovery') {
       docs.setReadOnly(true)
       docs.load(createEmptyScene('Untitled scene', 0))
-      setView({ storage: scenes, assets, sceneId: null, autosave: null, banner: null, recovery: result })
+      setView({ storage: scenes, assets, sceneId: null, autosave: null, banner: null, recovery: result, booting: false })
       return
     }
     // Entry is the one moment undo cannot cross: nothing is editable yet and `load` clears history.
@@ -153,7 +158,7 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     if (!lock.held) {
       docs.setReadOnly(true)
       rememberScene(result.sceneId)
-      setView({ storage: scenes, assets, sceneId: result.sceneId, autosave: null, banner: READ_ONLY_BANNER, recovery: null })
+      setView({ storage: scenes, assets, sceneId: result.sceneId, autosave: null, banner: READ_ONLY_BANNER, recovery: null, booting: false })
       return
     }
     live = { autosave: null, release: lock.release, sceneId: result.sceneId }
@@ -161,7 +166,7 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
     live = { ...live, autosave }
     rememberScene(result.sceneId)
     docs.setReadOnly(false)
-    setView({ storage: scenes, assets, sceneId: result.sceneId, autosave, banner: null, recovery: null })
+    setView({ storage: scenes, assets, sceneId: result.sceneId, autosave, banner: null, recovery: null, booting: false })
   }
 
   /** Saves the open scene, produces the next one, then swaps. A refusal changes nothing. */
@@ -195,6 +200,7 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
         // tab's own lock held and wrongly end read-only.
         if (booted) return
         docs.setReadOnly(true)
+        setView({ booting: true })
         try {
           const storage = await deps.openStorage()
           app = storage
@@ -215,13 +221,13 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
             deps.sceneEntered(blank)
             docs.setReadOnly(false)
             booted = true
-            setView({ storage: null, assets: createMemoryAssets(), sceneId: null, autosave: null, recovery: null, bootFailed: false, banner: NO_STORAGE_BANNER })
+            setView({ storage: null, assets: createMemoryAssets(), sceneId: null, autosave: null, recovery: null, bootFailed: false, banner: NO_STORAGE_BANNER, booting: false })
             return
           }
           // Anything else may be transient or a bug: keep the stored scene safe and offer Retry.
           console.error(e)
           docs.setReadOnly(true)
-          setView({ storage: null, assets: null, sceneId: null, autosave: null, recovery: null, bootFailed: true, banner: BOOT_FAILED_BANNER })
+          setView({ storage: null, assets: null, sceneId: null, autosave: null, recovery: null, bootFailed: true, banner: BOOT_FAILED_BANNER, booting: false })
         }
       })
     },
@@ -244,6 +250,31 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
         dropAutosave() // the scene is going away: never write it again
         await a.scenes.remove(id) // a failure lands in failure(), which releases the lock
         release()
+        const [newest] = await a.scenes.list()
+        await enter(a, newest ? await openScene(a.scenes, newest.id) : await createScene(a.scenes, deps.now))
+        await collectAssets(false)
+      })
+    },
+    deleteRecovered() {
+      return enqueue(async () => {
+        const a = app
+        const recovery = view.recovery
+        if (!a || !recovery) return
+        // Take the scene's lock first: another tab may have it open.
+        const lock = await deps.acquireLock(recovery.sceneId)
+        if (!lock.held) {
+          setView({ banner: NOT_CHANGED_BANNER })
+          return
+        }
+        try {
+          await a.scenes.remove(recovery.sceneId)
+        } catch (e) {
+          console.error(e)
+          setView({ banner: NOT_CHANGED_BANNER })
+          return
+        } finally {
+          lock.release()
+        }
         const [newest] = await a.scenes.list()
         await enter(a, newest ? await openScene(a.scenes, newest.id) : await createScene(a.scenes, deps.now))
         await collectAssets(false)

@@ -78,3 +78,26 @@ it('the Add menu adds a chrome ball and a grey ball', async () => {
   const surfaces = Object.values(S().doc.nodes).flatMap((n) => (n.kind === 'prop' && n.shape === 'sphere' ? [`${n.name}:${n.surface}`] : []))
   expect(surfaces.sort()).toEqual(['Chrome ball 1:chrome', 'Grey ball 1:grey18'])
 })
+
+describe('the Add menu', () => {
+  it('closes on Escape and on a press outside it, and stays open for a press inside its heading', async () => {
+    render(
+      <>
+        <Toolbar />
+        <div data-testid="outside">viewport</div>
+      </>,
+    )
+    const add = screen.getByRole('button', { name: 'Add' })
+    await userEvent.click(add)
+    expect(screen.getByRole('button', { name: 'Box' })).toBeInTheDocument()
+    await userEvent.click(screen.getByText('Reference')) // a label inside the menu
+    expect(screen.getByRole('button', { name: 'Box' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('button', { name: 'Box' })).toBeNull()
+    expect(add).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(add)
+    expect(screen.getByRole('button', { name: 'Box' })).toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('outside'))
+    expect(screen.queryByRole('button', { name: 'Box' })).toBeNull()
+  })
+})

@@ -14,6 +14,7 @@ import { RecoveryDialog } from '../ui/RecoveryDialog'
 import { SaveIndicator } from '../ui/SaveIndicator'
 import { SceneMenu } from '../ui/SceneMenu'
 import { StorageSelfTest } from './StorageSelfTest'
+import { READ_ONLY_BANNER } from './sceneSession'
 import { useSceneSession } from './useSceneSession'
 
 /** The bundled HDRIs, from the manifest served with the app (precached, so it works offline). An unreadable manifest means none. */
@@ -66,10 +67,16 @@ function SceneApp() {
         sceneMenu={
           <SceneMenu storage={session.storage} sceneId={session.sceneId} onNew={session.newScene} onOpen={session.openById} onDelete={session.deleteCurrent} />
         }
-        saveIndicator={session.autosave && <SaveIndicator autosave={session.autosave} />}
+        saveIndicator={session.autosave ? <SaveIndicator autosave={session.autosave} /> : session.booting ? <span role="status" className="text-sm text-muted-foreground">Opening your scene…</span> : null}
         banner={session.banner}
-        bannerAction={session.bootFailed && <Button onClick={() => void session.retryBoot()}>Retry</Button>}
-        dialog={session.recovery && <RecoveryDialog recovery={session.recovery} onStartNew={session.startNewFromRecovery} />}
+        bannerAction={
+          session.bootFailed ? (
+            <Button onClick={() => void session.retryBoot()}>Retry</Button>
+          ) : session.banner === READ_ONLY_BANNER ? (
+            <Button onClick={() => window.location.reload()}>Reload</Button>
+          ) : null
+        }
+        dialog={session.recovery && <RecoveryDialog recovery={session.recovery} onStartNew={session.startNewFromRecovery} onDelete={session.deleteRecovered} />}
       />
     </AssetCacheProvider>
   )

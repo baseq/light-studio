@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Button } from './components/ui/button'
 import { Modal } from './Modal'
 
@@ -25,7 +26,23 @@ function download(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
-export function RecoveryDialog({ recovery, onStartNew }: { recovery: Recovery; onStartNew: () => void }) {
+export function RecoveryDialog({ recovery, onStartNew, onDelete }: { recovery: Recovery; onStartNew: () => void; onDelete: () => void }) {
+  const [confirming, setConfirming] = useState(false)
+  if (confirming) {
+    return (
+      <Modal title="Delete this scene?" onCancel={() => setConfirming(false)}>
+        <p>
+          The damaged scene <span className="break-all font-mono text-sm">{recovery.sceneId}</span> will be deleted from this device. This cannot be undone.
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button onClick={() => setConfirming(false)}>Cancel</Button>
+          <Button variant="destructive" onClick={onDelete}>
+            Delete
+          </Button>
+        </div>
+      </Modal>
+    )
+  }
   return (
     <Modal title="This scene could not be opened">
       <p>{REASON_TEXT[recovery.reason]}</p>
@@ -36,6 +53,9 @@ export function RecoveryDialog({ recovery, onStartNew }: { recovery: Recovery; o
       </details>
       <div className="flex flex-wrap justify-end gap-2">
         <Button onClick={() => download(`${recovery.sceneId}.scene.json`, recovery.rawText)}>Download the file</Button>
+        <Button variant="destructive" onClick={() => setConfirming(true)}>
+          Delete this scene
+        </Button>
         <Button variant="active" onClick={onStartNew}>
           Start a new scene
         </Button>

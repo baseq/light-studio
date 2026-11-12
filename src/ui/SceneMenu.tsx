@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { setTitle } from '../core/scene/edit'
 import { useDocumentStore } from '../store/documentStore'
 import { Button } from './components/ui/button'
 import { Modal } from './Modal'
+import { useDismiss } from './useDismiss'
 
 type SceneSummary = { id: string; title: string; modified: number }
 type SceneListing = { list(): Promise<SceneSummary[]> }
@@ -30,6 +31,10 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
   const [scenes, setScenes] = useState<SceneSummary[]>([])
   const [draft, setDraft] = useState('')
 
+  const root = useRef<HTMLDivElement>(null)
+  const closeMenu = useCallback(() => setView('closed'), [])
+  useDismiss(view !== 'closed', root, closeMenu)
+
   if (!storage) return <span className="px-2 text-sm font-medium">{title}</span>
 
   const close = () => setView('closed')
@@ -51,7 +56,7 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
   }
 
   return (
-    <div className="relative">
+    <div ref={root} className="relative">
       <Button aria-label="Scene menu" aria-haspopup="true" aria-expanded={view !== 'closed'} className="max-w-56" onClick={() => setView(view === 'closed' ? 'menu' : 'closed')}>
         <span className="truncate">{title}</span>
       </Button>

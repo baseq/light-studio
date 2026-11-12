@@ -1,5 +1,5 @@
 import { Redo2, Undo2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { ROTATE_STEPS_DEG, TRANSLATE_STEPS } from '../core/math/snap'
 import type { PropShape } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
@@ -12,6 +12,7 @@ import { EnvironmentPanel, type BundledHdri } from './EnvironmentPanel'
 import { ImportModelButton } from './ImportModelButton'
 import type { ImportHdriResult } from './importHdri'
 import type { ImportResult } from './importModel'
+import { useDismiss } from './useDismiss'
 import { ViewControls } from './ViewControls'
 
 const MODES: [GizmoMode, string][] = [
@@ -24,19 +25,8 @@ const MODES: [GizmoMode, string][] = [
 function EnvironmentPopover({ bundled, onImportHdri }: { bundled: BundledHdri[]; onImportHdri: ((file: File) => Promise<ImportHdriResult>) | null }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('pointerdown', onDown, true)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onDown, true)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
+  const close = useCallback(() => setOpen(false), [])
+  useDismiss(open, root, close)
   return (
     <div ref={root} className="relative">
       <Button aria-label="Environment" aria-expanded={open} aria-haspopup="true" variant={open ? 'active' : 'default'} onClick={() => setOpen((o) => !o)}>
@@ -55,6 +45,9 @@ const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text
 
 export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: React.ReactNode; saveIndicator?: React.ReactNode; onImportModel?: ((file: File) => Promise<ImportResult>) | null; bundledHdris?: BundledHdri[]; onImportHdri?: ((file: File) => Promise<ImportHdriResult>) | null }) {
   const [addOpen, setAddOpen] = useState(false)
+  const addRoot = useRef<HTMLDivElement>(null)
+  const closeAdd = useCallback(() => setAddOpen(false), [])
+  useDismiss(addOpen, addRoot, closeAdd)
   const mode = useEditorStore((s) => s.gizmoMode)
   const snap = useEditorStore((s) => s.snapEnabled)
   const translateStep = useEditorStore((s) => s.translateStep)
@@ -69,7 +62,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
     <div role="toolbar" aria-label="Toolbar" className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-2 py-1">
       <div data-slot="scene-menu">{props.sceneMenu}</div>
       {props.drawerButtons}
-      <div className="relative">
+      <div ref={addRoot} className="relative">
         <Button aria-label="Add" aria-expanded={addOpen} aria-haspopup="true" disabled={readOnly} onClick={() => setAddOpen((o) => !o)}>
           Add
         </Button>
