@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { activate, fill, importModel, nodeIdOf, pixelColour, readStoredScene, removeStoredAssets, screenPointOf, storedAssetIds, storedNodes, tapAt, tapNode } from './helpers.js'
+import { activate, deselect, fill, importModel, nodeIdOf, pixelColour, press, readStoredScene, redPixelNear, removeStoredAssets, screenPointAtWorld, screenPointOf, settled, storedAssetIds, storedNodes, tapAt, tapNode, tapUntilOpened } from './helpers.js'
 
 const CUBE = 'e2e/fixtures/cube.glb'
 const DRACO = 'e2e/fixtures/cube-draco.glb'
@@ -91,4 +91,48 @@ test('a scene whose model file is missing opens with a placeholder', async ({ pa
   const node = Object.values(scene.nodes).find((n) => n.name === 'cube')
   expect(node?.assetId).toBe(assetId)
   expect(scene.assets[assetId!]).toMatchObject({ id: assetId, kind: 'model' })
+})
+
+/** Auto's exposure for the view as it is (Lit view), read from the Exposure field. */
+async function autoEv(page: Page): Promise<number> {
+  await settled(page)
+  const panel = page.getByRole('region', { name: 'Environment panel' })
+  const button = page.getByRole('button', { name: 'Environment', exact: true })
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await tapUntilOpened(page, button, panel)
+  const field = page.getByLabel('Exposure value', { exact: true })
+  await fill(page, 'Exposure value', '20')
+  await press(page, 'Auto')
+  await expect(field).not.toHaveValue('20')
+  const ev = Number(await field.inputValue())
+  await page.keyboard.press('Escape')
+  await expect(panel).toBeHidden()
+  return ev
+}
+
+test('in Lit view the missing-file placeholder is clearly red whatever the exposure, and Auto does not meter it', async ({ page }) => {
+  await page.goto('/?e2e')
+  await importModel(page, CUBE)
+  await press(page, 'Add')
+  await press(page, 'Sun')
+  await saved(page, 'Sun 1')
+  await saved(page, 'cube')
+  await removeStoredAssets(page)
+  await page.reload()
+  const row = page.getByRole('treeitem', { name: 'cube', exact: true })
+  await expect(row.getByLabel('Missing file')).toBeVisible()
+  // A scene with a light opens in Lit view, at the exposure the sun gave it (about EV 14, where a tone-mapped red would be black).
+  await expect(page.getByRole('button', { name: 'Lit', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await deselect(page)
+  // The box's front right edge, half way up: no label, gizmo or grid line is there.
+  const position = (await storedNodes(page)).find((n) => n.name === 'cube')!.transform.position
+  const edge = { x: position.x + 0.5, y: position.y, z: position.z + 0.5 }
+  await expect.poll(async () => redPixelNear(page, await screenPointAtWorld(page, edge)), { timeout: 20_000 }).toBe(true)
+
+  const withPlaceholder = await autoEv(page)
+  await activate(page, row)
+  await press(page, 'Delete')
+  await expect(row).toHaveCount(0)
+  await deselect(page)
+  const without = await autoEv(page)
+  expect(Math.abs(withPlaceholder - without)).toBeLessThan(0.01)
 })

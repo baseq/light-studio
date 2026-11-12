@@ -10,6 +10,7 @@ import { useModel } from './assets/useModel'
 import { useEditorStore } from '../store/editorStore'
 import { applyClay } from './clay'
 import { requestFrame } from './frames'
+import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
 
 function applyShadows(root: THREE.Object3D, cast: boolean, receive: boolean) {
@@ -21,12 +22,15 @@ function applyShadows(root: THREE.Object3D, cast: boolean, receive: boolean) {
   })
 }
 
-/** A 1 m wireframe box: where a model is while it loads, and where it would be if its file is gone. */
+/**
+ * A 1 m wireframe box: where a model is while it loads, and where it would be if its file is gone. It is an editor marker, like a light's helper:
+ * drawn at its own colour whatever the exposure (not tone-mapped), and left out of metering and of the shadow bounds. It can still be tapped.
+ */
 function Placeholder({ colour, label }: { colour: string; label?: string }) {
   return (
-    <mesh>
+    <mesh userData={{ [EDITOR_ONLY]: true }}>
       <boxGeometry args={[1, 1, 1]} />
-      <meshBasicMaterial color={colour} wireframe />
+      <meshBasicMaterial color={colour} wireframe toneMapped={false} />
       {label && (
         <Html center position={[0, 0.7, 0]} style={{ pointerEvents: 'none', color: colour, fontSize: 12, whiteSpace: 'nowrap' }}>
           {label}

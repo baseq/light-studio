@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { useEffect } from 'react'
@@ -10,7 +11,8 @@ import { clayMaterialFor } from './clay'
 import { useModelStatus, type ModelStatus } from './assets/modelStatus'
 import { AssetCacheProvider } from './assets/AssetCacheProvider'
 import { noEnvironments } from './assets/cacheFakes'
-import { createAssetCache, type AssetCache } from './assets/assetCache'
+import { AssetError, createAssetCache, type AssetCache } from './assets/assetCache'
+import { EDITOR_ONLY } from './metering'
 import { getObject } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
 
@@ -231,4 +233,27 @@ describe('clay on a model', () => {
     expect(skin!.material).toBe(clayMaterialFor(a))
     await r.unmount()
   })
+})
+
+it.each([
+  ['loading', { acquireModel: () => new Promise<never>(() => {}) }],
+  ['missing', { acquireModel: () => Promise.reject(new AssetError('missing', 'gone')) }],
+])('the %s placeholder ignores exposure and is an editor object: not metered, not in the shadow bounds', async (_name, behaviour) => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const doc = createEmptyScene('t', 0)
+  doc.assets[ID] = { id: ID, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
+  useDocumentStore.getState().load(doc)
+  useDocumentStore.getState().apply((d) => addNode(d, { ...createModel(ID, 'M'), id: 'M' }))
+  const cache: AssetCache = { releaseModel: () => {}, stats: () => ({ models: 0, references: 0 }), ...noEnvironments, ...behaviour }
+  const r = await ReactThreeTestRenderer.create(
+    <AssetCacheProvider cache={cache}>
+      <SceneNodes />
+    </AssetCacheProvider>,
+  )
+  await ReactThreeTestRenderer.act(async () => {})
+  const placeholder = getObject('M')!.children[0] as THREE.Mesh
+  expect((placeholder.material as THREE.MeshBasicMaterial).toneMapped).toBe(false)
+  expect(placeholder.userData[EDITOR_ONLY]).toBe(true)
+  await r.unmount()
+  log.mockRestore()
 })
