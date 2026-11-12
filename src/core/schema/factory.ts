@@ -1,6 +1,12 @@
+import { EXPOSURE_CONSTANT } from '../optics/exposure';
 import { SENSOR_PRESETS } from '../optics/sensors';
 import { IDENTITY_TRANSFORM, SCENE_VERSION } from './types';
 import type { CameraNode, Environment, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument } from './types';
+
+/** The default exposure of a new scene in versions 2 and 3. */
+export const V2_DEFAULT_EXPOSURE_EV = 8;
+/** What the version 3 to 4 migration adds to a stored exposure: the old constant 1.2 against the new one (about 0.79). */
+export const EXPOSURE_SHIFT_V4 = Math.log2(1.2 / EXPOSURE_CONSTANT);
 
 /** Frozen: copy it (see `freshEnvironment`) before putting it into a document. */
 export const DEFAULT_ENVIRONMENT: Readonly<Environment> = Object.freeze({
@@ -8,8 +14,8 @@ export const DEFAULT_ENVIRONMENT: Readonly<Environment> = Object.freeze({
   illuminanceLux: 0,
   rotationDeg: 0,
   showBackground: true,
-  // EV 8 before version 4, raised (like every stored exposure) by log2(1.2 / 0.694) for the exposure constant 0.694, to 2 decimals.
-  exposureEv: 8.79,
+  // EV 8 before version 4, raised by exactly what the migration adds to every stored exposure, so new and migrated scenes agree (about 8.79).
+  exposureEv: V2_DEFAULT_EXPOSURE_EV + EXPOSURE_SHIFT_V4,
 });
 
 export function freshEnvironment(): Environment {

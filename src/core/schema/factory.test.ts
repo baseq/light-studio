@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createCamera, createEmptyScene, createLight, createModel, createProp, DEFAULT_ENVIRONMENT, newId } from './factory';
+import { createCamera, createEmptyScene, createLight, createModel, createProp, DEFAULT_ENVIRONMENT, EXPOSURE_SHIFT_V4, freshEnvironment, newId, V2_DEFAULT_EXPOSURE_EV } from './factory';
+import { parseScene } from './parse';
 
 describe('factory', () => {
   it('creates an empty scene', () => {
@@ -37,10 +38,15 @@ describe('model and light factories', () => {
   it('gives an empty scene its own environment object', () => {
     const a = createEmptyScene('a', 1);
     a.environment.exposureEv = 3;
-    expect(DEFAULT_ENVIRONMENT.exposureEv).toBe(8.79);
+    expect(DEFAULT_ENVIRONMENT.exposureEv).toBe(8 + Math.log2(1.2 / 0.694));
   });
-  it('a new scene starts at the old default exposure of EV 8 raised for the exposure constant 0.694, rounded to 2 decimals', () => {
-    expect(DEFAULT_ENVIRONMENT.exposureEv).toBe(Math.round((8 + Math.log2(1.2 / 0.694)) * 100) / 100);
+  it('a new scene starts at the old default exposure of EV 8 raised by exactly the shift the migration adds, so new and migrated scenes agree', () => {
+    expect(EXPOSURE_SHIFT_V4).toBe(Math.log2(1.2 / 0.694));
+    expect(DEFAULT_ENVIRONMENT.exposureEv).toBe(V2_DEFAULT_EXPOSURE_EV + EXPOSURE_SHIFT_V4);
+    expect(DEFAULT_ENVIRONMENT.exposureEv.toFixed(2)).toBe('8.79');
+    const v3 = { ...createEmptyScene('T', 1), version: 3, environment: { ...freshEnvironment(), exposureEv: 8 } };
+    const migrated = parseScene(JSON.stringify(v3));
+    expect(migrated.ok && migrated.doc.environment.exposureEv).toBe(DEFAULT_ENVIRONMENT.exposureEv);
   });
   it('creates a camera with the documented defaults: full frame, 35 mm, f/2.8, focus 3 m, ISO 800, 180 degrees at 24 fps, no ND, 16:9', () => {
     const c = createCamera('Camera 1');

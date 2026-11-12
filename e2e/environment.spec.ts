@@ -1,7 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
-import { evForAverageLuminance } from '../src/core/optics/exposure.js'
+import { EXPOSURE_CONSTANT, evForAverageLuminance } from '../src/core/optics/exposure.js'
 import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
 import { activate, tapUntilOpened, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointAtWorld, screenPointOf, storedAssetIds, requireFloatTargets } from './helpers.js'
+
+/** A new scene's exposure: M1's EV 8 raised by the version 4 shift, as `DEFAULT_ENVIRONMENT` computes it (src/core/schema/factory.ts). */
+const NEW_SCENE_EV = 8 + Math.log2(1.2 / EXPOSURE_CONSTANT)
 
 const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
@@ -551,7 +554,7 @@ test('adding the first light is one undo step including its exposure', async ({ 
   await expect(page.getByRole('treeitem', { name: 'Sun 1', exact: true })).toBeVisible()
   const probe = await luminanceAtWorld(page, GROUND)
   requireFloatTargets(probe === null)
-  await expect.poll(() => exposureEv(page)).not.toBe(8.79) // a new scene's exposure
+  await expect.poll(() => exposureEv(page)).not.toBe(NEW_SCENE_EV) // a new scene's exposure
   const metered = await exposureEv(page)
   // A sun at 45 degrees lighting an 18% ground: the exposure puts that on mid grey, near EV 12 to 13 (11 to 12 with the M1 constant 1.2).
   expect(metered).toBeGreaterThan(9.79)
@@ -559,11 +562,11 @@ test('adding the first light is one undo step including its exposure', async ({ 
   await press(page, 'Undo') // everything the add did, together
   await expect(page.getByRole('treeitem', { name: 'Sun 1', exact: true })).toHaveCount(0)
   await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toBeVisible()
-  await expect.poll(() => exposureEv(page)).toBe(8.79)
+  await expect.poll(() => exposureEv(page)).toBe(NEW_SCENE_EV)
   // A second light leaves the exposure alone.
   await press(page, 'Add')
   await press(page, 'Sun')
-  await expect.poll(() => exposureEv(page)).not.toBe(8.79)
+  await expect.poll(() => exposureEv(page)).not.toBe(NEW_SCENE_EV)
   const again = await exposureEv(page)
   await press(page, 'Add')
   await press(page, 'Sun')

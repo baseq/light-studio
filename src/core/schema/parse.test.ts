@@ -179,7 +179,7 @@ describe('version 2', () => {
     expect(r.doc.nodes.p).toMatchObject({ surface: 'paint', castShadow: true, receiveShadow: true });
     expect(r.doc.assets).toEqual({});
     // Version 2 gave a scene the default exposure of the time, EV 8; version 4 raises it for the new exposure constant.
-    expect(r.doc.environment).toEqual({ ...DEFAULT_ENVIRONMENT, exposureEv: 8 + Math.log2(1.2 / 0.694) });
+    expect(r.doc.environment).toEqual(DEFAULT_ENVIRONMENT); // exactly a new scene's: EV 8 raised by the same shift
     expect(parseScene(serializeScene(r.doc))).toEqual({ ok: true, doc: r.doc });
   });
   it('round-trips a scene with a model, a light, an asset and an environment', () => {

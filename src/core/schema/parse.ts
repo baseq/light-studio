@@ -1,6 +1,6 @@
-import { EXPOSURE_CONSTANT, MAX_EV, MIN_EV } from '../optics/exposure';
+import { MAX_EV, MIN_EV } from '../optics/exposure';
 import { sunAnglesOf, sunPositionFor } from '../light/sunAngles';
-import { freshEnvironment } from './factory';
+import { EXPOSURE_SHIFT_V4, freshEnvironment, V2_DEFAULT_EXPOSURE_EV } from './factory';
 import { CAMERA_OVERRIDABLE_KEYS, LIGHT_ONLY_OVERRIDE_KEYS, NODE_FIELD_SCHEMAS, SCENE_VERSION, SceneDocumentSchema } from './types';
 import type { SceneDocument } from './types';
 
@@ -62,11 +62,6 @@ const MIGRATIONS: Migrations = {
     return { ...doc, environment, activeCameraId: null };
   },
 };
-
-/** The default exposure of a new scene in versions 2 and 3. */
-const V2_DEFAULT_EXPOSURE_EV = 8;
-/** What migration 3 adds to a stored exposure: the old constant 1.2 against the new one. */
-const EXPOSURE_SHIFT_V4 = Math.log2(1.2 / EXPOSURE_CONSTANT);
 
 /** Where a sun saved before version 3 is moved by the migration: see migration 2. A malformed transform is left for validation to reject. */
 const MIN_SUN_DISTANCE = 1;
