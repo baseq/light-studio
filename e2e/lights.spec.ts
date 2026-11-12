@@ -4,10 +4,17 @@ import { distinctPixelColours, fill, luminanceAt, nodeIdOf, pixelColour, press, 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-type Stage = { plane: string; point: { x: number; y: number } }
+type Stage = { plane: string }
 
 /** A white plane facing +Z with its centre at (0, 1, 0), then a light added from `preset` and moved to (0, 1, z). */
 async function stage(page: Page, preset: string, z: number, whitePlane = true): Promise<Stage> {
+  // Start from an empty scene even when this page already built one (the autosaved scene would reopen).
+  await page.goto('/?e2e')
+  await page.evaluate(async () => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+  })
   await page.goto('/?e2e')
   await press(page, 'Add')
   await press(page, 'Plane')
@@ -18,11 +25,12 @@ async function stage(page: Page, preset: string, z: number, whitePlane = true): 
   await press(page, preset)
   await fill(page, 'Position Y', '1')
   await fill(page, 'Position Z', String(z))
-  return { plane, point: await screenPointOf(page, plane) }
+  return { plane }
 }
 
-async function measure(page: Page, p: { x: number; y: number }): Promise<number> {
-  const l = await luminanceAt(page, p)
+/** The luminance at the centre of a plane, located with the render's own camera (the canvas can resize as panels fill in). */
+async function measure(page: Page, plane: string): Promise<number> {
+  const l = await luminanceAt(page, plane)
   test.skip(l === null, 'float render targets are unavailable in this browser')
   return l as number
 }
@@ -41,14 +49,13 @@ test('adding a light switches to Lit view and lights the scene', async ({ page }
   await fill(page, 'Position Y', '1')
   await expect(pressed(page, 'Layout')).toHaveAttribute('aria-pressed', 'true')
   const plane = await nodeIdOf(page, 'Plane 1')
-  const point = await screenPointOf(page, plane)
   await press(page, 'Add')
   await press(page, 'Practical bulb')
   await expect(pressed(page, 'Lit')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('treeitem', { name: 'Practical bulb 1', exact: true })).toBeVisible()
   await fill(page, 'Position Y', '1')
   await fill(page, 'Position Z', '1')
-  expect(await measure(page, point)).toBeGreaterThan(0)
+  expect(await measure(page, plane)).toBeGreaterThan(0)
   await press(page, 'Undo') // the Position Z edit
   await press(page, 'Undo') // the Position Y edit
   await press(page, 'Undo') // the light
@@ -56,40 +63,40 @@ test('adding a light switches to Lit view and lights the scene', async ({ page }
 })
 
 test('illuminance follows the inverse-square law', async ({ page }) => {
-  const { point } = await stage(page, 'Fresnel spot', 2)
-  const near = await measure(page, point)
+  const { plane } = await stage(page, 'Fresnel spot', 2)
+  const near = await measure(page, plane)
   expect(near).toBeGreaterThan(0)
   await fill(page, 'Position Z', '4')
-  const far = await measure(page, point)
+  const far = await measure(page, plane)
   expect(far).toBeGreaterThan(0)
   expect(near / far).toBeGreaterThan(4 * 0.98)
   expect(near / far).toBeLessThan(4 * 1.02)
 })
 
 test('a narrower spot cone is brighter at its centre', async ({ page }) => {
-  const { point } = await stage(page, 'Fresnel spot', 2)
+  const { plane } = await stage(page, 'Fresnel spot', 2)
   await fill(page, 'Cone angle value', '60')
-  const wide = await measure(page, point)
+  const wide = await measure(page, plane)
   await fill(page, 'Cone angle value', '10')
-  const narrow = await measure(page, point)
+  const narrow = await measure(page, plane)
   expect(narrow).toBeGreaterThan(wide * 2)
 })
 
 test('warm and cool lights tint a grey surface', async ({ page }) => {
-  const { point } = await stage(page, 'Fresnel spot', 2, false)
+  const { plane } = await stage(page, 'Fresnel spot', 2, false)
   await fill(page, 'Output (lumens) value', '300')
   await fill(page, 'Colour temperature value', '3200')
-  await expect.poll(async () => { const [r, , b] = await pixelColour(page, point); return r - b }).toBeGreaterThan(10)
+  await expect.poll(async () => { const [r, , b] = await pixelColour(page, await screenPointOf(page, plane)); return r - b }).toBeGreaterThan(10)
   await fill(page, 'Colour temperature value', '9000')
-  await expect.poll(async () => { const [r, , b] = await pixelColour(page, point); return b - r }).toBeGreaterThan(5)
+  await expect.poll(async () => { const [r, , b] = await pixelColour(page, await screenPointOf(page, plane)); return b - r }).toBeGreaterThan(5)
 })
 
 test('a soft box lights the side it faces and not the other', async ({ page }) => {
-  const { point } = await stage(page, 'Large soft box', 1)
-  const facing = await measure(page, point)
+  const { plane } = await stage(page, 'Large soft box', 1)
+  const facing = await measure(page, plane)
   expect(facing).toBeGreaterThan(0)
   await fill(page, 'Rotation Y', '180')
-  const away = await measure(page, point)
+  const away = await measure(page, plane)
   expect(away).toBeLessThan(facing * 0.01)
 })
 
@@ -171,4 +178,93 @@ test('light edits are one undo step each and survive a reload', async ({ page })
   await expect(field(page, 'Output (lumens) value')).toHaveValue('5000')
   await expect(field(page, 'Cone angle value')).toHaveValue('25')
   await expect(field(page, 'Colour temperature value')).toHaveValue('6500')
+})
+
+// ---- Absolute and cross-type accuracy: the stated lux or lumens are what the surface receives, at any colour. ----
+
+const LUX = 1000
+const D = 2 // metres from light to surface
+
+/** The luminance of the white plane under one light of the given type, set up to give LUX at the plane's centre. */
+/** The on-axis candela the inspector shows under "Beam centre". */
+async function beamCentre(page: Page): Promise<number> {
+  return Number(((await field(page, 'Beam centre').textContent()) ?? '').replace(' cd', ''))
+}
+
+async function luminanceUnder(page: Page, kind: 'sun' | 'point' | 'spot' | 'softbox'): Promise<number> {
+  const preset = { sun: 'Sun', point: 'Practical bulb', spot: 'Fresnel spot', softbox: 'Small LED panel' }[kind]
+  const { plane } = await stage(page, preset, D)
+  if (kind === 'sun') {
+    // Straight down -Z, at the plane: source on the horizon to the south.
+    await fill(page, 'Elevation value', '0')
+    await fill(page, 'Azimuth value', '180')
+    await fill(page, 'Illuminance (lux) value', String(LUX))
+  } else if (kind === 'point') {
+    await fill(page, 'Output (lumens) value', String(LUX * 4 * Math.PI * D * D))
+  } else if (kind === 'spot') {
+    await fill(page, 'Cone angle value', '40')
+    await fill(page, 'Edge softness value', '0.2')
+    // Lumens that give LUX on axis (candela = LUX * D^2), from the candela the inspector shows for 1000 lm.
+    await fill(page, 'Output (lumens) value', '1000')
+    await fill(page, 'Output (lumens) value', String((1000 * LUX * D * D) / (await beamCentre(page))))
+  } else {
+    await fill(page, 'Width value', '0.1')
+    await fill(page, 'Height value', '0.1')
+    // A small Lambertian emitter: E = L A / d^2 with L = lm / (pi A), so lm = E pi d^2.
+    await fill(page, 'Output (lumens) value', String(LUX * Math.PI * D * D))
+  }
+  return measure(page, plane)
+}
+
+test('the same illuminance from a sun, a point light and a spot gives the same luminance', async ({ page }) => {
+  const lum = {} as Record<string, number>
+  for (const kind of ['sun', 'point', 'spot'] as const) lum[kind] = await luminanceUnder(page, kind)
+  console.log('cross-type luminance', JSON.stringify(lum))
+  const mean = (lum.sun! + lum.point! + lum.spot!) / 3
+  for (const [kind, l] of Object.entries(lum)) expect(Math.abs(l / mean - 1), kind).toBeLessThan(0.03)
+})
+
+// KNOWN DEFECT, kept strict: three.js's RectAreaLight diffuse path lacks the (1 - F0) = 0.96 energy-conservation factor that its
+// punctual lights apply, so a soft box renders about 4% brighter than the same illuminance from any other type (measured: black
+// plane, specular only: point 11.14, soft box 11.17; white plane: point 316.8, soft box 330.1; soft box diffuse = exactly 1000/pi).
+// `test.fail` keeps the suite green while documenting it, and turns red the day the soft box matches (then drop the `test.fail`).
+test('the same illuminance from a soft box gives the same luminance as a point light', async ({ page }) => {
+  test.fail(true, 'three.js RectAreaLight diffuse is about 4% brighter than punctual lights at equal illuminance')
+  const point = await luminanceUnder(page, 'point')
+  const softbox = await luminanceUnder(page, 'softbox')
+  console.log('soft box vs point', softbox, point, softbox / point)
+  expect(Math.abs(softbox / point - 1)).toBeLessThan(0.03)
+})
+
+test('colour temperature does not change the output', async ({ page }) => {
+  const { plane } = await stage(page, 'Practical bulb', D)
+  await fill(page, 'Output (lumens) value', String(LUX * 4 * Math.PI * D * D))
+  const lum: number[] = []
+  for (const k of ['2700', '5600', '10000']) {
+    await fill(page, 'Colour temperature value', k)
+    lum.push(await measure(page, plane))
+  }
+  console.log('kelvin luminance', JSON.stringify(lum))
+  for (const l of lum) expect(Math.abs(l / lum[1]! - 1)).toBeLessThan(0.02)
+})
+
+test('a sun of 1000 lux gives 1000 / pi nits on a white surface', async ({ page }) => {
+  const l = await luminanceUnder(page, 'sun')
+  console.log('sun luminance', l, 'ratio', l / (LUX / Math.PI))
+  expect(Math.abs(l / (LUX / Math.PI) - 1)).toBeLessThan(0.1)
+})
+
+test('a softer spot edge raises the centre luminance by the ratio of the effective solid angles', async ({ page }) => {
+  const { plane } = await stage(page, 'Fresnel spot', D)
+  await fill(page, 'Cone angle value', '40')
+  await fill(page, 'Output (lumens) value', '5000')
+  await fill(page, 'Edge softness value', '0')
+  const hardCd = await beamCentre(page)
+  const hard = await measure(page, plane)
+  await fill(page, 'Edge softness value', '1')
+  const softCd = await beamCentre(page)
+  const soft = await measure(page, plane)
+  const expected = softCd / hardCd
+  console.log('penumbra luminance', hard, soft, 'ratio', soft / hard, 'expected', expected)
+  expect(Math.abs(soft / hard / expected - 1)).toBeLessThan(0.03)
 })

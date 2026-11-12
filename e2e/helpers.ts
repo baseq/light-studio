@@ -83,7 +83,19 @@ export async function deselect(page: Page): Promise<void> {
 }
 
 export async function tapNode(page: Page, nodeId: string): Promise<void> {
-  await tapAt(page, await screenPointOf(page, nodeId))
+  // Panels filling in can resize the canvas, which moves the node on the page: tap once its position holds still.
+  let last = await screenPointOf(page, nodeId)
+  let p = last
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      p = await screenPointOf(page, nodeId)
+      const still = Math.abs(p.x - last.x) < 0.5 && Math.abs(p.y - last.y) < 0.5
+      last = p
+      return still
+    })
+    .toBe(true)
+  await tapAt(page, p)
 }
 
 /** Drags starting exactly on the node's origin, where its gizmo sits. */
@@ -248,22 +260,30 @@ export async function cacheStats(page: Page): Promise<{ models: number; referenc
 // ---- Lighting helpers ----
 
 /**
- * The linear scene luminance at a page point (before exposure and tone mapping), once two consecutive readings agree so a
- * pending React update cannot be caught half way. Null when the browser has no float render targets.
+ * The linear scene luminance (before exposure and tone mapping) at a page point, or at a node's origin when `at` is a node id, once
+ * three consecutive readings agree so a pending React update cannot be caught half way. Null when the browser has no float render targets.
  */
-export async function luminanceAt(page: Page, p: Point): Promise<number | null> {
+export async function luminanceAt(page: Page, at: Point | string): Promise<number | null> {
   await page.waitForFunction(() => '__lightStudioE2E' in window)
-  const read = () => page.evaluate((pt) => (window as unknown as { __lightStudioE2E: { luminanceAt(p: Point): number | null } }).__lightStudioE2E.luminanceAt(pt), p)
+  type Hook = { luminanceAt(p: Point): number | null; luminanceOfNode(id: string): number | null }
+  // The canvas is its own React root: let it commit what the last edit changed (a few frames) before reading.
+  const read = () =>
+    page.evaluate(async (target) => {
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r))
+      const hook = (window as unknown as { __lightStudioE2E: Hook }).__lightStudioE2E
+      return typeof target === 'string' ? hook.luminanceOfNode(target) : hook.luminanceAt(target)
+    }, at)
   let last = await read()
   if (last === null) return null
   let value = last
+  let agreeing = 0
   await expect
     .poll(async () => {
       value = (await read()) ?? NaN
-      const settled = Math.abs(value - last!) <= 1e-9 + 1e-6 * Math.abs(last!)
+      agreeing = Math.abs(value - last!) <= 1e-9 + 1e-6 * Math.abs(last!) ? agreeing + 1 : 0
       last = value
-      return settled
-    })
+      return agreeing >= 2
+    }, { timeout: 20_000 })
     .toBe(true)
   return value
 }
