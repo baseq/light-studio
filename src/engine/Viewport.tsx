@@ -1,11 +1,11 @@
 import { OrbitControls } from '@react-three/drei'
-import { Canvas, useThree } from '@react-three/fiber'
+import { Canvas } from '@react-three/fiber'
 import { useEffect, useRef, useState } from 'react'
 import { PCFShadowMap } from 'three'
-import { exposureFromEv } from '../core/light/exposure'
-import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { configureKtx2 } from './assets/loaders'
+import { Environment } from './Environment'
+import { Exposure } from './Exposure'
 import { FrameRequester } from './FrameRequester'
 import { E2EHook } from './E2EHook'
 import { Gizmo } from './Gizmo'
@@ -16,19 +16,6 @@ import { SceneNodes } from './SceneNodes'
 import { ShadowFitter } from './ShadowFitter'
 import { resetTapClaim, tapClaimed, TAP_SLOP_PX } from './tap'
 import { WorkLight } from './WorkLight'
-
-/** Layout view keeps the fixed work-light exposure; Lit view shows the scene at the document's exposure. */
-function ViewExposure() {
-  const get = useThree((s) => s.get)
-  const invalidate = useThree((s) => s.invalidate)
-  const lit = useEditorStore((s) => s.viewMode === 'lit')
-  const ev = useDocumentStore((s) => s.doc.environment.exposureEv)
-  useEffect(() => {
-    get().gl.toneMappingExposure = lit ? exposureFromEv(ev) : 1
-    invalidate() // set on the renderer, not through a prop: ask for the frame that shows it
-  }, [get, invalidate, lit, ev])
-  return null
-}
 
 /**
  * Lit view only. three.js 0.187 removed PCFSoftShadowMap (it falls back to PCFShadowMap with a warning), so that is asked for directly.
@@ -91,9 +78,9 @@ export function Viewport() {
           configureKtx2(gl)
         }}
       >
-        <color attach="background" args={['#1f2328']} />
         {viewMode === 'layout' && <WorkLight />}
-        <ViewExposure />
+        <Exposure />
+        <Environment />
         <FrameRequester />
         <ShadowFitter />
         {viewMode === 'lit' && <GroundPlane />}

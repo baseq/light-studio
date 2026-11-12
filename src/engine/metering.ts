@@ -34,9 +34,10 @@ function luminance(rgba: Float32Array, i: number): number {
 /**
  * A meter that renders with the given renderer into a RGBA float target the size of its drawing buffer:
  * no tone mapping, no exposure, no output colour conversion, and without the editor-only objects. Returns
- * null when float render targets are unavailable. The target is created on first use and resized to follow the canvas.
+ * null when float render targets are unavailable. The target is created on first use and resized to follow the canvas, or, given
+ * `fixedSize`, is that many pixels square whatever the canvas (the whole view squeezed into it: a cheap frame average).
  */
-export function createMeter(gl: THREE.WebGLRenderer): Meter | null {
+export function createMeter(gl: THREE.WebGLRenderer, fixedSize?: number): Meter | null {
   if (!floatTargetsSupported(gl)) return null
   let target: THREE.WebGLRenderTarget | null = null
   const size = new THREE.Vector2()
@@ -45,8 +46,8 @@ export function createMeter(gl: THREE.WebGLRenderer): Meter | null {
   return {
     capture(scene, camera) {
       gl.getDrawingBufferSize(size)
-      const width = Math.max(1, Math.floor(size.x))
-      const height = Math.max(1, Math.floor(size.y))
+      const width = fixedSize ?? Math.max(1, Math.floor(size.x))
+      const height = fixedSize ?? Math.max(1, Math.floor(size.y))
       if (!target || target.width !== width || target.height !== height) {
         target?.dispose()
         target = new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: true, samples: 0 })
@@ -98,4 +99,36 @@ export function createMeter(gl: THREE.WebGLRenderer): Meter | null {
       target = null
     },
   }
+}
+
+/** What the viewport offers to the rest of the app: metering the frame as it would be drawn, and a callback after a frame is. */
+export type MeterProbe = {
+  /** Mean linear luminance of the view without editor objects and background, or null when float targets are unavailable. */
+  average(): number | null
+  /** Runs `callback` once, after the next frame is rendered, and asks for that frame. */
+  afterNextFrame(callback: () => void): void
+}
+
+let probe: MeterProbe | null = null
+
+/** Set by the component inside the canvas that owns the renderer; null when there is no canvas. */
+export function setMeterProbe(next: MeterProbe | null): void {
+  probe = next
+}
+
+/** True while a canvas is mounted that can be metered and asked for frames. */
+export function hasMeterProbe(): boolean {
+  return probe !== null
+}
+
+/** The average luminance of the current view (nits, linear, before exposure), or null when it cannot be metered (no canvas, no float targets). */
+export function meterAverageLuminance(): number | null {
+  return probe?.average() ?? null
+}
+
+/** Runs `callback` after the next rendered frame and returns true; returns false (and does not run it) when there is no canvas. */
+export function afterNextFrame(callback: () => void): boolean {
+  if (!probe) return false
+  probe.afterNextFrame(callback)
+  return true
 }

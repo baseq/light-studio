@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { cacheStats, importModel, press, rendererMemory } from './helpers.js'
+import { activate, cacheStats, environmentStats, importModel, press, rendererMemory } from './helpers.js'
 
 const CUBE = 'e2e/fixtures/cube.glb'
 const SIZE = '1.00 x 1.00 x 1.00 m'
@@ -48,4 +48,50 @@ test('adding and removing 50 models returns GPU memory to baseline', async ({ pa
   expect(peak).toBeGreaterThan(baseline.geometries)
   await expect.poll(() => rendererMemory(page)).toEqual(baseline)
   await expect.poll(() => cacheStats(page)).toEqual({ models: 0, references: 0 })
+})
+
+test('switching the environment 20 times returns GPU memory to baseline', async ({ page }) => {
+  await page.goto('/?e2e')
+  await expect(page.getByText('Empty scene')).toBeVisible()
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled() // the scene has been entered (which sets the view)
+  await press(page, 'Lit')
+  const settled = async () => {
+    let last = ''
+    await expect
+      .poll(async () => {
+        const now = JSON.stringify(await rendererMemory(page))
+        const stable = now === last
+        last = now
+        return stable
+      })
+      .toBe(true)
+    return rendererMemory(page)
+  }
+  const choose = async (label: string) => {
+    await press(page, 'Environment')
+    await activate(page, page.getByRole('radio', { name: label, exact: true }))
+    await expect(page.getByRole('radio', { name: label, exact: true })).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('Escape')
+  }
+  const loaded = async (label: string) => {
+    await choose(label)
+    await expect.poll(() => environmentStats(page)).toEqual({ environments: label === 'None' ? 0 : 1, references: label === 'None' ? 0 : 1 })
+    return settled()
+  }
+  await loaded('None')
+  // One round first: on first use three.js makes the filtering geometry and render targets of its own (kept for the renderer's life), so measure after it.
+  await loaded('Interior')
+  await loaded('None')
+  const baseline = await settled()
+  let withImage = 0
+  for (let i = 0; i < 20; i++) {
+    const m = await loaded(i % 2 === 0 ? 'Overcast sky' : 'Sunny sky')
+    if (i === 0) {
+      withImage = m.textures
+      expect(withImage).toBeGreaterThan(baseline.textures) // the image and the lighting copy three.js made of it
+    }
+    expect(m.textures).toBe(withImage) // every switch swaps one image for another: nothing accumulates
+  }
+  await loaded('None')
+  await expect.poll(() => rendererMemory(page)).toEqual(baseline)
 })

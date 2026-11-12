@@ -6,7 +6,7 @@ const GROUND_ALBEDO = 0.18
 const GROUND_SIZE = 1000
 
 /**
- * The floor of Lit view: a large matte neutral plane at y = 0 that receives shadows and casts none. It is a real surface (it reflects
+ * The floor of Lit view: a large, perfectly matte, neutral plane at y = 0 that receives shadows and casts none. It is a real surface (it reflects
  * light, so a shadow on it can be seen and metered), is not a node (not saved, not in the hierarchy), cannot be picked, and is not part
  * of the scene bounds a shadow camera is fitted to. The grid draws over it.
  */
@@ -15,9 +15,11 @@ export function GroundPlane() {
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow castShadow={false} raycast={() => null}>
       <planeGeometry args={[GROUND_SIZE, GROUND_SIZE]} />
-      {/* A standard material: only it is lit by area lights (soft boxes), and it carries the same (1 - F) diffuse as the props. */}
+      {/* A physically based material: only those are lit by area lights (soft boxes). specularIntensity 0 takes the dielectric's reflection
+          (F0 = 4%) away, so the ground is a pure 18% diffuse card: under a sky of E lux its luminance is 0.18 E / pi. With the reflection, a sky
+          adds a view-dependent 10 to 15% on top of that (measured), which would make the ground a poor reference for the environment's calibration. */}
       {/* The offset keeps the grid, at the same height, from fighting the ground for the depth test. */}
-      <meshStandardMaterial color={color} roughness={1} metalness={0} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
+      <meshPhysicalMaterial color={color} roughness={1} metalness={0} specularIntensity={0} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
     </mesh>
   )
 }

@@ -1,0 +1,20 @@
+[
+  {
+    "name": "interior",
+    "label": "Interior",
+    "file": "interior.hdr",
+    "upIrradiance": 2.070147506305986
+  },
+  {
+    "name": "overcast",
+    "label": "Overcast sky",
+    "file": "overcast.hdr",
+    "upIrradiance": 4.050054371321848
+  },
+  {
+    "name": "sunny",
+    "label": "Sunny sky",
+    "file": "sunny.hdr",
+    "upIrradiance": 4.805980321285809
+  }
+]

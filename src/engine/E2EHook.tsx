@@ -51,6 +51,18 @@ export function E2EHook() {
       cacheStats(): { models: number; references: number } {
         return cache?.stats() ?? { models: 0, references: 0 }
       },
+      environmentStats(): { environments: number; references: number } {
+        return cache?.environmentStats() ?? { environments: 0, references: 0 }
+      },
+      /** The scene's current image-based lighting and background, as the renderer has them. */
+      sceneEnvironment(): { hasEnvironment: boolean; hasTextureBackground: boolean; environmentIntensity: number; backgroundIntensity: number } {
+        return {
+          hasEnvironment: scene.environment !== null,
+          hasTextureBackground: scene.background !== null && (scene.background as THREE.Texture).isTexture === true,
+          environmentIntensity: scene.environmentIntensity,
+          backgroundIntensity: scene.backgroundIntensity,
+        }
+      },
       /**
        * The linear scene luminance (Rec. 709, nits) at a page point, before exposure and tone mapping, from a float-target
        * render without helpers, gizmo and grid. Null when float render targets are unavailable.

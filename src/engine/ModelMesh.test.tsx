@@ -6,6 +6,7 @@ import { createEmptyScene, createModel } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { getModelStatus } from './assets/modelStatus'
 import { AssetCacheProvider } from './assets/AssetCacheProvider'
+import { noEnvironments } from './assets/cacheFakes'
 import type { AssetCache } from './assets/assetCache'
 import { getObject } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
@@ -22,7 +23,7 @@ function template() {
 
 function load(cast: boolean) {
   const t = template()
-  const cache: AssetCache = { acquireModel: () => Promise.resolve(t), releaseModel: () => {}, stats: () => ({ models: 1, references: 1 }) }
+  const cache: AssetCache = { acquireModel: () => Promise.resolve(t), releaseModel: () => {}, stats: () => ({ models: 1, references: 1 }), ...noEnvironments }
   const doc = createEmptyScene('t', 0)
   doc.assets[ID] = { id: ID, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
   useDocumentStore.getState().load(doc)
@@ -60,7 +61,7 @@ it('unmounting an instance frees the clone\'s instance buffers, not the template
   const scene = new THREE.Group()
   scene.add(inst)
   const t = { scene, size: new THREE.Vector3(1, 1, 1) }
-  const cache: AssetCache = { acquireModel: () => Promise.resolve(t), releaseModel: () => {}, stats: () => ({ models: 1, references: 1 }) }
+  const cache: AssetCache = { acquireModel: () => Promise.resolve(t), releaseModel: () => {}, stats: () => ({ models: 1, references: 1 }), ...noEnvironments }
   const doc = createEmptyScene('t', 0)
   doc.assets[ID] = { id: ID, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
   useDocumentStore.getState().load(doc)

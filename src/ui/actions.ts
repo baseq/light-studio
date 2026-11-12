@@ -1,9 +1,11 @@
-import { addNode, duplicateNode, removeNode, setTransform } from '../core/scene/edit'
+import { addNode, duplicateNode, removeNode, setEnvironment, setTransform } from '../core/scene/edit'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { sunRotation } from '../core/light/sunAngles'
+import { evForAverageLuminance } from '../core/light/exposure'
 import { createLight, createProp, newId } from '../core/schema/factory'
 import type { PropShape, Transform } from '../core/schema/types'
-import { getObject, SCENE_ROOT_ID } from '../engine/objectRegistry'
+import { afterNextFrame, hasMeterProbe, meterAverageLuminance } from '../engine/metering'
+import { getObject, SCENE_ROOT_ID, subscribeRegistry } from '../engine/objectRegistry'
 import { dropHeight } from '../engine/placement'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
@@ -34,9 +36,16 @@ export function addProp(shape: PropShape): void {
 /** Where addLight points a new sun: the source is 45 degrees up, to the south-east. */
 const NEW_SUN = { elevationDeg: 45, azimuthDeg: 135 }
 
+/** How long the first light's exposure may wait for a rendered frame before the add is closed without it. */
+const FIRST_LIGHT_METER_TIMEOUT_MS = 2000
+
 /**
  * Adds a light from a preset, named by its label with the next free counter, 2 m above the floor at the origin, selects it
  * and switches to Lit view. The document changes in one undo step; the view switch is editor state.
+ *
+ * The scene's first light also sets the exposure: the gesture stays open until the frame that shows the new light has been rendered, the
+ * view is metered, and the exposure committed inside the same gesture, so undo removes the light and the exposure together. When the view
+ * cannot be metered (no canvas, no float render targets, nothing lit) the exposure is left alone.
  */
 export function addLight(presetId: string): void {
   if (doc().readOnly) return
@@ -44,8 +53,15 @@ export function addLight(presetId: string): void {
   if (!preset) throw new Error(`Unknown light preset: ${presetId}`)
   const prefix = `${preset.label} `
   let created = ''
+  const first = !Object.values(doc().doc.nodes).some((n) => n.kind === 'light')
   // One gesture around everything the document gets, so anything added to this action later joins the same undo step.
   doc().beginGesture()
+  let closed = false
+  const close = () => {
+    if (closed) return
+    closed = true
+    doc().endGesture()
+  }
   try {
     doc().apply((draft) => {
       let max = 0
@@ -58,12 +74,54 @@ export function addLight(presetId: string): void {
       addNode(draft, light)
       created = light.id
     })
-  } finally {
-    doc().endGesture()
+  } catch (e) {
+    close()
+    throw e
   }
-  if (!created) return
+  if (!created) {
+    close()
+    return
+  }
   editor().select(created)
   editor().setViewMode('lit')
+  if (!first || !hasMeterProbe()) return close()
+  meterFirstLight(created, close)
+}
+
+/**
+ * Waits for the new light to be in the scene and a frame to be rendered with it, then commits the metered exposure (inside the caller's
+ * open gesture) and calls `done`. Calls `done` without committing when there is no canvas to meter, and after a timeout as a backstop.
+ */
+function meterFirstLight(lightId: string, done: () => void): void {
+  let settled = false
+  let unsubscribe = () => {}
+  const finish = (commit: boolean) => {
+    if (settled) return
+    settled = true
+    unsubscribe()
+    clearTimeout(timer)
+    try {
+      const average = commit ? meterAverageLuminance() : null
+      if (average !== null && average > 0 && !doc().readOnly) {
+        const ev = evForAverageLuminance(average)
+        doc().apply((d) => setEnvironment(d, { exposureEv: ev }))
+      }
+    } finally {
+      done()
+    }
+  }
+  const timer = setTimeout(() => finish(false), FIRST_LIGHT_METER_TIMEOUT_MS)
+  const whenFrame = () => {
+    if (!afterNextFrame(() => finish(true))) finish(false)
+  }
+  if (getObject(lightId)) whenFrame()
+  else {
+    unsubscribe = subscribeRegistry(() => {
+      if (!getObject(lightId)) return
+      unsubscribe()
+      whenFrame()
+    })
+  }
 }
 
 export function duplicateSelected(): void {

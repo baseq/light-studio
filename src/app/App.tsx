@@ -1,9 +1,12 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AssetCacheProvider } from '../engine/assets/AssetCacheProvider'
 import { createAssetCache } from '../engine/assets/assetCache'
+import { decodeHdri, hdriUpIrradiance, isExr } from '../engine/assets/hdri'
 import { parseModel } from '../engine/assets/loaders'
 import { Viewport } from '../engine/Viewport'
 import { sha256Hex } from '../storage/sha256'
+import type { BundledHdri } from '../ui/EnvironmentPanel'
+import { importHdriFile } from '../ui/importHdri'
 import { importModelFile } from '../ui/importModel'
 import { AppShell } from '../ui/AppShell'
 import { Button } from '../ui/components/ui/button'
@@ -13,17 +16,45 @@ import { SceneMenu } from '../ui/SceneMenu'
 import { StorageSelfTest } from './StorageSelfTest'
 import { useSceneSession } from './useSceneSession'
 
+/** The bundled HDRIs, from the manifest served with the app (precached, so it works offline). An unreadable manifest means none. */
+function useBundledHdris(): BundledHdri[] {
+  const [list, setList] = useState<BundledHdri[]>([])
+  useEffect(() => {
+    let current = true
+    fetch('/hdri/manifest.json')
+      .then((r) => (r.ok ? (r.json() as Promise<BundledHdri[]>) : []))
+      .then((m) => current && setList(m.map(({ name, label }) => ({ name, label }))))
+      .catch(() => {})
+    return () => {
+      current = false
+    }
+  }, [])
+  return list
+}
+
+const getBuiltin = async (name: string): Promise<ArrayBuffer> => {
+  const r = await fetch(`/hdri/${encodeURIComponent(name)}.hdr`)
+  if (!r.ok) throw new Error(`HTTP ${r.status}`)
+  return r.arrayBuffer()
+}
+
+const parseHdri = async (data: ArrayBuffer) => ({ ext: isExr(data) ? ('exr' as const) : ('hdr' as const), upIrradiance: hdriUpIrradiance(decodeHdri(data)) })
+
 function SceneApp() {
   const session = useSceneSession()
   const { assets } = session
   // The engine and the import flow get their file access from here, so neither imports storage.
-  const cache = useMemo(() => (assets ? createAssetCache({ getBlob: (id) => assets.get(id), parseModel }) : null), [assets])
+  const cache = useMemo(() => (assets ? createAssetCache({ getBlob: (id) => assets.get(id), parseModel, getBuiltin }) : null), [assets])
   const onImportModel = useMemo(() => (assets ? (file: File) => importModelFile(file, { assets, parseModel, hash: sha256Hex }) : null), [assets])
+  const onImportHdri = useMemo(() => (assets ? (file: File) => importHdriFile(file, { assets, parseHdri, hash: sha256Hex }) : null), [assets])
+  const bundledHdris = useBundledHdris()
   return (
     <AssetCacheProvider cache={cache}>
       <AppShell
         viewport={<Viewport />}
         onImportModel={onImportModel}
+        bundledHdris={bundledHdris}
+        onImportHdri={onImportHdri}
         sceneMenu={
           <SceneMenu storage={session.storage} sceneId={session.sceneId} onNew={session.newScene} onOpen={session.openById} onDelete={session.deleteCurrent} />
         }

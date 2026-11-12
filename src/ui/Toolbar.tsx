@@ -1,5 +1,5 @@
 import { Redo2, Undo2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ROTATE_STEPS_DEG, TRANSLATE_STEPS } from '../core/math/snap'
 import type { PropShape } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
@@ -8,7 +8,9 @@ import { useEditorStore } from '../store/editorStore'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { addLight, addProp, SHAPE_LABELS } from './actions'
 import { Button } from './components/ui/button'
+import { EnvironmentPanel, type BundledHdri } from './EnvironmentPanel'
 import { ImportModelButton } from './ImportModelButton'
+import type { ImportHdriResult } from './importHdri'
 import type { ImportResult } from './importModel'
 import { ViewControls } from './ViewControls'
 
@@ -18,9 +20,40 @@ const MODES: [GizmoMode, string][] = [
   ['scale', 'Scale'],
 ]
 
+/** The environment panel as a popover under its button: it closes on Escape and on a press anywhere outside it. */
+function EnvironmentPopover({ bundled, onImportHdri }: { bundled: BundledHdri[]; onImportHdri: ((file: File) => Promise<ImportHdriResult>) | null }) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('pointerdown', onDown, true)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  return (
+    <div ref={root} className="relative">
+      <Button aria-label="Environment" aria-expanded={open} aria-haspopup="true" variant={open ? 'active' : 'default'} onClick={() => setOpen((o) => !o)}>
+        Environment
+      </Button>
+      {open && (
+        <div className="absolute left-0 top-full z-20 mt-1 max-h-[75vh] w-[min(22rem,92vw)] overflow-y-auto rounded-md border border-border bg-popover shadow-md">
+          <EnvironmentPanel bundled={bundled} onImportHdri={onImportHdri} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text-sm'
 
-export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: React.ReactNode; saveIndicator?: React.ReactNode; onImportModel?: ((file: File) => Promise<ImportResult>) | null }) {
+export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: React.ReactNode; saveIndicator?: React.ReactNode; onImportModel?: ((file: File) => Promise<ImportResult>) | null; bundledHdris?: BundledHdri[]; onImportHdri?: ((file: File) => Promise<ImportHdriResult>) | null }) {
   const [addOpen, setAddOpen] = useState(false)
   const mode = useEditorStore((s) => s.gizmoMode)
   const snap = useEditorStore((s) => s.snapEnabled)
@@ -71,6 +104,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
         )}
       </div>
       <ImportModelButton onImport={props.onImportModel ?? null} />
+      <EnvironmentPopover bundled={props.bundledHdris ?? []} onImportHdri={props.onImportHdri ?? null} />
       {MODES.map(([m, label]) => (
         <Button key={m} aria-label={label} aria-pressed={mode === m} disabled={m === 'scale' && lightSelected} variant={mode === m ? 'active' : 'default'} onClick={() => editor().setGizmoMode(m)}>
           {label}

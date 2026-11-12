@@ -2,6 +2,8 @@ import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button } from './components/ui/button'
 import { HierarchyPanel } from './HierarchyPanel'
 import { InspectorPanel } from './InspectorPanel'
+import type { BundledHdri } from './EnvironmentPanel'
+import type { ImportHdriResult } from './importHdri'
 import type { ImportResult } from './importModel'
 import { Toolbar } from './Toolbar'
 import { useShortcuts } from './useShortcuts'
@@ -33,6 +35,10 @@ export function AppShell(props: {
   bannerAction?: ReactNode
   /** Imports a model file; null while no storage is available, which disables the control. */
   onImportModel?: ((file: File) => Promise<ImportResult>) | null
+  /** The bundled HDRIs the environment panel offers. */
+  bundledHdris?: BundledHdri[]
+  /** Imports an HDRI file; null while no storage is available, which disables the control. */
+  onImportHdri?: ((file: File) => Promise<ImportHdriResult>) | null
   /** Modal dialogs, rendered last. */
   dialog?: ReactNode
 }) {
@@ -58,7 +64,7 @@ export function AppShell(props: {
       <header className="flex items-center px-3 py-1">
         <h1 className="text-base font-semibold">Light Studio</h1>
       </header>
-      <Toolbar drawerButtons={drawerButtons} sceneMenu={props.sceneMenu} saveIndicator={props.saveIndicator} onImportModel={props.onImportModel} />
+      <Toolbar drawerButtons={drawerButtons} sceneMenu={props.sceneMenu} saveIndicator={props.saveIndicator} onImportModel={props.onImportModel} bundledHdris={props.bundledHdris} onImportHdri={props.onImportHdri} />
       {props.banner && (
         <div className="flex items-center gap-3 border-b border-border bg-accent px-3 py-2 text-sm">
           <span role="status">{props.banner}</span>

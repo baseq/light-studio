@@ -1,3 +1,9 @@
+import * as THREE from 'three'
+import { evForAverageLuminance } from '../core/light/exposure'
+import { setEnvironment } from '../core/scene/edit'
+import { DEFAULT_ENVIRONMENT } from '../core/schema/factory'
+import { setMeterProbe } from '../engine/metering'
+import { registerObject } from '../engine/objectRegistry'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { sunAnglesOf } from '../core/light/sunAngles'
 import { createEmptyScene } from '../core/schema/factory'
@@ -56,4 +62,69 @@ it('does nothing in a read-only scene and rejects an unknown preset', () => {
   addLight('sun')
   expect(lights()).toEqual([])
   expect(useEditorStore.getState().viewMode).toBe('layout')
+})
+
+describe('the first light sets the exposure', () => {
+  const probe: { average: number | null; pending: (() => void)[] } = { average: 0, pending: [] }
+  let unregister: (() => void)[] = []
+  const frame = () => probe.pending.splice(0).forEach((cb) => cb())
+  const lightId = () => lights().at(-1)!.id
+
+  beforeEach(() => {
+    probe.average = 40
+    probe.pending = []
+    setMeterProbe({ average: () => probe.average, afterNextFrame: (cb) => void probe.pending.push(cb) })
+  })
+  afterEach(() => {
+    setMeterProbe(null)
+    unregister.forEach((u) => u())
+    unregister = []
+    vi.useRealTimers()
+  })
+
+  it('meters on the next rendered frame and commits the exposure in the same undo step as the light', () => {
+    S().load(S().doc) // a clean history
+    addLight('sun')
+    unregister.push(registerObject(lightId(), new THREE.Object3D()))
+    expect(S().doc.environment.exposureEv).toBe(DEFAULT_ENVIRONMENT.exposureEv) // not metered until a frame has been drawn
+    frame()
+    expect(S().doc.environment.exposureEv).toBe(evForAverageLuminance(40))
+    S().undo()
+    expect(lights()).toHaveLength(0)
+    expect(S().doc.environment.exposureEv).toBe(DEFAULT_ENVIRONMENT.exposureEv)
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('leaves the exposure alone when the view cannot be metered, and still adds the light', () => {
+    probe.average = null
+    addLight('sun')
+    unregister.push(registerObject(lightId(), new THREE.Object3D()))
+    frame()
+    expect(lights()).toHaveLength(1)
+    expect(S().doc.environment.exposureEv).toBe(DEFAULT_ENVIRONMENT.exposureEv)
+    S().undo()
+    expect(lights()).toHaveLength(0)
+  })
+
+  it('does not meter for a second light', () => {
+    addLight('sun')
+    unregister.push(registerObject(lightId(), new THREE.Object3D()))
+    frame()
+    S().apply((d) => setEnvironment(d, { exposureEv: 3 }))
+    addLight('sun')
+    unregister.push(registerObject(lightId(), new THREE.Object3D()))
+    frame()
+    expect(probe.pending).toHaveLength(0)
+    expect(S().doc.environment.exposureEv).toBe(3)
+  })
+
+  it('closes the gesture after a timeout when no frame ever comes', () => {
+    vi.useFakeTimers()
+    addLight('sun')
+    vi.advanceTimersByTime(2500)
+    expect(lights()).toHaveLength(1)
+    S().apply((d) => setEnvironment(d, { exposureEv: 3 })) // a new gesture of its own
+    S().undo()
+    expect(lights()).toHaveLength(1) // that undo took only the exposure edit, so the add's gesture was closed
+  })
 })

@@ -3,6 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import * as THREE from 'three'
 import { AssetError, type AssetCache, type ModelTemplate } from './assetCache'
+import { noEnvironments } from './cacheFakes'
 import { useModel } from './useModel'
 
 const template = (): ModelTemplate => ({ scene: new THREE.Group(), size: new THREE.Vector3(1, 1, 1) })
@@ -22,6 +23,7 @@ function fakeCache(acquire: (id: string) => Promise<ModelTemplate> = () => Promi
     },
     releaseModel: (id) => void refs.set(id, (refs.get(id) ?? 0) - 1),
     stats: () => ({ models: 0, references: [...refs.values()].reduce((a, b) => a + b, 0) }),
+    ...noEnvironments,
   }
   return { cache, refs, acquired }
 }

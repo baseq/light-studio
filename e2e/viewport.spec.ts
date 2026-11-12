@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { deselect, distinctPixelColours, fill, luminanceAtWorld, nodeIdOf, pixelColour, press, screenPointOf } from './helpers.js'
+import { activate, deselect, importModel, distinctPixelColours, fill, luminanceAtWorld, nodeIdOf, pixelColour, press, screenPointOf } from './helpers.js'
 
 test('draws something other than the background', async ({ page }) => {
   await page.goto('/')
@@ -89,4 +89,45 @@ test('shadows come back after a lost WebGL context is restored', async ({ page }
   // And the ground is not shadowed where nothing blocks the light.
   const [s2, l2] = [await luminanceAtWorld(page, { x: -2, y: 0, z: 3 }), await luminanceAtWorld(page, litPoint)]
   expect(Math.abs((s2 as number) / (l2 as number) - 1)).toBeLessThan(0.05)
+})
+
+test('a model and an HDRI come back after a lost WebGL context', async ({ page }) => {
+  await page.goto('/?e2e')
+  await page.evaluate(async () => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+  })
+  await page.goto('/?e2e')
+  await importModel(page, 'e2e/fixtures/cube.glb')
+  const id = await nodeIdOf(page, 'cube')
+  await press(page, 'Lit')
+  await press(page, 'Environment')
+  await activate(page, page.getByRole('radio', { name: 'Overcast sky', exact: true }))
+  await page.keyboard.press('Escape')
+  await deselect(page) // so the gizmo does not cover the model
+  await expect(page.getByText('Nothing selected', { exact: true })).toBeVisible()
+  const modelPoint = await screenPointOf(page, id)
+  const canvasBox = (await page.locator('canvas').boundingBox())!
+  const skyPoint = { x: canvasBox.x + canvasBox.width / 2, y: canvasBox.y + 20 } // above the horizon: the sky
+  const close = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]!) <= 6)
+  // The image is decoded and is the sky and the light.
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): { hasEnvironment: boolean; hasTextureBackground: boolean } } }).__lightStudioE2E.sceneEnvironment()), { timeout: 20_000 })
+    .toEqual(expect.objectContaining({ hasEnvironment: true, hasTextureBackground: true }))
+  await expect.poll(async () => close(await pixelColour(page, skyPoint), [0x22, 0x22, 0x22]), { timeout: 20_000 }).toBe(false)
+  const model = await pixelColour(page, modelPoint)
+  const sky = await pixelColour(page, skyPoint)
+
+  await page.evaluate(() => {
+    const gl = document.querySelector('canvas')!.getContext('webgl2')!
+    const w = window as unknown as { __lose: WEBGL_lose_context }
+    w.__lose = gl.getExtension('WEBGL_lose_context')!
+    w.__lose.loseContext()
+  })
+  await expect(page.getByText('Graphics paused')).toBeVisible()
+  await page.evaluate(() => (window as unknown as { __lose: WEBGL_lose_context }).__lose.restoreContext())
+  await expect(page.getByText('Graphics paused')).toBeHidden()
+  await expect.poll(async () => close(await pixelColour(page, modelPoint), model), { timeout: 20_000 }).toBe(true)
+  await expect.poll(async () => close(await pixelColour(page, skyPoint), sky), { timeout: 20_000 }).toBe(true)
 })

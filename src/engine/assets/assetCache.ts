@@ -1,7 +1,12 @@
 import * as THREE from 'three'
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
+import type { EnvironmentSource } from '../../core/schema/types'
+import { decodeHdri, hdriTexture, hdriUpIrradiance } from './hdri'
 
 export type ModelTemplate = { scene: THREE.Object3D; size: THREE.Vector3 }
+
+/** A decoded environment: the equirectangular texture and the horizontal illuminance of its image (lux for an image in nits). */
+export type EnvironmentImage = { texture: THREE.Texture; upIrradiance: number }
 
 export type AssetErrorCode = 'missing' | 'invalid' | 'too-large' | 'unsupported'
 
@@ -19,12 +24,22 @@ export interface AssetCache {
   acquireModel(id: string): Promise<ModelTemplate>
   /** One release per successful (or still pending) acquire. At zero references the template's GPU resources are disposed. */
   releaseModel(id: string): void
+  /**
+   * Decodes an environment (a bundled one by name or a stored HDRI asset) once however many callers ask. Rejects AssetError('missing' | 'invalid')
+   * (also for source 'none', which has no image); a rejected acquire holds no reference.
+   */
+  acquireEnvironment(source: EnvironmentSource): Promise<EnvironmentImage>
+  /** One release per acquire. At zero references the texture is disposed, and with it the filtered copy three.js made for lighting. */
+  releaseEnvironment(source: EnvironmentSource): void
   stats(): { models: number; references: number }
+  environmentStats(): { environments: number; references: number }
 }
 
 export type AssetCacheDeps = {
   getBlob(id: string): Promise<Blob>
   parseModel(data: ArrayBuffer): Promise<THREE.Object3D>
+  /** The bytes of a bundled HDRI (served from the app's own origin). Without it, bundled environments are missing. */
+  getBuiltin?(name: string): Promise<ArrayBuffer>
 }
 
 let bvhInstalled = false
@@ -77,10 +92,41 @@ type Entry = {
   template: ModelTemplate | null
 }
 
+type EnvEntry = { refs: number; load: Promise<EnvironmentImage>; image: EnvironmentImage | null }
+
+const environmentKey = (source: EnvironmentSource): string | null =>
+  source.kind === 'builtin' ? `builtin:${source.name}` : source.kind === 'asset' ? `asset:${source.assetId}` : null
+
 /** One per app. Counts references per asset id and disposes a model's GPU resources when the last one is released. */
 export function createAssetCache(deps: AssetCacheDeps): AssetCache {
   installBvh()
   const entries = new Map<string, Entry>()
+  const environments = new Map<string, EnvEntry>()
+
+  async function loadEnvironment(source: EnvironmentSource): Promise<EnvironmentImage> {
+    let bytes: ArrayBuffer
+    try {
+      if (source.kind === 'builtin') {
+        if (!deps.getBuiltin) throw new Error('no bundled environments')
+        bytes = await deps.getBuiltin(source.name)
+      } else if (source.kind === 'asset') {
+        bytes = await (await deps.getBlob(source.assetId)).arrayBuffer()
+      } else {
+        throw new AssetError('invalid', 'The environment "none" has no image')
+      }
+    } catch (e) {
+      if (e instanceof AssetError) throw e
+      throw new AssetError('missing', `The environment image is not available: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    try {
+      const image = decodeHdri(bytes)
+      const upIrradiance = hdriUpIrradiance(image)
+      if (!(upIrradiance > 0)) throw new Error('the image has no light above the horizon')
+      return { texture: hdriTexture(image), upIrradiance }
+    } catch (e) {
+      throw new AssetError('invalid', `The environment image is not readable: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
 
   async function load(id: string): Promise<ModelTemplate> {
     let blob: Blob
@@ -142,10 +188,51 @@ export function createAssetCache(deps: AssetCacheDeps): AssetCache {
         disposeObject3D(entry.template.scene)
       }
     },
+    acquireEnvironment(source) {
+      const key = environmentKey(source)
+      if (key === null) return Promise.reject(new AssetError('invalid', 'The environment "none" has no image'))
+      let entry = environments.get(key)
+      if (!entry) {
+        const promise = loadEnvironment(source).then(
+          (image) => {
+            created.image = image
+            if (created.refs === 0 && environments.get(key) === created) {
+              environments.delete(key)
+              image.texture.dispose()
+            }
+            return image
+          },
+          (e: unknown) => {
+            if (environments.get(key) === created) environments.delete(key)
+            throw e
+          },
+        )
+        const created: EnvEntry = { refs: 0, image: null, load: promise }
+        environments.set(key, created)
+        entry = created
+      }
+      entry.refs++
+      return entry.load
+    },
+    releaseEnvironment(source) {
+      const key = environmentKey(source)
+      const entry = key === null ? undefined : environments.get(key)
+      if (key === null || !entry || entry.refs === 0) return
+      entry.refs--
+      if (entry.refs === 0 && entry.image) {
+        environments.delete(key)
+        entry.image.texture.dispose()
+      }
+    },
     stats() {
       let references = 0
       entries.forEach((e) => (references += e.refs))
       return { models: entries.size, references }
+    },
+    environmentStats() {
+      let references = 0
+      environments.forEach((e) => (references += e.refs))
+      return { environments: environments.size, references }
     },
   }
 }

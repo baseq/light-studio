@@ -6,6 +6,7 @@ import { addNode, addShot, removeNode, removeShot, setTransform, setVisible } fr
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { AssetCacheProvider } from './assets/AssetCacheProvider'
+import { noEnvironments } from './assets/cacheFakes'
 import { getObject, subscribeRegistry } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
 
@@ -124,7 +125,7 @@ it('draws a model node as a 1 m wireframe box while its file loads', async () =>
   doc.assets[id] = { id, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
   useDocumentStore.getState().load(doc)
   useDocumentStore.getState().apply((d) => addNode(d, { ...createModel(id, 'M'), id: 'M' }))
-  const never = { acquireModel: () => new Promise<never>(() => {}), releaseModel: () => {}, stats: () => ({ models: 0, references: 0 }) }
+  const never = { acquireModel: () => new Promise<never>(() => {}), releaseModel: () => {}, stats: () => ({ models: 0, references: 0 }), ...noEnvironments }
   const r = await ReactThreeTestRenderer.create(
     <AssetCacheProvider cache={never}>
       <SceneNodes />

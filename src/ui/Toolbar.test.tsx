@@ -42,3 +42,29 @@ it('the Scale button is disabled while a light is selected, and only then', asyn
   useEditorStore.getState().select('B')
   expect(await screen.findByRole('button', { name: 'Scale' })).toBeEnabled()
 })
+
+describe('the Environment popover', () => {
+  it('opens from the Environment button and closes on Escape', async () => {
+    render(<Toolbar />)
+    expect(screen.queryByRole('region', { name: 'Environment panel' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Environment' }))
+    expect(screen.getByRole('region', { name: 'Environment panel' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Environment' })).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('region', { name: 'Environment panel' })).toBeNull()
+  })
+
+  it('closes on a press outside it, and stays open for a press inside', async () => {
+    render(
+      <>
+        <Toolbar />
+        <div data-testid="outside">viewport</div>
+      </>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Environment' }))
+    await userEvent.click(screen.getByRole('radio', { name: 'None' }))
+    expect(screen.getByRole('region', { name: 'Environment panel' })).toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('outside'))
+    expect(screen.queryByRole('region', { name: 'Environment panel' })).toBeNull()
+  })
+})

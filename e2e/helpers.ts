@@ -257,6 +257,12 @@ export async function cacheStats(page: Page): Promise<{ models: number; referenc
   return page.evaluate(() => (window as unknown as { __lightStudioE2E: MemoryHook }).__lightStudioE2E.cacheStats())
 }
 
+/** How many environment images the asset cache holds, and the references on them. */
+export async function environmentStats(page: Page): Promise<{ environments: number; references: number }> {
+  await page.waitForFunction(() => '__lightStudioE2E' in window)
+  return page.evaluate(() => (window as unknown as { __lightStudioE2E: { environmentStats(): { environments: number; references: number } } }).__lightStudioE2E.environmentStats())
+}
+
 // ---- Lighting helpers ----
 
 /**

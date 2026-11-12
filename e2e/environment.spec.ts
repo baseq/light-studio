@@ -1,0 +1,312 @@
+import { expect, test, type Page } from '@playwright/test'
+import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
+import { activate, environmentStats, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, storedAssetIds } from './helpers.js'
+
+const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
+const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
+const OVERCAST = 'public/hdri/overcast.hdr'
+
+type SceneEnv = { hasEnvironment: boolean; hasTextureBackground: boolean; environmentIntensity: number; backgroundIntensity: number }
+
+// What the page logged, attached to a failing test.
+const logs = new WeakMap<Page, string[]>()
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach('page-console', { body: (logs.get(page) ?? []).join('\n') || '(nothing)' })
+})
+
+/** Waits until storage has opened and the scene has been entered: entering a scene sets the view (Layout, with no lights), which would undo an earlier press of Lit. */
+async function entered(page: Page): Promise<void> {
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+}
+
+/** An empty scene (storage cleared), opened for e2e. */
+async function fresh(page: Page): Promise<void> {
+  if (!logs.has(page)) {
+    const lines: string[] = []
+    logs.set(page, lines)
+    page.on('console', (m) => ['error', 'warning'].includes(m.type()) && lines.push(`${m.type()}: ${m.text()}`))
+    page.on('pageerror', (e) => lines.push(`pageerror: ${e.message}`))
+  }
+  await page.goto('/?e2e')
+  await page.evaluate(async () => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+  })
+  await page.goto('/?e2e')
+  await entered(page)
+}
+
+async function openPanel(page: Page): Promise<void> {
+  if ((await page.getByRole('button', { name: 'Environment', exact: true }).getAttribute('aria-expanded')) !== 'true') await press(page, 'Environment')
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeVisible()
+}
+
+async function closePanel(page: Page): Promise<void> {
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
+}
+
+/** Chooses a source by its label in the panel, then closes the panel. */
+async function chooseSource(page: Page, label: string): Promise<void> {
+  await openPanel(page)
+  await activate(page, radio(page, label))
+  await expect(radio(page, label)).toHaveAttribute('aria-checked', 'true')
+  await closePanel(page)
+}
+
+async function setLux(page: Page, lux: number): Promise<void> {
+  await openPanel(page)
+  await fill(page, 'Illuminance value', String(lux))
+  await closePanel(page)
+}
+
+const sceneEnvironment = (page: Page): Promise<SceneEnv> =>
+  page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): SceneEnv } }).__lightStudioE2E.sceneEnvironment())
+
+/** Waits until the environment image has been decoded and is lighting the scene. */
+async function environmentLit(page: Page): Promise<void> {
+  await page.waitForFunction(() => '__lightStudioE2E' in window)
+  await expect.poll(async () => (await sceneEnvironment(page)).hasEnvironment, { timeout: 20_000 }).toBe(true)
+}
+
+async function importHdri(page: Page, file: string | { name: string; mimeType: string; buffer: Buffer }): Promise<void> {
+  await openPanel(page)
+  const input = page.getByLabel('Import HDRI', { exact: true })
+  await expect(input).toBeEnabled() // storage has opened
+  await input.setInputFiles(file)
+}
+
+type StoredEnvironment = { source?: { kind: string; name?: string }; exposureEv?: number }
+/** The environment of the stored scene; empty while the scene has not been written yet. */
+const storedEnvironment = async (page: Page): Promise<StoredEnvironment> => {
+  try {
+    return (JSON.parse(await readStoredScene(page)) as { environment: StoredEnvironment }).environment
+  } catch {
+    return {}
+  }
+}
+const exposureEv = async (page: Page): Promise<number> => (await storedEnvironment(page)).exposureEv ?? NaN
+
+/** Mean displayed brightness of the canvas, 0 to 1 (sRGB-encoded channel mean of a real screenshot). */
+async function canvasBrightness(page: Page): Promise<number> {
+  const base64 = (await page.locator('canvas').screenshot()).toString('base64')
+  return page.evaluate(async (b64) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
+    const c = document.createElement('canvas')
+    c.width = bmp.width
+    c.height = bmp.height
+    const ctx = c.getContext('2d')!
+    ctx.drawImage(bmp, 0, 0)
+    const d = ctx.getImageData(0, 0, c.width, c.height).data
+    let sum = 0
+    for (let i = 0; i < d.length; i += 4) sum += d[i]! + d[i + 1]! + d[i + 2]!
+    return sum / (d.length / 4 * 3 * 255)
+  }, base64)
+}
+
+const GROUND = { x: 0, y: 0, z: 0 }
+/** The 18% ground is a perfectly matte surface: under an unoccluded sky of E lux its luminance is 0.18 E / pi. */
+const groundNits = (lux: number) => (0.18 * lux) / Math.PI
+
+async function ground(page: Page): Promise<number> {
+  const l = await luminanceAtWorld(page, GROUND)
+  test.skip(l === null, 'float render targets are unavailable in this browser')
+  return l as number
+}
+
+test('an environment lights the scene in proportion to its lux', async ({ page }) => {
+  await fresh(page)
+  await press(page, 'Lit')
+  await chooseSource(page, 'Overcast sky')
+  await environmentLit(page)
+  await setLux(page, 1000)
+  const low = await ground(page)
+  await setLux(page, 10000)
+  const high = await ground(page)
+  expect(high / low).toBeGreaterThan(10 * 0.97)
+  expect(high / low).toBeLessThan(10 * 1.03)
+  expect(high / groundNits(10000)).toBeGreaterThan(0.9)
+  expect(high / groundNits(10000)).toBeLessThan(1.1)
+  // Every bundled sky is calibrated alike: the ground under each is within 10% of the same level.
+  for (const label of ['Interior', 'Sunny sky']) {
+    await chooseSource(page, label)
+    const l = await ground(page)
+    expect(Math.abs(l / groundNits(10000) - 1), label).toBeLessThan(0.1)
+  }
+})
+
+test('the sky turns clockwise seen from above as the rotation grows', async ({ page }) => {
+  await fresh(page)
+  // A sky that is bright on the north side (-Z) and dark on the south side, as an equirectangular image has it: longitude 0..0.5 is z < 0.
+  const half = makeHdr(64, 32, (x) => (x < 32 ? [4, 4, 4] : [0, 0, 0]))
+  await press(page, 'Add')
+  await press(page, 'Plane')
+  await fill(page, 'Position Y', '1')
+  await fill(page, 'Rotation Y', '90') // its front faces +X: east
+  const plane = await nodeIdOf(page, 'Plane 1')
+  await press(page, 'Lit')
+  await importHdri(page, { name: 'north.hdr', mimeType: 'application/octet-stream', buffer: Buffer.from(half) })
+  await environmentLit(page)
+  await fill(page, 'Rotation value', '0')
+  await closePanel(page)
+  const north = await luminanceAt(page, plane)
+  test.skip(north === null, 'float render targets are unavailable in this browser')
+  await openPanel(page)
+  await fill(page, 'Rotation value', '90') // the bright north moves to the east
+  await closePanel(page)
+  const east = (await luminanceAt(page, plane))!
+  await openPanel(page)
+  await fill(page, 'Rotation value', '270') // and to the west
+  await closePanel(page)
+  const west = (await luminanceAt(page, plane))!
+  // East-facing: the bright half is fully in view at 90, half in view at 0 (it is the north half; the plane sees the east half), and out of view at 270.
+  expect(east).toBeGreaterThan(1.5 * north!)
+  expect(north!).toBeGreaterThan(1.5 * west)
+})
+
+test('Auto exposure brings a lit scene to mid grey', async ({ page }) => {
+  await fresh(page)
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await press(page, 'Lit')
+  await chooseSource(page, 'Overcast sky')
+  await environmentLit(page)
+  await openPanel(page)
+  await fill(page, 'Exposure value', '20')
+  await closePanel(page)
+  await expect.poll(() => canvasBrightness(page)).toBeLessThan(0.05)
+  await openPanel(page)
+  await press(page, 'Auto')
+  await expect.poll(() => exposureEv(page)).not.toBe(20)
+  await expect(field(page, 'Exposure value')).not.toHaveValue('20')
+  await field(page, 'Show background').uncheck()
+  await closePanel(page)
+  await expect.poll(() => canvasBrightness(page)).toBeGreaterThan(0.25)
+  expect(await canvasBrightness(page)).toBeLessThan(0.6)
+})
+
+test('Auto says so when there is nothing to meter, and changes nothing', async ({ page }) => {
+  await fresh(page)
+  await openPanel(page)
+  await press(page, 'Auto')
+  await expect(page.getByRole('button', { name: 'Nothing to meter', exact: true })).toBeVisible()
+  await expect(field(page, 'Exposure value')).toHaveValue('8')
+})
+
+test('importing an HDRI stores it, uses it, and it survives a reload', async ({ page }) => {
+  await fresh(page)
+  await press(page, 'Lit')
+  await importHdri(page, OVERCAST)
+  await expect(radio(page, 'overcast.hdr')).toHaveAttribute('aria-checked', 'true')
+  await environmentLit(page)
+  await expect.poll(() => storedAssetIds(page)).toHaveLength(1)
+  await expect.poll(async () => (await storedEnvironment(page)).source?.kind).toBe('asset')
+  const stored = JSON.parse(await readStoredScene(page))
+  expect(Object.values(stored.assets)).toEqual([expect.objectContaining({ kind: 'hdri', name: 'overcast.hdr', ext: 'hdr', upIrradiance: expect.any(Number) })])
+  await page.reload()
+  await entered(page)
+  await press(page, 'Lit')
+  await environmentLit(page)
+  await openPanel(page)
+  await expect(radio(page, 'overcast.hdr')).toHaveAttribute('aria-checked', 'true')
+})
+
+test('an imported HDR and an imported EXR with a bright top half light the ground at the set lux', async ({ page }) => {
+  await fresh(page)
+  await press(page, 'Lit')
+  const top = (_x: number, y: number): [number, number, number] => (y < 16 ? [5, 5, 5] : [0.02, 0.02, 0.02])
+  const files = [
+    { name: 'sky.hdr', mimeType: 'application/octet-stream', buffer: Buffer.from(makeHdr(64, 32, top)) },
+    { name: 'sky.exr', mimeType: 'image/x-exr', buffer: Buffer.from(makeExr(64, 32, top)) },
+  ]
+  for (const file of files) {
+    await importHdri(page, file)
+    await expect(radio(page, file.name)).toHaveAttribute('aria-checked', 'true')
+    await fill(page, 'Illuminance value', '5000')
+    await closePanel(page)
+    await environmentLit(page)
+    const l = await ground(page)
+    expect(Math.abs(l / groundNits(5000) - 1), file.name).toBeLessThan(0.1)
+  }
+})
+
+test('a broken HDRI shows a message and changes nothing', async ({ page }) => {
+  await fresh(page)
+  await importHdri(page, { name: 'broken.hdr', mimeType: 'application/octet-stream', buffer: Buffer.from('this is not an image') })
+  await expect(page.getByRole('alert')).toHaveText('That file could not be read as an HDRI image.')
+  await expect(radio(page, 'None')).toHaveAttribute('aria-checked', 'true')
+  expect(await storedAssetIds(page)).toEqual([])
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  expect((await storedEnvironment(page)).source ?? { kind: 'none' }).toEqual({ kind: 'none' })
+})
+
+test('adding the first light is one undo step including its exposure', async ({ page }) => {
+  await fresh(page)
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await press(page, 'Add')
+  await press(page, 'Sun')
+  await expect(page.getByRole('treeitem', { name: 'Sun 1', exact: true })).toBeVisible()
+  const probe = await luminanceAtWorld(page, GROUND)
+  test.skip(probe === null, 'float render targets are unavailable in this browser')
+  await expect.poll(() => exposureEv(page)).not.toBe(8)
+  const metered = await exposureEv(page)
+  // A sun at 45 degrees lighting an 18% ground: the exposure puts that on mid grey, near EV 11 to 12.
+  expect(metered).toBeGreaterThan(9)
+  expect(metered).toBeLessThan(15)
+  await press(page, 'Undo') // everything the add did, together
+  await expect(page.getByRole('treeitem', { name: 'Sun 1', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toBeVisible()
+  await expect.poll(() => exposureEv(page)).toBe(8)
+  // A second light leaves the exposure alone.
+  await press(page, 'Add')
+  await press(page, 'Sun')
+  await expect.poll(() => exposureEv(page)).not.toBe(8)
+  const again = await exposureEv(page)
+  await press(page, 'Add')
+  await press(page, 'Sun')
+  await expect(page.getByRole('treeitem', { name: 'Sun 2', exact: true })).toBeVisible()
+  expect(await exposureEv(page)).toBe(again)
+})
+
+test('the environment panel opens by tap, closes on Escape and on a tap outside, and its controls are at least 44 px', async ({ page }) => {
+  await fresh(page)
+  await openPanel(page)
+  for (const box of await page.getByRole('region', { name: 'Environment panel' }).getByRole('button').all()) {
+    const b = (await box.boundingBox())!
+    expect(b.height).toBeGreaterThanOrEqual(43.5)
+    expect(b.width).toBeGreaterThanOrEqual(43.5)
+  }
+  for (const r of await page.getByRole('radio').all()) expect((await r.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
+  await openPanel(page)
+  const canvas = (await page.locator('canvas').boundingBox())!
+  const tap = { x: canvas.x + canvas.width - 20, y: canvas.y + canvas.height - 20 }
+  if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await page.touchscreen.tap(tap.x, tap.y)
+  else await page.mouse.click(tap.x, tap.y)
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
+})
+
+test('the environment works offline', async ({ page, context }) => {
+  await page.goto('/?e2e')
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  await page.reload()
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true)
+  await fresh(page)
+  await page.reload()
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true)
+  await entered(page)
+  await press(page, 'Lit')
+  await chooseSource(page, 'Sunny sky')
+  await expect.poll(async () => (await storedEnvironment(page)).source, { timeout: 15_000 }).toEqual({ kind: 'builtin', name: 'sunny' })
+  await context.setOffline(true)
+  await page.reload()
+  await entered(page)
+  await press(page, 'Lit')
+  await environmentLit(page) // the bundled file came from the service worker's cache
+  await chooseSource(page, 'Overcast sky')
+  await expect.poll(async () => (await sceneEnvironment(page)).hasEnvironment).toBe(true)
+  expect(await environmentStats(page)).toEqual({ environments: 1, references: 1 })
+})

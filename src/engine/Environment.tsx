@@ -1,0 +1,75 @@
+import { useThree } from '@react-three/fiber'
+import { useEffect, useMemo } from 'react'
+import * as THREE from 'three'
+import type { EnvironmentSource } from '../core/schema/types'
+import { useDocumentStore } from '../store/documentStore'
+import { useEditorStore } from '../store/editorStore'
+import { useAssetCache } from './assets/AssetCacheProvider'
+import { useEnvironmentImage } from './assets/useEnvironmentImage'
+
+/** Layout view's background (the M0 look). */
+const LAYOUT_BACKGROUND = '#1f2328'
+/** Lit view's background when there is no image to show: a neutral dark grey. It is a clear colour, so it lights nothing. */
+const NEUTRAL_BACKGROUND = '#222222'
+
+const sourceKey = (s: EnvironmentSource): string => (s.kind === 'none' ? 'none' : s.kind === 'builtin' ? `builtin:${s.name}` : `asset:${s.assetId}`)
+const sourceOfKey = (key: string): EnvironmentSource =>
+  key.startsWith('builtin:') ? { kind: 'builtin', name: key.slice(8) } : key.startsWith('asset:') ? { kind: 'asset', assetId: key.slice(6) } : { kind: 'none' }
+
+/**
+ * Owns the scene's background and image-based lighting.
+ *
+ * Layout view: no environment, the M0 background. Lit view: the document's HDRI lights the scene and, when `showBackground`, is the
+ * background. The image is scaled so that its horizontal illuminance equals `illuminanceLux`: both `environmentIntensity` and
+ * `backgroundIntensity` are `lux / upIrradiance`, where `upIrradiance` is the illuminance the unscaled image gives an upward-facing surface.
+ * Source `none` (or an image still loading, or one that failed) leaves no environment light and the neutral dark grey background.
+ *
+ * Rotation: `rotationDeg` turns the sky about the vertical axis; positive is clockwise seen from above, like the sun's azimuth (north is -Z, so
+ * 90 degrees moves what was in the north to the east, +X). three.js samples the image with the inverse of the rotation it is given, so
+ * its rotation is the negated angle. The texture stays acquired in both views (so switching to Lit view finds it ready).
+ */
+export function Environment() {
+  const get = useThree((s) => s.get)
+  const invalidate = useThree((s) => s.invalidate)
+  const cache = useAssetCache()
+  const lit = useEditorStore((s) => s.viewMode === 'lit')
+  const key = useDocumentStore((s) => sourceKey(s.doc.environment.source))
+  const lux = useDocumentStore((s) => s.doc.environment.illuminanceLux)
+  const rotationDeg = useDocumentStore((s) => s.doc.environment.rotationDeg)
+  const showBackground = useDocumentStore((s) => s.doc.environment.showBackground)
+  const source = useMemo(() => sourceOfKey(key), [key])
+  const state = useEnvironmentImage(cache, source)
+  const image = state.status === 'ready' ? state.image : null
+
+  useEffect(() => {
+    const { scene } = get()
+    if (!lit) {
+      scene.environment = null
+      scene.background = new THREE.Color(LAYOUT_BACKGROUND)
+    } else if (image) {
+      const intensity = lux / image.upIrradiance
+      scene.environment = image.texture
+      scene.environmentIntensity = intensity
+      scene.backgroundIntensity = intensity
+      scene.background = showBackground ? image.texture : new THREE.Color(NEUTRAL_BACKGROUND)
+    } else {
+      scene.environment = null
+      scene.background = new THREE.Color(NEUTRAL_BACKGROUND)
+    }
+    const angle = -THREE.MathUtils.degToRad(rotationDeg)
+    scene.environmentRotation.set(0, angle, 0)
+    scene.backgroundRotation.set(0, angle, 0)
+    invalidate() // set on the scene, not through a prop; a texture that has just finished loading arrives here too
+  }, [get, invalidate, lit, image, lux, rotationDeg, showBackground])
+
+  // The image is about to be released (and disposed) by the hook's cleanup: stop the scene using it first.
+  useEffect(
+    () => () => {
+      const { scene } = get()
+      scene.environment = null
+      scene.background = null
+    },
+    [get],
+  )
+  return null
+}

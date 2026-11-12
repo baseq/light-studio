@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { AssetError, createAssetCache } from './assetCache'
+import { makeHdr } from './hdriTestData'
 
 const ID = 'a'.repeat(64)
 
@@ -119,4 +120,75 @@ it('disposing a template also frees its own instance buffers', async () => {
   await cache.acquireModel(ID)
   cache.releaseModel(ID)
   expect(dispose).toHaveBeenCalledTimes(1)
+})
+
+describe('environments', () => {
+  const hdr = () => makeHdr(32, 16, () => [4, 4, 4])
+  const builtin = { kind: 'builtin', name: 'sky' } as const
+  const stored = { kind: 'asset', assetId: ID } as const
+
+  function envSetup(over: { getBuiltin?: (name: string) => Promise<ArrayBuffer>; getBlob?: () => Promise<Blob> } = {}) {
+    const getBuiltin = vi.fn(over.getBuiltin ?? (() => Promise.resolve(hdr())))
+    const getBlob = vi.fn(over.getBlob ?? (() => Promise.resolve(new Blob([hdr()]))))
+    return { getBuiltin, getBlob, cache: createAssetCache({ getBlob, getBuiltin, parseModel: () => Promise.reject(new Error('no models')) }) }
+  }
+
+  it('decodes once for concurrent acquires and reports the image irradiance', async () => {
+    const { cache, getBuiltin } = envSetup()
+    const [a, b] = await Promise.all([cache.acquireEnvironment(builtin), cache.acquireEnvironment(builtin)])
+    expect(getBuiltin).toHaveBeenCalledTimes(1)
+    expect(a.texture).toBe(b.texture)
+    expect(a.upIrradiance).toBeGreaterThan(Math.PI * 4 * 0.95)
+    expect(a.upIrradiance).toBeLessThan(Math.PI * 4 * 1.05)
+    expect(cache.environmentStats()).toEqual({ environments: 1, references: 2 })
+  })
+
+  it('reads a stored asset through getBlob', async () => {
+    const { cache, getBlob, getBuiltin } = envSetup()
+    await cache.acquireEnvironment(stored)
+    expect(getBlob).toHaveBeenCalledWith(ID)
+    expect(getBuiltin).not.toHaveBeenCalled()
+  })
+
+  it('disposes the texture only when the last reference is released', async () => {
+    const { cache } = envSetup()
+    const { texture } = await cache.acquireEnvironment(builtin)
+    await cache.acquireEnvironment(builtin)
+    const dispose = vi.spyOn(texture, 'dispose')
+    cache.releaseEnvironment(builtin)
+    expect(dispose).not.toHaveBeenCalled()
+    cache.releaseEnvironment(builtin)
+    expect(dispose).toHaveBeenCalledTimes(1)
+    expect(cache.environmentStats()).toEqual({ environments: 0, references: 0 })
+  })
+
+  it('disposes a texture nobody wants any more when its load finishes', async () => {
+    const { cache } = envSetup()
+    const dispose = vi.spyOn(THREE.Texture.prototype, 'dispose')
+    const loading = cache.acquireEnvironment(builtin)
+    cache.releaseEnvironment(builtin)
+    const { texture } = await loading
+    expect(dispose).toHaveBeenCalledTimes(1)
+    expect(dispose.mock.contexts[0]).toBe(texture)
+    expect(cache.environmentStats()).toEqual({ environments: 0, references: 0 })
+    dispose.mockRestore()
+  })
+
+  it('rejects a file that is not stored as missing, with no reference held', async () => {
+    const { cache } = envSetup({ getBlob: () => Promise.reject(new Error('gone')) })
+    await expect(cache.acquireEnvironment(stored)).rejects.toMatchObject({ code: 'missing' })
+    expect(cache.environmentStats()).toEqual({ environments: 0, references: 0 })
+  })
+
+  it('rejects bytes that are not an image as invalid, and an image with no light above the horizon', async () => {
+    const bad = envSetup({ getBuiltin: () => Promise.resolve(new TextEncoder().encode('nope').buffer as ArrayBuffer) })
+    await expect(bad.cache.acquireEnvironment(builtin)).rejects.toMatchObject({ code: 'invalid' })
+    const dark = envSetup({ getBuiltin: () => Promise.resolve(makeHdr(32, 16, () => [0, 0, 0])) })
+    await expect(dark.cache.acquireEnvironment(builtin)).rejects.toBeInstanceOf(AssetError)
+  })
+
+  it('has no image for source none', async () => {
+    const { cache } = envSetup()
+    await expect(cache.acquireEnvironment({ kind: 'none' })).rejects.toMatchObject({ code: 'invalid' })
+  })
 })

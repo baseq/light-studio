@@ -1,0 +1,68 @@
+import { addAsset, setEnvironment } from '../core/scene/edit'
+import { useDocumentStore } from '../store/documentStore'
+
+export const MAX_HDRI_BYTES = 100 * 1024 * 1024
+
+export type ImportHdriResult = { ok: true; assetId: string } | { ok: false; message: string }
+
+/** The part of the app's asset storage an import needs. (ui/ may not import storage/, so this is stated structurally.) */
+export type ImportHdriAssets = { put(id: string, data: Blob): Promise<void> }
+
+export type ImportHdriDeps = {
+  assets: ImportHdriAssets
+  /** Decodes the bytes as an HDRI (Radiance or OpenEXR) and gives the horizontal illuminance of the image; rejects when they are not one. */
+  parseHdri(data: ArrayBuffer): Promise<{ ext: 'hdr' | 'exr'; upIrradiance: number }>
+  /** Lowercase hex SHA-256 of the bytes. */
+  hash(data: ArrayBuffer): Promise<string>
+}
+
+const MESSAGES = {
+  tooLarge: 'That file is larger than 100 MB.',
+  unreadable: 'That file could not be read as an HDRI image.',
+  dark: 'That HDRI image has no light above the horizon, so it cannot light a scene.',
+  noSpace: 'There is not enough storage space for that file.',
+  notSaved: 'That file could not be saved.',
+  readOnly: 'This scene cannot be changed right now.',
+} as const
+
+const fail = (message: string): ImportHdriResult => ({ ok: false, message })
+
+const isQuota = (e: unknown) => typeof e === 'object' && e !== null && ((e as { code?: unknown }).code === 'quota' || (e as { name?: unknown }).name === 'QuotaExceededError')
+
+/**
+ * Decodes the file first (so an unreadable one leaves nothing behind), then stores it and, in one history entry, adds it to the
+ * scene's assets and makes it the environment. The illuminance is kept, except that a scene at 0 lux gets 10000 so the image is visible.
+ */
+export async function importHdriFile(file: File, deps: ImportHdriDeps): Promise<ImportHdriResult> {
+  const docs = useDocumentStore.getState()
+  if (docs.readOnly) return fail(MESSAGES.readOnly)
+  if (file.size > MAX_HDRI_BYTES) return fail(MESSAGES.tooLarge)
+
+  let data: ArrayBuffer
+  try {
+    data = await file.arrayBuffer()
+  } catch {
+    return fail(MESSAGES.unreadable)
+  }
+  let parsed: { ext: 'hdr' | 'exr'; upIrradiance: number }
+  let id: string
+  try {
+    parsed = await deps.parseHdri(data)
+    id = await deps.hash(data)
+  } catch {
+    return fail(MESSAGES.unreadable)
+  }
+  if (!(parsed.upIrradiance > 0)) return fail(MESSAGES.dark)
+
+  try {
+    await deps.assets.put(id, new Blob([data]))
+  } catch (e) {
+    return fail(isQuota(e) ? MESSAGES.noSpace : MESSAGES.notSaved)
+  }
+  if (useDocumentStore.getState().readOnly) return fail(MESSAGES.readOnly)
+  docs.apply((d) => {
+    addAsset(d, { id, kind: 'hdri', name: file.name, ext: parsed.ext, bytes: file.size, upIrradiance: parsed.upIrradiance })
+    setEnvironment(d, { source: { kind: 'asset', assetId: id }, ...(d.environment.illuminanceLux === 0 ? { illuminanceLux: 10000 } : {}) })
+  })
+  return { ok: true, assetId: id }
+}
