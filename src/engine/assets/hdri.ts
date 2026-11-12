@@ -9,6 +9,7 @@ export const MAX_HDRI_HEIGHT = 2048
 export const HDRI_TOO_LARGE_MESSAGE = 'That image is larger than 4096 × 2048. Use a 4k version.'
 /** Largest value a half-float texel holds. */
 const HALF_MAX = 65504
+const BISECTION_PASSES = 20
 
 export type HdriErrorCode = 'too-large' | 'invalid'
 export class HdriError extends Error {
@@ -119,16 +120,23 @@ export function hdriTexture(image: HdriImage): { texture: THREE.DataTexture; upI
     const upper = Math.ceil(height / 2) * width * 4
     const scratch = new Float32Array(rgba.length)
     const irradianceAt = (k: number) => {
-      for (let i = 0; i < upper; i++) scratch[i] = Math.min(HALF_MAX, finite(rgba[i] as number) * k)
+      for (let i = 0; i < upper; i++) {
+        const v = finite(rgba[i] as number)
+        scratch[i] = v > 0 ? Math.min(HALF_MAX, v * k) : 0 // (0 * Infinity would be NaN)
+      }
       return upIrradianceOfEquirect(scratch, width, height, 4)
     }
+    // The most the clamped data can give is every lit pixel at the maximum. An image that does not reach 1 even then (one enormous pixel in
+    // an otherwise black image) cannot be calibrated: refuse it rather than light the scene at a fraction of the lux.
+    if (irradianceAt(Infinity) < 1) throw new HdriError('invalid', 'The image has too little lit area to calibrate')
     let low = scale
     let high = scale * 2
-    while (irradianceAt(high) < 1 && high < 1e30) {
+    while (irradianceAt(high) < 1) {
       low = high
       high *= 2
     }
-    for (let i = 0; i < 60; i++) {
+    // The bracket is a factor of 2 wide; each pass halves it, so 20 passes leave 2e-6, far inside the 1e-3 the calibration needs.
+    for (let i = 0; i < BISECTION_PASSES; i++) {
       const mid = (low + high) / 2
       if (irradianceAt(mid) < 1) low = mid
       else high = mid

@@ -83,6 +83,14 @@ describe('hdriTexture normalises by the up-irradiance', () => {
     expect(Math.abs(irradianceOfTexture(texture) - 1)).toBeLessThan(1e-3)
   })
 
+  it('refuses an image that cannot reach unit up-irradiance even with every lit pixel at the half-float maximum', () => {
+    const width = 2048
+    const height = 1024
+    const rgba = new Float32Array(width * height * 4)
+    rgba.set([1e30, 1e30, 1e30, 1], (Math.floor(height / 4) * width + 700) * 4) // one enormous pixel in an otherwise black image
+    expect(() => hdriTexture({ width, height, rgba })).toThrow(expect.objectContaining({ code: 'invalid' }))
+  })
+
   it('refuses an all-black image instead of dividing by zero', () => {
     expect(() => hdriTexture({ width: 8, height: 4, rgba: new Float32Array(8 * 4 * 4) })).toThrow(HdriError)
     expect(() => hdriTexture({ width: 8, height: 4, rgba: new Float32Array(8 * 4 * 4).fill(NaN) })).toThrow(HdriError)
