@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { evForAverageLuminance } from '../src/core/light/exposure.js'
+import { evForAverageLuminance } from '../src/core/optics/exposure.js'
 import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
 import { activate, tapUntilOpened, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointAtWorld, screenPointOf, storedAssetIds, requireFloatTargets } from './helpers.js'
 

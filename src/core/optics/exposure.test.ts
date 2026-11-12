@@ -1,0 +1,88 @@
+import { describe, it, expect } from "vitest";
+import { EXPOSURE_CONSTANT, MAX_EV, MIN_EV, cameraEv100, evForAverageLuminance, exposureScale, isoForEv, shutterSeconds } from "./exposure";
+
+describe("exposure", () => {
+  it("uses the handheld-meter constant 0.694", () => {
+    expect(EXPOSURE_CONSTANT).toBe(0.694);
+  });
+  it("follows the EV definition: 1 / (0.694 * 2^EV)", () => {
+    expect(exposureScale(0)).toBeCloseTo(1 / 0.694, 9);
+    expect(exposureScale(8)).toBeCloseTo(1 / (0.694 * 256), 12);
+    expect(exposureScale(1)).toBeCloseTo(exposureScale(0) / 2, 9);
+  });
+  it("a luminance a K = 12.5 reflected-light meter reads as EV (0.125 * 2^EV nits) is rendered at 18%", () => {
+    for (const ev of [0, 8, 15]) expect(0.125 * 2 ** ev * exposureScale(ev)).toBeCloseTo(0.18, 3);
+  });
+  it("auto exposure targets 18% with the same constant: log2(nits / (0.18 * 0.694))", () => {
+    expect(evForAverageLuminance(0.18 * 0.694 * 2 ** 10)).toBeCloseTo(10, 12);
+  });
+  it("auto exposure lands the average on 18% grey", () => {
+    for (const L of [0.5, 40, 5000])
+      expect(L * exposureScale(evForAverageLuminance(L))).toBeCloseTo(0.18, 6);
+  });
+  it("allows -5.2 to 20.8: M1's -6 to 20 moved with the constant (log2(1.2 / 0.694) = 0.79), to tenths", () => {
+    expect([MIN_EV, MAX_EV]).toEqual([-5.2, 20.8]);
+    expect(Math.abs(MIN_EV - (-6 + Math.log2(1.2 / 0.694)))).toBeLessThan(0.011);
+    expect(Math.abs(MAX_EV - (20 + Math.log2(1.2 / 0.694)))).toBeLessThan(0.011);
+  });
+  it("clamps to the allowed range", () => {
+    expect(evForAverageLuminance(0)).toBe(-5.2);
+    expect(evForAverageLuminance(1e12)).toBe(20.8);
+  });
+  it("stays finite for invalid input", () => {
+    expect(evForAverageLuminance(-3)).toBe(-5.2);
+    expect(evForAverageLuminance(NaN)).toBe(-5.2);
+    expect(evForAverageLuminance(Infinity)).toBe(20.8);
+    expect(Number.isFinite(exposureScale(NaN))).toBe(true);
+    expect(Number.isFinite(exposureScale(Infinity))).toBe(true);
+    expect(Number.isFinite(exposureScale(-Infinity))).toBe(true);
+    expect(exposureScale(1000)).toBe(exposureScale(20.8));
+    expect(exposureScale(-1000)).toBe(exposureScale(-5.2));
+  });
+});
+
+describe("camera exposure", () => {
+  it("shutterSeconds is angle / (360 * fps)", () => {
+    expect(shutterSeconds(180, 24)).toBeCloseTo(1 / 48, 12);
+    expect(shutterSeconds(90, 25)).toBeCloseTo(1 / 100, 12);
+    expect(shutterSeconds(360, 1)).toBe(1);
+  });
+  it("cameraEv100(2.8, 1/48, 800, 0) is 5.5558", () => {
+    expect(cameraEv100(2.8, 1 / 48, 800, 0)).toBeCloseTo(5.5558, 4);
+  });
+  it("one stop of ND adds 1 EV and doubling the ISO subtracts 1", () => {
+    const base = cameraEv100(4, 1 / 50, 200, 0);
+    expect(cameraEv100(4, 1 / 50, 200, 1)).toBeCloseTo(base + 1, 12);
+    expect(cameraEv100(4, 1 / 50, 400, 0)).toBeCloseTo(base - 1, 12);
+    expect(cameraEv100(4, 1 / 50, 100, 0)).toBeCloseTo(Math.log2(16 * 50), 12);
+  });
+  it("isoForEv inverts cameraEv100 in ISO", () => {
+    for (const iso of [50, 100, 800, 3200, 25600])
+      for (const nd of [0, 2]) {
+        const ev = cameraEv100(2.8, 1 / 48, iso, nd);
+        const r = isoForEv(ev, 2.8, 1 / 48, nd);
+        expect(r.iso).toBeCloseTo(iso, 6);
+        expect(r.clampedStops).toBe(0);
+      }
+  });
+  it("isoForEv clamps to 50..25600 and reports the stops left over: positive too dark, negative too bright", () => {
+    const dark = isoForEv(cameraEv100(2.8, 1 / 48, 25600, 0) - 2, 2.8, 1 / 48, 0);
+    expect(dark.iso).toBe(25600);
+    expect(dark.clampedStops).toBeCloseTo(2, 9);
+    const bright = isoForEv(cameraEv100(2.8, 1 / 48, 50, 0) + 3, 2.8, 1 / 48, 0);
+    expect(bright.iso).toBe(50);
+    expect(bright.clampedStops).toBeCloseTo(-3, 9);
+  });
+  it("is finite at the schema's range limits", () => {
+    for (const n of [0.95, 32])
+      for (const angle of [1, 360])
+        for (const fps of [1, 120])
+          for (const iso of [50, 25600]) {
+            const ev = cameraEv100(n, shutterSeconds(angle, fps), iso, 10);
+            expect(Number.isFinite(ev)).toBe(true);
+            const r = isoForEv(ev, n, shutterSeconds(angle, fps), 10);
+            expect(Number.isFinite(r.iso)).toBe(true);
+            expect(r.iso).toBeCloseTo(iso, 4);
+          }
+  });
+});

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_EV, MIN_EV } from '../light/exposure';
+import { MAX_EV, MIN_EV } from '../optics/exposure';
 
 export const SCENE_VERSION = 4;
 

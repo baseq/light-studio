@@ -1,4 +1,4 @@
-import { EXPOSURE_CONSTANT, MAX_EV, MIN_EV } from '../light/exposure';
+import { EXPOSURE_CONSTANT, MAX_EV, MIN_EV } from '../optics/exposure';
 import { sunAnglesOf, sunPositionFor } from '../light/sunAngles';
 import { freshEnvironment } from './factory';
 import { CAMERA_OVERRIDABLE_KEYS, LIGHT_ONLY_OVERRIDE_KEYS, NODE_FIELD_SCHEMAS, SCENE_VERSION, SceneDocumentSchema } from './types';

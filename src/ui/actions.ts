@@ -2,7 +2,7 @@ import { addNode, duplicateNode, removeNode, setEnvironment, setTransform } from
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { clearOfBoxes, floorPointInView } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
-import { evForAverageLuminance } from '../core/light/exposure'
+import { evForAverageLuminance } from '../core/optics/exposure'
 import { createLight, createProp, newId } from '../core/schema/factory'
 import type { PropShape, Transform } from '../core/schema/types'
 import { getCameraPose } from '../engine/cameraPose'

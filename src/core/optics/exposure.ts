@@ -1,0 +1,72 @@
+/**
+ * The exposure range. M1 allowed -6 to 20 with the constant 1.2; moved with the constant (log2(1.2 / 0.694) = 0.79) and rounded to tenths,
+ * so the brightest and darkest images are M1's to within 0.01 stop and every M1 exposure migrates into the range.
+ */
+export const MIN_EV = -5.2;
+export const MAX_EV = 20.8;
+
+/** Reflectance of the 18% grey card exposure is metered against. */
+const MID_GREY = 0.18;
+/**
+ * Exposure calibration: the image is scaled by 1 / (0.694 * 2^EV), so a luminance a reflected-light meter with K = 12.5 reads as that EV
+ * (0.125 * 2^EV nits) renders at 18%, as with a handheld meter. Before scene version 4 the constant was 1.2; the 3-to-4 migration raises
+ * every stored EV by log2(1.2 / 0.694) so scenes look the same.
+ */
+export const EXPOSURE_CONSTANT = 0.694;
+
+/**
+ * Renderer exposure multiplier for an exposure value: 1 / (0.694 * 2^ev). `ev` is clamped to
+ * MIN_EV..MAX_EV (NaN reads as 0), so the result is always finite and positive.
+ */
+export function exposureScale(ev: number): number {
+  const e = Number.isNaN(ev) ? 0 : Math.min(MAX_EV, Math.max(MIN_EV, ev));
+  return 1 / (EXPOSURE_CONSTANT * 2 ** e);
+}
+
+/**
+ * The EV that lands an average scene luminance of `nits` on 18% grey: log2(nits / (0.18 * 0.694)),
+ * clamped to MIN_EV..MAX_EV. Zero, negative and NaN luminance give MIN_EV; +Infinity gives MAX_EV.
+ */
+export function evForAverageLuminance(nits: number): number {
+  if (!(nits > 0)) return MIN_EV;
+  const ev = Math.log2(nits / (MID_GREY * EXPOSURE_CONSTANT));
+  return Math.min(MAX_EV, Math.max(MIN_EV, ev));
+}
+
+/** The ISO range a camera offers. */
+const MIN_ISO = 50;
+const MAX_ISO = 25600;
+
+/**
+ * Exposure time in seconds for a shutter angle (degrees) at a frame rate (frames per second):
+ * `shutterAngle / (360 * frameRate)`. 180 degrees at 24 fps is 1/48 s.
+ */
+export function shutterSeconds(shutterAngle: number, frameRate: number): number {
+  return shutterAngle / (360 * frameRate);
+}
+
+/**
+ * The exposure value, in stops, of a camera's settings referenced to ISO 100:
+ * `log2(N^2 / t) - log2(ISO / 100) + ndStops`. `fNumber` is the f-number N, `shutterS` the exposure time t in seconds,
+ * `iso` the sensitivity, `ndStops` the neutral density in stops. A brighter scene needs a higher value.
+ */
+export function cameraEv100(fNumber: number, shutterS: number, iso: number, ndStops: number): number {
+  return Math.log2((fNumber * fNumber) / shutterS) - Math.log2(iso / 100) + ndStops;
+}
+
+/**
+ * The ISO that makes the camera's exposure equal `ev100` (stops at ISO 100), holding the f-number, the exposure time (s)
+ * and the ND (stops): the exact inverse of {@link cameraEv100} in ISO, `100 * 2^(log2(N^2 / t) + ndStops - ev100)`,
+ * clamped to 50..25600. `clampedStops` is how far the clamped result is off, in stops: positive when the image is still
+ * too dark (more ISO than the camera has would be needed), negative when still too bright, 0 when not clamped.
+ */
+export function isoForEv(
+  ev100: number,
+  fNumber: number,
+  shutterS: number,
+  ndStops: number,
+): { iso: number; clampedStops: number } {
+  const wanted = 100 * 2 ** (Math.log2((fNumber * fNumber) / shutterS) + ndStops - ev100);
+  const iso = Math.min(MAX_ISO, Math.max(MIN_ISO, wanted));
+  return { iso, clampedStops: iso === wanted ? 0 : Math.log2(wanted / iso) };
+}

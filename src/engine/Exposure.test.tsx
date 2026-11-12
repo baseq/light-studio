@@ -3,7 +3,7 @@ import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { useEffect } from 'react'
 import type * as THREE from 'three'
-import { exposureFromEv } from '../core/light/exposure'
+import { exposureScale } from '../core/optics/exposure'
 import { setEnvironment } from '../core/scene/edit'
 import { createEmptyScene } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
@@ -39,9 +39,9 @@ it('applies the document exposure in Lit view and 1 in Layout view', async () =>
   const exposure = () => renderer!.toneMappingExposure
   expect(exposure()).toBe(1)
   await ReactThreeTestRenderer.act(async () => useEditorStore.setState({ viewMode: 'lit' }))
-  expect(exposure()).toBeCloseTo(exposureFromEv(10), 10)
+  expect(exposure()).toBeCloseTo(exposureScale(10), 10)
   await ReactThreeTestRenderer.act(async () => S().apply((d) => setEnvironment(d, { exposureEv: 4 })))
-  expect(exposure()).toBeCloseTo(exposureFromEv(4), 10)
+  expect(exposure()).toBeCloseTo(exposureScale(4), 10)
   await ReactThreeTestRenderer.act(async () => useEditorStore.setState({ viewMode: 'layout' }))
   expect(exposure()).toBe(1)
   await r.unmount()

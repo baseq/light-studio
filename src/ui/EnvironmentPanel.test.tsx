@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { evForAverageLuminance } from '../core/light/exposure'
+import { evForAverageLuminance } from '../core/optics/exposure'
 import { addAsset, setEnvironment } from '../core/scene/edit'
 import { createEmptyScene } from '../core/schema/factory'
 import { setEnvironmentStatus } from '../engine/assets/environmentStatus'

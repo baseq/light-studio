@@ -1,0 +1,37 @@
+import { describe, it, expect } from "vitest";
+import { FALSE_COLOUR_BANDS, falseColourOf } from "./falseColour";
+
+const expected = [
+  ["purple", 0, 2.5],
+  ["blue", 2.5, 4],
+  ["green", 38, 42],
+  ["pink", 52, 56],
+  ["yellow", 97, 99],
+  ["red", 99, 100],
+] as const;
+
+describe("false colour", () => {
+  it("the table holds the six bands in order", () => {
+    expect(FALSE_COLOUR_BANDS.map((b) => [b.name, b.from, b.to])).toEqual(expected.map((e) => [...e]));
+  });
+  it("the six colours are distinct, valid sRGB", () => {
+    const keys = new Set(FALSE_COLOUR_BANDS.map((b) => b.rgb.join(",")));
+    expect(keys.size).toBe(6);
+    for (const b of FALSE_COLOUR_BANDS) for (const c of b.rgb) expect(c >= 0 && c <= 1).toBe(true);
+  });
+  it("each band returns its colour at its start, centre and just below its end", () => {
+    for (const b of FALSE_COLOUR_BANDS) {
+      expect(falseColourOf(b.from)).toEqual(b.rgb);
+      expect(falseColourOf((b.from + b.to) / 2)).toEqual(b.rgb);
+      expect(falseColourOf(b.to - 1e-9)).toEqual(b.rgb);
+    }
+  });
+  it("bands are [from, to): the shared edges belong to the upper band, 100 belongs to red", () => {
+    expect(falseColourOf(2.5)).toEqual(FALSE_COLOUR_BANDS[1]!.rgb);
+    expect(falseColourOf(99)).toEqual(FALSE_COLOUR_BANDS[5]!.rgb);
+    expect(falseColourOf(100)).toEqual(FALSE_COLOUR_BANDS[5]!.rgb);
+  });
+  it("null between bands and outside 0..100", () => {
+    for (const v of [4, 20, 37.99, 42, 50, 51.99, 56, 80, 96.99, -0.1, 100.1, NaN]) expect(falseColourOf(v)).toBeNull();
+  });
+});

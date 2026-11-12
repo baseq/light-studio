@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { evForAverageLuminance } from '../core/light/exposure'
+import { evForAverageLuminance } from '../core/optics/exposure'
 import { addAsset, setEnvironment } from '../core/scene/edit'
 import { createEmptyScene, DEFAULT_ENVIRONMENT } from '../core/schema/factory'
 import { setMeterProbe } from '../engine/metering'

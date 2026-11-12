@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { evForAverageLuminance, MAX_EV, MIN_EV } from '../core/light/exposure'
+import { evForAverageLuminance, MAX_EV, MIN_EV } from '../core/optics/exposure'
 import { setEnvironment } from '../core/scene/edit'
 import type { Environment, EnvironmentSource } from '../core/schema/types'
 import { useEnvironmentClipped, useEnvironmentStatus } from '../engine/assets/environmentStatus'

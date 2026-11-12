@@ -1,6 +1,6 @@
 import { addAfterEffect, useThree } from '@react-three/fiber'
 import { useEffect } from 'react'
-import { exposureFromEv } from '../core/light/exposure'
+import { exposureScale } from '../core/optics/exposure'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { createMeter, setMeterProbe, type Meter } from './metering'
@@ -18,7 +18,7 @@ export function Exposure() {
   const lit = useEditorStore((s) => s.viewMode === 'lit')
   const ev = useDocumentStore((s) => s.doc.environment.exposureEv)
   useEffect(() => {
-    get().gl.toneMappingExposure = lit ? exposureFromEv(ev) : 1
+    get().gl.toneMappingExposure = lit ? exposureScale(ev) : 1
     invalidate() // set on the renderer, not through a prop: ask for the frame that shows it
   }, [get, invalidate, lit, ev])
 
