@@ -68,7 +68,7 @@ export function AppShell(props: {
       <div className="relative flex min-h-0 flex-1">
         {/* Over the content, not in the flow: a notice that arrives after boot must not move the canvas. */}
         {props.banner && (
-          <div className="absolute inset-x-0 top-0 z-30 flex items-center gap-3 border-b border-border bg-accent px-3 py-2 text-sm shadow-md">
+          <div className="absolute inset-x-0 top-0 z-10 flex items-center gap-3 border-b border-border bg-accent px-3 py-2 text-sm shadow-md">
             <span role="status">{props.banner}</span>
             {props.bannerAction}
           </div>
