@@ -101,3 +101,16 @@ describe('the Add menu', () => {
     expect(screen.queryByRole('button', { name: 'Box' })).toBeNull()
   })
 })
+
+it.each(['Add', 'Environment'])('the %s menu gives focus back to its button when Escape closes it', async (name) => {
+  render(<Toolbar />)
+  const button = screen.getByRole('button', { name })
+  await userEvent.click(button)
+  expect(button).toHaveAttribute('aria-expanded', 'true')
+  const inside = screen.getAllByRole('button').find((b) => b !== button && b.closest('[style*="fixed"]'))
+  inside?.focus()
+  expect(button).not.toHaveFocus()
+  await userEvent.keyboard('{Escape}')
+  expect(button).toHaveAttribute('aria-expanded', 'false')
+  expect(button).toHaveFocus()
+})

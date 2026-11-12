@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 /** Screenshots the element and counts distinct RGB values (decoded in the page, so no image dependency). */
 export async function distinctPixelColours(page: Page, element: Locator): Promise<number> {
@@ -35,8 +35,11 @@ export async function uncheck(page: Page, label: string): Promise<void> {
   await expect(box).not.toBeChecked()
 }
 
+/** The scene menu button: its name is "Scene menu: <title>", so it is found by its prefix, whatever the title is. */
+export const sceneMenuButton = (page: Page): Locator => page.getByRole('button', { name: /^Scene menu/ })
+
 export async function press(page: Page, name: string): Promise<void> {
-  await activate(page, page.getByRole('button', { name, exact: true }))
+  await activate(page, name === 'Scene menu' ? sceneMenuButton(page) : page.getByRole('button', { name, exact: true }))
 }
 
 /** Types into a field and commits with Enter. */
@@ -480,4 +483,78 @@ export async function frameBrightness(page: Page): Promise<number> {
     for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!
     return sum / (d.length / 4) / 255
   }, base64)
+}
+
+// ---- Taps under load ----
+
+/**
+ * Waits until the page's main thread has had no long task (over 50 ms) for `quietMs`. Software WebGL can keep it busy for seconds at a time,
+ * and Chromium reads a touch whose start and end reach a busy page more than about half a second apart as a long press, which makes no click.
+ */
+export async function waitForQuietMainThread(page: Page, quietMs = 300): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __lastBusyEnd?: number }
+    if (w.__lastBusyEnd !== undefined) return
+    w.__lastBusyEnd = performance.now()
+    try {
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) w.__lastBusyEnd = Math.max(w.__lastBusyEnd ?? 0, e.startTime + e.duration)
+      }).observe({ type: 'longtask', buffered: true })
+    } catch {
+      // No long-task entries here: a display frame that took long stands in for one.
+      let last = performance.now()
+      const frame = (t: number) => {
+        if (t - last > 100) w.__lastBusyEnd = t
+        last = t
+        requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+    }
+  })
+  await expect
+    .poll(() => page.evaluate((q) => performance.now() - ((window as unknown as { __lastBusyEnd: number }).__lastBusyEnd ?? 0) > q, quietMs), { timeout: 30_000 })
+    .toBe(true)
+}
+
+type TapLog = { type: string; at: number }[]
+
+/**
+ * Taps `target` (a tap on touch projects, a click on desktop) after the main thread has been quiet for 300 ms, and waits for `opened` to show.
+ * The target records its pointerdown, pointerup, click and contextmenu events with their timestamps. If `opened` did not show:
+ * - no pointerdown arrived: fails (the tap never reached the button: a product defect to look at);
+ * - a click arrived: fails (the button was clicked and did not open it: a product defect);
+ * - the log has the long-press signature (pointerdown and pointerup more than 500 ms apart, or a contextmenu, and no click): taps once more,
+ *   and adds a `touch-long-press-retry` annotation to the test with the timestamps each time that happens;
+ * - anything else fails with the log.
+ * Use it only where a tap follows a drag or other heavy work; other taps use `press`/`activate`.
+ */
+export async function tapUntilOpened(page: Page, target: Locator, opened: Locator): Promise<void> {
+  const attempt = async (): Promise<TapLog> => {
+    await waitForQuietMainThread(page)
+    await target.evaluate((el) => {
+      const log: TapLog = []
+      ;(el as unknown as { __tapLog: TapLog }).__tapLog = log
+      for (const type of ['pointerdown', 'pointerup', 'click', 'contextmenu']) el.addEventListener(type, (e) => log.push({ type, at: e.timeStamp }), { capture: true })
+    })
+    await activate(page, target)
+    try {
+      await opened.waitFor({ state: 'visible', timeout: 10_000 })
+    } catch {
+      // fall through to the log
+    }
+    return target.evaluate((el) => (el as unknown as { __tapLog: TapLog }).__tapLog.slice())
+  }
+  const describe = (log: TapLog) => log.map((e) => `${e.type}@${e.at.toFixed(0)}`).join(', ') || '(nothing)'
+  let log = await attempt()
+  if (await opened.isVisible()) return
+  const down = log.find((e) => e.type === 'pointerdown')
+  const up = log.find((e) => e.type === 'pointerup')
+  const clicked = log.some((e) => e.type === 'click')
+  if (!down) throw new Error(`The tap never reached the button (no pointerdown): a product defect, not a dropped tap. Events: ${describe(log)}`)
+  if (clicked) throw new Error(`The button was clicked and did not open what it opens: a product defect. Events: ${describe(log)}`)
+  const longPress = log.some((e) => e.type === 'contextmenu') || (up !== undefined && up.at - down.at > 500)
+  if (!longPress) throw new Error(`The tap produced no click and does not look like a long press. Events: ${describe(log)}`)
+  test.info().annotations.push({ type: 'touch-long-press-retry', description: `pointerdown at ${down.at.toFixed(0)} ms, pointerup at ${up ? up.at.toFixed(0) : 'never'} ms; events: ${describe(log)}` })
+  log = await attempt()
+  if (!(await opened.isVisible())) throw new Error(`Tapped again after a long-press signature and it still did not open. Events: ${describe(log)}`)
 }

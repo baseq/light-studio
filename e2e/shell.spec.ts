@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { canvasRectsSeen, corruptStoredScene, displayFrames, dragEmptyArea, fill, lastOpenedSceneId, nodeIdOf, press, screenPointOf, storedSceneFiles, tapAt, watchCanvasRect } from './helpers.js'
+import { sceneMenuButton, canvasRectsSeen, corruptStoredScene, displayFrames, dragEmptyArea, fill, lastOpenedSceneId, nodeIdOf, press, screenPointOf, storedSceneFiles, tapAt, watchCanvasRect } from './helpers.js'
 
 const status = (page: Page, text: string) => page.getByText(text, { exact: true })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -37,7 +37,7 @@ test.describe('menus close on an outside tap and on Escape', () => {
     await expect(button(page, 'Back')).toBeVisible()
     await tapOutside(page)
     await expect(button(page, 'Back')).toBeHidden()
-    await expect(button(page, 'Scene menu')).toHaveAttribute('aria-expanded', 'false')
+    await expect(sceneMenuButton(page)).toHaveAttribute('aria-expanded', 'false')
   })
 
   test('the Environment panel', async ({ page }) => {
@@ -320,5 +320,94 @@ test.describe('a tap outside an open menu only closes it', () => {
     await expect(button(page, 'New scene')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(button(page, 'New scene')).toBeHidden()
+  })
+})
+
+test.describe('the toolbar is always one row', () => {
+  const ROW = 53 // 44 px buttons with 4 px above and below, and the border
+
+  for (const width of [1040, 800]) {
+    test(`at ${width} px wide its height is one row, with a scene loaded and an object selected`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/')
+      await expect(status(page, 'Saved')).toBeVisible()
+      await press(page, 'Add')
+      await press(page, 'Box')
+      if (width >= 1024) await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toHaveAttribute('aria-selected', 'true')
+      else {
+        await press(page, 'Inspector') // a drawer in the narrow layout
+        await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Box 1')
+      }
+      const outer = (await page.getByRole('toolbar', { name: 'Toolbar', exact: true }).locator('..').boundingBox())!
+      expect(outer.height).toBeLessThanOrEqual(ROW)
+    })
+  }
+
+  test('at 1040 px the canvas does not move when the font arrives two seconds late', async ({ page }) => {
+    await page.route('**/*.woff2', async (route) => {
+      await new Promise((r) => setTimeout(r, 2000))
+      await route.continue()
+    })
+    await page.setViewportSize({ width: 1040, height: 800 })
+    await watchCanvasRect(page)
+    await page.goto('/')
+    await expect(status(page, 'Saved')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => document.fonts.check('14px "Geist Variable"')), { timeout: 15_000 }).toBe(true)
+    await displayFrames(page, 30)
+    expect(await canvasRectsSeen(page)).toHaveLength(1)
+  })
+
+  test('at 800 px a button that starts off screen can be scrolled into view and tapped, and a fade shows which side has more', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 800 })
+    await page.goto('/')
+    await expect(status(page, 'Saved')).toBeVisible()
+    const toolbar = page.getByRole('toolbar', { name: 'Toolbar', exact: true })
+    const clay = button(page, 'Clay')
+    expect((await clay.boundingBox())!.x).toBeGreaterThan(800) // it starts off screen
+    await expect(page.getByTestId('toolbar-fade-right')).toBeVisible()
+    await expect(page.getByTestId('toolbar-fade-left')).toHaveCount(0)
+    await toolbar.evaluate((el) => el.scrollTo({ left: el.scrollWidth }))
+    const box = (await clay.boundingBox())!
+    expect(box.x + box.width).toBeLessThanOrEqual(800)
+    await expect(page.getByTestId('toolbar-fade-left')).toBeVisible()
+    await expect(page.getByTestId('toolbar-fade-right')).toHaveCount(0)
+    await press(page, 'Clay')
+    await expect(clay).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('menus opened at 1040 px, and from a scrolled toolbar at 800 px, are fully visible and not clipped', async ({ page }) => {
+    const inside = async (locator: ReturnType<Page['locator']>) => {
+      const b = (await locator.boundingBox())!
+      const size = page.viewportSize()!
+      expect(b.x).toBeGreaterThanOrEqual(0)
+      expect(b.y).toBeGreaterThanOrEqual(0)
+      expect(b.x + b.width).toBeLessThanOrEqual(size.width)
+      expect(b.y + b.height).toBeLessThanOrEqual(size.height)
+      // Nothing clips or covers it: the page delivers a tap at its centre to it.
+      expect(await locator.evaluate((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return hit !== null && el.contains(hit) })).toBe(true)
+    }
+    await page.setViewportSize({ width: 1040, height: 800 })
+    await page.goto('/')
+    await expect(status(page, 'Saved')).toBeVisible()
+    await press(page, 'Add')
+    await expect(button(page, 'Sphere')).toBeVisible()
+    await inside(button(page, 'Sphere'))
+    await inside(button(page, 'Moon'))
+    await page.keyboard.press('Escape')
+    await expect(button(page, 'Add')).toBeFocused()
+
+    await page.setViewportSize({ width: 800, height: 800 })
+    const toolbar = page.getByRole('toolbar', { name: 'Toolbar', exact: true })
+    await toolbar.evaluate((el) => el.scrollTo({ left: el.scrollWidth }))
+    await press(page, 'Environment')
+    const panel = page.getByRole('region', { name: 'Environment panel' })
+    await expect(panel).toBeVisible()
+    await inside(panel.locator('..'))
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    await toolbar.evaluate((el) => el.scrollTo({ left: 0 }))
+    await press(page, 'Scene menu')
+    await expect(button(page, 'New scene')).toBeVisible()
+    await inside(button(page, 'New scene'))
   })
 })

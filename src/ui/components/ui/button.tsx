@@ -1,5 +1,5 @@
 import { cva, type VariantProps } from 'class-variance-authority'
-import type { ButtonHTMLAttributes } from 'react'
+import type { ComponentProps } from 'react'
 import { cn } from '../../lib/utils'
 
 // Every variant is at least 44 by 44 CSS px (touch target minimum).
@@ -23,6 +23,6 @@ export function Button({
   variant,
   type = 'button',
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonVariants>) {
+}: ComponentProps<'button'> & VariantProps<typeof buttonVariants>) {
   return <button type={type} className={cn(buttonVariants({ variant }), className)} {...props} />
 }

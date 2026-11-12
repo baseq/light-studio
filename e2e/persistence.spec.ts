@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { activate, corruptStoredScene, failedWrites, failStorageWrites, fill, press, readStoredScene, storedNodes } from './helpers.js'
+import { sceneMenuButton, activate, corruptStoredScene, failedWrites, failStorageWrites, fill, press, readStoredScene, storedNodes } from './helpers.js'
 
 const status = (page: Page, text: string) => page.getByText(text, { exact: true })
 
@@ -75,7 +75,7 @@ test('new, rename, open and delete scenes', async ({ page }) => {
   // New scene, with a box in it, renamed.
   await press(page, 'Scene menu')
   await press(page, 'New scene')
-  await expect(page.getByRole('button', { name: 'Scene menu' })).toContainText('Untitled scene')
+  await expect(sceneMenuButton(page)).toContainText('Untitled scene')
   await press(page, 'Add')
   await press(page, 'Box')
   await expect(page.getByRole('treeitem', { name: 'Box 1' })).toBeVisible()
@@ -85,14 +85,14 @@ test('new, rename, open and delete scenes', async ({ page }) => {
   await page.getByLabel('Scene name').fill('Kitchen')
   await press(page, 'Save name')
   await expect(page.getByRole('dialog', { name: 'Rename scene' })).toBeHidden()
-  await expect(page.getByRole('button', { name: 'Scene menu' })).toContainText('Kitchen')
+  await expect(sceneMenuButton(page)).toContainText('Kitchen')
 
   // Switch back to the first scene: it has no box.
   await press(page, 'Scene menu')
   await press(page, 'Open…')
   await expect(page.getByRole('button', { name: 'Open Kitchen' })).toBeVisible()
   await press(page, 'Open Untitled scene')
-  await expect(page.getByRole('button', { name: 'Scene menu' })).toContainText('Untitled scene')
+  await expect(sceneMenuButton(page)).toContainText('Untitled scene')
   await expect(page.getByRole('treeitem', { name: 'Box 1' })).toHaveCount(0)
 
   // Kitchen kept its box and its new name.
@@ -108,12 +108,12 @@ test('new, rename, open and delete scenes', async ({ page }) => {
   await expect(dialog).toContainText('Kitchen')
   await press(page, 'Cancel')
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole('button', { name: 'Scene menu' })).toContainText('Kitchen')
+  await expect(sceneMenuButton(page)).toContainText('Kitchen')
 
   await press(page, 'Scene menu')
   await press(page, 'Delete scene')
   await press(page, 'Delete')
-  await expect(page.getByRole('button', { name: 'Scene menu' })).toContainText('Untitled scene')
+  await expect(sceneMenuButton(page)).toContainText('Untitled scene')
   await press(page, 'Scene menu')
   await press(page, 'Open…')
   await expect(page.getByRole('button', { name: /^Open / })).toHaveCount(1)

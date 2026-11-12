@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { setTitle } from '../core/scene/edit'
 import { useDocumentStore } from '../store/documentStore'
 import { Button } from './components/ui/button'
 import { Modal } from './Modal'
 import { MenuBackdrop } from './MenuBackdrop'
+import { Popup } from './Popup'
 import { useDismiss } from './useDismiss'
 
 type SceneSummary = { id: string; title: string; modified: number }
@@ -32,7 +33,12 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
   const [scenes, setScenes] = useState<SceneSummary[]>([])
   const [draft, setDraft] = useState('')
 
-  const closeMenu = useCallback(() => setView('closed'), [])
+  const anchor = useRef<HTMLButtonElement>(null)
+  // Closing by Escape or a tap outside puts focus back on the button that opened the menu.
+  const closeMenu = useCallback(() => {
+    setView('closed')
+    anchor.current?.focus()
+  }, [])
   useDismiss(view !== 'closed', closeMenu)
 
   if (!storage) return <span className="block w-full truncate px-2 text-sm font-medium">{title}</span>
@@ -58,11 +64,11 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
   return (
     <div className={view !== 'closed' ? 'relative z-20 w-full' : 'relative w-full'}>
       {view !== 'closed' && <MenuBackdrop onClose={closeMenu} />}
-      <Button aria-label="Scene menu" aria-haspopup="true" aria-expanded={view !== 'closed'} className="w-full" onClick={() => setView(view === 'closed' ? 'menu' : 'closed')}>
+      <Button ref={anchor} aria-label={`Scene menu: ${title}`} title={title} aria-haspopup="true" aria-expanded={view !== 'closed'} className="w-full" onClick={() => setView(view === 'closed' ? 'menu' : 'closed')}>
         <span className="truncate">{title}</span>
       </Button>
       {view !== 'closed' && (
-        <div className="absolute left-0 top-full z-20 mt-1 flex max-h-[70vh] min-w-56 flex-col gap-1 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md">
+        <Popup anchor={anchor} className="flex min-w-56 flex-col gap-1 p-1">
           {view === 'menu' ? (
             <>
               <Button
@@ -117,7 +123,7 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
               </Button>
             </>
           )}
-        </div>
+        </Popup>
       )}
       {dialog === 'rename' && (
         <Modal title="Rename scene" onCancel={() => setDialog(null)}>

@@ -1,5 +1,5 @@
 import { Redo2, Undo2 } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ROTATE_STEPS_DEG, TRANSLATE_STEPS } from '../core/math/snap'
 import type { PropShape } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
@@ -13,6 +13,7 @@ import { ImportModelButton } from './ImportModelButton'
 import type { ImportHdriResult } from './importHdri'
 import type { ImportResult } from './importModel'
 import { MenuBackdrop } from './MenuBackdrop'
+import { Popup } from './Popup'
 import { useDismiss } from './useDismiss'
 import { ViewControls } from './ViewControls'
 
@@ -25,18 +26,23 @@ const MODES: [GizmoMode, string][] = [
 /** The environment panel as a popover under its button: it closes on Escape and on a press anywhere outside it. */
 function EnvironmentPopover({ bundled, onImportHdri }: { bundled: BundledHdri[]; onImportHdri: ((file: File) => Promise<ImportHdriResult>) | null }) {
   const [open, setOpen] = useState(false)
-  const close = useCallback(() => setOpen(false), [])
+  const anchor = useRef<HTMLButtonElement>(null)
+  // Closing by Escape or a tap outside puts focus back on the button that opened the menu.
+  const close = useCallback(() => {
+    setOpen(false)
+    anchor.current?.focus()
+  }, [])
   useDismiss(open, close)
   return (
     <div className={open ? 'relative z-20' : 'relative'}>
       {open && <MenuBackdrop onClose={close} />}
-      <Button aria-label="Environment" aria-expanded={open} aria-haspopup="true" variant={open ? 'active' : 'default'} onClick={() => setOpen((o) => !o)}>
+      <Button ref={anchor} aria-label="Environment" aria-expanded={open} aria-haspopup="true" variant={open ? 'active' : 'default'} onClick={() => setOpen((o) => !o)}>
         Environment
       </Button>
       {open && (
-        <div className="absolute left-0 top-full z-20 mt-1 max-h-[75vh] w-[min(22rem,92vw)] overflow-y-auto rounded-md border border-border bg-popover shadow-md">
+        <Popup anchor={anchor} className="w-[min(22rem,92vw)]">
           <EnvironmentPanel bundled={bundled} onImportHdri={onImportHdri} />
-        </div>
+        </Popup>
       )}
     </div>
   )
@@ -46,7 +52,11 @@ const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text
 
 export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: React.ReactNode; onImportModel?: ((file: File) => Promise<ImportResult>) | null; bundledHdris?: BundledHdri[]; onImportHdri?: ((file: File) => Promise<ImportHdriResult>) | null }) {
   const [addOpen, setAddOpen] = useState(false)
-  const closeAdd = useCallback(() => setAddOpen(false), [])
+  const addAnchor = useRef<HTMLButtonElement>(null)
+  const closeAdd = useCallback(() => {
+    setAddOpen(false)
+    addAnchor.current?.focus()
+  }, [])
   useDismiss(addOpen, closeAdd)
   const mode = useEditorStore((s) => s.gizmoMode)
   const snap = useEditorStore((s) => s.snapEnabled)
@@ -58,19 +68,38 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
   const selectedId = useEditorStore((s) => s.selectedId)
   const lightSelected = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'light')
   const editor = useEditorStore.getState
+  const scroller = useRef<HTMLDivElement>(null)
+  const [edges, setEdges] = useState({ left: false, right: false })
+  const updateEdges = useCallback(() => {
+    const el = scroller.current
+    if (!el) return
+    const left = el.scrollLeft > 1
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+    setEdges((e) => (e.left === left && e.right === right ? e : { left, right }))
+  }, [])
+  useEffect(() => {
+    const el = scroller.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(updateEdges) // also fires once on observe
+    observer.observe(el)
+    for (const child of el.children) observer.observe(child)
+    return () => observer.disconnect()
+  }, [updateEdges])
   return (
-    <div role="toolbar" aria-label="Toolbar" className="flex flex-wrap items-center gap-1 border-b border-border bg-card px-2 py-1 [&_button]:px-2">
+    <div className="relative shrink-0 border-b border-border bg-card">
+    {/* Never wraps: its height is one row at every width. What does not fit scrolls sideways (no scrollbar), and a fade shows which side has more. */}
+    <div ref={scroller} role="toolbar" aria-label="Toolbar" onScroll={updateEdges} className="flex h-[52px] items-center gap-1 overflow-x-auto px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>*]:shrink-0 [&_button]:px-2">
       <div data-slot="scene-menu" className="flex min-h-11 w-32 shrink-0 items-center">
         {props.sceneMenu}
       </div>
       {props.drawerButtons}
       <div className={addOpen ? 'relative z-20' : 'relative'}>
         {addOpen && <MenuBackdrop onClose={closeAdd} />}
-        <Button aria-label="Add" aria-expanded={addOpen} aria-haspopup="true" disabled={readOnly} onClick={() => setAddOpen((o) => !o)}>
+        <Button ref={addAnchor} aria-label="Add" aria-expanded={addOpen} aria-haspopup="true" disabled={readOnly} onClick={() => setAddOpen((o) => !o)}>
           Add
         </Button>
         {addOpen && (
-          <div className="absolute left-0 top-full z-20 mt-1 flex max-h-[70vh] flex-col gap-1 overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md">
+          <Popup anchor={addAnchor} className="flex flex-col gap-1 p-1">
             {(Object.keys(SHAPE_LABELS) as PropShape[]).map((shape) => (
               <Button
                 key={shape}
@@ -109,7 +138,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
                 {p.label}
               </Button>
             ))}
-          </div>
+          </Popup>
         )}
       </div>
       <ImportModelButton onImport={props.onImportModel ?? null} />
@@ -143,6 +172,9 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
       <Button aria-label="Redo" disabled={readOnly || !canRedo} onClick={() => useDocumentStore.getState().redo()}>
         <Redo2 size={18} />
       </Button>
+    </div>
+    {edges.left && <div data-testid="toolbar-fade-left" aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-linear-to-r from-card to-transparent" />}
+    {edges.right && <div data-testid="toolbar-fade-right" aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-linear-to-l from-card to-transparent" />}
     </div>
   )
 }

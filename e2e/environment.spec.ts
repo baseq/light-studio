@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { evForAverageLuminance } from '../src/core/light/exposure.js'
 import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
-import { activate, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointOf, storedAssetIds } from './helpers.js'
+import { activate, tapUntilOpened, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointOf, storedAssetIds } from './helpers.js'
 
 const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
@@ -39,18 +39,20 @@ async function fresh(page: Page): Promise<void> {
 }
 
 async function openPanel(page: Page): Promise<void> {
-  // Software WebGL keeps the page busy for seconds at a time after an orbit or an Auto (measured: a touch drag takes 7 s or more). Chrome reads a
-  // touch whose start and end reach a busy page more than about half a second apart as a long press, which produces no click, so now and then a
-  // tap on the button is dropped. Opening is idempotent (it is looked at first), so a dropped tap is tapped again, once the panel has stayed shut for 3 s.
-  await expect(async () => {
-    if ((await page.getByRole('button', { name: 'Environment', exact: true }).getAttribute('aria-expanded')) !== 'true') await press(page, 'Environment')
-    await expect(page.getByRole('region', { name: 'Environment panel' })).toBeVisible({ timeout: 3000 })
-  }).toPass({ timeout: 25_000 })
+  if ((await page.getByRole('button', { name: 'Environment', exact: true }).getAttribute('aria-expanded')) !== 'true') await press(page, 'Environment')
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeVisible()
+}
+
+/** Opens the panel with a tap that follows a drag or an Auto under software WebGL (see `tapUntilOpened`). */
+async function openPanelAfterLoad(page: Page): Promise<void> {
+  const button = page.getByRole('button', { name: 'Environment', exact: true })
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await tapUntilOpened(page, button, page.getByRole('region', { name: 'Environment panel' }))
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeVisible()
 }
 
 async function closePanel(page: Page): Promise<void> {
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden({ timeout: 20_000 })
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
 }
 
 /** Chooses a source by its label in the panel, then closes the panel. */
@@ -228,7 +230,7 @@ async function autoAtOrbits(page: Page, positions: number[]): Promise<number[]> 
     if (at > 0) await dragEmptyArea(page, { dx: 1, dy: 0 })
     if (!positions.includes(at)) continue
     await settled(page)
-    await openPanel(page)
+    await openPanelAfterLoad(page)
     await fill(page, 'Exposure value', '20')
     await press(page, 'Auto')
     await expect(field(page, 'Exposure value')).not.toHaveValue('20')
