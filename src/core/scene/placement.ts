@@ -79,3 +79,27 @@ export function aimAtTarget(position: Vec3, target: Vec3, facing: Vec3): Quat {
   // The product of the two rotations, yaw first in the world.
   return { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp };
 }
+
+/** How close another camera may be to a new one, how far a new one steps aside, how many steps it takes, and how far it rises per attempt after that (metres). */
+const CAMERA_CLEARANCE = 0.5;
+const CAMERA_SIDESTEP = 0.75;
+const CAMERA_MAX_STEPS = 8;
+const CAMERA_LIFT = 0.3;
+
+/**
+ * Where a new camera goes so that it does not sit on an existing one: `start` when no camera in `existing` is within 0.5 m of it (3-D
+ * distance), else the first of `start` + k * 0.75 m along `right` (horizontal), k = 1 to 8, that is clear; when all of those are taken, the
+ * eighth one raised by 0.3 m per further attempt until it is clear. The result is always at least 0.5 m from every camera in `existing`.
+ */
+export function freeCameraPosition(start: Vec3, right: { x: number; z: number }, existing: readonly Vec3[]): Vec3 {
+  const free = (p: Vec3) => existing.every((c) => Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) >= CAMERA_CLEARANCE);
+  const aside = (k: number): Vec3 => ({ x: start.x + right.x * CAMERA_SIDESTEP * k, y: start.y, z: start.z + right.z * CAMERA_SIDESTEP * k });
+  for (let k = 0; k <= CAMERA_MAX_STEPS; k++) if (free(aside(k))) return aside(k);
+  const last = aside(CAMERA_MAX_STEPS);
+  // Each camera blocks at most four levels 0.3 m apart, so a free level exists within 4 * n + 1 attempts.
+  for (let j = 1; j <= 4 * existing.length + 1; j++) {
+    const p = { ...last, y: last.y + CAMERA_LIFT * j };
+    if (free(p)) return p;
+  }
+  return { ...last, y: last.y + CAMERA_LIFT * (4 * existing.length + 2) };
+}

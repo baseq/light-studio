@@ -1,10 +1,11 @@
 import { addNode, duplicateNode, removeNode, setActiveCamera, setEnvironment, setTransform } from '../core/scene/edit'
 import { LIGHT_PRESETS } from '../core/light/presets'
-import { clearOfBoxes, floorPointInView, aimAtTarget } from '../core/scene/placement'
+import { clearOfBoxes, floorPointInView, aimAtTarget, freeCameraPosition } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/optics/exposure'
 import { createCamera, createLight, createProp, newId } from '../core/schema/factory'
-import type { PropShape, Transform } from '../core/schema/types'
+import { resolveNode } from '../core/scene/resolve'
+import type { PropShape, Transform, Vec3 } from '../core/schema/types'
 import { getCameraPose } from '../engine/cameraPose'
 import { getObstacleBoxes } from '../engine/obstacleBoxes'
 import { afterNextFrame, hasMeterProbe, meterAverageLuminance } from '../engine/metering'
@@ -141,39 +142,45 @@ function meterFirstLight(lightId: string, stillOwn: () => boolean, done: () => v
 const NEW_CAMERA_HEIGHT = 1.6
 /** A new camera keeps this far from props and models, measured as a ball of this radius resting on the floor (metres). */
 const NEW_CAMERA_RADIUS = 0.3
-/** Each camera already in the scene moves a new one this far sideways, so two never sit on top of each other (metres). */
-const NEW_CAMERA_SIDESTEP = 0.75
-
 /**
- * Where a new camera goes in the editor view, as for a reference ball: the floor point in view, moved toward the editor camera until clear of
- * the props and models, lifted to 1.6 m, and turned (pitch included, no roll) to look at the point the view orbits around (or level, the
- * way the editor camera faces, when it is within 0.5 m of that point horizontally). Editor helpers are not obstacles, so each camera already in the scene
- * moves it 0.75 m further to the editor view's right. Null without a canvas: the caller keeps the factory default.
+ * Where a new camera goes. In the editor view, as for a reference ball: the floor point in view, moved toward the editor camera until clear of
+ * the props and models, lifted to 1.6 m. Editor helpers are not obstacles, so the point is then stepped 0.75 m at a time to the view's right (or
+ * raised, after eight steps) until no camera already in the scene (`existing`, as shown in the active shot) is within 0.5 m, and cleared of the
+ * props again. The camera is then turned, pitch included and no roll, to look at the point the view orbits around (level, the way the editor
+ * camera faces, when it is within 0.5 m of it horizontally), once its place is known. With no canvas the factory default place is kept, stepped
+ * along +X the same way.
  */
-function newCameraTransform(cameraCount: number, base: Transform): Transform | null {
+function newCameraTransform(existing: readonly Vec3[], base: Transform): Transform {
   const pose = getCameraPose()
-  if (!pose) return null
+  if (!pose) return { ...base, position: freeCameraPosition(base.position, { x: 1, z: 0 }, existing) }
   const onFloor = floorPointInView(pose.position, pose.direction, NEW_CAMERA_RADIUS)
   const toCamera = { x: pose.position.x - onFloor.x, y: 0, z: pose.position.z - onFloor.z }
-  const clear = clearOfBoxes(onFloor, toCamera, NEW_CAMERA_RADIUS, getObstacleBoxes() ?? [])
+  const boxes = getObstacleBoxes() ?? []
+  const clear = clearOfBoxes(onFloor, toCamera, NEW_CAMERA_RADIUS, boxes)
   // To the right of the view, on the floor plane: the view direction turned a quarter turn clockwise seen from above.
   const ahead = Math.hypot(pose.direction.x, pose.direction.z) || 1
   const right = { x: -pose.direction.z / ahead, z: pose.direction.x / ahead }
-  const position = { x: clear.x + right.x * NEW_CAMERA_SIDESTEP * cameraCount, y: NEW_CAMERA_HEIGHT, z: clear.z + right.z * NEW_CAMERA_SIDESTEP * cameraCount }
+  const stepped = freeCameraPosition({ x: clear.x, y: NEW_CAMERA_HEIGHT, z: clear.z }, right, existing)
+  // Stepping aside can put it among the props: clear it again (horizontally, as a ball on the floor), then step again if that met a camera.
+  const moved = clearOfBoxes({ x: stepped.x, y: NEW_CAMERA_RADIUS, z: stepped.z }, toCamera, NEW_CAMERA_RADIUS, boxes)
+  const position = freeCameraPosition({ x: moved.x, y: stepped.y, z: moved.z }, right, existing)
   return { ...base, position, rotation: aimAtTarget(position, pose.target, pose.direction) }
 }
 
 /**
- * Adds a camera named "Camera 1", "Camera 2" ... in view of the editor camera (see `newCameraTransform`; at the factory default place when there
- * is no canvas) and selects it. The scene's first camera also becomes the active camera, in the same undo step.
+ * Adds a camera named "Camera 1", "Camera 2" ... in view of the editor camera, not on top of another (see `newCameraTransform`), and selects it.
+ * The scene's first camera also becomes the active camera, in the same undo step.
  */
 export function addCamera(): void {
   if (doc().readOnly) return
   let created = ''
   doc().apply((draft) => {
     const camera = createCamera(nextName(draft.nodes, 'Camera'))
-    const cameraCount = Object.values(draft.nodes).filter((n) => n.kind === 'camera').length
-    camera.transform = newCameraTransform(cameraCount, camera.transform) ?? camera.transform
+    const shot = activeShot()
+    const existing = Object.values(draft.nodes)
+      .filter((n) => n.kind === 'camera')
+      .map((n) => resolveNode(draft, shot, n.id).transform.position)
+    camera.transform = newCameraTransform(existing, camera.transform)
     addNode(draft, camera)
     if (draft.activeCameraId === null) setActiveCamera(draft, camera.id)
     created = camera.id

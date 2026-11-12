@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { Box } from '../core/scene/placement'
-import { addNode, addShot, setActiveCamera } from '../core/scene/edit'
+import { addNode, addShot, setActiveCamera, updateNode } from '../core/scene/edit'
 import { createCamera, createEmptyScene, createProp } from '../core/schema/factory'
 import type { CameraNode, Transform } from '../core/schema/types'
 import type { CameraPose } from '../engine/cameraPose'
@@ -105,6 +105,52 @@ describe('addCamera in view of the editor camera', () => {
     expect(Math.hypot(b!.x - a!.x, b!.z - a!.z)).toBeCloseTo(0.75, 9)
     expect(Math.hypot(c!.x - a!.x, c!.z - a!.z)).toBeCloseTo(1.5, 9)
     expect(b!.y).toBe(1.6)
+  })
+})
+
+describe('addCamera never lands on an existing camera', () => {
+  const editorPose = (): CameraPose => {
+    const len = Math.hypot(4, 3, 6)
+    return { position: { x: 4, y: 3, z: 6 }, direction: { x: -4 / len, y: -3 / len, z: -6 / len }, rotation: { x: 0, y: 0, z: 0, w: 1 }, target: { x: 0, y: 0, z: 0 } }
+  }
+  const apart = (a: CameraNode, b: CameraNode) => Math.hypot(a.transform.position.x - b.transform.position.x, a.transform.position.y - b.transform.position.y, a.transform.position.z - b.transform.position.z)
+
+  it('add A, add B, delete A, add C: no two cameras are within 0.5 m', () => {
+    camera.pose = editorPose()
+    addCamera()
+    addCamera()
+    const a = cameras().find((c) => c.name === 'Camera 1')!
+    useEditorStore.getState().select(a.id)
+    deleteSelected()
+    addCamera()
+    const all = cameras()
+    expect(all).toHaveLength(2)
+    expect(apart(all[0]!, all[1]!)).toBeGreaterThanOrEqual(0.5)
+  })
+  it('twelve cameras added in a row, with a prop in view, are all at least 0.5 m apart', () => {
+    camera.pose = editorPose()
+    obstacles.boxes = [{ min: { x: -0.5, y: 0, z: -0.5 }, max: { x: 0.5, y: 1, z: 0.5 } }]
+    for (let i = 0; i < 12; i++) addCamera()
+    const all = cameras()
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(apart(all[i]!, all[j]!)).toBeGreaterThanOrEqual(0.5)
+  })
+  it('without a canvas a second camera steps aside from the factory place too', () => {
+    addCamera()
+    addCamera()
+    const [a, b] = cameras()
+    expect(apart(a!, b!)).toBeGreaterThanOrEqual(0.5)
+  })
+  it('compares against where a camera is shown in the active shot', () => {
+    camera.pose = editorPose()
+    addCamera()
+    const first = cameras()[0]!
+    S().apply((d) => addShot(d, { id: 'shot', name: 'S', notes: '', cameraId: null, overrides: {} }, null))
+    S().apply((d) => updateNode(d, 'shot', first.id, { transform: { ...first.transform, position: { x: 9, y: 1.6, z: 9 } } }))
+    useEditorStore.setState({ activeShotId: 'shot' })
+    addCamera()
+    // in the shot the first camera is far away, so the new one takes the free start point, which is where the first one is in the base scene
+    const second = cameras().find((c) => c.id !== first.id)!
+    expect(Math.hypot(second.transform.position.x - first.transform.position.x, second.transform.position.z - first.transform.position.z)).toBeLessThan(0.01)
   })
 })
 

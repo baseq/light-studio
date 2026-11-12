@@ -57,6 +57,9 @@ function toLocal(c: Placed, world: Vec): Vec {
 /** The canvas rectangle on the page. */
 const canvasRect = async (page: Page) => (await page.locator('canvas').boundingBox())!
 
+/** The body and lens barrel's bounds in the camera's space (BODY_SIZE, BODY_CENTRE_Z, LENS_LENGTH in src/engine/CameraObject.tsx). */
+const BODY = { x: 0.105, y: 0.135, zFront: -0.325, zBack: 0.305 }
+
 /** The body's pickable volume in the camera's space: the body and lens bounds plus 5 cm (see PICK_* in src/engine/CameraObject.tsx). */
 const PICK = { x: 0.155, y: 0.185, zFront: -0.375, zBack: 0.355 }
 
@@ -133,12 +136,13 @@ test('a new camera appears in full view, facing the objects, and its pickable vo
   await stageScene(page)
   const cam = await placed(page)
   const rect = await canvasRect(page)
-  const origin = await screenPointOf(page, await nodeIdOf(page, 'Camera 1'))
+  // The body (box and lens barrel, in the camera's space) is inside the canvas with at least 40 px to spare on every side.
   const margin = 40
-  expect(origin.x).toBeGreaterThan(rect.x + margin)
-  expect(origin.x).toBeLessThan(rect.x + rect.width - margin)
-  expect(origin.y).toBeGreaterThan(rect.y + margin)
-  expect(origin.y).toBeLessThan(rect.y + rect.height - margin)
+  const bodyCorners = [-1, 1].flatMap((sx) => [-1, 1].flatMap((sy) => [BODY.zFront, BODY.zBack].map((z) => ({ x: sx * BODY.x, y: sy * BODY.y, z }))))
+  const body = await Promise.all(bodyCorners.map((c) => screenPointAtWorld(page, toWorld(cam, c))))
+  const edges = { left: Math.min(...body.map((p) => p.x)) - rect.x, right: rect.x + rect.width - Math.max(...body.map((p) => p.x)), top: Math.min(...body.map((p) => p.y)) - rect.y, bottom: rect.y + rect.height - Math.max(...body.map((p) => p.y)) }
+  test.info().annotations.push({ type: 'body-margins', description: JSON.stringify(Object.fromEntries(Object.entries(edges).map(([k, v]) => [k, Math.round(v)]))) })
+  for (const v of Object.values(edges)) expect(v).toBeGreaterThanOrEqual(margin)
   expect(cam.position.y).toBe(1.6)
   // It is not rolled, and the box at the origin is inside its field of view: the direction to the box centre is within half the horizontal
   // and half the vertical field of view of -Z (35 mm on a 36 x 24 mm sensor, from the core optics functions).
@@ -165,6 +169,23 @@ test('a new camera appears in full view, facing the objects, and its pickable vo
   await expect(field(page, 'Name')).toHaveValue('Box 1')
   await tapNode(page, await nodeIdOf(page, 'Camera 1'))
   await expect(field(page, 'Name')).toHaveValue('Camera 1')
+})
+
+test('add, add, delete the first, add: the two cameras left are at least 0.5 m apart', async ({ page }) => {
+  await stageScene(page)
+  await press(page, 'Add')
+  await press(page, 'Camera')
+  await expect(field(page, 'Name')).toHaveValue('Camera 2')
+  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await press(page, 'Delete')
+  await expect(page.getByRole('treeitem', { name: 'Camera 1', exact: true })).toHaveCount(0)
+  await press(page, 'Add')
+  await press(page, 'Camera')
+  await expect(page.getByRole('treeitem', { name: /^Camera \d$/ })).toHaveCount(2)
+  const third = await placed(page)
+  await activate(page, page.getByRole('treeitem', { name: 'Camera 2', exact: true }))
+  const second = await placed(page)
+  expect(Math.hypot(third.position.x - second.position.x, third.position.y - second.position.y, third.position.z - second.position.z)).toBeGreaterThanOrEqual(0.5)
 })
 
 test('a second camera does not sit on top of the first', async ({ page }) => {

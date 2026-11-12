@@ -13,7 +13,7 @@ export type CameraPose = {
 
 let provider: (() => CameraPose) | null = null
 
-/** Where the editor camera is, which way it looks (unit direction) and its orientation, or null when there is no canvas. For `ui/`, which cannot reach the camera. */
+/** Where the editor camera is, which way it looks (unit direction), its orientation and the point its view orbits around (`target`), or null when there is no canvas. For `ui/`, which cannot reach the camera. */
 export function getCameraPose(): CameraPose | null {
   return provider ? provider() : null
 }

@@ -5,14 +5,13 @@ function trimmed(text: string): string {
 }
 
 /**
- * An exposure time for display. "1/N s" when N = 1 / seconds is within 0.5% of a whole number of at least 2 (so 1/47.952 s, 180 degrees at
- * 23.976 fps, reads "1/48 s"); otherwise decimal seconds to three significant figures with trailing zeros dropped ("0.8 s", "0.667 s", "1.0 s"),
- * which is within 0.5% of the true time.
+ * An exposure time for display. "1/N s" when N, the whole number nearest 1 / seconds, is at least 2 and the time it shows, 1/N s, is within 0.5%
+ * of `seconds` (so 1/47.952 s, 180 degrees at 23.976 fps, reads "1/48 s"); otherwise decimal seconds to three significant figures with trailing
+ * zeros dropped ("0.8 s", "0.667 s", "1.0 s"), which is within 0.5% of `seconds` too.
  */
 export function formatShutterSpeed(seconds: number): string {
-  const n = 1 / seconds;
-  const whole = Math.round(n);
-  if (whole >= 2 && Math.abs(n - whole) / n <= 0.005) return `1/${whole} s`;
+  const whole = Math.round(1 / seconds);
+  if (whole >= 2 && Math.abs(1 / whole - seconds) / seconds <= 0.005) return `1/${whole} s`;
   return `${trimmed(seconds.toPrecision(3))} s`;
 }
 
@@ -21,24 +20,25 @@ export function formatEv(ev: number): string {
   return (Number(ev.toFixed(1)) + 0).toFixed(1);
 }
 
-/** A distance in metres: two decimals below 10 m, one from 10 m to 100 m, whole metres from 100 m. */
-function metresAt(v: number, extra = 0): string {
-  const decimals = v < 10 ? 2 : v < 100 ? 1 : 0;
-  return `${v.toFixed(decimals + extra)} m`;
+/**
+ * The decimals a distance is printed with: two below 10 m, one from 10 m to 100 m, none from 100 m, chosen from the value as it will print, so
+ * 9.996 (which prints as 10.0, not 10.00) and 99.96 (100, not 100.0) cross the boundary with it.
+ */
+function decimalsFor(v: number): number {
+  if (Number(v.toFixed(2)) < 10) return 2;
+  return Number(v.toFixed(1)) < 100 ? 1 : 0;
 }
 
-export const formatMetres = (v: number): string => metresAt(v);
+/** A distance in metres: two decimals below 10 m, one from 10 m to 100 m, whole metres from 100 m (by the printed value). */
+export const formatMetres = (v: number): string => `${v.toFixed(decimalsFor(v))} m`;
 
 /**
- * The depth of field as "from N m to F m" (F is "∞" when the far limit is infinite), with the precision of {@link formatMetres}. When the near
- * and far limits would print the same, as at a long, fast lens focused close, decimals are added until they differ (up to six).
+ * The depth of field as "from N m to F m" (F is "∞" when the far limit is infinite). Both limits print with the same number of decimals, the
+ * finer of the two by {@link formatMetres}'s rule; when they would still be the same number, decimals are added until they differ (up to nine).
  */
 export function formatInFocus(nearM: number, farM: number): string {
-  if (!Number.isFinite(farM)) return `from ${metresAt(nearM)} to ∞`;
-  for (let extra = 0; extra <= 6; extra++) {
-    const near = metresAt(nearM, extra);
-    const far = metresAt(farM, extra);
-    if (near !== far || extra === 6) return `from ${near} to ${far}`;
-  }
-  return '';
+  if (!Number.isFinite(farM)) return `from ${formatMetres(nearM)} to ∞`;
+  let decimals = Math.max(decimalsFor(nearM), decimalsFor(farM));
+  while (decimals < 9 && Number(nearM.toFixed(decimals)) === Number(farM.toFixed(decimals))) decimals++;
+  return `from ${nearM.toFixed(decimals)} m to ${farM.toFixed(decimals)} m`;
 }

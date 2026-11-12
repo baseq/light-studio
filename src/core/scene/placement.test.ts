@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clearOfBoxes, floorPointInView, aimAtTarget } from './placement';
+import { aimAtTarget, clearOfBoxes, floorPointInView, freeCameraPosition } from './placement';
 
 const R = 0.125;
 const close = (v: { x: number; y: number; z: number }) => [v.x, v.y, v.z].map((n) => Math.round(n * 1e9) / 1e9 + 0);
@@ -140,5 +140,50 @@ describe('aimAtTarget', () => {
     const f = rotate(aimAtTarget({ x: 0.5, y: 1.6, z: 0 }, { x: 0, y: 0, z: 0 }, facing), [0, 0, -1]);
     expect(f[0]).toBeLessThan(0);
     expect(f[1]).toBeLessThan(-0.9);
+  });
+});
+
+describe('freeCameraPosition', () => {
+  const start = { x: 1, y: 1.6, z: 2 };
+  const right = { x: 0, z: 1 };
+  const at = (k: number, rise = 0) => ({ x: 1, y: 1.6 + rise, z: 2 + 0.75 * k });
+  const far = (p: { x: number; y: number; z: number }, others: readonly { x: number; y: number; z: number }[]) => others.every((c) => Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) >= 0.5);
+
+  it('is the start when no camera is near', () => {
+    expect(freeCameraPosition(start, right, [])).toEqual(start);
+    expect(freeCameraPosition(start, right, [{ x: 5, y: 1.6, z: 5 }])).toEqual(start);
+  });
+  it('a camera already at the start point moves it one step to the right', () => {
+    expect(freeCameraPosition(start, right, [start])).toEqual(at(1));
+  });
+  it('a camera 0.4 m away blocks the start; one exactly 0.5 m away does not', () => {
+    // (step 1 is 0.35 m from that camera too, so the search goes on to step 2)
+    expect(freeCameraPosition(start, right, [{ x: 1, y: 1.6, z: 2.4 }])).toEqual(at(2));
+    expect(freeCameraPosition(start, right, [{ x: 1, y: 1.6, z: 2.5 }])).toEqual(start);
+  });
+  it('add A, add B, delete A, add C: C takes the start, not B\'s place', () => {
+    const b = at(1); // B was placed one step to the right of A, which is now deleted
+    const c = freeCameraPosition(start, right, [b]);
+    expect(c).toEqual(start);
+    expect(far(c, [b])).toBe(true);
+  });
+  it('with cameras in the first steps it takes the first free one, not the count', () => {
+    expect(freeCameraPosition(start, right, [at(0), at(2)])).toEqual(at(1));
+    expect(freeCameraPosition(start, right, [at(0), at(1)])).toEqual(at(2));
+  });
+  it('nine cameras fill the steps 0 to 8: the tenth is stacked above the last, clear of all of them', () => {
+    const nine = Array.from({ length: 9 }, (_, k) => at(k));
+    const p = freeCameraPosition(start, right, nine);
+    expect(p.x).toBe(1);
+    expect(p.z).toBeCloseTo(2 + 0.75 * 8, 12);
+    expect(p.y).toBeCloseTo(1.6 + 0.6, 12); // 0.3 m is still within 0.5 m of the camera below
+    expect(far(p, nine)).toBe(true);
+    // and an eleventh, with the tenth in place, is clear of all of those too
+    const eleventh = freeCameraPosition(start, right, [...nine, p]);
+    expect(far(eleventh, [...nine, p])).toBe(true);
+  });
+  it('always ends clear of every camera, however they are placed', () => {
+    const crowd = [at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8), at(8, 0.3), at(8, 0.6), at(8, 0.9), at(8, 1.2)];
+    expect(far(freeCameraPosition(start, right, crowd), crowd)).toBe(true);
   });
 });

@@ -326,7 +326,18 @@ describe('actions', () => {
     expect(cam().ndStops).toBeCloseTo(2, 9)
     await typeInto('ND value', '0.45')
     expect(cam().ndStops).toBe(0.45)
+    const depth = () => {
+      let n = 0
+      while (S().canUndo) {
+        S().undo()
+        n++
+      }
+      return n
+    }
     await typeInto('ND value', '11')
     expect(cam().ndStops).toBe(0.45)
+    await typeInto('ND value', '-1')
+    expect(cam().ndStops).toBe(0.45)
+    expect(depth()).toBe(2) // the two accepted edits only: the refused values added no history entry
   })
 })
