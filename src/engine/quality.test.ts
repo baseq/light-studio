@@ -1,7 +1,10 @@
 import { cameraViewBudget } from '../core/view/cameraBudget'
+import { QUALITY_TIERS } from '../core/view/quality'
 import { EDITOR_DEFAULTS } from '../store/editorStore'
 import { PREFILTER_LEVELS } from './effects/dofShaders'
-import { DEFAULT_QUALITY, DOF_QUALITY } from './quality'
+import { DEFAULT_QUALITY, dofQuality } from './quality'
+
+const DOF_QUALITY = { high: dofQuality('high'), medium: dofQuality('medium'), low: dofQuality('low') }
 
 it('depth of field: High 64 samples at full resolution and blur up to 16%, Medium 32 at half and 16%, Low 16 at half and 12%; High by default', () => {
   expect(DOF_QUALITY).toEqual({
@@ -14,9 +17,11 @@ it('depth of field: High 64 samples at full resolution and blur up to 16%, Mediu
 })
 
 it('at every tier the prefiltered levels reach the spacing of its samples over its largest blur circle, on the largest working image', () => {
-  for (const [tier, q] of Object.entries(DOF_QUALITY)) {
+  for (const tier of ['high', 'medium', 'low'] as const) {
+    const q = DOF_QUALITY[tier]
+    const { imageBudgetBytes, dofBudgetBytes } = QUALITY_TIERS[tier]
     for (const [w, h] of [[1640, 1093], [2360, 1573], [2732, 1821], [4096, 2731]] as const) {
-      const b = cameraViewBudget({ gateWidth: w, gateHeight: h, depthOfField: true, dofHalfResolution: q.halfResolution, maxSamples: 4, floatTargets: true })
+      const b = cameraViewBudget({ gateWidth: w, gateHeight: h, depthOfField: true, dofHalfResolution: q.halfResolution, maxSamples: 4, floatTargets: true, imageBudgetBytes, dofBudgetBytes })
       // The gather's reach (half the blur circle, plus half a pixel, in working pixels) and the spacing of its samples over it.
       const reach = (q.maxBlurFraction * b.dofWidth) / 2 + 0.5
       const spacing = reach * Math.sqrt(Math.PI / q.samples)

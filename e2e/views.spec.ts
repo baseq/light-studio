@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/optics/exposure.js'
-import { activate, cameraScreenPointAtWorld, chooseLayout, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, pagePixels, press, screenPointAtWorld, settled, viewRects } from './helpers.js'
+import { activate, cameraScreenPointAtWorld, chooseLayout, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, pagePixels, press, screenPointAtWorld, settled, viewRects, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
 
 // Tests of the camera view added in the review round of Task 4: pointer isolation with several fingers, the present pass's clipping and
 // arithmetic, the camera view's brightness against the editor view, editor objects never in the camera view, and panning in split.
@@ -220,7 +220,8 @@ test('the present pass: clipped and non-finite pixels show white, exposure is ap
 /** log2(256 * 48): f/16 at 180 degrees and 24 fps. */
 const F16_48 = Math.log2(256 * 48)
 
-test("the camera view's brightness: the same as the editor view at the same EV, a stop of ISO doubles it, and settings beyond the viewer's range are not clamped", async ({ page }) => {
+for (const tier of ALL_TIERS) test(`the camera view's brightness: the same as the editor view at the same EV, a stop of ISO doubles it, and settings beyond the viewer's range are not clamped${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier)
   await fresh(page)
   await press(page, 'Add')
   await press(page, 'Box')

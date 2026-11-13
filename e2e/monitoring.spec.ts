@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, evForAverageLuminance, shutterSeconds } from '../src/core/optics/exposure.js'
 import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, bandPercentText, bandStopsText, falseColourOf, stopsFromGrey, videoSignalPercent } from '../src/core/optics/falseColour.js'
 import { ACTION_SAFE, TITLE_SAFE, deliveryFrame } from '../src/core/optics/frame.js'
-import { activate, chooseLayout, deselect, fill, framesRenderedDuring, frameCount, importModel, nodeIdOf, openSceneDocument, pagePixels, press, rendererMemory, settled, storedNodes, viewRects, type PageRect } from './helpers.js'
+import { activate, chooseLayout, deselect, fill, framesRenderedDuring, frameCount, importModel, nodeIdOf, openSceneDocument, pagePixels, press, rendererMemory, settled, storedNodes, viewRects, type PageRect, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
 import { dofScene, type SceneBuilder } from './dofScenes.js'
 
 // The camera view's display pass (exposure, ACES Filmic, false colour from the Rec. 709 video signal) and its frame guides (Task 6). Display
@@ -253,7 +253,8 @@ test('in a sunlit scene: the 18% ground exposed by the convention is green; one 
   test.info().annotations.push({ type: 'ground', description: `exposed ${exposed}; ${results.join('; ')}` })
 })
 
-test("an 18% surface exposed by the app's convention reads 40.9% (green)", async ({ page }) => {
+for (const tier of ALL_TIERS) test(`an 18% surface exposed by the app's convention reads 40.9% (green)${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier)
   const s = sunlit()
   // The EV100 that lands the 18% ground's luminance (E rho / pi under 100 000 lux from straight above) on the meter's mid grey.
   const ev = evForAverageLuminance(GROUND_NITS)
@@ -554,7 +555,8 @@ for (const combo of [
   { name: 'a 16:9 sensor with 4:3 (pillarbox, left edge)', sensor: { width: 32, height: 18 }, guide: '4:3' as const, edge: 'left' as const },
 ]) {
   for (const layout of MARKER_LAYOUTS) {
-    test(`a scene marker on the delivery frame's edge lands on the guide's edge in the picture: ${combo.name}, ${layout}`, async ({ page }, testInfo) => {
+    for (const tier of ALL_TIERS) test(`a scene marker on the delivery frame's edge lands on the guide's edge in the picture: ${combo.name}, ${layout}${tierTitle(tier)}`, async ({ page }, testInfo) => {
+      await runAtTier(page, tier)
       // A small white square facing the camera, 6 m away, in the direction the delivery frame's edge projects to (from src/core/optics).
       const focal = 50
       const dist = 6

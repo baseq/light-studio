@@ -142,3 +142,46 @@ test('toggling clay 20 times with a model in the scene returns GPU memory to bas
   await expect(page.getByRole('treeitem')).toHaveCount(0)
   await expect.poll(() => cacheStats(page)).toEqual({ models: 0, references: 0 })
 })
+
+test('switching the quality tier 10 times returns GPU memory, programs and the camera view\'s allocations to each tier\'s baseline', async ({ page }) => {
+  test.setTimeout(300_000)
+  // A sunlit, strongly blurred scene in split view with a shadow-casting sun at 4096 (capped to 2048 at Medium and 1024 at Low): shadow
+  // maps, the camera image and depth of field all depend on the tier.
+  const { dofScene } = await import('./dofScenes.js')
+  const { chooseLayout, openSceneDocument, settled } = await import('./helpers.js')
+  const s = dofScene({ x: 0, y: 1.6, z: 4.5 }, { x: 0, y: 0.4, z: 0 }, { focalLength: 50, fNumber: 1.4, focusDistance: 4.6 })
+  s.prop('box', { x: -0.6, y: 0.4, z: 0 }, { x: 0.8, y: 0.8, z: 0.8 }, '#ffffff')
+  s.prop('sphere', { x: 0.8, y: 0.4, z: -4 }, { x: 0.8, y: 0.8, z: 0.8 }, '#808080')
+  for (const n of Object.values(s.doc.nodes) as { kind: string; shadowMapSize?: number }[]) if (n.kind === 'light') n.shadowMapSize = 4096
+  await openSceneDocument(page, s.doc)
+  await chooseLayout(page, 'Split view', 60_000)
+  await settled(page, 60_000)
+  type Snapshot = { memory: { geometries: number; textures: number }; programs: number; image: { imageWidth: number; imageSamples: number; dofWorkingWidth: number; dofTargets: number } }
+  const snapshot = () =>
+    page.evaluate(() => {
+      const h = (window as unknown as { __lightStudioE2E: { rendererMemory(): Snapshot['memory']; programs(): number; cameraViewMemory(): Snapshot['image'] } }).__lightStudioE2E
+      const m = h.cameraViewMemory()
+      return { memory: h.rendererMemory(), programs: h.programs(), image: { imageWidth: m.imageWidth, imageSamples: m.imageSamples, dofWorkingWidth: m.dofWorkingWidth, dofTargets: m.dofTargets } }
+    })
+  const setTier = async (tier: string) => {
+    await page.evaluate((t) => (window as unknown as { __lightStudioE2E: { setQualityTier(t: string): void } }).__lightStudioE2E.setQualityTier(t), tier)
+    await settled(page, 60_000)
+  }
+  // One round first: each tier's programs and shadow maps are made the first time it is used. The rounds always go Medium, Low, High: the
+  // renderer gives a target its GPU texture when it is first drawn into, and Medium and Low keep depth of field's targets (the same
+  // half-resolution sizes), so which of them hold a texture at Low depends on the tier before it (one texture, the same at every visit
+  // from the same tier: seen in this test's first version, which varied the order).
+  const cycle = ['medium', 'low', 'high'] as const
+  const baseline: Record<string, Snapshot> = {}
+  for (const tier of cycle) {
+    await setTier(tier)
+    baseline[tier] = await snapshot()
+  }
+  for (let i = 0; i < 10; i++) {
+    const tier = cycle[i % 3]!
+    await setTier(tier)
+    expect(await snapshot(), `switch ${i + 1} to ${tier}`).toEqual(baseline[tier])
+  }
+  await setTier('high')
+  expect(await snapshot()).toEqual(baseline.high)
+})

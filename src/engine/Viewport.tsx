@@ -1,11 +1,13 @@
 import { Canvas } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { PCFShadowMap } from 'three'
+import { QUALITY_TIERS } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
 import { EditorOrbitControls } from './EditorOrbitControls'
 import { configureKtx2 } from './assets/loaders'
 import { CameraPoseRegistrar } from './cameraPose'
 import { ObstacleBoxesRegistrar } from './obstacleBoxes'
+import { QualityTest } from './QualityTest'
 import { Environment } from './Environment'
 import { Exposure } from './Exposure'
 import { FrameRequester } from './FrameRequester'
@@ -44,6 +46,8 @@ const ORBIT_TARGET: [number, number, number] = [0, 0, 0]
 
 export function Viewport() {
   const litSomewhere = useLitSomewhere()
+  // The pixel ratio is the device's, held to the quality tier's maximum: react-three-fiber resizes the drawing buffer at once when it changes.
+  const maxPixelRatio = useEditorStore((s) => QUALITY_TIERS[s.qualityTier].maxPixelRatio)
   const root = useRef<HTMLDivElement>(null)
   const paused = useGraphicsPaused(root)
   useEffect(() => {
@@ -120,7 +124,7 @@ export function Viewport() {
           The canvas also fills its box from the first paint: before react-three-fiber measures it, a canvas is 300 by 150. */}
       <style>{'.light-studio-viewport, .light-studio-viewport * { touch-action: none; } .light-studio-viewport canvas { display: block; width: 100%; height: 100%; }'}</style>
       <Canvas
-        dpr={[1, 2]}
+        dpr={[1, maxPixelRatio]}
         frameloop="demand"
         events={createEditorEvents}
         shadows={litSomewhere ? LIT_SHADOWS : false}
@@ -151,6 +155,7 @@ export function Viewport() {
         <SceneNodes />
         <Gizmo />
         <E2EHook />
+        <QualityTest />
         <EditorOrbitControls target={ORBIT_TARGET} maxPolarAngle={Math.PI / 2 - 0.02} />
       </Canvas>
       {paused && (

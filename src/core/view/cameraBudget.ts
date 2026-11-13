@@ -1,16 +1,11 @@
 /**
  * The camera view's GPU memory budget: how its image target and its depth of field are sized for a gate of a given size, so that a
  * large camera view (a full-screen gate on a 12.9-inch tablet is 2732 x 1821 device pixels) does not use so much memory that a mobile
- * browser reloads the page. Pure: the engine allocates what this decides. Task 8 will make the budgets depend on the quality tier.
+ * browser reloads the page. Pure: the engine allocates what this decides. The budgets are the quality tier's (`QUALITY_TIERS` in
+ * src/core/view/quality.ts).
  */
 
 export const MIB = 1024 * 1024
-
-/** At most this for the camera view's image target (colour, depth, multisampled buffers and their resolves). */
-export const IMAGE_BUDGET_BYTES = 128 * MIB
-
-/** At most this for depth of field's working set (every target it holds). */
-export const DOF_BUDGET_BYTES = 64 * MIB
 
 /**
  * Bytes per pixel of the image target: half-float RGBA colour (8) and a 24-bit depth (stored as 4), each multisampled with `samples`
@@ -46,6 +41,10 @@ export type CameraBudgetInput = {
   maxSamples: number
   /** Whether float targets are renderable (EXT_color_buffer_float): one-channel targets are then R16F, otherwise RGBA16F. */
   floatTargets?: boolean
+  /** At most this for the image target (colour, depth, multisampled buffers and their resolves): the tier's. */
+  imageBudgetBytes: number
+  /** At most this for depth of field's working set (every target it holds): the tier's. */
+  dofBudgetBytes: number
 }
 
 export type CameraBudget = {
@@ -80,6 +79,8 @@ export function cameraViewBudget(input: CameraBudgetInput): CameraBudget {
   const w = Math.max(1, Math.round(input.gateWidth))
   const h = Math.max(1, Math.round(input.gateHeight))
   const px = w * h
+  const IMAGE_BUDGET_BYTES = input.imageBudgetBytes
+  const DOF_BUDGET_BYTES = input.dofBudgetBytes
   let samples = 0
   for (const s of [4, 2]) {
     if (s <= input.maxSamples && px * imageBytesPerPixel(s) <= IMAGE_BUDGET_BYTES) {

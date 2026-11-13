@@ -1,0 +1,90 @@
+import { useCallback, useRef, useState } from 'react'
+import type { QualityChoice, QualityTestResult, QualityTier } from '../core/view/quality'
+import { chooseQuality, runQualityTest } from '../engine/qualitySettings'
+import { useEditorStore } from '../store/editorStore'
+import { Button } from './components/ui/button'
+import { MenuBackdrop } from './MenuBackdrop'
+import { Popup } from './Popup'
+import { useDismiss } from './useDismiss'
+
+export const TIER_LABELS: Record<QualityTier, string> = { high: 'High', medium: 'Medium', low: 'Low' }
+
+/** What the Automatic choice says about the test: "Automatic (tested: Medium)", or that it is running or has not run. */
+export function automaticLabel(test: QualityTestResult | null, testing: boolean): string {
+  if (testing) return 'Automatic (testing…)'
+  if (!test) return 'Automatic (not tested)'
+  if (test.reason === 'interrupted') return `Automatic (test interrupted: ${TIER_LABELS[test.tier]})`
+  return `Automatic (tested: ${TIER_LABELS[test.tier]})`
+}
+
+/** The test's reading, for the owner to compare devices: "Tested: 12.4 ms per frame → High". */
+export function testReading(test: QualityTestResult | null, testing: boolean): string {
+  if (testing) return 'Testing…'
+  if (!test) return 'Not tested on this device yet'
+  const tier = TIER_LABELS[test.tier]
+  if (test.reason === 'interrupted') return `The test was interrupted → ${tier} until the next start`
+  if (test.medianMs === null) return `Tested: no measurement → ${tier}`
+  const why = test.memoryCapped ? ' (the device reports 4 GB of memory or less)' : test.reason === 'few-samples' ? ' (few frames measured)' : test.reason === 'unstable' ? ' (unsteady timings)' : ''
+  return `Tested: ${test.medianMs.toFixed(1)} ms per frame → ${tier}${why}`
+}
+
+const CHOICES: QualityChoice[] = ['auto', 'high', 'medium', 'low']
+
+/**
+ * The rendering quality in the toolbar: shows the tier in use ("Quality: High", or "Quality: Auto (Medium)" when Automatic chose it), and
+ * opens a menu of Automatic (with the timing test's tier), High, Medium and Low, the test's reading and "Re-test". The choice is a device
+ * setting (stored on the device, not in the scene, not undoable). Closes on Escape and on a tap outside, like the app's other menus.
+ */
+export function QualityControl() {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLButtonElement>(null)
+  const tier = useEditorStore((s) => s.qualityTier)
+  const choice = useEditorStore((s) => s.qualityChoice)
+  const test = useEditorStore((s) => s.qualityTest)
+  const testing = useEditorStore((s) => s.qualityTesting)
+  const close = useCallback(() => {
+    setOpen(false)
+    anchor.current?.focus()
+  }, [])
+  useDismiss(open, close)
+  const label = testing ? 'Quality: Testing…' : choice === 'auto' ? `Quality: Auto (${TIER_LABELS[tier]})` : `Quality: ${TIER_LABELS[tier]}`
+  return (
+    <div className={open ? 'relative z-20' : 'relative'}>
+      {open && <MenuBackdrop onClose={close} />}
+      <Button ref={anchor} aria-expanded={open} aria-haspopup="true" variant={open ? 'active' : 'default'} className="whitespace-nowrap" onClick={() => setOpen((o) => !o)}>
+        {label}
+      </Button>
+      {open && (
+        <Popup anchor={anchor} className="flex w-[min(20rem,92vw)] flex-col gap-1 p-2">
+          <div role="radiogroup" aria-label="Quality" className="flex flex-col gap-1">
+            {CHOICES.map((c) => {
+              const on = choice === c
+              return (
+                <Button
+                  key={c}
+                  role="radio"
+                  aria-checked={on}
+                  variant={on ? 'active' : 'default'}
+                  className="justify-start"
+                  onClick={() => {
+                    chooseQuality(c)
+                    close()
+                  }}
+                >
+                  {c === 'auto' ? automaticLabel(test, testing) : TIER_LABELS[c]}
+                </Button>
+              )
+            })}
+          </div>
+          <p className="px-1 pt-1 text-xs text-muted-foreground" role="status">
+            {testReading(test, testing)}
+          </p>
+          <Button disabled={testing} onClick={() => void runQualityTest()}>
+            {testing ? 'Testing…' : 'Re-test'}
+          </Button>
+          <p className="px-1 text-xs text-muted-foreground">Lower tiers draw fewer pixels, softer shadows and grainier blur. Sizes, brightness and framing are the same at every tier.</p>
+        </Popup>
+      )}
+    </div>
+  )
+}

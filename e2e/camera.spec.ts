@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { horizontalFovDeg, verticalFovDeg } from '../src/core/optics/lens.js'
-import { activate, deselect, colourPixelNear, holdDrag, press, readStoredScene, screenPointAtWorld, screenPointOf, tapNode, nodeIdOf, fill, cameraScreenPointAtWorld, chooseLayout, pagePixels, reddishNear, settled, framesRenderedDuring, displayFrames, viewRects, tapAt, rendererMemory, type PageRect, type ViewRects } from './helpers.js'
+import { activate, deselect, colourPixelNear, holdDrag, press, readStoredScene, screenPointAtWorld, screenPointOf, tapNode, nodeIdOf, fill, cameraScreenPointAtWorld, chooseLayout, pagePixels, reddishNear, settled, framesRenderedDuring, displayFrames, viewRects, tapAt, rendererMemory, type PageRect, type ViewRects, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -389,7 +389,8 @@ for (const lens of [
   { name: '50 mm on full frame', preset: 'full-frame', sensor: { width: 36, height: 24 }, focal: 50 },
   { name: '18 mm on Super 35', preset: 'super-35', sensor: { width: 24.89, height: 18.66 }, focal: 18 },
 ] as const) {
-  test(`the camera view's field of view on screen: ${lens.name}`, async ({ page }) => {
+  for (const tier of ALL_TIERS) test(`the camera view's field of view on screen: ${lens.name}${tierTitle(tier)}`, async ({ page }) => {
+    await runAtTier(page, tier)
     const sensor = lens.sensor
     const distance = 4
     // Optics written out: the half-width of the picture at a distance is distance * sensorWidth / (2 * focalLength).

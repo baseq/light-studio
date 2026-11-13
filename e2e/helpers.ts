@@ -800,3 +800,35 @@ export async function openSceneDocument(page: Page, doc: { metadata: { title: st
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: `Scene menu: ${doc.metadata.title}` })).toBeVisible()
 }
+
+export type QualityTier = 'high' | 'medium' | 'low'
+
+/**
+ * Runs this page at a quality tier: the choice is written to `localStorage` (as the Quality control stores it) before every load of the
+ * page, so it survives the set-up's `localStorage.clear()` and reloads. Without it a test runs at High (under automation Automatic is High and
+ * the start-up timing test does not run: src/engine/qualitySettings.ts). High adds nothing, so a test at High runs exactly as before.
+ */
+export async function atQualityTier(page: Page, tier: QualityTier): Promise<void> {
+  if (tier === 'high') return
+  await page.addInitScript((t) => localStorage.setItem('light-studio:quality', t), tier)
+}
+
+/** Every tier, High first: a tier-parameterised test is defined once per tier (`tierTitle`, `runAtTier`). */
+export const ALL_TIERS: readonly QualityTier[] = ['high', 'medium', 'low']
+
+/** The tiers a tier-parameterised accuracy test runs at on a project: every tier on desktop and the iPad, High only on the Android tablet. */
+export function tiersFor(project: string, tiers: readonly QualityTier[] = ALL_TIERS): QualityTier[] {
+  return project === 'desktop' || project === 'ipad' ? [...tiers] : tiers.filter((t) => t === 'high')
+}
+
+/** The title suffix of a tier-parameterised test: nothing at High (its title is the test's title before the tiers), else ", at Low quality". */
+export function tierTitle(tier: QualityTier): string {
+  return tier === 'high' ? '' : `, at ${tier === 'medium' ? 'Medium' : 'Low'} quality`
+}
+
+/** The start of a tier-parameterised test: skipped where the tier does not run (`tiersFor`), otherwise the page is put at the tier. */
+export async function runAtTier(page: Page, tier: QualityTier, tiers: readonly QualityTier[] = ALL_TIERS): Promise<void> {
+  const project = test.info().project.name
+  test.skip(!tiersFor(project, tiers).includes(tier), `${tier} quality runs on ${tiersFor('desktop', tiers).join(', ')} on desktop and the iPad only`)
+  await atQualityTier(page, tier)
+}

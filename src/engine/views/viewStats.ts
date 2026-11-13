@@ -104,6 +104,8 @@ export type CameraImageProbe = {
   displayRow(texels: readonly (readonly number[])[], exposure: number, output: 'display' | 'false-colour' | 'signal'): number[]
   /** The display pass's band lookup alone, for signals in percent (see `CameraView.probeBands`). */
   bands(signals: readonly number[]): number[]
+  /** Forgets depth of field's last run, so the next frame recomputes every pass as when the picture changes (for timing such frames). */
+  forgetDepthOfField(): void
 }
 
 let cameraImageProbe: CameraImageProbe | null = null

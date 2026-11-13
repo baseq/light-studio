@@ -450,8 +450,67 @@ describe('depth of field', () => {
     expect(near.target!.height).toBe(Math.ceil(working.target!.height / 2))
     renders.length = 0
     await ReactThreeTestRenderer.act(async () => useEditorStore.setState({ qualityTier: 'low' }))
+    // A new tier's first frame presents the plain image (its gather programs compile with the follow-up frame).
+    await r.advanceFrames(1, 16)
     await r.advanceFrames(1, 16)
     expect(renders.some((x) => x.material === 'dof-far-16')).toBe(true)
+    await r.unmount()
+  })
+
+  it('a change of tier: one frame with the plain image while pending, then the new sample count runs; the old count\'s programs are released', async () => {
+    useEditorStore.setState({ viewLayout: 'camera', dofPending: false })
+    blurred()
+    const r = await mountStarted()
+    const materials = new Map<string, THREE.Material>()
+    const realRender = gl!.render.bind(gl!)
+    gl!.render = (sc, c) => {
+      const m = (sc.children[0] as THREE.Mesh | undefined)?.material as THREE.Material | undefined
+      if (m?.name.startsWith('dof-')) materials.set(m.name, m)
+      realRender(sc, c)
+    }
+    await r.advanceFrames(1, 16)
+    expect(viewStats.dofRan).toBe(true)
+    const far64 = materials.get('dof-far-64')!
+    const near64 = materials.get('dof-near-64')!
+    const disposed = vi.fn()
+    far64.addEventListener('dispose', disposed)
+    near64.addEventListener('dispose', disposed)
+    materials.clear()
+    invalidations = 0
+    await ReactThreeTestRenderer.act(async () => useEditorStore.setState({ qualityTier: 'medium' }))
+    await r.advanceFrames(1, 16)
+    expect(viewStats.dofRan).toBe(false)
+    expect(viewStats.dofSkipReason).toBe('first-frame')
+    expect(useEditorStore.getState().dofPending).toBe(true)
+    expect([...materials.keys()].filter((m) => m.startsWith('dof-'))).toEqual([])
+    await afterPaint()
+    expect(invalidations).toBeGreaterThanOrEqual(1)
+    await r.advanceFrames(1, 16)
+    expect(viewStats.dofRan).toBe(true)
+    expect(useEditorStore.getState().dofPending).toBe(false)
+    expect(materials.has('dof-far-32')).toBe(true)
+    expect(disposed).toHaveBeenCalledTimes(2)
+    await r.unmount()
+  })
+
+  it('the image and depth of field are sized within the tier\'s budgets: a change of tier recomputes them', async () => {
+    useEditorStore.setState({ viewLayout: 'camera' })
+    blurred()
+    const r = await mountStarted()
+    await r.advanceFrames(1, 16)
+    const at = (tier: 'high' | 'medium' | 'low') => ({ dofScale: viewStats.dofWorkingWidth / viewStats.cameraImageWidth, image: viewStats.estimatedImageBytes, dof: viewStats.estimatedDofBytes, tier })
+    const high = at('high')
+    expect(high.dofScale).toBe(1)
+    // Forcing a huge image scale is not needed: the budgets are the tier's, so the estimates (at the test canvas's small gate) are equal
+    // across tiers for the image and smaller for depth of field at half resolution.
+    for (const tier of ['medium', 'low'] as const) {
+      await ReactThreeTestRenderer.act(async () => useEditorStore.setState({ qualityTier: tier }))
+      await r.advanceFrames(1, 16)
+      await r.advanceFrames(1, 16)
+      const now = at(tier)
+      expect(now.image).toBe(high.image)
+      expect(now.dof).toBeLessThan(high.dof)
+    }
     await r.unmount()
   })
 

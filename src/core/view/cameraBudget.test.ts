@@ -1,13 +1,43 @@
 import { describe, expect, it } from 'vitest'
-import { cameraViewBudget, DOF_BUDGET_BYTES, dofBytesPerWorkingPixel, IMAGE_BUDGET_BYTES, MIB } from './cameraBudget'
+import { cameraViewBudget, dofBytesPerWorkingPixel, MIB } from './cameraBudget'
+import { QUALITY_TIERS, type QualityTier } from './quality'
+
+// Medium's budgets (128 MiB and 64 MiB, those of M2 before the tiers) unless a test names a tier.
+const IMAGE_BUDGET_BYTES = QUALITY_TIERS.medium.imageBudgetBytes
+const DOF_BUDGET_BYTES = QUALITY_TIERS.medium.dofBudgetBytes
+const budgets = { imageBudgetBytes: IMAGE_BUDGET_BYTES, dofBudgetBytes: DOF_BUDGET_BYTES }
 
 const budget = (width: number, height: number, depthOfField = true, halfResolution = false) =>
-  cameraViewBudget({ gateWidth: width, gateHeight: height, depthOfField, dofHalfResolution: halfResolution, maxSamples: 4 })
+  cameraViewBudget({ gateWidth: width, gateHeight: height, depthOfField, dofHalfResolution: halfResolution, maxSamples: 4, ...budgets })
+
+/** The budget at a tier, with its half resolution, as the engine asks for it. */
+const atTier = (tier: QualityTier, width: number, height: number) =>
+  cameraViewBudget({ gateWidth: width, gateHeight: height, depthOfField: true, dofHalfResolution: QUALITY_TIERS[tier].dof.halfResolution, maxSamples: 4, floatTargets: true, imageBudgetBytes: QUALITY_TIERS[tier].imageBudgetBytes, dofBudgetBytes: QUALITY_TIERS[tier].dofBudgetBytes })
 
 describe('the camera view memory budget', () => {
-  it('budgets are 128 MiB for the image target and 64 MiB for depth of field', () => {
+  it("Medium's budgets are 128 MiB for the image target and 64 MiB for depth of field", () => {
     expect(IMAGE_BUDGET_BYTES).toBe(128 * MIB)
     expect(DOF_BUDGET_BYTES).toBe(64 * MIB)
+  })
+
+  it('per tier, at the gates of an iPad class (1106, 1640, 2360 and 2732 px wide): MSAA, image scale and depth-of-field working size', () => {
+    const gates = [[1106, 737], [1640, 1093], [2360, 1573], [2732, 1821]] as const
+    const row = (tier: QualityTier) =>
+      gates.map(([w, h]) => {
+        const b = atTier(tier, w, h)
+        return [b.samples, b.scale, b.dofWidth, b.dofHeight]
+      })
+    // High keeps 2 samples on the 12.9-inch gate and depth of field at full resolution up to the 11-inch gate.
+    expect(row('high')).toEqual([[4, 1, 1106, 737], [4, 1, 1640, 1093], [2, 1, 2360, 1573], [2, 1, 2475, 1650]])
+    expect(row('medium')).toEqual([[4, 1, 1106, 737], [4, 1, 1640, 1093], [2, 1, 2202, 1468], [0, 1, 2177, 1451]])
+    expect(row('low')).toEqual([[4, 1, 1106, 737], [2, 1, 1559, 1039], [0, 1, 1505, 1003], [0, 1, 1468, 978]])
+    for (const tier of ['high', 'medium', 'low'] as const) {
+      for (const [w, h] of gates) {
+        const b = atTier(tier, w, h)
+        expect(b.imageBytes).toBeLessThanOrEqual(QUALITY_TIERS[tier].imageBudgetBytes)
+        expect(b.dofBytes).toBeLessThanOrEqual(QUALITY_TIERS[tier].dofBudgetBytes)
+      }
+    }
   })
 
   it('a small gate keeps 4 MSAA samples at full scale, and depth of field at full resolution', () => {
@@ -53,7 +83,7 @@ describe('the camera view memory budget', () => {
     expect(dofBytesPerWorkingPixel(false, true)).toBeCloseTo(8 + 2 + 16 + 16 / 3 + 0.1, 6)
     expect(dofBytesPerWorkingPixel(false, false)).toBeCloseTo(8 + 8 + 16 + 16 / 3 + 0.1, 6)
     expect(dofBytesPerWorkingPixel(true, false)).toBeCloseTo(8 + 8 + 4 + 16 / 3 + 0.1, 6)
-    const input = { gateWidth: 2732, gateHeight: 1821, depthOfField: true, dofHalfResolution: false, maxSamples: 4 }
+    const input = { gateWidth: 2732, gateHeight: 1821, depthOfField: true, dofHalfResolution: false, maxSamples: 4, ...budgets }
     const withFloats = cameraViewBudget({ ...input, floatTargets: true })
     const without = cameraViewBudget({ ...input, floatTargets: false })
     expect(without.dofBytes).toBeLessThanOrEqual(DOF_BUDGET_BYTES)
@@ -61,6 +91,6 @@ describe('the camera view memory budget', () => {
   })
 
   it('without MSAA support it does not ask for samples', () => {
-    expect(cameraViewBudget({ gateWidth: 603, gateHeight: 402, depthOfField: true, dofHalfResolution: false, maxSamples: 0 }).samples).toBe(0)
+    expect(cameraViewBudget({ gateWidth: 603, gateHeight: 402, depthOfField: true, dofHalfResolution: false, maxSamples: 0, ...budgets }).samples).toBe(0)
   })
 })

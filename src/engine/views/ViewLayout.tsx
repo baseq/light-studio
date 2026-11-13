@@ -5,12 +5,12 @@ import type { CameraNode } from '../../core/schema/types'
 import { FALSE_COLOUR_BANDS } from '../../core/optics/falseColour'
 import { falseColourLegendSize, viewRects, type Rect, type ViewRects } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
-import { useEditorStore } from '../../store/editorStore'
+import { useEditorStore, type QualityTier } from '../../store/editorStore'
 import { cameraViewBudget, type CameraBudget } from '../../core/view/cameraBudget'
 import { createDepthOfField, planDepthOfField, type DepthOfField, type DofLayers, type DofPlan, type DofPlanInput, type DofRun } from '../effects/dof'
 import { nearestContentM } from '../effects/nearestContent'
 import { markCameraViewDirty, takeFrameCause } from '../frames'
-import { dofQuality } from '../quality'
+import { dofQuality, tierSettings } from '../quality'
 import { useResolvedNode } from '../../store/resolvedNode'
 import { activeCameraExposure, activeCameraNode, prepareCineCamera, setActiveCameraNode } from './activeCamera'
 import { createCameraView, type CameraView } from './cameraView'
@@ -60,8 +60,13 @@ type FrameContext = {
   budgetKey: number[]
   /** Pending release of depth of field's targets after it stayed skipped. */
   releaseTimer: ReturnType<typeof setTimeout> | null
-  /** Whether depth of field has had its first frame: the very first presents the plain image and leaves its passes to the next. */
+  /**
+   * Whether depth of field has had its first frame: the very first presents the plain image and leaves its passes to the next. So does the
+   * first with another sample count (a new quality tier compiles its gather programs).
+   */
   dofStarted: boolean
+  /** The sample count depth of field's first frame was deferred for (its programs then compiled on the next). */
+  dofSamples: number
   /** Whether this frame may present the kept camera image (taken at the frame's start: asked for by editor-only sources alone). */
   keepCamera: boolean
   /** The rectangles the kept camera image was drawn for: a frame with other rectangles draws it again. */
@@ -259,25 +264,32 @@ function releaseCameraView(ctx: FrameContext): void {
 /** How long depth of field may stay skipped (blur under a pixel) before its targets are freed: a focus pull across the threshold keeps them. */
 export const DOF_RELEASE_DELAY_MS = 2000
 
-/** The image's and depth of field's sizes for a gate: recomputed only when the gate, the setting or the quality changes (no allocation per frame). */
-function budgetFor(ctx: FrameContext, gate: Rect, dofOn: boolean, half: boolean, floatTargets: boolean): CameraBudget {
+const TIER_CODE: Record<QualityTier, number> = { high: 0, medium: 1, low: 2 }
+
+/**
+ * The image's and depth of field's sizes for a gate, within the quality tier's budgets: recomputed only when the gate, the setting or the
+ * tier changes (no allocation per frame).
+ */
+function budgetFor(ctx: FrameContext, gate: Rect, dofOn: boolean, tier: QualityTier, floatTargets: boolean): CameraBudget {
   const k = ctx.budgetKey
   const forced = forcedImageScale()
   const forcedDof = forcedDofWorkingScale()
-  if (ctx.budget && k[0] === gate.width && k[1] === gate.height && k[2] === (dofOn ? 1 : 0) && k[3] === (half ? 1 : 0) && k[4] === (forced ?? 0) && k[5] === (forcedDof ?? 0)) return ctx.budget
+  if (ctx.budget && k[0] === gate.width && k[1] === gate.height && k[2] === (dofOn ? 1 : 0) && k[3] === TIER_CODE[tier] && k[4] === (forced ?? 0) && k[5] === (forcedDof ?? 0)) return ctx.budget
   k[0] = gate.width
   k[1] = gate.height
   k[2] = dofOn ? 1 : 0
-  k[3] = half ? 1 : 0
+  k[3] = TIER_CODE[tier]
   k[4] = forced ?? 0
   k[5] = forcedDof ?? 0
   const maxSamples = ctx.view.format.kind === 'half-float' ? ctx.view.format.samples : 0
-  let b = cameraViewBudget({ gateWidth: gate.width, gateHeight: gate.height, depthOfField: dofOn, dofHalfResolution: half, maxSamples, floatTargets })
+  const { dof, imageBudgetBytes, dofBudgetBytes } = tierSettings(tier)
+  const half = dof.halfResolution
+  let b = cameraViewBudget({ gateWidth: gate.width, gateHeight: gate.height, depthOfField: dofOn, dofHalfResolution: half, maxSamples, floatTargets, imageBudgetBytes, dofBudgetBytes })
   if (forced !== null) {
     // Test only: a forced image scale (the budget's choice for a huge gate, on a small screen).
     const w = Math.max(1, Math.round(gate.width * forced))
     const h = Math.max(1, Math.round(gate.height * forced))
-    b = cameraViewBudget({ gateWidth: w, gateHeight: h, depthOfField: dofOn, dofHalfResolution: half, maxSamples, floatTargets })
+    b = cameraViewBudget({ gateWidth: w, gateHeight: h, depthOfField: dofOn, dofHalfResolution: half, maxSamples, floatTargets, imageBudgetBytes, dofBudgetBytes })
     b = { ...b, scale: forced }
   }
   if (forcedDof !== null && dofOn) {
@@ -298,8 +310,7 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
   const node = activeCameraNode()
   const editor = useEditorStore.getState()
   const dofOn = editor.depthOfField && ctx.view.format.kind === 'half-float'
-  const quality = dofQuality(editor.qualityTier)
-  const budget = budgetFor(ctx, gate, dofOn, quality.halfResolution, gl.extensions.has('EXT_color_buffer_float'))
+  const budget = budgetFor(ctx, gate, dofOn, editor.qualityTier, gl.extensions.has('EXT_color_buffer_float'))
   // The editor view is drawn after this one, with the viewer's exposure: whatever is changed here is put back before returning.
   const editorExposure = gl.toneMappingExposure
   const image = ctx.view.image(budget.imageWidth, budget.imageHeight, budget.samples)
@@ -380,7 +391,8 @@ function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.W
   input.enabled = on
   input.nearestM = ctx.nearestM
   input.imageWidthPx = image.width
-  input.maxFraction = dofQuality(useEditorStore.getState().qualityTier).maxBlurFraction
+  const quality = dofQuality(useEditorStore.getState().qualityTier)
+  input.maxFraction = quality.maxBlurFraction
   const plan = planDepthOfField(input, ctx.plan)
   viewStats.dofNearestM = ctx.nearestM
   viewStats.dofLargestPx = plan.largestPx
@@ -393,11 +405,12 @@ function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.W
   }
   cancelDepthOfFieldRelease(ctx)
   ctx.dof ??= createDepthOfField(gl)
-  if (!ctx.dofStarted) {
+  if (!ctx.dofStarted || ctx.dofSamples !== quality.samples) {
     // The first frame that would run depth of field compiles its programs (and allocates its targets): it presents the plain image now and
     // asks for exactly one more frame, once the page has painted (with its "Rendering depth of field…"), which runs it, so a camera view
-    // appears without waiting for that.
+    // appears without waiting for that. A new quality tier's first frame does the same (its gather programs are new).
     ctx.dofStarted = true
+    ctx.dofSamples = quality.samples
     viewStats.dofRan = false
     viewStats.dofPassesLastFrame = 0
     viewStats.dofSkipReason = 'first-frame'
@@ -413,7 +426,7 @@ function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.W
   run.largestReachPx = Math.min(plan.largestPx, plan.maxDiameterPx) / 2 + 0.5
   run.workingWidth = Math.min(budget.dofWidth, image.width)
   run.workingHeight = Math.min(budget.dofHeight, image.height)
-  run.quality = dofQuality(useEditorStore.getState().qualityTier)
+  run.quality = quality
   const layers = ctx.dof.apply(gl, image, run)
   viewStats.dofWorkingWidth = run.workingWidth
   viewStats.dofWorkingHeight = run.workingHeight
@@ -474,6 +487,7 @@ function cameraImageProbe(get: () => RootState, ctx: FrameContext) {
     },
     displayRow: (texels: readonly (readonly number[])[], exposure: number, output: 'display' | 'false-colour' | 'signal') => ctx.view.probeRow(get().gl, texels, exposure, output),
     bands: (signals: readonly number[]) => ctx.view.probeBands(get().gl, signals),
+    forgetDepthOfField: () => ctx.dof?.invalidate(),
   }
 }
 
@@ -505,6 +519,7 @@ export function ViewLayout() {
       budgetKey: [],
       releaseTimer: null,
       dofStarted: false,
+      dofSamples: 0,
       keepCamera: false,
       keptRects: null,
     }),

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { DEFAULT_ROTATE_STEP_DEG, DEFAULT_TRANSLATE_STEP } from '../core/math/snap';
 import { onlyViewerExposureChanged } from '../core/scene/viewerExposure';
 import type { SceneDocument, Vec3 } from '../core/schema/types';
+import type { QualityChoice, QualityTestResult, QualityTier } from '../core/view/quality';
 import type { ViewLayout } from '../core/view/viewRects';
 import { useDocumentStore } from './documentStore';
 
@@ -9,8 +10,8 @@ export type GizmoMode = 'translate' | 'rotate' | 'scale';
 
 export type ViewMode = 'layout' | 'lit';
 
-/** Rendering quality tiers (the engine's table in src/engine/quality.ts gives what each means). */
-export type QualityTier = 'high' | 'medium' | 'low';
+/** Rendering quality tiers (the table in src/core/view/quality.ts gives what each means). */
+export type { QualityChoice, QualityTestResult, QualityTier };
 
 export type { ViewLayout };
 
@@ -46,8 +47,17 @@ export type EditorState = {
    * of field is skipped or off. Anything reading or exporting the camera view's pixels must wait for it to be false.
    */
   dofPending: boolean;
-  /** The rendering quality tier (fixed at High until Task 8 chooses it per device; tests set it). */
+  /**
+   * The rendering quality tier in use: the user's choice, or for Automatic the timing test's (src/engine/qualitySettings.ts sets it; tests
+   * set it through the browser hook). A device setting: not saved with the scene, not undoable.
+   */
   qualityTier: QualityTier;
+  /** What the user chose in the Quality control (stored in `localStorage` by src/engine/qualitySettings.ts). */
+  qualityChoice: QualityChoice;
+  /** The timing test's result (stored with it), or null before one; set by src/engine/qualitySettings.ts. */
+  qualityTest: QualityTestResult | null;
+  /** The timing test is running. */
+  qualityTesting: boolean;
   /** False colour in the camera view (off by default). Not saved, not undoable. */
   falseColour: boolean;
   /** Set by the camera view, not the user: this device has no display pass (no linear image), so there is no false colour. */
@@ -101,6 +111,9 @@ export const EDITOR_DEFAULTS = {
   depthOfFieldUnavailable: false,
   dofPending: false,
   qualityTier: 'high',
+  qualityChoice: 'auto',
+  qualityTest: null,
+  qualityTesting: false,
   falseColour: false,
   falseColourUnavailable: false,
   actionSafe: false,
@@ -132,10 +145,10 @@ export const useEditorStore = create<EditorState>()((set) => ({
 
 /**
  * Editor state that only the DOM reads: changing it needs no new frame of the viewport. The frame-guide overlays, what the camera view
- * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame, and a camera's
- * last Auto reading and note.
+ * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame, a camera's
+ * last Auto reading and note, and the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only).
  */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote'] as const satisfies readonly (keyof EditorState)[];
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting'] as const satisfies readonly (keyof EditorState)[];
 
 /** The view a scene opens in: Lit when it has any light or an environment source other than none, otherwise Layout. */
 export function viewModeFor(doc: SceneDocument): ViewMode {

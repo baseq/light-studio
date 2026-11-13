@@ -365,3 +365,16 @@ describe('shadows', () => {
     expect(screen.queryByText(MESSAGE)).toBeNull()
   })
 })
+
+it('says when the quality tier draws the shadow map smaller than chosen, and nothing otherwise', async () => {
+  load('sun')
+  render(<InspectorPanel />)
+  await userEvent.click(screen.getByRole('button', { name: 'Very high' }))
+  expect(screen.queryByText(/^Drawn at/)).toBeNull()
+  act(() => useEditorStore.setState({ qualityTier: 'medium' }))
+  expect(screen.getByText('Drawn at 2048 px at Medium quality')).toBeTruthy()
+  act(() => useEditorStore.setState({ qualityTier: 'low' }))
+  expect(screen.getByText('Drawn at 1024 px at Low quality')).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Medium' }))
+  expect(screen.queryByText(/^Drawn at/)).toBeNull()
+})

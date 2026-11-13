@@ -1,8 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { blurCircleMm, minFocusM } from '../src/core/optics/lens.js'
-import { activate, cameraScreenPointAtWorld, chooseLayout, deselect, fill, framesRenderedDuring, openSceneDocument, pagePixels, press, rendererMemory, settled, viewRects, type PageRect } from './helpers.js'
+import { activate, cameraScreenPointAtWorld, chooseLayout, deselect, fill, framesRenderedDuring, openSceneDocument, pagePixels, press, rendererMemory, settled, viewRects, type PageRect, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
 import { dofScene, type Lens, type SceneBuilder } from './dofScenes.js'
 import { hashTile, packHash } from '../src/core/view/tileHash.js'
+import { cameraViewBudget } from '../src/core/view/cameraBudget.js'
+import { QUALITY_TIERS } from '../src/core/view/quality.js'
 
 // Depth of field in the camera view (Task 5). Predictions come from src/core/optics; measurements from the linear image the camera view
 // presents (`cameraImageLuminance`, before exposure and tone mapping), one value per device pixel of the image.
@@ -312,7 +314,8 @@ function squareScene(lens: Lens, d: number, size: number) {
   return s
 }
 
-test('a small bright square behind the focus renders as a disc of the predicted blur circle at f/2 and f/4, and stopping down from f/2 to f/8 shrinks it by 4', async ({ page }) => {
+for (const tier of ALL_TIERS) test(`a small bright square behind the focus renders as a disc of the predicted blur circle at f/2 and f/4, and stopping down from f/2 to f/8 shrinks it by 4${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier)
   // 85 mm focused at 2 m, the square 8 m away: at f/2 the blur circle is about 3.9% of the image width, under the maximum (8%).
   const d = 8
   const measured: Record<number, { w: number; c: number; a: number }> = {}
@@ -370,12 +373,16 @@ test('sharp stays sharp: an edge at the focus distance has the same width with d
   const half = await read()
   const st = await stats(page)
   expect(st.dofRan).toBe(true)
-  const [wOn, wOff, wHalf] = [riseWidth(on), riseWidth(off), riseWidth(half)]
-  note(`edge 10-90%: off ${wOff.toFixed(3)} px, on ${wOn.toFixed(3)} px, half resolution ${wHalf.toFixed(3)} px`)
+  // Medium's pixel ratio is at most 1.5 (the tablets' images are smaller there): its own reference without depth of field.
+  await setDof(page, false)
+  const offMedium = await read()
+  await setDof(page, true)
+  const [wOn, wOff, wHalf, wOffMedium] = [riseWidth(on), riseWidth(off), riseWidth(half), riseWidth(offMedium)]
+  note(`edge 10-90%: off ${wOff.toFixed(3)} px, on ${wOn.toFixed(3)} px; at Medium off ${wOffMedium.toFixed(3)} px, half resolution ${wHalf.toFixed(3)} px`)
   expect(Math.abs(wOn - wOff)).toBeLessThan(0.5)
-  expect(Math.abs(wHalf - wOff)).toBeLessThan(0.5)
+  expect(Math.abs(wHalf - wOffMedium)).toBeLessThan(0.5)
   // The in-focus side, pixel for pixel: the panel is passed through untouched, also when the gathers run at half resolution.
-  for (const p of [on, half]) for (let i = 0; i < p.offset.length; i++) if (p.offset[i]! < -1.5) expect(p.value[i]).toBeCloseTo(off.value[i]!, 4)
+  for (const [p, ref] of [[on, off], [half, offMedium]] as const) for (let i = 0; i < p.offset.length; i++) if (p.offset[i]! < -1.5) expect(p.value[i]).toBeCloseTo(ref.value[i]!, 4)
 })
 
 for (const scale of [null, 0.65, 0.42]) {
@@ -688,9 +695,12 @@ test('a large gate stays within the memory budget, its in-focus edges unchanged;
   const memory = (await hook(page, 'cameraViewMemory')) as unknown as Record<string, number>
   note(`large gate: ${JSON.stringify(memory)}`)
   expect(memory.imageWidth! * memory.imageHeight!).toBeGreaterThan(4e6)
-  expect(memory.imageSamples).toBe(0)
-  expect(memory.estimatedImageBytes).toBeLessThanOrEqual(128 * 1024 * 1024)
-  expect(memory.estimatedDofBytes).toBeLessThanOrEqual(64 * 1024 * 1024)
+  // High's budgets (src/core/view/quality.ts): MSAA as the budget decides for this gate (2 samples since the tiers; none at the earlier
+  // single 128 MiB budget), within both budgets, depth of field below the image's resolution.
+  const want = cameraViewBudget({ gateWidth: memory.imageWidth!, gateHeight: memory.imageHeight!, depthOfField: true, dofHalfResolution: false, maxSamples: 4, floatTargets: true, imageBudgetBytes: QUALITY_TIERS.high.imageBudgetBytes, dofBudgetBytes: QUALITY_TIERS.high.dofBudgetBytes })
+  expect(memory.imageSamples).toBe(want.samples)
+  expect(memory.estimatedImageBytes).toBeLessThanOrEqual(QUALITY_TIERS.high.imageBudgetBytes)
+  expect(memory.estimatedDofBytes).toBeLessThanOrEqual(QUALITY_TIERS.high.dofBudgetBytes)
   expect(memory.dofWorkingWidth).toBeLessThan(memory.imageWidth!)
   // In focus: the same with depth of field on and off, although depth of field works below the image's resolution.
   const edge = (await cameraScreenPointAtWorld(page, { x: 0, y: 1.5, z: -3 }))!

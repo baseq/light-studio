@@ -5,6 +5,8 @@ import { kelvinToLightRgb, kelvinToLinearRgb } from '../core/light/kelvin'
 import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
 import { degToRad } from '../core/math/snap'
 import type { LightNode, LightType } from '../core/schema/types'
+import { cappedShadowMapSize } from '../core/view/quality'
+import { useEditorStore } from '../store/editorStore'
 import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
 import { useShadowCasterIds } from './shadowCasters'
@@ -72,6 +74,11 @@ function useShadow(light: THREE.DirectionalLight | THREE.SpotLight | THREE.Point
   }, [light, casts, size])
 }
 
+/** The shadow map size chosen on a light, held to the quality tier's cap (a point light halves it on top: `pointShadowMapSize`). */
+function useShadowMapSize(selected: number): number {
+  return useEditorStore((s) => cappedShadowMapSize(s.qualityTier, selected))
+}
+
 /** A spot aims along the node's local -Z: the target is a child at (0, 0, -1). */
 const AIM: [number, number, number] = [0, 0, -1]
 /** Directional and spot lights start at (0, 1, 0), like any Object3D's up vector: put them on the node's origin. */
@@ -81,13 +88,13 @@ const DOWN = new THREE.Vector3(0, -1, 0)
 
 function Sun({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new SunLight())
-  useShadow(light, casts, node.shadowMapSize)
+  useShadow(light, casts, useShadowMapSize(node.shadowMapSize))
   return <primitive object={light} position={ORIGIN} color={colour} intensity={node.intensity} />
 }
 
 function Spot({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new THREE.SpotLight())
-  useShadow(light, casts, node.shadowMapSize)
+  useShadow(light, casts, useShadowMapSize(node.shadowMapSize))
   return (
     <primitive object={light} position={ORIGIN} color={colour} intensity={spotCandela(node.intensity, node.coneDeg, node.penumbra)} angle={degToRad(node.coneDeg / 2)} penumbra={node.penumbra} decay={2} distance={0}>
       <primitive object={light.target} position={AIM} />
@@ -97,7 +104,7 @@ function Spot({ node, colour, casts }: { node: LightNode; colour: THREE.Color; c
 
 function Point({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new THREE.PointLight())
-  useShadow(light, casts, pointShadowMapSize(node.shadowMapSize))
+  useShadow(light, casts, pointShadowMapSize(useShadowMapSize(node.shadowMapSize)))
   return <primitive object={light} color={colour} intensity={pointCandela(node.intensity)} decay={2} distance={0} />
 }
 

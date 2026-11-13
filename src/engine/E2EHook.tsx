@@ -13,6 +13,7 @@ import { cameraImage, probePresent, renderFrameNow, setForcedDofScale, setForced
 import { luminanceOf } from '../core/light/luminance'
 import { useEditorStore, type QualityTier } from '../store/editorStore'
 import { cameraPipeline } from './views/cameraView'
+import { lastQualityTestRun, runQualityTest } from './qualitySettings'
 
 type Point = { x: number; y: number }
 type PageRect = { x: number; y: number; width: number; height: number }
@@ -309,9 +310,23 @@ export function E2EHook() {
         get().setDpr(ratio)
         requestFrame()
       },
-      /** Test only: the rendering quality tier (the user cannot choose it until Task 8). */
+      /** Test only: the rendering quality tier in use, set directly (not stored; the user's choice is made in the Quality control). */
       setQualityTier(tier: QualityTier): void {
         useEditorStore.getState().setQualityTier(tier)
+      },
+      /** The quality setting: the tier in use, the choice, the timing test's result and whether it is running, and the pixel ratios. */
+      quality() {
+        const { qualityTier, qualityChoice, qualityTest, qualityTesting } = useEditorStore.getState()
+        return { tier: qualityTier, choice: qualityChoice, test: qualityTest, testing: qualityTesting, pixelRatio: gl.getPixelRatio(), devicePixelRatio: window.devicePixelRatio }
+      },
+      /** Runs the timing test now (as "Re-test" does); resolves with its result and frame times. */
+      async runQualityTest() {
+        const result = await runQualityTest()
+        return { result, run: lastQualityTestRun() }
+      },
+      /** The last timing test's frame times in this session (the start-up test's too), or null. */
+      qualityTestRun() {
+        return lastQualityTestRun()
       },
       /** The editor camera's position and the point it orbits around, in the world. */
       editorCamera(): { position: { x: number; y: number; z: number }; target: { x: number; y: number; z: number } } {
@@ -337,13 +352,15 @@ export function E2EHook() {
       },
       /**
        * Renders `n` frames synchronously and returns each one's time in milliseconds, including the GPU's work (a one-pixel read waits for
-       * it). These frames are not counted by `frameCount`. `editorOnly`: as frames asked for by the editor view's orbit alone.
+       * it). These frames are not counted by `frameCount`. `editorOnly`: as frames asked for by the editor view's orbit alone. `pictureChanged`:
+       * depth of field recomputes every pass in each, as when something the camera sees changes every frame (a drag, a focus pull).
        */
-      timeFrames(n: number, editorOnly = false): number[] {
+      timeFrames(n: number, editorOnly = false, pictureChanged = false): number[] {
         const ctx = gl.getContext()
         const pixel = new Uint8Array(4)
         const times: number[] = []
         for (let i = 0; i < n; i++) {
+          if (pictureChanged) cameraImage()?.forgetDepthOfField()
           const t0 = performance.now()
           if (!renderFrameNow(editorOnly)) break
           ctx.readPixels(0, 0, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, pixel)
@@ -431,6 +448,15 @@ export function E2EHook() {
       screenPointAt(world: { x: number; y: number; z: number }): Point {
         camera.updateMatrixWorld()
         return toScreen(new THREE.Vector3(world.x, world.y, world.z))
+      },
+      /** Every shadow-casting light's map: the size asked for and the size of the map the renderer holds (null before it draws one). */
+      shadowMaps(): { type: string; mapSize: number; allocated: number | null }[] {
+        const out: { type: string; mapSize: number; allocated: number | null }[] = []
+        scene.traverse((o) => {
+          const l = o as THREE.Light & { shadow?: THREE.LightShadow }
+          if (l.isLight && l.castShadow && l.shadow) out.push({ type: l.type, mapSize: l.shadow.mapSize.x, allocated: l.shadow.map ? l.shadow.map.width : null })
+        })
+        return out
       },
       /** Shadow bookkeeping: how often the shadow cameras were refitted, and whether the renderer redraws the maps every frame. */
       shadowStats(): { fits: number; autoUpdate: boolean; enabled: boolean } {

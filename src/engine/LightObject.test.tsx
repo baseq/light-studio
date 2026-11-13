@@ -348,6 +348,28 @@ describe('shadows', () => {
     await r.unmount()
   })
 
+  it('the quality tier caps the map: 4096 is 4096 at High, 2048 at Medium, 1024 at Low; a point light halves the capped size; a change of tier makes a new map', async () => {
+    load('sun', { shadowMapSize: 4096 })
+    addLight('P', 'point', { shadowMapSize: 4096 })
+    addLight('S', 'spot', { shadowMapSize: 512 })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const size = () => [threeLight('L'), threeLight('P'), threeLight('S')].map((l) => l.shadow.mapSize.x)
+    expect(size()).toEqual([4096, 1024, 512])
+    const old = new THREE.WebGLRenderTarget(4096, 4096)
+    const disposed = vi.fn()
+    old.addEventListener('dispose', disposed)
+    threeLight('L').shadow.map = old
+    await act(async () => useEditorStore.setState({ qualityTier: 'medium' }))
+    expect(size()).toEqual([2048, 1024, 512])
+    expect(disposed).toHaveBeenCalledTimes(1)
+    expect(threeLight('L').shadow.map).toBeNull()
+    await act(async () => useEditorStore.setState({ qualityTier: 'low' }))
+    expect(size()).toEqual([1024, 512, 512])
+    await act(async () => useEditorStore.setState({ qualityTier: 'high' }))
+    expect(size()).toEqual([4096, 1024, 512])
+    await r.unmount()
+  })
+
   it('a light with Cast shadows off does not cast', async () => {
     load('spot', { castShadow: false })
     const r = await ReactThreeTestRenderer.create(<SceneNodes />)

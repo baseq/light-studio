@@ -218,11 +218,14 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
   const prefilterColour = pass(gated('dof-prefilter-colour', PREFILTER_FRAGMENT, { image: { value: null }, coc: { value: null }, block: { value: 2 } }, { COLOUR: 1 }))
   const prefilterShare = pass(gated('dof-prefilter-share', PREFILTER_FRAGMENT, { image: { value: null }, coc: { value: null }, block: { value: 2 } }))
   const mask = pass(gated('dof-mask', MASK_FRAGMENT, { depthTexture: { value: null }, ...lensUniforms() }))
-  // One gather program per sample count, made when that count is first used (the loop bound is a compile-time constant).
+  // One gather program per sample count, made when that count is first used (the loop bound is a compile-time constant). Only the count in
+  // use is kept: a change of quality tier releases the other's programs.
   const gathers = new Map<number, { near: Pass; far: Pass; both: Pass[] }>()
   const gather = (samples: number) => {
     let g = gathers.get(samples)
     if (!g) {
+      for (const other of gathers.values()) for (const p of other.both) (p.mesh.material as THREE.Material).dispose()
+      gathers.clear()
       const common = () => ({ image: { value: null }, coc: { value: null }, scale: { value: 1 }, nearTiles: { value: null } })
       const levels: Record<string, THREE.IUniform> = { levels: { value: 0 }, separate: { value: 0 }, inFocus: { value: 0 } }
       for (let i = 0; i < PREFILTER_LEVELS; i++) {

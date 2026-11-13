@@ -14,6 +14,7 @@ import type { ImportHdriResult } from './importHdri'
 import type { ImportResult } from './importModel'
 import { MenuBackdrop } from './MenuBackdrop'
 import { Popup } from './Popup'
+import { QualityControl } from './QualityControl'
 import { useDismiss } from './useDismiss'
 import { ViewControls } from './ViewControls'
 import { ViewLayoutControls } from './ViewLayoutControls'
@@ -192,6 +193,8 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
       <Button aria-label="Redo" disabled={readOnly || !canRedo} onClick={() => useDocumentStore.getState().redo()}>
         <Redo2 size={18} />
       </Button>
+      {/* Last, after Undo and Redo: a device setting changed rarely, so it moves nothing that is used often. */}
+      <QualityControl />
     </div>
     {edges.left && <div data-testid="toolbar-fade-left" aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-linear-to-r from-card to-transparent" />}
     {edges.right && <div data-testid="toolbar-fade-right" aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-linear-to-l from-card to-transparent" />}
