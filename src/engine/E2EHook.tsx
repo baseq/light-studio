@@ -245,6 +245,15 @@ export function E2EHook() {
         setForcedImageScale(scale)
         requestFrame()
       },
+      /** The depth of field's hash pass over one tile of a known image (see DepthOfField.probeHash). */
+      probeHash(colourHalfBits: number[], depth: number[]): { pieces: number[]; wide: boolean } | null {
+        const probe = cameraImage()
+        return probe ? probe.probeHash(colourHalfBits, depth) : null
+      },
+      /** Whether depth of field is needed but the camera view still shows the image without it (pixel reads must wait for false). */
+      dofPending(): boolean {
+        return useEditorStore.getState().dofPending
+      },
       /** Test only: forces depth of field's working scale over the image (null: the memory budget's). */
       setForcedDofScale(scale: number | null): void {
         setForcedDofScale(scale)

@@ -39,6 +39,12 @@ export type EditorState = {
    */
   blurLimited: boolean;
   depthOfFieldUnavailable: boolean;
+  /**
+   * Set by the camera view, not the user: depth of field is needed but the camera view still shows the image without it (its first frame
+   * presents the plain image while its programs compile; the blurred frame follows). False once a blurred frame is presented, or when depth
+   * of field is skipped or off. Anything reading or exporting the camera view's pixels must wait for it to be false.
+   */
+  dofPending: boolean;
   /** The rendering quality tier (fixed at High until Task 8 chooses it per device; tests set it). */
   qualityTier: QualityTier;
   /** False colour in the camera view (off by default). Not saved, not undoable. */
@@ -80,6 +86,7 @@ export const EDITOR_DEFAULTS = {
   depthOfField: true,
   blurLimited: false,
   depthOfFieldUnavailable: false,
+  dofPending: false,
   qualityTier: 'high',
   falseColour: false,
   falseColourUnavailable: false,

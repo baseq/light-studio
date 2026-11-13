@@ -45,13 +45,15 @@ function Toggle({ on, unavailable, inactive, helpId, onToggle, children }: { on:
 /**
  * Which views the viewport shows: the editor view, the active camera's view, or both; and the camera view's depth of field, false colour
  * and frame-guide overlays. Editor state: not saved, not undoable. "Blur limited" says the camera view drew some blur circles smaller than
- * the lens makes them (the depth of field's maximum, docs/known-limitations.md).
+ * the lens makes them (the depth of field's maximum, docs/known-limitations.md); "Rendering depth of field…" that the camera view still shows
+ * the image without depth of field, the blurred one to follow.
  */
 export function ViewLayoutControls() {
   const layout = useEditorStore((s) => s.viewLayout)
   const dof = useEditorStore((s) => s.depthOfField)
   const unavailable = useEditorStore((s) => s.depthOfFieldUnavailable)
   const limited = useEditorStore((s) => s.blurLimited)
+  const pending = useEditorStore((s) => s.dofPending)
   const falseColour = useEditorStore((s) => s.falseColour)
   const falseColourUnavailable = useEditorStore((s) => s.falseColourUnavailable)
   // The camera view's settings do nothing in the editor layout.
@@ -77,7 +79,8 @@ export function ViewLayoutControls() {
       ))}
       {/* Always mounted, so a screen reader announces the text when it appears. */}
       <span role="status" className="whitespace-nowrap px-1 text-xs text-muted-foreground">
-        {limited && dof && !unavailable && layout !== 'editor' ? 'Blur limited' : ''}
+        {/* While the blurred frame is pending the view shows the image without depth of field: the limit note is for the one to come. */}
+        {!dof || unavailable || layout === 'editor' ? '' : pending ? 'Rendering depth of field…' : limited ? 'Blur limited' : ''}
       </span>
     </div>
   )

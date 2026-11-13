@@ -522,6 +522,7 @@ test('deleting the active camera while looking through it shows No camera, and A
 test('resizing and turning the device re-measure both views and keep them sharp', async ({ page }) => {
   await redBoxAndCamera(page)
   await chooseLayout(page, 'Split view')
+  await settled(page)
   const start = page.viewportSize()!
   const sizes = [
     { width: start.height, height: start.width }, // turned
@@ -530,6 +531,10 @@ test('resizing and turning the device re-measure both views and keep them sharp'
   ]
   for (const size of sizes) {
     await page.setViewportSize(size)
+    // Read once the views have drawn the new size and stopped: the frame at a new size reallocates the camera view and recomputes its depth
+    // of field, which on the software renderer holds the page's main thread for about 2 s alone and over 10 s beside five other workers,
+    // so a read during it waited out expectSharp's whole time (and the first frame with depth of field compiles every program).
+    await settled(page)
     const r = await expectSharp(page)
     expect(inside(r.gate!, r.camera!)).toBe(true)
     await expect.poll(async () => reddishNear(page, (await cameraScreenPointAtWorld(page, { x: 0, y: 0.5, z: 0 }))!)).toBe(true)

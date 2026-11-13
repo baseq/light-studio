@@ -306,6 +306,7 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
   }
   if (!image) {
     noteDepthOfField(ctx, null, 'unavailable')
+    setDofPending(false)
     return
   }
   if (!node) releaseDepthOfField(ctx)
@@ -314,6 +315,22 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
   ctx.presented.layers = layers
   setRect(gl, gate, bufferHeight, ratio)
   ctx.view.present(gl, image.texture, activeCameraExposure(), layers, falseColourShown(ctx))
+  // Presented with depth of field, or without it because it is skipped or off: nothing pending. Deferred: pending (set when deferred).
+  if (layers || viewStats.dofSkipReason !== 'first-frame') setDofPending(false)
+}
+
+/**
+ * Calls `f` once the browser has painted the next frame: the follow-up frame that runs depth of field holds the main thread (for seconds on
+ * a software renderer, compiling), so the page shows "Rendering depth of field…" before it starts rather than after it ends.
+ */
+function afterNextPaint(f: () => void): void {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(f, 0))
+  else setTimeout(f, 0)
+}
+
+/** Tells the editor store whether depth of field is needed but not yet presented (only when that changes). */
+function setDofPending(pending: boolean): void {
+  if (useEditorStore.getState().dofPending !== pending) useEditorStore.setState({ dofPending: pending })
 }
 
 /**
@@ -346,12 +363,14 @@ function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.W
   ctx.dof ??= createDepthOfField(gl)
   if (!ctx.dofStarted) {
     // The first frame that would run depth of field compiles its programs (and allocates its targets): it presents the plain image now and
-    // asks for exactly one more frame, which runs it, so a camera view appears without waiting for that.
+    // asks for exactly one more frame, once the page has painted (with its "Rendering depth of field…"), which runs it, so a camera view
+    // appears without waiting for that.
     ctx.dofStarted = true
     viewStats.dofRan = false
     viewStats.dofPassesLastFrame = 0
     viewStats.dofSkipReason = 'first-frame'
-    requestFrame()
+    setDofPending(true)
+    afterNextPaint(requestFrame)
     return null
   }
   const run = ctx.run
@@ -412,6 +431,7 @@ function cameraImageProbe(get: () => RootState, ctx: FrameContext) {
     blurCircleAt: (x: number, y: number) => (viewStats.dofRan && ctx.dof ? ctx.dof.blurCircleAt(x, y) : null),
     probeBlurCircle: (lens: { focalLength: number; fNumber: number; focusDistance: number; sensorWidth: number }, objectM: number, imageWidthPx: number, maxDiameterPx: number) =>
       dof().probeBlurCircle(lens, objectM, imageWidthPx, maxDiameterPx),
+    probeHash: (colourHalfBits: number[], depth: number[]) => dof().probeHash(colourHalfBits, depth),
     readImage: (x: number, y: number, width: number, height: number) => {
       const p = ctx.presented
       return p.image ? ctx.view.readLinear(get().gl, p.image, p.layers, x, y, width, height) : null

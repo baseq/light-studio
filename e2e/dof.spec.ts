@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { blurCircleMm, minFocusM } from '../src/core/optics/lens.js'
 import { activate, cameraScreenPointAtWorld, chooseLayout, deselect, fill, framesRenderedDuring, openSceneDocument, pagePixels, press, rendererMemory, settled, viewRects, type PageRect } from './helpers.js'
 import { dofScene, type Lens, type SceneBuilder } from './dofScenes.js'
+import { hashTile, packHash } from '../src/core/view/tileHash.js'
 
 // Depth of field in the camera view (Task 5). Predictions come from src/core/optics; measurements from the linear image the camera view
 // presents (`cameraImageLuminance`, before exposure and tone mapping), one value per device pixel of the image.
@@ -29,6 +30,8 @@ type Hook = {
   setPixelRatio(ratio: number): void
   setForcedImageScale(scale: number | null): void
   setForcedDofScale(scale: number | null): void
+  dofPending(): boolean
+  probeHash(colourHalfBits: number[], depth: number[]): { pieces: number[]; wide: boolean } | null
   cameraViewMemory(): unknown
   cameraPipeline(): string
   requestFrame(): void
@@ -378,9 +381,12 @@ test('sharp stays sharp: an edge at the focus distance has the same width with d
 for (const scale of [null, 0.65, 0.42]) {
   const at = scale === null ? 'at the full working scale' : `at a working scale of ${scale}`
   test(`no halo ${at}: a sharp panel in focus neither brightens nor darkens the blurred wall behind it beyond one pixel from its edge, and stays as rendered`, async ({ page }, testInfo) => {
-    // The forced working scales on desktop only (the full scale on every project: the tablets' pixel ratios put the edge elsewhere).
-    test.skip(scale !== null && testInfo.project.name !== 'desktop', 'forced working scales measured on desktop')
+    // Every project at the full scale and at 0.65 (the tablets' pixel ratios put the edge elsewhere on the image: an Android-only halo was
+    // found that way); 0.42 on desktop only.
+    test.skip(scale === 0.42 && testInfo.project.name !== 'desktop', 'working scale 0.42 measured on desktop')
     test.setTimeout(180_000)
+    // At a forced working scale on the tablets, a smaller window (their full screen is the suite's heaviest render, six times over here).
+    if (scale !== null && testInfo.project.name !== 'desktop') await page.setViewportSize({ width: 800, height: 560 })
     const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 3 }
     // Both sides of the contrast: a bright panel over a dark wall, and a dark panel over a bright wall; the edge at three places across a
     // working pixel (shifted by a fraction of an image pixel's width at the panel, about 1/1640 of the 3 m panel's field of 1.27 m).
@@ -409,14 +415,14 @@ for (const scale of [null, 0.65, 0.42]) {
       const wallLevel = far.reduce((a, b) => a + b) / far.length
       const panel = p.value[0]!
       expect(Math.max(panel, wallLevel) / Math.min(panel, wallLevel)).toBeGreaterThan(5)
-      // The wall side: no pixel beyond 1 px from the edge more than 2% of the wall's level toward the panel's.
-      const toward = Math.sign(panel - wallLevel)
+      // The wall side: no pixel beyond 1 px from the edge more than 2% from the wall's level, either way (a halo toward the panel, or a rim
+      // away from it).
       let worst = 0
-      for (let i = 0; i < p.offset.length; i++) if (p.offset[i]! > 1) worst = Math.max(worst, (toward * (p.value[i]! - wallLevel)) / wallLevel)
+      for (let i = 0; i < p.offset.length; i++) if (p.offset[i]! > 1) worst = Math.max(worst, Math.abs(p.value[i]! - wallLevel) / wallLevel)
       // The panel side: beyond 1 px from the edge, as rendered (depth of field off).
       let panelWorst = 0
       for (let i = 0; i < p.offset.length; i++) if (p.offset[i]! < -1) panelWorst = Math.max(panelWorst, Math.abs(p.value[i]! / off.value[i]! - 1))
-      note(`${label} ${at}: wall ${wallLevel.toExponential(3)}, panel ${panel.toExponential(3)}; wall side beyond 1 px at most ${(worst * 100).toFixed(2)}% of the wall toward the panel; panel side within ${(panelWorst * 100).toFixed(3)}% of the image without depth of field`)
+      note(`${label} ${at}: wall ${wallLevel.toExponential(3)}, panel ${panel.toExponential(3)}; wall side beyond 1 px at most ${(worst * 100).toFixed(2)}% from the wall; panel side within ${(panelWorst * 100).toFixed(3)}% of the image without depth of field`)
       expect(worst, label).toBeLessThan(0.02)
       expect(panelWorst, label).toBeLessThan(0.005)
     }
@@ -810,6 +816,41 @@ function discEdgeWidth1090(a: number, r: number): number {
   return cross(0.1) - cross(0.9)
 }
 
+/**
+ * How far a ground pixel's samples reach across the far gather's depth margin, down a column of the ground between page rows top and
+ * bottom: at each row, the largest difference between this pixel's blur circle and the blur circle half of it above or below, over the
+ * margin 0.5 + 5% of it (the shader's margin()). Above 1, sources on the ground itself fall in front or behind.
+ */
+async function groundMarginRatio(page: Page, x: number, top: number, bottom: number): Promise<number> {
+  const st = await stats(page)
+  const perCss = st.cameraImageWidth / (await viewRects(page)).gate!.width
+  let worst = 0
+  for (let y = top; y <= bottom; y += 4 / perCss) {
+    const c = (await blurCircleAt(page, { x, y }))!
+    const r = Math.abs(c) / 2 / perCss
+    const up = (await blurCircleAt(page, { x, y: Math.max(top, y - r) }))!
+    const down = (await blurCircleAt(page, { x, y: Math.min(bottom, y + r) }))!
+    worst = Math.max(worst, Math.max(Math.abs(up - c), Math.abs(down - c)) / (0.5 + 0.05 * Math.abs(c)))
+  }
+  return worst
+}
+
+/** Adds a point light at `at` (its output in lumens). */
+function lamp(s: SceneBuilder, at: { x: number; y: number; z: number }, intensity: number) {
+  const id = 'lamp'
+  ;(s.doc.nodes as Record<string, unknown>)[id] = {
+    id, parentId: null, visible: true, kind: 'light', name: 'Lamp', transform: { position: at, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } },
+    lightType: 'point', enabled: true, colorKelvin: 5600, intensity, coneDeg: 40, penumbra: 0.2, width: 1, height: 1, castShadow: false, shadowMapSize: 1024,
+  }
+  s.doc.nodeOrder.push(id)
+}
+
+/**
+ * The largest row-to-row step out of line with the slope, over the ground's range, down ground whose samples cross the depth margin. Both
+ * a hard margin and the soft one measure 0.2% here (Fix round 3 in the task 5 report): neither makes a contour on such ground.
+ */
+const GROUND_STEP_LIMIT = 0.01
+
 for (const covered of [false, true]) {
   test(`a blurred sphere at 19 m just above the horizon, ${covered ? 'a sky image (covered)' : 'empty sky (uncovered)'} behind it: no hard edge around it, and against empty sky its edge has the predicted width`, async ({ page }, testInfo) => {
     // The shader is the same on every project: measured on desktop only (on the tablets' larger device pixels these renders are the
@@ -887,6 +928,7 @@ for (const covered of [false, true]) {
     const g = (await viewRects(page)).gate!
     const want = edgeWidth1090(c)
     const widths: number[] = []
+    let margins = 0
     for (let k = 0; k < 5; k++) {
       const x = g.x + g.width * (0.15 + 0.175 * k)
       const horizon = (await cameraScreenPointAtWorld(page, { x: ((x - g.x) / g.width - 0.5) * 2 * 500 * (18 / 85), y: 0, z: -500 }))!
@@ -904,15 +946,62 @@ for (const covered of [false, true]) {
         const step = Math.abs(ground.value[i]! - ground.value[i - 1]!) / Math.max(ground.value[i]!, ground.value[i - 1]!)
         expect(step, `ground at ${k}, row ${i}`).toBeLessThanOrEqual(0.03)
       }
+      if (k === 2) margins = await groundMarginRatio(page, x, top, bottom)
     }
-    note(`horizon blurred by ${c.toFixed(1)} px: 10-90% widths ${widths.map((w) => w.toFixed(1)).join(', ')} against ${want.toFixed(1)}`)
+    // (These settings never reach the margin: see the next test for ground that does.)
+    note(`horizon blurred by ${c.toFixed(1)} px: 10-90% widths ${widths.map((w) => w.toFixed(1)).join(', ')} against ${want.toFixed(1)}; a ground pixel's samples span at most ${margins.toFixed(2)} of the depth margin`)
     for (const w of widths) expect(Math.abs(w - want) / want).toBeLessThan(0.15)
   })
 
-  test(`the reviewer's scene, objects from 4 to 19 m over sunlit ground under ${covered ? 'a sky image (covered)' : 'empty sky (uncovered)'}: no hard line along any silhouette`, async ({ page }, testInfo) => {
-    // The shader is the same on every project: measured on desktop only (on the tablets' larger device pixels these renders are the
-    // suite's heaviest, and slowed the tablets' interaction tests into timeouts).
+  test(`ground close under the lens, its samples spanning about twice the depth margin, under ${covered ? 'a sky image (covered)' : 'empty sky (uncovered)'}: no contour down the ground, monotonic into the horizon`, async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop', 'measured on desktop')
+    // 85 mm f/1.4 focused at 1 m, 0.3 m above the ground, pitched 2 degrees down: each ground pixel's blur circle changes by about twice
+    // the margin across its own disc, so its samples fall in front of it, at its depth and behind it.
+    const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 1 }
+    const pitch = (2 * Math.PI) / 180
+    const s = dofScene({ x: 0, y: 0.3, z: 0 }, { x: 0, y: 0.3 - 10 * Math.tan(pitch), z: -10 }, lens, null)
+    // No sun; a lamp 2 m over the camera: the ground darkens smoothly with distance (a uniformly lit ground would hide a contour: every mix of it is
+    // the same grey), so the profile falls monotonically from the lens to the horizon.
+    lamp(s, { x: 0, y: 2, z: 0 }, 2_000_000)
+    if (covered) withSky(s)
+    if (!(await open(page, s))) return test.skip(true, 'no linear pipeline')
+    const st = await stats(page)
+    const g = (await viewRects(page)).gate!
+    const perCss = st.cameraImageWidth / g.width
+    const c = predictedPx(lens, 500, st.cameraImageWidth)
+    let worstStep = 0
+    let worstAt = ''
+    let margins = 0
+    for (let k = 0; k < 3; k++) {
+      const x = g.x + g.width * (0.25 + 0.25 * k)
+      const horizon = (await cameraScreenPointAtWorld(page, { x: ((x - g.x) / g.width - 0.5) * 2 * 500 * (18 / 85), y: 0, z: -500 }))!
+      // Into the horizon: monotonic over the blur (steps of at most 8% of the contrast).
+      const p = await profile(page, { x, y: horizon.y }, Math.ceil(c) + 12, 3, true)
+      const values = covered && p.value[0]! > p.value[p.value.length - 1]! ? [...p.value].reverse() : p.value
+      edgeOf(values, 0.08, `horizon at ${k}`)
+      // Down the ground, from below the horizon's blur to the gate's bottom: each value the mean of 9 columns.
+      const top = horizon.y + (c / 2 + 8) / perCss
+      const bottom = g.y + g.height - 6 / perCss
+      const ground = await profile(page, { x, y: (top + bottom) / 2 }, Math.floor(((bottom - top) / 2) * perCss), 9, true)
+      // A contour is a step out of line with the slope around it (the ground's own fall-off is not), over the profile's range.
+      const v = ground.value
+      const range = Math.max(...v) - Math.min(...v)
+      for (let i = 3; i < v.length - 2; i++) {
+        const around = (v[i - 2]! - v[i - 3]! + v[i + 2]! - v[i + 1]!) / 2
+        const step = Math.abs(v[i]! - v[i - 1]! - around) / range
+        if (step > worstStep) {
+          worstStep = step
+          worstAt = `column ${k}, row ${i} of ${v.length}: ${v.slice(i - 4, i + 4).map((u) => u.toFixed(0)).join(' ')}`
+        }
+      }
+      margins = Math.max(margins, await groundMarginRatio(page, x, top, bottom))
+    }
+    note(`ground under the lens: its samples span up to ${margins.toFixed(2)} of the depth margin; worst row-to-row step out of line with the slope ${(worstStep * 100).toFixed(2)}% of the ground's range (${worstAt})`)
+    expect(margins).toBeGreaterThan(1.5)
+    expect(worstStep).toBeLessThanOrEqual(GROUND_STEP_LIMIT)
+  })
+
+  test(`the reviewer's scene, objects from 4 to 19 m over sunlit ground under ${covered ? 'a sky image (covered)' : 'empty sky (uncovered)'}: no hard line along any silhouette`, async ({ page }, testInfo) => {
     // 85 mm f/1.4 focused at 2 m (8 stops of ND), at 1 m, pitched 4 degrees down; cubes at 4, 7, 10 and 14 m and a sphere at 19 m, at a
     // 670 px gate.
     const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 2, ndStops: 8 }
@@ -926,7 +1015,9 @@ for (const covered of [false, true]) {
       return { at, size }
     })
     if (covered) withSky(s)
-    await page.setViewportSize({ width: 1900, height: 1000 })
+    // The same gate in device pixels everywhere (about 670 px): on the tablets (pixel ratio 2 and 2.25) half the window, so the test costs
+    // there about what it does on desktop.
+    await page.setViewportSize(testInfo.project.name === 'desktop' ? { width: 1900, height: 1000 } : { width: 950, height: 500 })
     if (!(await open(page, s, 'Split view'))) return test.skip(true, 'no linear pipeline')
     expect((await stats(page)).dofRan).toBe(true)
     // Where the hard lines were: around the corner where the green cube's top (7 m) passes before the white cube's left side (10 m), across
@@ -966,10 +1057,10 @@ for (const covered of [false, true]) {
       worst = Math.max(worst, step)
     }
     note(`steps out of line with the slope, as a share of each profile's contrast: ${steps.join(', ')}`)
-    // Before the fix the green top's line measured 23-26%. What remains, up to 9% just above the corner where two blurred edges cross, was
-    // there before the fix too (9.0%) and is the gather's: the hidden background behind a silhouette is estimated from what each side can
-    // see, over each side's own radius.
-    expect(worst).toBeLessThanOrEqual(0.12)
+    // Before the fix the green top's line measured 23-26%. 10%, not 8%: what remains, up to 8.3% on desktop and 8.5% on the tablets just
+    // right of the corner where two blurred edges cross, is the gather's accepted limitation (the hidden background behind a silhouette is
+    // estimated from what each side sees, over each side's own radius: docs/known-limitations.md); 9.0% of it was there before the fix.
+    expect(worst).toBeLessThanOrEqual(0.1)
   })
 }
 
@@ -1021,6 +1112,61 @@ test('extremes: 400 mm at f/0.95 focused at 1000 m renders without NaN or a blac
   let lit = 0
   for (let i = 0; i < px.data.length; i += 4) if (px.data[i]! + px.data[i + 1]! + px.data[i + 2]! > 30) lit++
   expect(lit).toBeGreaterThan(100)
+})
+
+test('the GPU hash pass and its reference (src/core/view/tileHash.ts) agree on a tile of a known image, and on it with one ulp changed', async ({ page }) => {
+  const lens = { focalLength: 50, fNumber: 2.8, focusDistance: 3 }
+  if (!(await open(page, edgeScene(lens, 3, 20)))) return test.skip(true, 'no linear pipeline')
+  const tile = 16
+  // Normal half floats (exponents 1 to 30) and depths in [0, 1), from a fixed generator.
+  let seed = 7
+  const next = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296)
+  const halves = Array.from({ length: tile * tile * 4 }, () => ((1 + Math.floor(next() * 30)) << 10) | Math.floor(next() * 1024))
+  const depth = Array.from({ length: tile * tile }, () => next())
+  const widened = (h: number) => ((((h >> 15) & 1) << 31) | ((((h >> 10) & 31) - 15 + 127) << 23) | ((h & 1023) << 13)) >>> 0
+  const reference = (hs: number[], wide: boolean) => {
+    const words = new Uint32Array(tile * tile * 5)
+    const depthBits = new Uint32Array(new Float32Array(depth).buffer)
+    for (let i = 0; i < tile * tile; i++) {
+      for (let c = 0; c < 4; c++) words[i * 5 + c] = widened(hs[i * 4 + c]!)
+      words[i * 5 + 4] = depthBits[i]!
+    }
+    const [h1, h2] = hashTile(words)
+    return packHash(h1, h2, wide)
+  }
+  const gpu = (await hook(page, 'probeHash', halves, depth))!
+  expect(gpu.pieces).toEqual(reference(halves, gpu.wide))
+  const changed = [...halves]
+  changed[37] = changed[37]! + 1
+  const gpu2 = (await hook(page, 'probeHash', changed, depth))!
+  expect(gpu2.pieces).toEqual(reference(changed, gpu2.wide))
+  expect(gpu2.pieces).not.toEqual(gpu.pieces)
+})
+
+test('while depth of field is pending the camera view says so; once presented the note is gone and an idle scene renders no frames', async ({ page }) => {
+  const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 3 }
+  await openSceneDocument(page, edgeScene(lens, 3, 20).doc)
+  await settled(page)
+  const status = page.getByRole('group', { name: 'View layout' }).getByRole('status')
+  // Every text the status shows, with whether a blurred frame had been presented when it changed (recorded in the page, so a short-lived
+  // text is not missed between two polls).
+  await page.evaluate(() => {
+    const w = window as unknown as { __statusSeen: { text: string; dofRan: boolean }[]; __lightStudioE2E: { viewStats(): { dofRan: boolean } } }
+    w.__statusSeen = []
+    const el = document.querySelector('[role="group"][aria-label="View layout"] [role="status"]')!
+    new MutationObserver(() => w.__statusSeen.push({ text: el.textContent ?? '', dofRan: w.__lightStudioE2E.viewStats().dofRan })).observe(el, { childList: true, characterData: true, subtree: true })
+  })
+  await press(page, 'Camera view')
+  // The first camera-view frame shows the image without depth of field while its programs compile; the blurred one follows.
+  await expect(status).toHaveText('', { timeout: 30_000 })
+  await settled(page)
+  const seen = await page.evaluate(() => (window as unknown as { __statusSeen: { text: string; dofRan: boolean }[] }).__statusSeen)
+  expect(seen[0]).toEqual({ text: 'Rendering depth of field…', dofRan: false })
+  expect(seen[seen.length - 1]!.text).toBe('')
+  expect(await hook(page, 'dofPending')).toBe(false)
+  expect((await stats(page)).dofRan).toBe(true)
+  await settled(page)
+  expect(await framesRenderedDuring(page, 60)).toBe(0)
 })
 
 test('the toggle: off runs no pass and frees its targets, on runs them again; an idle scene renders no frames with depth of field on', async ({ page }) => {

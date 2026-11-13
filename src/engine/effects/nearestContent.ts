@@ -23,6 +23,77 @@ function outside(x: number, y: number, z: number, r: number): boolean {
   return false
 }
 
+/** A skinned or instanced mesh's box, and what it was computed from (compared exactly: no pose change can go unseen). */
+type PosedCache = { key: Float32Array; version: number; geometry: THREE.BufferGeometry; box: THREE.Box3 }
+const posedCaches = new WeakMap<THREE.Object3D, PosedCache>()
+const boneTransform = new THREE.Matrix4()
+const boneSphere = new THREE.Sphere()
+const viewSphere = new THREE.Sphere()
+
+/**
+ * A bound of a skinned mesh's posed vertices without visiting them, in the object's space: each vertex is a weighted average (weights
+ * summing to 1) of its bind-pose position moved by each of its bones, so it lies in the convex hull of the bind-pose bounding sphere moved
+ * by every bone; the sphere around all those spheres holds it.
+ */
+function skinnedBound(mesh: THREE.SkinnedMesh, out: THREE.Sphere): THREE.Sphere | null {
+  const geometry = mesh.geometry
+  if (!geometry.boundingSphere) geometry.computeBoundingSphere()
+  const rest = geometry.boundingSphere
+  if (!rest) return null
+  const m = mesh.skeleton.boneMatrices
+  if (!m) return null
+  out.makeEmpty()
+  for (let i = 0; i < mesh.skeleton.bones.length; i++) {
+    boneTransform.fromArray(m, i * 16).premultiply(mesh.bindMatrixInverse).multiply(mesh.bindMatrix)
+    boneSphere.copy(rest).applyMatrix4(boneTransform)
+    out.union(boneSphere)
+  }
+  return out
+}
+
+/** Whether the pose a skinned or instanced mesh's box was computed from is still its pose; stores the current one when not. */
+function samePose(o: THREE.SkinnedMesh | THREE.InstancedMesh, cache: PosedCache | undefined): PosedCache {
+  const skinned = (o as THREE.SkinnedMesh).isSkinnedMesh === true
+  const bones = skinned ? (o as THREE.SkinnedMesh).skeleton.boneMatrices : null
+  const length = bones ? bones.length + 32 : 0
+  const position = o.geometry.attributes.position
+  const positionVersion = !position ? 0 : (position as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? (position as THREE.InterleavedBufferAttribute).data.version : (position as THREE.BufferAttribute).version
+  const version = skinned ? positionVersion : (o as THREE.InstancedMesh).instanceMatrix.version
+  if (!cache || cache.key.length !== length) {
+    cache = { key: new Float32Array(length), version: -1, geometry: o.geometry, box: new THREE.Box3() }
+    posedCaches.set(o, cache)
+  }
+  let same = cache.version === version && cache.geometry === o.geometry
+  if (bones) {
+    const k = cache.key
+    const s = o as THREE.SkinnedMesh
+    for (let i = 0; i < bones.length; i++) if (k[i] !== bones[i]) { same = false; k[i] = bones[i]! }
+    for (let i = 0; i < 16; i++) {
+      if (k[bones.length + i] !== s.bindMatrix.elements[i]) { same = false; k[bones.length + i] = s.bindMatrix.elements[i]! }
+      if (k[bones.length + 16 + i] !== s.bindMatrixInverse.elements[i]) { same = false; k[bones.length + 16 + i] = s.bindMatrixInverse.elements[i]! }
+    }
+  }
+  if (!same) {
+    o.computeBoundingBox()
+    if (o.boundingBox) cache.box.copy(o.boundingBox)
+    cache.version = version
+    cache.geometry = o.geometry
+  }
+  return cache
+}
+
+/** A skinned or instanced mesh's box in its own space, or null when it is out of the view by a bound that needs no vertex. */
+function posedBox(o: THREE.SkinnedMesh | THREE.InstancedMesh, toView: THREE.Matrix4): THREE.Box3 | null {
+  if ((o as THREE.SkinnedMesh).isSkinnedMesh) {
+    const bound = skinnedBound(o as THREE.SkinnedMesh, viewSphere)
+    if (bound && !bound.isEmpty()) {
+      bound.applyMatrix4(toView)
+      if (outside(bound.center.x, bound.center.y, bound.center.z, bound.radius)) return null
+    }
+  }
+  return samePose(o, posedCaches.get(o)).box
+}
+
 function visit(o: THREE.Object3D): void {
   if (!camera || nearest <= frustum.near || !o.layers.test(camera.layers)) return
   const sprite = (o as THREE.Sprite).isSprite === true
@@ -41,11 +112,10 @@ function visit(o: THREE.Object3D): void {
   let box: THREE.Box3 | null
   let sphere: THREE.Sphere | null
   if ((o as THREE.SkinnedMesh).isSkinnedMesh || (o as THREE.InstancedMesh).isInstancedMesh) {
-    // Skinned and instanced meshes move their vertices away from the geometry's box (a posed figure's limbs, the instances): their own box,
-    // recomputed each time (the posed vertices with the skeleton's last bone matrices; all instances), in the object's space.
-    const posed = o as THREE.SkinnedMesh | THREE.InstancedMesh
-    posed.computeBoundingBox()
-    box = posed.boundingBox
+    // Skinned and instanced meshes move their vertices away from the geometry's box (a posed figure's limbs, the instances): their own box
+    // (the posed vertices with the skeleton's bone matrices as last rendered; all instances), in the object's space, kept until the pose
+    // changes. A skinned mesh is first tested against the view by a bound that needs no vertex: out of view, nothing is computed.
+    box = posedBox(o as THREE.SkinnedMesh | THREE.InstancedMesh, modelView)
     if (!box || box.isEmpty()) return
     sphere = box.getBoundingSphere(posedSphere)
   } else {

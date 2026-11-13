@@ -114,6 +114,11 @@ export type DepthOfField = {
   blurCircleAt(x: number, y: number): number | null
   /** For the browser tests: `blurCirclePx` of the GLSL, for one object distance (Infinity allowed). */
   probeBlurCircle(lens: DofLens, objectM: number, imageWidthPx: number, maxDiameterPx: number): number
+  /**
+   * The hash pass over one tile of a known image (TILE x TILE half-float RGBA colours as their 16-bit patterns, and a float depth per
+   * pixel), as the target stores it (four pieces, wide or not as on this device): for checking against the reference (src/core/view/tileHash.ts).
+   */
+  probeHash(colourHalfBits: number[], depth: number[]): { pieces: number[]; wide: boolean }
   dispose(): void
 }
 
@@ -486,6 +491,24 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
       u.source!.value = t.coc.texture
       ;(u.origin!.value as THREE.Vector2).set(Math.min(t.width - 1, Math.max(0, Math.floor(x * s))), Math.min(t.height - 1, Math.max(0, t.height - 1 - Math.floor(y * s))))
       return readPixels(probeCopy, 1, 1)[0]! / s
+    },
+    probeHash(colourHalfBits, depth) {
+      const image = new THREE.DataTexture(new Uint16Array(colourHalfBits), TILE, TILE, THREE.RGBAFormat, THREE.HalfFloatType)
+      const depthTexture = new THREE.DataTexture(new Float32Array(depth), TILE, TILE, THREE.RedFormat, THREE.FloatType)
+      for (const t of [image, depthTexture]) {
+        t.magFilter = THREE.NearestFilter
+        t.minFilter = THREE.NearestFilter
+        t.needsUpdate = true
+      }
+      try {
+        const u = uniforms(hash)
+        u.image!.value = image
+        u.depthTexture!.value = depthTexture
+        return { pieces: Array.from(readPixels(hash, 1, 1)), wide: floats }
+      } finally {
+        image.dispose()
+        depthTexture.dispose()
+      }
     },
     probeBlurCircle(lens, objectM, imageWidthPx, maxDiameterPx) {
       const u = uniforms(probeBlur)

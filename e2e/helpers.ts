@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 
 /** Screenshots the element and counts distinct RGB values (decoded in the page, so no image dependency). */
 export async function distinctPixelColours(page: Page, element: Locator): Promise<number> {
+  await dofPresented(page)
   const base64 = (await element.screenshot()).toString('base64')
   return page.evaluate(async (b64) => {
     const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob()
@@ -137,6 +138,7 @@ export async function screenAxisOf(page: Page, nodeId: string, axis: 'x' | 'y' |
 
 /** The RGB colour of the page pixel at p, from a real screenshot. */
 export async function pixelColour(page: Page, p: Point): Promise<[number, number, number]> {
+  await dofPresented(page)
   const base64 = (await page.screenshot({ clip: { x: Math.round(p.x), y: Math.round(p.y), width: 1, height: 1 } })).toString('base64')
   return page.evaluate(async (b64) => {
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
@@ -307,6 +309,7 @@ function failOnDesktopWithoutFloatTargets(): void {
  * three consecutive readings agree so a pending React update cannot be caught half way. Null when the browser has no float render targets.
  */
 export async function luminanceAt(page: Page, at: Point | string): Promise<number | null> {
+  await dofPresented(page)
   await page.waitForFunction(() => '__lightStudioE2E' in window)
   type Hook = { luminanceAt(p: Point): number | null; luminanceOfNode(id: string): number | null }
   // The canvas is its own React root: let it commit what the last edit changed (a few frames) before reading.
@@ -341,6 +344,7 @@ export function shadowStats(page: Page): Promise<{ fits: number; autoUpdate: boo
  * Null when the browser has no float render targets.
  */
 export async function luminanceAtWorld(page: Page, world: { x: number; y: number; z: number }): Promise<number | null> {
+  await dofPresented(page)
   await page.waitForFunction(() => '__lightStudioE2E' in window)
   type Hook = { luminanceAtWorld(w: unknown): number | null }
   const read = () =>
@@ -374,9 +378,30 @@ export function frameCount(page: Page): Promise<number> {
   return page.evaluate(() => (window as unknown as { __lightStudioE2E: { frameCount(): number } }).__lightStudioE2E.frameCount())
 }
 
-/** Waits until the viewport stops rendering frames (a run of 60 display frames, about a second, in which none was rendered: the canvas can still be re-measured once after a layout change). */
+/**
+ * Waits until the camera view shows what it will show: not while depth of field is pending (its first frame presents the image without it
+ * while its programs compile; the blurred frame follows). Every read of the camera view's pixels waits for this.
+ */
+export async function dofPresented(page: Page, timeout = 20_000): Promise<void> {
+  // (A page opened without ?e2e has no hook and nothing to wait for.)
+  await page.waitForFunction(
+    () => {
+      const w = window as unknown as { __lightStudioE2E?: { dofPending(): boolean } }
+      if (!new URLSearchParams(window.location.search).has('e2e')) return true
+      return w.__lightStudioE2E !== undefined && !w.__lightStudioE2E.dofPending()
+    },
+    null,
+    { timeout },
+  )
+}
+
+/**
+ * Waits until the viewport stops rendering frames (a run of 60 display frames, about a second, in which none was rendered: the canvas can
+ * still be re-measured once after a layout change) and depth of field is not pending.
+ */
 export async function settled(page: Page, timeout = 20_000): Promise<number> {
   await page.waitForFunction(() => '__lightStudioE2E' in window)
+  await dofPresented(page, timeout)
   let last = -1
   await expect
     .poll(async () => {
@@ -384,7 +409,7 @@ export async function settled(page: Page, timeout = 20_000): Promise<number> {
       await page.evaluate(() => new Promise<void>((r) => { let n = 0; const f = () => (++n >= 60 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }))
       const same = (await frameCount(page)) === before
       last = before
-      return same
+      return same && !(await page.evaluate(() => (window as unknown as { __lightStudioE2E: { dofPending(): boolean } }).__lightStudioE2E.dofPending()))
     }, { timeout })
     .toBe(true)
   return last
@@ -519,6 +544,7 @@ export async function dragWithoutHover(page: Page, from: Point, to: Point): Prom
 
 /** True when some pixel within `radius` of the page point is clearly red (a red wireframe line, which is one pixel wide), from a real screenshot. */
 export async function redPixelNear(page: Page, p: Point, radius = 4): Promise<boolean> {
+  await dofPresented(page)
   const x = Math.max(0, Math.round(p.x) - radius)
   const y = Math.max(0, Math.round(p.y) - radius)
   const base64 = (await page.screenshot({ clip: { x, y, width: radius * 2 + 1, height: radius * 2 + 1 } })).toString('base64')
@@ -537,6 +563,7 @@ export async function redPixelNear(page: Page, p: Point, radius = 4): Promise<bo
 
 /** True when some pixel within `radius` of the page point is within `tolerance` (per channel) of `colour`, from a real screenshot. A one-pixel line can land beside the projected point. */
 export async function colourPixelNear(page: Page, p: Point, colour: [number, number, number], radius = 3, tolerance = 40): Promise<boolean> {
+  await dofPresented(page)
   const x = Math.max(0, Math.round(p.x) - radius)
   const y = Math.max(0, Math.round(p.y) - radius)
   const base64 = (await page.screenshot({ clip: { x, y, width: radius * 2 + 1, height: radius * 2 + 1 } })).toString('base64')
@@ -559,6 +586,7 @@ export async function colourPixelNear(page: Page, p: Point, colour: [number, num
 
 /** The mean brightness (Rec. 709 weights on the displayed sRGB values, 0 to 1) of the canvas as it looks on the page, from a real screenshot. */
 export async function frameBrightness(page: Page): Promise<number> {
+  await dofPresented(page)
   const base64 = (await page.locator('canvas').screenshot()).toString('base64')
   return page.evaluate(async (b64) => {
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
@@ -688,6 +716,7 @@ export async function cameraScreenPointAtWorld(page: Page, world: { x: number; y
 
 /** The page's pixels in a rectangle (whole CSS px), from a real screenshot, as RGBA rows from the top. */
 export async function pagePixels(page: Page, r: PageRect): Promise<{ width: number; height: number; data: number[] }> {
+  await dofPresented(page)
   const clip = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
   const base64 = (await page.screenshot({ clip })).toString('base64')
   return page.evaluate(async (b64) => {
@@ -703,6 +732,7 @@ export async function pagePixels(page: Page, r: PageRect): Promise<{ width: numb
 
 /** True when some pixel within `radius` of p is clearly red (red well above green and blue). */
 export async function reddishNear(page: Page, p: Point, radius = 4): Promise<boolean> {
+  await dofPresented(page)
   const px = await pagePixels(page, { x: p.x - radius, y: p.y - radius, width: radius * 2 + 1, height: radius * 2 + 1 })
   for (let i = 0; i < px.data.length; i += 4) {
     const [r, g, b] = [px.data[i]!, px.data[i + 1]!, px.data[i + 2]!]

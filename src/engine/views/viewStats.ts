@@ -87,6 +87,7 @@ export type CameraImageProbe = {
   blurCircleAt(x: number, y: number): number | null
   /** The GLSL `blurCirclePx` for one object distance. */
   probeBlurCircle(lens: { focalLength: number; fNumber: number; focusDistance: number; sensorWidth: number }, objectM: number, imageWidthPx: number, maxDiameterPx: number): number
+  probeHash(colourHalfBits: number[], depth: number[]): { pieces: number[]; wide: boolean }
   /** The linear image the last frame presented (after depth of field when it ran), as RGBA floats of a gate rectangle in device pixels, rows from the top. */
   readImage(x: number, y: number, width: number, height: number): Float32Array | null
   /** The false-colour signal of the image the last frame presented, at the camera's exposure: [signal, clipped, 0, 1] per pixel, rows from the top. */

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { vi } from 'vitest'
 import { nearestContentM } from './nearestContent'
 
 /** A 50 mm full-frame camera at the origin looking along -Z. */
@@ -11,6 +12,8 @@ function cameraAndScene() {
 
 const nearest = (scene: THREE.Scene, camera: THREE.PerspectiveCamera) => {
   scene.updateMatrixWorld(true)
+  // As rendering does: the skeletons' bone matrices follow their bones.
+  scene.traverse((o) => (o as THREE.SkinnedMesh).isSkinnedMesh && (o as THREE.SkinnedMesh).skeleton.update())
   return nearestContentM(scene, camera, 36, 24, 50)
 }
 
@@ -79,6 +82,39 @@ it('a skinned mesh: by its posed box, in view, out of view and behind the camera
   posed.position.set(0, 0, -10)
   posed.layers.set(3)
   expect(nearest(scene, camera)).toBe(Infinity)
+})
+
+it('the posed box of a skinned mesh is computed once while its pose stays, again when a bone moves, and never while it is out of view', () => {
+  const { camera, scene } = cameraAndScene()
+  const posed = skinnedBox(new THREE.Vector3(0, 0, -10), new THREE.Vector3(0, 0, 2))
+  scene.add(posed)
+  const computed = vi.spyOn(posed, 'computeBoundingBox')
+  for (let frame = 0; frame < 10; frame++) expect(nearest(scene, camera)).toBeCloseTo(7.5, 6)
+  expect(computed).toHaveBeenCalledTimes(1)
+  // One bone moves 1 m nearer: computed again, and the new pose's front counts.
+  posed.skeleton.bones[0]!.position.z += 1
+  expect(nearest(scene, camera)).toBeCloseTo(6.5, 6)
+  expect(computed).toHaveBeenCalledTimes(2)
+  // Moved out of the view (and posed anew there): rejected by its conservative bound, never computed.
+  posed.position.set(60, 0, -10)
+  posed.skeleton.bones[0]!.position.x += 0.5
+  for (let frame = 0; frame < 3; frame++) expect(nearest(scene, camera)).toBe(Infinity)
+  expect(computed).toHaveBeenCalledTimes(2)
+})
+
+it('the box of an instanced mesh is computed once while its instances stay, again when one moves', () => {
+  const { camera, scene } = cameraAndScene()
+  const instanced = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), undefined, 2)
+  instanced.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 0, -10))
+  instanced.setMatrixAt(1, new THREE.Matrix4().makeTranslation(0, 0, -6))
+  scene.add(instanced)
+  const computed = vi.spyOn(instanced, 'computeBoundingBox')
+  for (let frame = 0; frame < 10; frame++) expect(nearest(scene, camera)).toBeCloseTo(5.5, 6)
+  expect(computed).toHaveBeenCalledTimes(1)
+  instanced.setMatrixAt(1, new THREE.Matrix4().makeTranslation(0, 0, -4))
+  instanced.instanceMatrix.needsUpdate = true
+  expect(nearest(scene, camera)).toBeCloseTo(3.5, 6)
+  expect(computed).toHaveBeenCalledTimes(2)
 })
 
 it('an instanced mesh: by the box of all its instances, in view, out of view and behind the camera', () => {

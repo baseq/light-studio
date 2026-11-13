@@ -552,8 +552,7 @@ uniform float inFocus;
  * across texels the range is only approximate, and a texel with no such sources reads (0, 0), which only makes it stricter), and its own
  * pixel for the rest: continuous in every input.
  */
-vec4 colourAt(int L, vec2 at, ivec2 q, float c) {
-  vec4 own = texelFetch(image, q, 0);
+vec4 colourAt(int L, vec2 at, vec4 own, float c) {
   if (L <= 0 || c < exp2(float(L))) return own;
   vec4 cs;
   vec4 info;
@@ -663,8 +662,9 @@ void main() {
       if (set == 1 || l0 == 0 && lf == 0.0) {
         colour = texelFetch(image, q, 0);
       } else {
-        colour = colourAt(l0, at, q, c);
-        if (lf > 0.0) colour = mix(colour, colourAt(l0 + 1, at, q, c), lf);
+        vec4 source = texelFetch(image, q, 0);
+        colour = colourAt(l0, at, source, c);
+        if (lf > 0.0) colour = mix(colour, colourAt(l0 + 1, at, source, c), lf);
       }
       // What is behind is a normalised average, so its weight is the share of this pixel's gather disc it fills (sources behind are spread
       // at least this pixel's radius, so each covers the whole disc): whatever this pixel's own depth leaves uncovered and lies behind sums
@@ -680,15 +680,17 @@ void main() {
     }
   }
   // The share of this pixel its own depth leaves uncovered is filled by what is behind, as far as anything behind was found, and by its
-  // own layer otherwise: continuous, whether the behind is a few samples of empty sky or none at all.
+  // own layer for the rest (the deficit): (behind + deficit x own layer's average) / (behind weight + deficit). The own layer's part
+  // fades in over its first quarter of weight, so the fill is continuous as that weight rises from 0 (where it is the behind's alone),
+  // whether the behind is a few samples of empty sky or none at all.
   vec4 layer;
   if (sameWeight >= 1.0) {
     layer = same / sameWeight;
   } else if (sameWeight > 0.0 || behindWeight > 0.0) {
-    vec4 fillSame = sameWeight > 0.0 ? same / sameWeight : behind / behindWeight;
-    vec4 fillBehind = behindWeight > 0.0 ? behind / behindWeight : fillSame;
-    float found = clamp(behindWeight / max(1.0 - sameWeight, 1e-3), 0.0, 1.0);
-    layer = same + (1.0 - sameWeight) * mix(fillSame, fillBehind, found);
+    float deficit = max(1.0 - sameWeight - behindWeight, 0.0) * (behindWeight > 0.0 ? min(1.0, 4.0 * sameWeight) : 1.0);
+    vec4 sameAverage = sameWeight > 0.0 ? same / sameWeight : vec4(0.0);
+    vec4 fill = (behind + deficit * sameAverage) / max(behindWeight + deficit, 1e-6);
+    layer = same + (1.0 - sameWeight) * fill;
   } else {
     layer = own;
   }

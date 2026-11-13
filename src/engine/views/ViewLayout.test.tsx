@@ -18,6 +18,11 @@ const S = () => useDocumentStore.getState()
 let gl: THREE.WebGLRenderer | null = null
 /** How many follow-up frames the views asked for (react-three-fiber's invalidate). */
 let invalidations = 0
+const canvasListeners = new Map<string, Set<(e: Event) => void>>()
+/** Calls the canvas's listeners of an event type. */
+/** Lets the deferred follow-up frame request (after the next paint) happen. */
+const afterPaint = () => new Promise<void>((r) => setTimeout(r, 40))
+const fireCanvas = (type: string) => canvasListeners.get(type)?.forEach((f) => f(new Event(type, { cancelable: true })))
 function Capture() {
   const state = useThree()
   useEffect(() => {
@@ -73,6 +78,13 @@ async function mount() {
       onCreated: (state) => {
         stubRenderTargets(state.gl)
         state.set({ invalidate: () => void invalidations++ })
+      },
+      // The test canvas has no events: listeners are kept here and called by fireCanvas.
+      beforeReturn: (canvas: HTMLCanvasElement) => {
+        canvasListeners.clear()
+        const c = canvas as unknown as { addEventListener: unknown; removeEventListener: unknown }
+        c.addEventListener = (type: string, f: (e: Event) => void) => void (canvasListeners.get(type) ?? canvasListeners.set(type, new Set()).get(type)!).add(f)
+        c.removeEventListener = (type: string, f: (e: Event) => void) => void canvasListeners.get(type)?.delete(f)
       },
     },
   )
@@ -228,14 +240,90 @@ describe('depth of field', () => {
     await r.advanceFrames(1, 16)
     expect(renders.map((x) => x.material).filter((m) => m.startsWith('dof-'))).toEqual([])
     expect(viewStats.dofRan).toBe(false)
+    await afterPaint()
     expect(invalidations).toBe(1)
     renders.length = 0
     await r.advanceFrames(1, 16)
     expect(viewStats.dofRan).toBe(true)
     expect(renders.map((x) => x.material)).toContain('dof-far-64')
     // Nothing more is asked for: an unchanged scene then renders no frames.
+    await afterPaint()
     expect(invalidations).toBe(1)
     await r.unmount()
+  })
+
+  describe('pending: needed but not yet presented', () => {
+    const pending = () => useEditorStore.getState().dofPending
+
+    it('needed, then pending through the first frame, then presented', async () => {
+      useEditorStore.setState({ viewLayout: 'camera', dofPending: false })
+      blurred()
+      const r = await mount()
+      expect(pending()).toBe(false)
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(true)
+      await r.advanceFrames(1, 16)
+      expect(viewStats.dofRan).toBe(true)
+      expect(pending()).toBe(false)
+      await r.unmount()
+    })
+
+    it('toggled off while pending: not pending', async () => {
+      useEditorStore.setState({ viewLayout: 'camera', dofPending: false })
+      blurred()
+      const r = await mount()
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(true)
+      await ReactThreeTestRenderer.act(async () => useEditorStore.getState().setDepthOfField(false))
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(false)
+      await r.unmount()
+    })
+
+    it('the gate changes size while pending (its targets are made anew): presented with the next frame', async () => {
+      useEditorStore.setState({ viewLayout: 'camera', dofPending: false })
+      blurred()
+      const r = await mount()
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(true)
+      await ReactThreeTestRenderer.act(async () => S().apply((d) => void Object.assign(d.nodes.C!, { sensorWidth: 24.89, sensorHeight: 18.66, sensorPreset: 'super-35' })))
+      await r.advanceFrames(1, 16)
+      expect(viewStats.dofRan).toBe(true)
+      expect(pending()).toBe(false)
+      await r.unmount()
+    })
+
+    it('the context is lost and restored while pending: still pending until a blurred frame is presented after it', async () => {
+      useEditorStore.setState({ viewLayout: 'camera', dofPending: false })
+      blurred()
+      const r = await mount()
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(true)
+      fireCanvas('webglcontextlost')
+      expect(pending()).toBe(true)
+      expect(canvasListeners.get('webglcontextrestored')?.size).toBeGreaterThan(0)
+      fireCanvas('webglcontextrestored')
+      await afterPaint()
+      invalidations = 0
+      // The first frame after the restore compiles everything again: the plain image, still pending, and one more frame asked for.
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(true)
+      await afterPaint()
+      expect(invalidations).toBe(1)
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(false)
+      await r.unmount()
+    })
+
+    it('skipped (no blur circle reaches a pixel): not pending', async () => {
+      useEditorStore.setState({ viewLayout: 'camera', dofPending: true })
+      S().apply((d) => void Object.assign(d.nodes.C!, { focalLength: 8, fNumber: 22, focusDistance: 1 }))
+      const r = await mount()
+      await r.advanceFrames(1, 16)
+      expect(viewStats.dofRan).toBe(false)
+      expect(pending()).toBe(false)
+      await r.unmount()
+    })
   })
 
   it('runs between the scene render and the presentation, which composites its layers; the editor view is drawn as without it', async () => {

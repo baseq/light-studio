@@ -74,6 +74,21 @@ describe('depth of field', () => {
     rerender(<ViewLayoutControls />)
     expect(status).toHaveTextContent('Blur limited')
   })
+
+  it('"Rendering depth of field…" shows while the blurred frame is pending, in the same status, before "Blur limited"', () => {
+    useEditorStore.setState({ blurLimited: true, dofPending: true, depthOfField: true, viewLayout: 'camera' })
+    const { rerender } = render(<ViewLayoutControls />)
+    const status = screen.getByRole('status')
+    // Pending: the limit note is about a blurred image not shown yet.
+    expect(status).toHaveTextContent('Rendering depth of field…')
+    useEditorStore.setState({ dofPending: false })
+    rerender(<ViewLayoutControls />)
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveTextContent('Blur limited')
+    useEditorStore.setState({ dofPending: true, blurLimited: false, viewLayout: 'editor' })
+    rerender(<ViewLayoutControls />)
+    expect(status).toHaveTextContent('')
+  })
 })
 
 describe('false colour', () => {
