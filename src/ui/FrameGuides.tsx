@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
-import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, bandStopsText, falseColourOf, videoSignalPercent } from '../core/optics/falseColour'
+import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, bandPercentText, bandStopsText, falseColourOf, videoSignalPercent } from '../core/optics/falseColour'
 import type { CameraNode } from '../core/schema/types'
 import { frameGuideRects, guideLineWidth } from '../core/view/frameGuides'
 import type { Rect } from '../core/view/viewRects'
@@ -88,11 +88,6 @@ export function FrameGuides() {
   )
 }
 
-/** A band's range as the legend shows it: "38–42%". */
-const rangeText = (from: number, to: number) => `${from}–${to}%`
-
-/** The legend column's width (CSS px) beside the gate. */
-const COLUMN_WIDTH = 184
 
 /** What 18% grey reads, and its band's name, for the help text (computed from the core definition, not typed). */
 const GREY_SIGNAL = videoSignalPercent(MID_GREY_EXPOSED, MID_GREY_EXPOSED, MID_GREY_EXPOSED)
@@ -110,30 +105,32 @@ function LegendContent({ side }: { side: boolean }) {
             <li key={b.name} className="flex items-center gap-1 whitespace-nowrap">
               <span data-swatch="" className="inline-block size-3 shrink-0 rounded-[2px]" style={{ background: `rgb(${r}, ${g}, ${bl})` }} />
               <span className="capitalize">{b.name}</span>
-              <span className="tabular-nums text-white/75">{rangeText(b.from, b.to)}</span>
+              <span className="tabular-nums text-white/75">{bandPercentText(i)}</span>
               <span className="tabular-nums text-white/60">{bandStopsText(i)}</span>
             </li>
           )
         })}
       </ul>
-      <p className={side ? 'text-white/75' : 'text-center text-white/75'}>{LEGEND_HELP}</p>
+      {/* In the column the help wraps at the rows' width (it takes no width of its own), so the rows decide how wide the column is. */}
+      <p className={side ? 'w-0 min-w-full text-white/75' : 'text-center text-white/75'}>{LEGEND_HELP}</p>
     </div>
   )
 }
 
 /**
- * Measures the legend's content in the page, at the camera view's width (the strip) and at the column's width, and tells the view renderer,
- * which leaves that room beside or under the gate. Mounted whenever a camera view could show false colour, so the room is known before false
- * colour is switched on (one frame per toggle). Invisible; it re-measures when the width or the fonts change.
+ * Measures the legend's content in the page, at the camera view's width (the strip: its height) and as a column at its own width (its rows
+ * on one line each: its width and height), and tells the view renderer, which leaves that room beside or under the gate. Mounted whenever a
+ * camera view could show false colour, so the room is known before false colour is switched on (one frame per toggle). Invisible; it
+ * re-measures when the width or the fonts change.
  */
 function LegendMeasure({ width }: { width: number }) {
   const strip = useRef<HTMLDivElement>(null)
   const column = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const measure = () => {
-      const s = strip.current?.getBoundingClientRect().height ?? 0
-      const c = column.current?.getBoundingClientRect().height ?? 0
-      if (s > 0 && c > 0) setLegendRoom({ strip: Math.ceil(s), side: { width: COLUMN_WIDTH, height: Math.ceil(c) } })
+      const s = strip.current?.getBoundingClientRect()
+      const c = column.current?.getBoundingClientRect()
+      if (s && c && s.height > 0 && c.width > 0 && c.height > 0) setLegendRoom({ strip: Math.ceil(s.height), side: { width: Math.ceil(c.width), height: Math.ceil(c.height) } })
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return
@@ -147,7 +144,7 @@ function LegendMeasure({ width }: { width: number }) {
       <div ref={strip} style={{ width }}>
         <LegendContent side={false} />
       </div>
-      <div ref={column} style={{ width: COLUMN_WIDTH }}>
+      <div ref={column} className="w-max">
         <LegendContent side />
       </div>
     </div>

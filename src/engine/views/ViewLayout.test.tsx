@@ -10,6 +10,7 @@ import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
 import { FrameRequester } from '../FrameRequester'
 import { markCameraViewDirty, requestEditorFrame, requestFrame } from '../frames'
+import { setLegendRoom } from './legendRoom'
 import { registerObject } from '../objectRegistry'
 import { liveViews } from './viewState'
 import { DOF_RELEASE_DELAY_MS, ViewLayout } from './ViewLayout'
@@ -627,6 +628,18 @@ describe('editor-only frames: the camera view presents the image it kept', () =>
     await ReactThreeTestRenderer.act(async () => change())
     await r.advanceFrames(1, 16)
     expect(viewStats.cameraRendersLastFrame, name).toBe(1)
+    await r.unmount()
+  })
+
+  it('a legend re-measure while false colour is off (a font swap, a resize) neither asks for a frame nor redraws the camera view', async () => {
+    const r = await started(true)
+    const before = viewStats.frames
+    await ReactThreeTestRenderer.act(async () => setLegendRoom({ strip: 91, side: { width: 250, height: 260 } }))
+    requestEditorFrame()
+    await r.advanceFrames(1, 16)
+    expect(viewStats.cameraRendersLastFrame).toBe(0)
+    expect(viewStats.frames).toBe(before + 1)
+    setLegendRoom(null)
     await r.unmount()
   })
 

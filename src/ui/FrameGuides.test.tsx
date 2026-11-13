@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, render, screen, within } from '@testing-library/react'
 import { ACTION_SAFE, TITLE_SAFE } from '../core/optics/frame'
-import { FALSE_COLOUR_BANDS, bandStopsText } from '../core/optics/falseColour'
+import { FALSE_COLOUR_BANDS, bandPercentText, bandStopsText } from '../core/optics/falseColour'
 import { legendRoom, setLegendRoom } from '../engine/views/legendRoom'
 import { addNode, addShot } from '../core/scene/edit'
 import { createCamera, createEmptyScene } from '../core/schema/factory'
@@ -154,7 +154,7 @@ describe('false-colour legend', () => {
     FALSE_COLOUR_BANDS.forEach((b, i) => {
       const row = rows[i]!
       expect(row.textContent).toContain(b.name)
-      expect(row.textContent).toContain(`${b.from}–${b.to}%`)
+      expect(row.textContent).toContain(bandPercentText(i))
       expect(row.textContent).toContain(bandStopsText(i))
       const swatch = row.querySelector('[data-swatch]') as HTMLElement
       const [r, g, bl] = b.rgb.map((v) => Math.round(v * 255))
@@ -185,19 +185,21 @@ describe('false-colour legend', () => {
     expect(within(legend).getByRole('list').className).toContain('flex-col')
   })
 
-  it('measures its content (at the camera view\'s width, and as a column) and tells the view renderer, also while false colour is off', () => {
+  it('measures its content (the strip at the camera view\'s width; the column at its own width) and tells the view renderer, also while false colour is off', () => {
     useEditorStore.setState({ falseColour: false })
-    const heights = new Map<string, number>()
+    const widths: string[] = []
     const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const w = parseFloat(this.style.width)
-      const h = w === 184 ? 210 : w > 0 ? 57.4 : 0
-      heights.set(this.style.width, h)
+      // The column: as wide as its rows (w-max); the strip: the camera view's width.
+      const column = this.classList.contains('w-max')
+      const w = column ? 236.2 : parseFloat(this.style.width) || 0
+      const h = column ? 210 : w > 0 ? 57.4 : 0
+      if (!column && w > 0) widths.push(this.style.width)
       return { x: 0, y: 0, width: w, height: h, top: 0, left: 0, right: w, bottom: h, toJSON: () => ({}) } as DOMRect
     })
     try {
       render(<FalseColourLegend />)
-      expect(legendRoom()).toEqual({ strip: 58, side: { width: 184, height: 210 } })
-      expect(heights.has('800px')).toBe(true) // the camera view's width: 1600 device px at ratio 2
+      expect(legendRoom()).toEqual({ strip: 58, side: { width: 237, height: 210 } })
+      expect(widths).toContain('800px') // the camera view's width: 1600 device px at ratio 2
     } finally {
       spy.mockRestore()
       setLegendRoom(null)

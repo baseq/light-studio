@@ -72,6 +72,8 @@ const BLACK = new THREE.Color(0x000000)
 
 /** The false-colour legend's room before the legend has measured its content (from the core table's length). */
 const LEGEND_FALLBACK = falseColourLegendSize(FALSE_COLOUR_BANDS.length)
+/** The frame key's legend room while no legend is shown. */
+const NO_LEGEND = { side: { width: 0, height: 0 }, strip: 0 }
 
 /** Whether the camera view shows false colour this frame: asked for, a camera view shown, and a display pass to do it (not 'direct'). */
 function falseColourShown(ctx: FrameContext): boolean {
@@ -118,7 +120,8 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
   const layoutCode = layout === 'editor' ? 0 : layout === 'camera' ? 1 : 2
   // The legend takes room beside or under the gate (never over it) while false colour is shown.
   const legend = falseColourShown(ctx) ? 1 : 0
-  const room = legendRoom() ?? LEGEND_FALLBACK
+  // The room only matters while the legend is shown: while it is off a re-measure must not make new rectangles (or a camera redraw).
+  const room = legend ? legendRoom() ?? LEGEND_FALLBACK : NO_LEGEND
   const k = ctx.key
   if (
     ctx.rects &&
@@ -548,11 +551,11 @@ export function ViewLayout() {
       ctx.dofStarted = false
       ctx.budget = null
       ctx.rects = null
+      // The kept camera image went with the context: the next frame draws the camera view, whatever asked for it.
+      markCameraViewDirty()
     }
     canvas.addEventListener('webglcontextrestored', restored)
     return () => canvas.removeEventListener('webglcontextrestored', restored)
-      // The kept camera image went with the context: the next frame draws the camera view, whatever asked for it.
-      markCameraViewDirty()
   }, [gl, ctx])
   // Before anything else in the frame (the orbit controls update at -1): why it was asked for. Requests made during it count for the next.
   useFrame(() => noteFrameCause(ctx), -2)

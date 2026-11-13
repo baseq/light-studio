@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, evForAverageLuminance, shutterSeconds } from '../src/core/optics/exposure.js'
-import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, bandStopsText, falseColourOf, stopsFromGrey, videoSignalPercent } from '../src/core/optics/falseColour.js'
+import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, bandPercentText, bandStopsText, falseColourOf, stopsFromGrey, videoSignalPercent } from '../src/core/optics/falseColour.js'
 import { ACTION_SAFE, TITLE_SAFE, deliveryFrame } from '../src/core/optics/frame.js'
 import { activate, chooseLayout, deselect, fill, framesRenderedDuring, frameCount, importModel, nodeIdOf, openSceneDocument, pagePixels, press, rendererMemory, settled, storedNodes, viewRects, type PageRect } from './helpers.js'
 import { dofScene, type SceneBuilder } from './dofScenes.js'
@@ -226,7 +226,7 @@ test('in a sunlit scene: the 18% ground exposed by the convention is green; one 
   // It lists the table: each band's name, range and stops, with a swatch whose computed colour is the shader's colour for that band.
   for (const [i, b] of FALSE_COLOUR_BANDS.entries()) {
     const row = legend.getByRole('listitem').filter({ hasText: b.name })
-    await expect(row).toContainText(`${b.from}–${b.to}%`)
+    await expect(row).toContainText(bandPercentText(i))
     await expect(row).toContainText(bandStopsText(i))
     const swatch = await row.locator('[data-swatch]').evaluate((el) => getComputedStyle(el).backgroundColor)
     const lookup = (await hook(page, 'falseColourOfSignals', [(b.from + b.to) / 2]))!
@@ -445,6 +445,32 @@ test('the legend: every row and the help text inside its room, never over the ga
     await chooseLayout(page, 'Camera view')
     await check('portrait camera')
   }
+})
+
+test('beside the gate (a page wide enough for a side bar): the legend column holds every row and the help text, and does not cover the gate', async ({ page }) => {
+  const s = sunlit()
+  exposeAt(s, 15)
+  // Camera layout on a 2600 by 1000 page: the 3:2 gate fills the height, leaving side bars over 300 px wide and no bar under it.
+  await page.setViewportSize({ width: 2600, height: 1000 })
+  if (!(await open(page, s, 'Camera view'))) return test.skip(true, 'no linear pipeline')
+  await setFalseColour(page, true)
+  const legend = page.getByRole('region', { name: 'False colour legend' })
+  await expect(legend).toBeVisible()
+  const room = (await legend.boundingBox())!
+  const { gate, camera } = await viewRects(page)
+  // Beside it: to the right of the gate, inside the camera view.
+  expect(room.x).toBeGreaterThanOrEqual(gate!.x + gate!.width - 0.5)
+  expect(room.x + room.width).toBeLessThanOrEqual(camera!.x + camera!.width + 0.5)
+  expect(await legend.getByRole('list').evaluate((el) => el.className)).toContain('flex-col')
+  const parts = [...(await legend.getByRole('listitem').all()), legend.locator('p')]
+  expect(parts).toHaveLength(FALSE_COLOUR_BANDS.length + 1)
+  for (const part of parts) {
+    const b = (await part.boundingBox())!
+    const inside = b.x >= room.x - 0.5 && b.y >= room.y - 0.5 && b.x + b.width <= room.x + room.width + 0.5 && b.y + b.height <= room.y + room.height + 0.5
+    expect(inside, `${await part.textContent()} ${JSON.stringify(b)} in ${JSON.stringify(room)}`).toBe(true)
+  }
+  // Every row's own content fits on its line (nothing clipped by the column's width).
+  for (const row of await legend.getByRole('listitem').all()) expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
 })
 
 // ---- Frame guides ----
@@ -666,6 +692,7 @@ test('a lost and restored context: both views come back with the same pixels (sp
   })
   expect(await hook(page, 'contextLost')).toBe(false)
   await settled(page)
+  await expect(page.getByText('Graphics paused', { exact: true })).toBeHidden()
   const after = await read()
   after.forEach((a, i) => expect(near(a, before[i]!, 2), `${i < 6 ? 'editor' : 'camera'} probe ${i % 6}: ${a} vs ${before[i]}`).toBe(true))
   // The page shows them too (not only a frame drawn on request): the camera view is not blank.
@@ -679,4 +706,3 @@ test('a lost and restored context: both views come back with the same pixels (sp
   // the restore.
   expect(errors).toEqual([])
 })
-  await expect(page.getByText('Graphics paused', { exact: true })).toBeHidden()

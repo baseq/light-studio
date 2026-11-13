@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, SIGNAL_LUMA_WEIGHTS, bandStopsText, falseColourOf, rec709Oetf, signalAtStops, stopsFromGrey, videoSignalPercent } from "./falseColour";
+import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, SIGNAL_LUMA_WEIGHTS, bandPercentText, bandStopsText, falseColourOf, rec709Oetf, signalAtStops, stopsFromGrey, videoSignalPercent } from "./falseColour";
 
 /** Every edge, in stops (exact) and in percent (pinned, from the OETF), with the colours. */
 const expected = [
@@ -128,7 +128,11 @@ describe("band stop ranges for the legend", () => {
       "above +2.45 stops",
     ]);
   });
+  it("each band's percent range, one decimal", () => {
+    expect(FALSE_COLOUR_BANDS.map((_, i) => bandPercentText(i))).toEqual(["0–2.5%", "2.5–4%", "15.9–18.8%", "38.3–43.6%", "56–63.2%", "80.1–87.9%", "90–99.2%", "99.2–100%"]);
+  });
   it("nothing for an index outside the table", () => {
+    expect(bandPercentText(-1)).toBe("");
     expect(bandStopsText(-1)).toBe("");
     expect(bandStopsText(FALSE_COLOUR_BANDS.length)).toBe("");
   });

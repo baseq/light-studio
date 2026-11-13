@@ -78,8 +78,6 @@ export { CLIP_LEVEL, CLIPPED_GLSL } from '../effects/display'
 export type PresentLayers = DofLayers
 
 export type CameraView = {
-  /** Internal: the display pass in a read-back mode (linear or signal) over a rectangle of the image. */
-  readPass(gl: THREE.WebGLRenderer, image: THREE.WebGLRenderTarget, layers: PresentLayers | null, exposure: number, output: number, x: number, y: number, width: number, height: number): Float32Array
   readonly format: ImageFormat
   /**
    * The offscreen image, with a depth texture, (re)allocated to `width` by `height` pixels with `samples` MSAA samples (at most the format's)
@@ -183,6 +181,32 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
     return t
   }
 
+  /** The display pass in a read-back mode (linear or signal) over a rectangle of the image (its own pixels, from the top left), rows from the top. */
+  const readPass = (renderer: THREE.WebGLRenderer, image: THREE.WebGLRenderTarget, layers: PresentLayers | null, exposure: number, output: number, x: number, y: number, width: number, height: number): Float32Array => {
+    // A float target the size of the rectangle; the pass's viewport is placed so that the whole image falls on it at its own size.
+    const into = new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false })
+    into.viewport.set(-x, -(image.height - y - height), image.width, image.height)
+    const previous = renderer.getRenderTarget()
+    const autoClear = renderer.autoClear
+    const raw = new Float32Array(width * height * 4)
+    // Never false colour: the linear composite (metering and the tests' luminance reads see scene-linear values), or the signal.
+    const m = bind(image.texture, layers, exposure, false, output)
+    try {
+      renderer.autoClear = false
+      renderer.setRenderTarget(into)
+      renderer.render(scene, camera)
+      renderer.readRenderTargetPixels(into, 0, 0, width, height, raw)
+    } finally {
+      unbind(m)
+      renderer.setRenderTarget(previous)
+      renderer.autoClear = autoClear
+      into.dispose()
+    }
+    const out = new Float32Array(raw.length)
+    for (let r = 0; r < height; r++) out.set(raw.subarray((height - 1 - r) * width * 4, (height - r) * width * 4), r * width * 4)
+    return out
+  }
+
   return {
     format,
     get allocations() {
@@ -275,34 +299,10 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
       }
     },
     readLinear(renderer, image, layers, x, y, width, height) {
-      return this.readPass(renderer, image, layers, 1, OUTPUT_LINEAR, x, y, width, height)
+      return readPass(renderer, image, layers, 1, OUTPUT_LINEAR, x, y, width, height)
     },
     readSignal(renderer, image, layers, exposure, x, y, width, height) {
-      return this.readPass(renderer, image, layers, exposure, OUTPUT_SIGNAL, x, y, width, height)
-    },
-    readPass(renderer: THREE.WebGLRenderer, image: THREE.WebGLRenderTarget, layers: PresentLayers | null, exposure: number, output: number, x: number, y: number, width: number, height: number) {
-      // A float target the size of the rectangle; the pass's viewport is placed so that the whole image falls on it at its own size.
-      const into = new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false })
-      into.viewport.set(-x, -(image.height - y - height), image.width, image.height)
-      const previous = renderer.getRenderTarget()
-      const autoClear = renderer.autoClear
-      const raw = new Float32Array(width * height * 4)
-      // Never false colour: the linear composite (metering and the tests' luminance reads see scene-linear values), or the signal.
-      const m = bind(image.texture, layers, exposure, false, output)
-      try {
-        renderer.autoClear = false
-        renderer.setRenderTarget(into)
-        renderer.render(scene, camera)
-        renderer.readRenderTargetPixels(into, 0, 0, width, height, raw)
-      } finally {
-        unbind(m)
-        renderer.setRenderTarget(previous)
-        renderer.autoClear = autoClear
-        into.dispose()
-      }
-      const out = new Float32Array(raw.length)
-      for (let r = 0; r < height; r++) out.set(raw.subarray((height - 1 - r) * width * 4, (height - r) * width * 4), r * width * 4)
-      return out
+      return readPass(renderer, image, layers, exposure, OUTPUT_SIGNAL, x, y, width, height)
     },
     dispose() {
       this.release()

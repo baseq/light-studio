@@ -1,4 +1,5 @@
 import type { LegendSize } from '../../core/view/viewRects'
+import { useEditorStore } from '../../store/editorStore'
 import { requestFrame } from '../frames'
 
 /**
@@ -11,12 +12,16 @@ export function legendRoom(): LegendSize | null {
   return room
 }
 
-/** Called by the legend when its measured size changes; asks for a frame only then (the rectangles depend on it while false colour is shown). */
+/**
+ * Called by the legend when its measured size changes. The rectangles depend on it only while false colour is shown in a camera view, so
+ * only then does a change ask for a frame (a re-measure while false colour is off, after a font swap or a resize, draws nothing).
+ */
 export function setLegendRoom(next: LegendSize | null): void {
   const same =
     room === next ||
     (room !== null && next !== null && room.strip === next.strip && room.side.width === next.side.width && room.side.height === next.side.height)
   if (same) return
   room = next
-  requestFrame()
+  const e = useEditorStore.getState()
+  if (e.falseColour && !e.falseColourUnavailable && e.viewLayout !== 'editor') requestFrame()
 }

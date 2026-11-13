@@ -117,3 +117,14 @@ export function bandStopsText(index: number): string {
   if (b.toStops === Infinity) return `above ${signedStops(b.fromStops)} stops`;
   return `${signedStops(b.fromStops)} to ${signedStops(b.toStops)} stops`;
 }
+
+/** A percentage as the legend prints it: one decimal, trailing zero dropped (2.5, 4, 15.9, 100). */
+function percentText(v: number): string {
+  return String(Math.round(v * 10) / 10);
+}
+
+/** Band `index`'s signal range as the legend prints it: "38.3–43.6%". */
+export function bandPercentText(index: number): string {
+  const b = FALSE_COLOUR_BANDS[index];
+  return b ? `${percentText(b.from)}–${percentText(b.to)}%` : '';
+}
