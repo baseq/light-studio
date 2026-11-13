@@ -6,6 +6,11 @@ export const viewStats = {
   frames: 0,
   /** Scene renders (editor view, camera view) in the last frame; metering is not part of a frame. */
   sceneRendersLastFrame: 0,
+  /**
+   * Whether the last frame drew the camera view's scene (1) or presented the image it kept (0: a frame asked for only by the editor view's
+   * orbit controls). Also 0 when no camera view is shown.
+   */
+  cameraRendersLastFrame: 0,
   /** Shadow-map passes in the last frame, and the most in any frame so far. */
   shadowPassesLastFrame: 0,
   maxShadowPassesInAFrame: 0,
@@ -58,15 +63,16 @@ export function forcedDofWorkingScale(): number | null {
 }
 
 /** Renders one frame now, synchronously, outside react-three-fiber's loop (for timing it in the browser tests); null before the renderer is up. */
-let renderNow: (() => void) | null = null
+let renderNow: ((editorOnly: boolean) => void) | null = null
 
-export function setRenderNow(fn: (() => void) | null): void {
+export function setRenderNow(fn: ((editorOnly: boolean) => void) | null): void {
   renderNow = fn
 }
 
-export function renderFrameNow(): boolean {
+/** `editorOnly`: render it as a frame asked for by the editor view's orbit alone (the camera view presents its kept image). */
+export function renderFrameNow(editorOnly = false): boolean {
   if (!renderNow) return false
-  renderNow()
+  renderNow(editorOnly)
   return true
 }
 

@@ -8,6 +8,8 @@ import { addNode } from '../../core/scene/edit'
 import { createCamera, createEmptyScene } from '../../core/schema/factory'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
+import { FrameRequester } from '../FrameRequester'
+import { markCameraViewDirty, requestEditorFrame, requestFrame } from '../frames'
 import { registerObject } from '../objectRegistry'
 import { liveViews } from './viewState'
 import { DOF_RELEASE_DELAY_MS, ViewLayout } from './ViewLayout'
@@ -18,6 +20,8 @@ const S = () => useDocumentStore.getState()
 let gl: THREE.WebGLRenderer | null = null
 /** How many follow-up frames the views asked for (react-three-fiber's invalidate). */
 let invalidations = 0
+/** The canvas's store, for calling its invalidate as components do. */
+let storeGet: (() => { invalidate: (frames?: number) => void }) | null = null
 const canvasListeners = new Map<string, Set<(e: Event) => void>>()
 /** Calls the canvas's listeners of an event type. */
 /** Lets the deferred follow-up frame request (after the next paint) happen. */
@@ -65,19 +69,28 @@ function stubRenderTargets(renderer: THREE.WebGLRenderer) {
   renderer.getRenderTarget = () => current
 }
 
-async function mount() {
+async function mount(withRequester = false) {
   const r = await ReactThreeTestRenderer.create(
     <>
       <ViewLayout />
       <CameraNodeObject id="C" />
       <Capture />
+      {withRequester && <FrameRequester />}
     </>,
     {
       width: 800,
       height: 600,
       onCreated: (state) => {
         stubRenderTargets(state.gl)
-        state.set({ invalidate: () => void invalidations++ })
+        // Counted, and passed on to whatever invalidate is there (FrameRequester's, when it is mounted and got here first).
+        const inner = state.get().invalidate
+        state.set({
+          invalidate: (frames?: number) => {
+            invalidations++
+            inner(frames)
+          },
+        })
+        storeGet = state.get
       },
       // The test canvas has no events: listeners are kept here and called by fireCanvas.
       beforeReturn: (canvas: HTMLCanvasElement) => {
@@ -540,6 +553,104 @@ describe('depth of field', () => {
     await ReactThreeTestRenderer.act(async () => useEditorStore.getState().setDepthOfField(false))
     await r.advanceFrames(1, 16)
     expect(useEditorStore.getState().blurLimited).toBe(false)
+    await r.unmount()
+  })
+})
+
+describe('editor-only frames: the camera view presents the image it kept', () => {
+  const blurred = () => S().apply((d) => void Object.assign(d.nodes.C!, { focalLength: 135, fNumber: 1.4, focusDistance: 2 }))
+  /** Split, depth of field run and presented, nothing pending. */
+  const started = async (withRequester = false) => {
+    useEditorStore.setState({ viewLayout: 'split', dofPending: false })
+    blurred()
+    const r = await mount(withRequester)
+    // The first frame presents the plain image and asks for the next once painted; that one runs depth of field.
+    await r.advanceFrames(1, 16)
+    await new Promise((done) => setTimeout(done, 40))
+    await r.advanceFrames(1, 16)
+    expect(viewStats.dofRan).toBe(true)
+    return r
+  }
+
+  it('an orbit frame in split: one scene render (the editor view) and the kept image presented, no depth-of-field pass', async () => {
+    const r = await started()
+    const renders = recordRenders(gl!)
+    requestEditorFrame()
+    await r.advanceFrames(1, 16)
+    const names = renders.map((x) => x.material)
+    expect(viewStats.sceneRendersLastFrame).toBe(1)
+    expect(viewStats.cameraRendersLastFrame).toBe(0)
+    expect(viewStats.dofPassesLastFrame).toBe(0)
+    expect(names.filter((m) => m.startsWith('dof-'))).toEqual([])
+    // The present pass, then the editor view's scene render ('').
+    expect(names).toEqual(['camera-view-present-dof', ''])
+    // A frame nobody recorded asking for draws everything again.
+    renders.length = 0
+    await r.advanceFrames(1, 16)
+    expect(viewStats.sceneRendersLastFrame).toBe(2)
+    expect(viewStats.cameraRendersLastFrame).toBe(1)
+    await r.unmount()
+  })
+
+  it('after an orbit, a document change draws the camera view again in the next frame', async () => {
+    const r = await started(true)
+    requestEditorFrame()
+    await r.advanceFrames(1, 16)
+    expect(viewStats.cameraRendersLastFrame).toBe(0)
+    requestEditorFrame()
+    await ReactThreeTestRenderer.act(async () => S().apply((d) => void Object.assign(d.nodes.C!, { fNumber: 2 })))
+    await r.advanceFrames(1, 16)
+    expect(viewStats.cameraRendersLastFrame).toBe(1)
+    expect(viewStats.sceneRendersLastFrame).toBe(2)
+    await r.unmount()
+  })
+
+  // Each of these, arriving with an orbit's request, draws the camera view again.
+  const changes: [string, () => void][] = [
+    ['a node moves', () => S().apply((d) => void (d.nodes.C!.transform.position.x += 0.1))],
+    ['a camera setting', () => S().apply((d) => void Object.assign(d.nodes.C!, { focusDistance: 3 }))],
+    ['the environment', () => S().apply((d) => void (d.environment.illuminanceLux = 1234))],
+    ['the depth-of-field toggle', () => useEditorStore.getState().setDepthOfField(false)],
+    ['the quality tier', () => useEditorStore.setState({ qualityTier: 'medium' })],
+    ['the false-colour toggle', () => useEditorStore.getState().setFalseColour(true)],
+    ['the editor view mode (Lit or Layout)', () => useEditorStore.setState({ viewMode: useEditorStore.getState().viewMode === 'lit' ? 'layout' : 'lit' })],
+    ['the clay switch', () => useEditorStore.setState({ clay: !useEditorStore.getState().clay })],
+    ['an object registered (a model or prop mounted)', () => void registerObject('extra', new THREE.Group())],
+    ['an asset, texture or model finishing (requestFrame)', () => requestFrame()],
+    ['react-three-fiber invalidate (a prop applied, a texture uploaded)', () => storeGet!().invalidate()],
+    ['the context restored', () => fireCanvas('webglcontextrestored')],
+    ['a change marked directly', () => markCameraViewDirty()],
+  ]
+  it.each(changes)('%s', async (name, change) => {
+    const r = await started(true)
+    requestEditorFrame()
+    await ReactThreeTestRenderer.act(async () => change())
+    await r.advanceFrames(1, 16)
+    expect(viewStats.cameraRendersLastFrame, name).toBe(1)
+    await r.unmount()
+  })
+
+  it('a new view size (the gate changes) draws it again even when only an orbit asked', async () => {
+    const r = await started()
+    requestEditorFrame()
+    // Without FrameRequester the document change itself marks nothing: the rectangles do.
+    await ReactThreeTestRenderer.act(async () => S().apply((d) => void Object.assign(d.nodes.C!, { sensorWidth: 24.89, sensorHeight: 18.66, sensorPreset: 'super-35' })))
+    await r.advanceFrames(1, 16)
+    expect(viewStats.cameraRendersLastFrame).toBe(1)
+    await r.unmount()
+  })
+
+  it('shadow maps due on an orbit frame are left to the editor view\u2019s render, the frame\u2019s only scene render', async () => {
+    const r = await started()
+    gl!.shadowMap.enabled = true
+    gl!.shadowMap.autoUpdate = false
+    gl!.shadowMap.needsUpdate = true
+    requestEditorFrame()
+    await r.advanceFrames(1, 16)
+    expect(viewStats.cameraRendersLastFrame).toBe(0)
+    expect(viewStats.sceneRendersLastFrame).toBe(1)
+    // The present pass does not touch the shadow maps: the editor view's render still finds them due (three draws them in it).
+    expect(gl!.shadowMap.needsUpdate).toBe(true)
     await r.unmount()
   })
 })

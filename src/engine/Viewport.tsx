@@ -1,8 +1,8 @@
-import { OrbitControls } from '@react-three/drei'
 import { Canvas } from '@react-three/fiber'
 import { useEffect, useRef, useState } from 'react'
 import { PCFShadowMap } from 'three'
 import { useEditorStore } from '../store/editorStore'
+import { EditorOrbitControls } from './EditorOrbitControls'
 import { configureKtx2 } from './assets/loaders'
 import { CameraPoseRegistrar } from './cameraPose'
 import { ObstacleBoxesRegistrar } from './obstacleBoxes'
@@ -37,6 +37,9 @@ function EditorViewObjects() {
   const layout = useEditorStore((s) => s.viewMode === 'layout')
   return layout ? <WorkLight /> : null
 }
+
+/** Where the editor camera orbits around at start. */
+const ORBIT_TARGET: [number, number, number] = [0, 0, 0]
 
 export function Viewport() {
   const litSomewhere = useLitSomewhere()
@@ -153,7 +156,7 @@ export function Viewport() {
         <SceneNodes />
         <Gizmo />
         <E2EHook />
-        <OrbitControls makeDefault target={[0, 0, 0]} enableDamping maxPolarAngle={Math.PI / 2 - 0.02} />
+        <EditorOrbitControls target={ORBIT_TARGET} maxPolarAngle={Math.PI / 2 - 0.02} />
       </Canvas>
       {paused && (
         <div

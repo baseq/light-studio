@@ -114,8 +114,11 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setCentreCross: (on) => set({ centreCross: on }),
 }));
 
-/** Editor state that only DOM overlays read: changing it needs no new frame of the viewport. */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross'] as const satisfies readonly (keyof EditorState)[];
+/**
+ * Editor state that only the DOM reads: changing it needs no new frame of the viewport. The frame-guide overlays, and what the camera view
+ * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame.
+ */
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending'] as const satisfies readonly (keyof EditorState)[];
 
 /** The view a scene opens in: Lit when it has any light or an environment source other than none, otherwise Layout. */
 export function viewModeFor(doc: SceneDocument): ViewMode {

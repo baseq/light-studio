@@ -292,15 +292,15 @@ export function E2EHook() {
       },
       /**
        * Renders `n` frames synchronously and returns each one's time in milliseconds, including the GPU's work (a one-pixel read waits for
-       * it). These frames are not counted by `frameCount`.
+       * it). These frames are not counted by `frameCount`. `editorOnly`: as frames asked for by the editor view's orbit alone.
        */
-      timeFrames(n: number): number[] {
+      timeFrames(n: number, editorOnly = false): number[] {
         const ctx = gl.getContext()
         const pixel = new Uint8Array(4)
         const times: number[] = []
         for (let i = 0; i < n; i++) {
           const t0 = performance.now()
-          if (!renderFrameNow()) break
+          if (!renderFrameNow(editorOnly)) break
           ctx.readPixels(0, 0, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, pixel)
           times.push(performance.now() - t0)
         }

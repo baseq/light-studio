@@ -3,14 +3,34 @@ import { render } from '@testing-library/react'
 import { useDocumentStore } from '../store/documentStore'
 import { FrameRequester } from './FrameRequester'
 
-const three = vi.hoisted(() => ({ invalidate: vi.fn(), canvas: null as unknown as HTMLCanvasElement }))
+const three = vi.hoisted(() => {
+  const state = { invalidate: vi.fn() as (frames?: number) => void, set: (p: Record<string, unknown>) => void Object.assign(state, p), get: () => state }
+  return { invalidate: state.invalidate as ReturnType<typeof vi.fn>, canvas: null as unknown as HTMLCanvasElement, state }
+})
 vi.mock('@react-three/fiber', () => ({
-  useThree: (select: (s: unknown) => unknown) => select({ invalidate: three.invalidate, gl: { domElement: three.canvas }, size: { width: 100, height: 50 } }),
+  useThree: (select: (s: unknown) => unknown) => select({ ...three.state, invalidate: three.invalidate, gl: { domElement: three.canvas }, size: { width: 100, height: 50 } }),
 }))
 
 beforeEach(() => {
   three.canvas = document.createElement('canvas')
   three.invalidate.mockClear()
+  three.state.invalidate = three.invalidate as unknown as (frames?: number) => void
+})
+
+it('react-three-fiber\u2019s own invalidate, as every component reads it from the store, marks the camera view to be drawn again', async () => {
+  const { requestEditorFrame, takeFrameCause } = await import('./frames')
+  const { unmount } = render(<FrameRequester />)
+  expect(three.state.invalidate).not.toBe(three.invalidate)
+  takeFrameCause()
+  requestEditorFrame()
+  expect(takeFrameCause()).toBe(true)
+  requestEditorFrame()
+  three.state.invalidate()
+  expect(three.invalidate).toHaveBeenCalled()
+  expect(takeFrameCause()).toBe(false)
+  // Put back as it was on unmount.
+  unmount()
+  expect(three.state.invalidate).toBe(three.invalidate)
 })
 
 it('asks for a frame when the WebGL context is restored (the drawing buffer is empty again)', () => {
@@ -45,4 +65,13 @@ it('asks for a frame when false colour changes, and none for the frame-guide ove
   expect(three.invalidate).not.toHaveBeenCalled()
   useEditorStore.getState().setFalseColour(true)
   expect(three.invalidate).toHaveBeenCalledTimes(1)
+})
+
+it('asks for no frame when the camera view itself reports its state for the DOM ("Blur limited", depth of field pending)', async () => {
+  const { useEditorStore } = await import('../store/editorStore')
+  render(<FrameRequester />)
+  three.invalidate.mockClear()
+  useEditorStore.setState({ blurLimited: !useEditorStore.getState().blurLimited })
+  useEditorStore.setState({ dofPending: !useEditorStore.getState().dofPending })
+  expect(three.invalidate).not.toHaveBeenCalled()
 })

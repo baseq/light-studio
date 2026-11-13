@@ -9,6 +9,7 @@ import { useEditorStore } from '../../store/editorStore'
 import { cameraViewBudget, type CameraBudget } from '../../core/view/cameraBudget'
 import { createDepthOfField, planDepthOfField, type DepthOfField, type DofLayers, type DofPlan, type DofPlanInput, type DofRun } from '../effects/dof'
 import { nearestContentM } from '../effects/nearestContent'
+import { takeFrameCause } from '../frames'
 import { dofQuality } from '../quality'
 import { useResolvedNode } from '../../store/resolvedNode'
 import { activeCameraExposure, activeCameraNode, prepareCineCamera, setActiveCameraNode } from './activeCamera'
@@ -61,6 +62,10 @@ type FrameContext = {
   releaseTimer: ReturnType<typeof setTimeout> | null
   /** Whether depth of field has had its first frame: the very first presents the plain image and leaves its passes to the next. */
   dofStarted: boolean
+  /** Whether this frame may present the kept camera image (taken at the frame's start: asked for by editor-only sources alone). */
+  keepCamera: boolean
+  /** The rectangles the kept camera image was drawn for: a frame with other rectangles draws it again. */
+  keptRects: ViewRects | null
 }
 
 const BLACK = new THREE.Color(0x000000)
@@ -167,6 +172,11 @@ function renderViews(state: RootState, ctx: FrameContext): void {
   gl.getClearColor(ctx.clearColour)
   ctx.shadowPasses = 0
   ctx.sceneRenders = 0
+  // Kept only when this frame was asked for by editor-only sources alone (taken at its start), the camera view was drawn before for the
+  // same rectangles, and its image is still there. Anything else draws it again: the default is to draw.
+  const keep = ctx.keepCamera && ctx.presented.image !== null && ctx.keptRects === rects
+  ctx.keepCamera = false
+  let cameraRenders = 0
   // Each rectangle is cleared explicitly; three.js would otherwise clear the whole canvas before every render.
   gl.autoClear = false
   gl.setScissorTest(true)
@@ -179,8 +189,19 @@ function renderViews(state: RootState, ctx: FrameContext): void {
       setRect(gl, rects.camera, bufferHeight, ratio)
       gl.setClearColor(BLACK, 1)
       gl.clear() // the bars
-      const cine = nonEmpty(rects.gate) ? prepareCineCamera() : null
-      if (cine && rects.gate) renderCameraView(state, ctx, cine, rects.gate, bufferHeight, ratio, toneMapping)
+      if (keep && rects.gate) {
+        // Nothing the camera sees changed: its kept image (and depth of field's layers) presented again, no scene render, no pass.
+        setRect(gl, rects.gate, bufferHeight, ratio)
+        viewStats.dofPassesLastFrame = 0
+        ctx.view.present(gl, ctx.presented.image!.texture, activeCameraExposure(), ctx.presented.layers, falseColourShown(ctx))
+      } else {
+        const cine = nonEmpty(rects.gate) ? prepareCineCamera() : null
+        if (cine && rects.gate) {
+          renderCameraView(state, ctx, cine, rects.gate, bufferHeight, ratio, toneMapping)
+          cameraRenders = 1
+          ctx.keptRects = rects
+        }
+      }
     }
     if (nonEmpty(rects.editor) && (camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
       const editorCamera = camera as THREE.PerspectiveCamera
@@ -208,9 +229,15 @@ function renderViews(state: RootState, ctx: FrameContext): void {
   }
   viewStats.frames++
   viewStats.sceneRendersLastFrame = ctx.sceneRenders
+  viewStats.cameraRendersLastFrame = cameraRenders
   viewStats.shadowPassesLastFrame = ctx.shadowPasses
   viewStats.shadowPasses += ctx.shadowPasses
   viewStats.maxShadowPassesInAFrame = Math.max(viewStats.maxShadowPassesInAFrame, ctx.shadowPasses)
+}
+
+/** At a frame's start: whether it may present the kept camera image (asked for by editor-only sources alone). */
+function noteFrameCause(ctx: FrameContext): void {
+  ctx.keepCamera = takeFrameCause()
 }
 
 /** Frees the camera view's image and depth of field (nothing shows them). */
@@ -219,6 +246,7 @@ function releaseCameraView(ctx: FrameContext): void {
   ctx.view.release()
   ctx.presented.image = null
   ctx.presented.layers = null
+  ctx.keptRects = null
   viewStats.cameraImageWidth = 0
   viewStats.cameraImageHeight = 0
   viewStats.estimatedImageBytes = 0
@@ -473,6 +501,8 @@ export function ViewLayout() {
       budgetKey: [],
       releaseTimer: null,
       dofStarted: false,
+      keepCamera: false,
+      keptRects: null,
     }),
     [gl],
   )
@@ -495,7 +525,10 @@ export function ViewLayout() {
   // metering read right after a view change sees the right lights).
   useLayoutEffect(() => showLitLayer(camera, lit), [camera, lit])
   useEffect(() => {
-    setRenderNow(() => renderViews(get(), ctx))
+    setRenderNow((editorOnly) => {
+      ctx.keepCamera = editorOnly
+      renderViews(get(), ctx)
+    })
     setPresentProbe(ctx.view.format.kind === 'half-float' ? (texel, exposure) => ctx.view.probe(get().gl, texel, exposure) : null)
     setCameraImageProbe(ctx.view.format.kind === 'half-float' ? cameraImageProbe(get, ctx) : null)
     return () => {
@@ -519,6 +552,8 @@ export function ViewLayout() {
     canvas.addEventListener('webglcontextrestored', restored)
     return () => canvas.removeEventListener('webglcontextrestored', restored)
   }, [gl, ctx])
+  // Before anything else in the frame (the orbit controls update at -1): why it was asked for. Requests made during it count for the next.
+  useFrame(() => noteFrameCause(ctx), -2)
   useFrame((state) => renderViews(state, ctx), RENDER_PRIORITY)
   return <ActiveCameraNode />
 }

@@ -1,8 +1,8 @@
 import { useThree } from '@react-three/fiber'
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import { useDocumentStore } from '../store/documentStore'
 import { OVERLAY_ONLY_KEYS, useEditorStore, type EditorState } from '../store/editorStore'
-import { setFrameInvalidator } from './frames'
+import { markCameraViewDirty, requestFrame, setFrameInvalidator } from './frames'
 import { subscribeRegistry } from './objectRegistry'
 
 /** True when an editor-state change touched only what DOM overlays read (the frame-guide toggles): the canvas needs no new frame. */
@@ -27,18 +27,34 @@ export function FrameRequester() {
   const canvas = useThree((s) => s.gl.domElement)
   const width = useThree((s) => s.size.width)
   const height = useThree((s) => s.size.height)
+  const set = useThree((s) => s.set)
+  const get = useThree((s) => s.get)
+  // react-three-fiber's invalidate, as every component reads it from the store (its own prop updates, drei's controls, imperative
+  // requests), also marks the camera view to be drawn again: a frame from an unknown origin may change what the camera sees. Only
+  // `requestEditorFrame` asks without marking it (src/engine/frames.ts), through the invalidate as it was.
+  useLayoutEffect(() => {
+    const raw = get().invalidate
+    const wrapped = (frames?: number) => {
+      markCameraViewDirty()
+      raw(frames)
+    }
+    set({ invalidate: wrapped })
+    setFrameInvalidator(() => raw())
+    return () => {
+      setFrameInvalidator(null)
+      if (get().invalidate === wrapped) set({ invalidate: raw })
+    }
+  }, [get, set])
   useEffect(() => {
-    const ask = () => invalidate()
-    setFrameInvalidator(ask)
+    const ask = () => requestFrame()
     const unsubscribers = [useDocumentStore.subscribe((state, prev) => state.doc !== prev.doc && ask()), useEditorStore.subscribe((state, prev) => !overlayOnly(state, prev) && ask()), subscribeRegistry(ask)]
     canvas.addEventListener('webglcontextrestored', ask)
     ask()
     return () => {
-      setFrameInvalidator(null)
       for (const u of unsubscribers) u()
       canvas.removeEventListener('webglcontextrestored', ask)
     }
-  }, [invalidate, canvas])
+  }, [canvas])
   useEffect(() => {
     invalidate()
   }, [invalidate, width, height])
