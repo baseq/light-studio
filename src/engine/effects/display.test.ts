@@ -42,7 +42,7 @@ describe('the display shader', () => {
     }
     for (const v of numbers) {
       // A number as a literal: not part of a name (vec4) or of a longer number.
-      const literal = new RegExp(`(^|[^0-9.A-Za-z_])${String(v).replace('.', '\\.')}(\\.0*)?([^0-9A-Za-z_]|$)`)
+      const literal = new RegExp(`(^|[^0-9.A-Za-z_])${String(v).replace('.', '\\.')}(\\.0*)?([^0-9A-Za-z_.]|$)`)
       expect(source, `${v}`).not.toMatch(literal)
     }
   })

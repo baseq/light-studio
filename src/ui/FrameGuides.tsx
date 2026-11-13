@@ -1,9 +1,10 @@
 import type { CSSProperties } from 'react'
-import { useSyncExternalStore } from 'react'
-import { FALSE_COLOUR_BANDS } from '../core/optics/falseColour'
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, bandStopsText, falseColourOf, videoSignalPercent } from '../core/optics/falseColour'
 import type { CameraNode } from '../core/schema/types'
 import { frameGuideRects, guideLineWidth } from '../core/view/frameGuides'
 import type { Rect } from '../core/view/viewRects'
+import { setLegendRoom } from '../engine/views/legendRoom'
 import { liveViews, subscribeLiveViews } from '../engine/views/viewState'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
@@ -90,38 +91,89 @@ export function FrameGuides() {
 /** A band's range as the legend shows it: "38–42%". */
 const rangeText = (from: number, to: number) => `${from}–${to}%`
 
-/**
- * The false-colour legend, in the room the view renderer left for it beside or under the gate (never over it): each band of the core table
- * with its colour (the very values the shader is given), its name and its range, then what the signal is. No background of its own: it sits
- * on the camera view's black bars.
- */
-export function FalseColourLegend() {
-  const views = useSyncExternalStore(subscribeLiveViews, liveViews)
-  const on = useEditorStore((s) => s.falseColour && !s.falseColourUnavailable && s.viewLayout !== 'editor')
-  const rect = views?.css.legend
-  if (!on || !views || !rect) return null
-  const side = views.device.legend?.placement === 'side'
+/** The legend column's width (CSS px) beside the gate. */
+const COLUMN_WIDTH = 184
+
+/** What 18% grey reads, and its band's name, for the help text (computed from the core definition, not typed). */
+const GREY_SIGNAL = videoSignalPercent(MID_GREY_EXPOSED, MID_GREY_EXPOSED, MID_GREY_EXPOSED)
+const GREY_BAND = FALSE_COLOUR_BANDS.find((b) => falseColourOf(GREY_SIGNAL) === b.rgb)?.name
+export const LEGEND_HELP = `Percent of Rec. 709 video signal for the camera's exposure. 18% grey reads ${Math.round(GREY_SIGNAL)}%${GREY_BAND ? ` (${GREY_BAND})` : ''}. Red: over Rec. 709 white, or beyond what the renderer can store. Empty space reads 0%.`
+
+/** The legend's rows and help text: a column (beside the gate) or rows that wrap (under it). */
+function LegendContent({ side }: { side: boolean }) {
   return (
-    <section
-      aria-label="False colour legend"
-      className="pointer-events-none absolute flex flex-col justify-center gap-1 overflow-hidden px-2 py-1 text-[11px] leading-tight text-white"
-      style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
-    >
+    <div className="flex flex-col gap-1 px-2 py-1 text-[11px] leading-tight text-white">
       <ul className={side ? 'flex flex-col gap-1' : 'flex flex-wrap justify-center gap-x-3 gap-y-1'}>
-        {FALSE_COLOUR_BANDS.map((b) => {
+        {FALSE_COLOUR_BANDS.map((b, i) => {
           const [r, g, bl] = b.rgb.map((v) => Math.round(v * 255))
           return (
             <li key={b.name} className="flex items-center gap-1 whitespace-nowrap">
               <span data-swatch="" className="inline-block size-3 shrink-0 rounded-[2px]" style={{ background: `rgb(${r}, ${g}, ${bl})` }} />
               <span className="capitalize">{b.name}</span>
               <span className="tabular-nums text-white/75">{rangeText(b.from, b.to)}</span>
+              <span className="tabular-nums text-white/60">{bandStopsText(i)}</span>
             </li>
           )
         })}
       </ul>
-      <p className={side ? 'text-white/75' : 'text-center text-white/75'}>
-        Percent of display signal after tone mapping (Rec. 709 luma). Black and empty sky read 0%; clipped pixels show red; other levels show grey.
-      </p>
-    </section>
+      <p className={side ? 'text-white/75' : 'text-center text-white/75'}>{LEGEND_HELP}</p>
+    </div>
+  )
+}
+
+/**
+ * Measures the legend's content in the page, at the camera view's width (the strip) and at the column's width, and tells the view renderer,
+ * which leaves that room beside or under the gate. Mounted whenever a camera view could show false colour, so the room is known before false
+ * colour is switched on (one frame per toggle). Invisible; it re-measures when the width or the fonts change.
+ */
+function LegendMeasure({ width }: { width: number }) {
+  const strip = useRef<HTMLDivElement>(null)
+  const column = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const measure = () => {
+      const s = strip.current?.getBoundingClientRect().height ?? 0
+      const c = column.current?.getBoundingClientRect().height ?? 0
+      if (s > 0 && c > 0) setLegendRoom({ strip: Math.ceil(s), side: { width: COLUMN_WIDTH, height: Math.ceil(c) } })
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    if (strip.current) observer.observe(strip.current)
+    if (column.current) observer.observe(column.current)
+    return () => observer.disconnect()
+  }, [width])
+  return (
+    <div aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0">
+      <div ref={strip} style={{ width }}>
+        <LegendContent side={false} />
+      </div>
+      <div ref={column} style={{ width: COLUMN_WIDTH }}>
+        <LegendContent side />
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The false-colour legend, in the room the view renderer left for it beside or under the gate (never over it), sized from its own measured
+ * content: each band of the core table with its colour (the very values the shader is given), its name, its range and what that range means
+ * in stops from 18% grey, then what the signal is. No background of its own: it sits on the camera view's black bars.
+ */
+export function FalseColourLegend() {
+  const views = useSyncExternalStore(subscribeLiveViews, liveViews)
+  const shown = useEditorStore((s) => !s.falseColourUnavailable && s.viewLayout !== 'editor')
+  const on = useEditorStore((s) => s.falseColour)
+  const camera = views?.css.camera
+  if (!shown || !views || !camera) return null
+  const rect = views.css.legend
+  return (
+    <>
+      <LegendMeasure width={camera.width} />
+      {on && rect && (
+        <section aria-label="False colour legend" className="pointer-events-none absolute flex flex-col justify-center" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
+          <LegendContent side={views.device.legend?.placement === 'side'} />
+        </section>
+      )}
+    </>
   )
 }

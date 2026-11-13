@@ -1,19 +1,22 @@
 import * as THREE from 'three'
-import { FALSE_COLOUR_BANDS, SIGNAL_LUMA_WEIGHTS, type FalseColourBand } from '../../core/optics/falseColour'
+import { FALSE_COLOUR_BANDS, REC709_OETF, SIGNAL_LUMA_WEIGHTS, type FalseColourBand } from '../../core/optics/falseColour'
 import { COMPOSITE_GLSL, SANITIZE_GLSL } from './dofShaders'
 
 /**
  * The camera view's display pass: the last pass of the camera view, drawn into the sensor gate. Per pixel:
  *
- *   image (scene-linear, premultiplied by coverage) --[depth of field's composite]--> clip test --> divide by coverage
+ *   picture: image (scene-linear, premultiplied by coverage) --[depth of field's composite]--> clip test --> divide by coverage
  *     --> x exposure (the camera's, its own uniform) --> ACES Filmic (three's chunk, the curve the editor view gets) --> blend over black by coverage
- *     --> sRGB transfer --> [false colour from the luma of that encoded value] --> canvas
+ *     --> sRGB transfer --> canvas
+ *   false colour: the composite x exposure (still premultiplied: blended over black by coverage) --> BT.709 OETF per channel --> Rec. 709
+ *     luma in percent (videoSignalPercent in core) --> the band's colour, or grey at the signal's level between bands --> canvas
  *
- * Coverage is blended in linear light before encoding (as three blends the editor view's edges), so the false-colour signal is that of the
- * pixel exactly as it is shown: an uncovered pixel is black, signal 0. A clipped pixel (CLIPPED_GLSL) is display white, and the top band's
- * colour in false colour whatever tone mapping would give. With depth of field, the clip state used for false colour is the image's before
- * the blur (a blurred clipped highlight falls below the ceiling; its source pixels do not), so false colour marks where the sensor clipped,
- * not the blurred disc around it.
+ * False colour bands the Rec. 709 video signal for the camera's exposure, not the on-screen picture: 18% grey reads 41% (green) whatever the
+ * picture's tone curve does. The signal is that of the pixel as the view shows it, blended over black by its coverage, as a monitor bands the
+ * signal of the pixel it shows: an uncovered pixel is black, signal 0 (purple). (Coverage is blended in linear light for the picture too: the
+ * half-covered edge test in e2e/views.spec.ts pins that.) A clipped pixel (CLIPPED_GLSL) is display white, and the top band's colour in false
+ * colour. With depth of field, the clip state used for false colour is the image's before the blur (a blurred clipped highlight falls below
+ * the ceiling; its source pixels do not), so false colour marks where the sensor clipped, not the blurred disc around it.
  *
  * The band table reaches the shader as uniforms built from FALSE_COLOUR_BANDS; the GLSL holds none of its numbers.
  */
@@ -79,11 +82,22 @@ vec3 topBandColour() {
 }
 `
 
-/** GLSL: the false-colour signal of a display-encoded colour (displaySignalPercent in core; the weights are a uniform from core). */
+const f = (v: number) => v.toFixed(6)
+/**
+ * GLSL: `videoSignal(exposed)`, the false-colour signal of an exposed linear colour: videoSignalPercent in core (the BT.709 OETF per
+ * channel, Rec. 709 luma, percent, clamped to 0..100). The OETF's constants come from core; the weights are a uniform from core. Proven equal
+ * to the core function by a pixel test (e2e/monitoring.spec.ts).
+ */
 const SIGNAL_GLSL = /* glsl */ `
 uniform vec3 lumaWeights;
-float displaySignal(vec3 encoded) {
-  return 100.0 * dot(clamp(encoded, 0.0, 1.0), lumaWeights);
+vec3 rec709Oetf(vec3 L) {
+  L = max(L, vec3(0.0));
+  vec3 low = ${f(REC709_OETF.slope)} * L;
+  vec3 high = ${f(REC709_OETF.gain)} * pow(L, vec3(${f(REC709_OETF.exponent)})) - ${f(REC709_OETF.offset)};
+  return mix(high, low, vec3(lessThan(L, vec3(${f(REC709_OETF.linearBelow)}))));
+}
+float videoSignal(vec3 exposed) {
+  return clamp(100.0 * dot(rec709Oetf(exposed), lumaWeights), 0.0, 100.0);
 }
 `
 
@@ -151,7 +165,8 @@ void main() {
   vec3 radiance = coverage > 0.0 ? texel.rgb / coverage : vec3(0.0);
   vec3 shown = clipped ? vec3(1.0) : ACESFilmicToneMapping(radiance) * coverage;
   vec3 encoded = sRGBTransferOETF(vec4(shown, 1.0)).rgb;
-  float signal = displaySignal(encoded);
+  // The video signal for the camera's exposure (not the picture's tone curve): the exposed value blended over black by coverage.
+  float signal = videoSignal(clipped ? vec3(1.0) : texel.rgb * exposure);
   if (outputMode == ${OUTPUT_SIGNAL}) {
     gl_FragColor = vec4(signal, sensorClipped ? 1.0 : 0.0, 0.0, 1.0);
     return;

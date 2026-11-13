@@ -203,6 +203,37 @@ export function E2EHook() {
       restoreContext(): void {
         loseContext?.restoreContext()
       },
+      /**
+       * The false-colour signal (percent of Rec. 709 video signal) the display pass gives the camera view's pixel at a page point, at the
+       * camera's exposure, and whether it is marked clipped; null without the linear pipeline. Independent of whether false colour is shown.
+       */
+      cameraSignalAt(p: Point): { signal: number; clipped: boolean } | null {
+        const gate = pageRect('gate')
+        const probe = cameraImage()
+        const iw = viewStats.cameraImageWidth
+        const ih = viewStats.cameraImageHeight
+        if (!gate || !probe || iw === 0) return null
+        const x = Math.min(iw - 1, Math.max(0, Math.floor(((p.x - gate.left) / gate.width) * iw)))
+        const y = Math.min(ih - 1, Math.max(0, Math.floor(((p.y - gate.top) / gate.height) * ih)))
+        const v = probe.readSignal(x, y, 1, 1)
+        return v ? { signal: v[0]!, clipped: v[1]! > 0.5 } : null
+      },
+      /** A digest (FNV-1a over the bytes) of the canvas's display pixels over a page rectangle, as a frame drawn now shows them, and their count. */
+      canvasDigest(r: PageRect): { hash: number; bytes: number } | null {
+        const c = canvas.getBoundingClientRect()
+        const ratio = gl.getPixelRatio()
+        const x = Math.max(0, Math.round((r.x - c.left) * ratio))
+        const y = Math.max(0, Math.round((r.y - c.top) * ratio))
+        const width = Math.min(canvas.width - x, Math.round(r.width * ratio))
+        const height = Math.min(canvas.height - y, Math.round(r.height * ratio))
+        if (width <= 0 || height <= 0 || !renderFrameNow()) return null
+        const context = gl.getContext()
+        const raw = new Uint8Array(width * height * 4)
+        context.readPixels(x, canvas.height - y - height, width, height, context.RGBA, context.UNSIGNED_BYTE, raw)
+        let hash = 0x811c9dc5
+        for (let i = 0; i < raw.length; i++) hash = Math.imul(hash ^ raw[i]!, 0x01000193) >>> 0
+        return { hash, bytes: raw.length }
+      },
       /** The camera view's memory: the image target's scale and samples, depth of field's working size, the budget's estimates (bytes), and three's counts. */
       cameraViewMemory() {
         const { imageScale, imageSamples, cameraImageWidth, cameraImageHeight, dofWorkingWidth, dofWorkingHeight, estimatedImageBytes, estimatedDofBytes, dofTargets } = viewStats

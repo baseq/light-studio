@@ -15,6 +15,7 @@ import { activeCameraExposure, activeCameraNode, prepareCineCamera, setActiveCam
 import { createCameraView, type CameraView } from './cameraView'
 import { fitEditorCamera, showLitLayer, takeAspectFromRenderer } from './cineCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook, type SavedLook } from './viewLook'
+import { legendRoom } from './legendRoom'
 import { liveViews, liveViewsOf, sameRects, setLiveViews } from './viewState'
 import { forcedDofWorkingScale, forcedImageScale, setCameraImageProbe, setPresentProbe, setRenderNow, viewStats } from './viewStats'
 
@@ -64,8 +65,8 @@ type FrameContext = {
 
 const BLACK = new THREE.Color(0x000000)
 
-/** The false-colour legend's room (from the core table's length), made once. */
-const LEGEND_SIZE = falseColourLegendSize(FALSE_COLOUR_BANDS.length)
+/** The false-colour legend's room before the legend has measured its content (from the core table's length). */
+const LEGEND_FALLBACK = falseColourLegendSize(FALSE_COLOUR_BANDS.length)
 
 /** Whether the camera view shows false colour this frame: asked for, a camera view shown, and a display pass to do it (not 'direct'). */
 function falseColourShown(ctx: FrameContext): boolean {
@@ -112,9 +113,27 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
   const layoutCode = layout === 'editor' ? 0 : layout === 'camera' ? 1 : 2
   // The legend takes room beside or under the gate (never over it) while false colour is shown.
   const legend = falseColourShown(ctx) ? 1 : 0
+  const room = legendRoom() ?? LEGEND_FALLBACK
   const k = ctx.key
-  if (ctx.rects && k[0] === layoutCode && k[1] === size.width && k[2] === size.height && k[3] === ratio && k[4] === bufferWidth && k[5] === bufferHeight && k[6] === aspect && k[7] === legend) return ctx.rects
+  if (
+    ctx.rects &&
+    k[0] === layoutCode &&
+    k[1] === size.width &&
+    k[2] === size.height &&
+    k[3] === ratio &&
+    k[4] === bufferWidth &&
+    k[5] === bufferHeight &&
+    k[6] === aspect &&
+    k[7] === legend &&
+    k[8] === room.strip &&
+    k[9] === room.side.width &&
+    k[10] === room.side.height
+  )
+    return ctx.rects
   k[7] = legend
+  k[8] = room.strip
+  k[9] = room.side.width
+  k[10] = room.side.height
   k[0] = layoutCode
   k[1] = size.width
   k[2] = size.height
@@ -122,7 +141,7 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
   k[4] = bufferWidth
   k[5] = bufferHeight
   k[6] = aspect
-  const rects = viewRects({ layout, cssWidth: size.width, cssHeight: size.height, pixelRatio: ratio, bufferWidth, bufferHeight, sensorAspect: node ? aspect : null, legend: legend ? LEGEND_SIZE : null })
+  const rects = viewRects({ layout, cssWidth: size.width, cssHeight: size.height, pixelRatio: ratio, bufferWidth, bufferHeight, sensorAspect: node ? aspect : null, legend: legend ? room : null })
   ctx.rects = rects
   const live = liveViews()
   if (!live || live.pixelRatio !== ratio || !sameRects(live.device, rects)) setLiveViews(liveViewsOf(rects, ratio))
@@ -252,6 +271,7 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
   // The editor view is drawn after this one, with the viewer's exposure: whatever is changed here is put back before returning.
   const editorExposure = gl.toneMappingExposure
   const image = ctx.view.image(budget.imageWidth, budget.imageHeight, budget.samples)
+  viewStats.imageAllocations = ctx.view.allocations
   viewStats.cameraImageWidth = image ? image.width : 0
   viewStats.cameraImageHeight = image ? image.height : 0
   viewStats.imageScale = image ? image.width / gate.width : 0
@@ -395,6 +415,10 @@ function cameraImageProbe(get: () => RootState, ctx: FrameContext) {
     readImage: (x: number, y: number, width: number, height: number) => {
       const p = ctx.presented
       return p.image ? ctx.view.readLinear(get().gl, p.image, p.layers, x, y, width, height) : null
+    },
+    readSignal: (x: number, y: number, width: number, height: number) => {
+      const p = ctx.presented
+      return p.image ? ctx.view.readSignal(get().gl, p.image, p.layers, activeCameraExposure(), x, y, width, height) : null
     },
     displayRow: (texels: readonly (readonly number[])[], exposure: number, output: 'display' | 'false-colour' | 'signal') => ctx.view.probeRow(get().gl, texels, exposure, output),
     bands: (signals: readonly number[]) => ctx.view.probeBands(get().gl, signals),

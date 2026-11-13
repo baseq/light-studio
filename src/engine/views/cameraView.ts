@@ -78,6 +78,8 @@ export { CLIP_LEVEL, CLIPPED_GLSL } from '../effects/display'
 export type PresentLayers = DofLayers
 
 export type CameraView = {
+  /** Internal: the display pass in a read-back mode (linear or signal) over a rectangle of the image. */
+  readPass(gl: THREE.WebGLRenderer, image: THREE.WebGLRenderTarget, layers: PresentLayers | null, exposure: number, output: number, x: number, y: number, width: number, height: number): Float32Array
   readonly format: ImageFormat
   /**
    * The offscreen image, with a depth texture, (re)allocated to `width` by `height` pixels with `samples` MSAA samples (at most the format's)
@@ -86,6 +88,8 @@ export type CameraView = {
   image(width: number, height: number, samples: number): THREE.WebGLRenderTarget | null
   /** Frees the image (made again by the next `image`). */
   release(): void
+  /** How many times `image` has made a new target (for the browser tests: a restored context must not reallocate it). */
+  readonly allocations: number
   /**
    * The display pass: draws the image into the current viewport (the gate rectangle) with `exposure` (a multiplier on radiance), ACES Filmic
    * and the sRGB transfer, compositing depth of field's `layers` when given, in false colour when `falseColour`. Where nothing was drawn it
@@ -110,6 +114,8 @@ export type CameraView = {
    * (its own pixels, counted from the top left), rows from the top. Reads the GPU.
    */
   readLinear(gl: THREE.WebGLRenderer, image: THREE.WebGLRenderTarget, layers: PresentLayers | null, x: number, y: number, width: number, height: number): Float32Array
+  /** For the browser tests: like `readLinear`, the false-colour signal (percent) and clip mark (1 or 0) per pixel at `exposure`, as [signal, clipped, 0, 1]. */
+  readSignal(gl: THREE.WebGLRenderer, image: THREE.WebGLRenderTarget, layers: PresentLayers | null, exposure: number, x: number, y: number, width: number, height: number): Float32Array
   dispose(): void
 }
 
@@ -118,6 +124,7 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
   const format = chooseImageFormat(gl)
   pipeline = format.kind === 'half-float' ? 'linear' : 'direct'
   let target: THREE.WebGLRenderTarget | null = null
+  let allocations = 0
   // Two programs: the display pass without and with depth of field's composite (false colour is a uniform of both).
   const plain = createDisplayMaterial(false)
   const withDof = createDisplayMaterial(true)
@@ -178,12 +185,16 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
 
   return {
     format,
+    get allocations() {
+      return allocations
+    },
     image(width, height, samples) {
       if (format.kind !== 'half-float') return null
       const s = Math.min(samples, format.samples)
       if (target && target.width === width && target.height === height && target.samples === s) return target
       target?.dispose()
       target?.depthTexture?.dispose()
+      allocations++
       // The depth is a texture, written by three's multisample resolve (24-bit, as the multisampled buffer): depth of field reads it.
       const depthTexture = new THREE.DepthTexture(Math.max(1, width), Math.max(1, height), THREE.UnsignedIntType)
       depthTexture.minFilter = THREE.NearestFilter
@@ -264,14 +275,20 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
       }
     },
     readLinear(renderer, image, layers, x, y, width, height) {
+      return this.readPass(renderer, image, layers, 1, OUTPUT_LINEAR, x, y, width, height)
+    },
+    readSignal(renderer, image, layers, exposure, x, y, width, height) {
+      return this.readPass(renderer, image, layers, exposure, OUTPUT_SIGNAL, x, y, width, height)
+    },
+    readPass(renderer: THREE.WebGLRenderer, image: THREE.WebGLRenderTarget, layers: PresentLayers | null, exposure: number, output: number, x: number, y: number, width: number, height: number) {
       // A float target the size of the rectangle; the pass's viewport is placed so that the whole image falls on it at its own size.
       const into = new THREE.WebGLRenderTarget(width, height, { type: THREE.FloatType, format: THREE.RGBAFormat, depthBuffer: false })
       into.viewport.set(-x, -(image.height - y - height), image.width, image.height)
       const previous = renderer.getRenderTarget()
       const autoClear = renderer.autoClear
       const raw = new Float32Array(width * height * 4)
-      // The linear composite, before exposure: never false colour (metering and the tests' luminance reads see scene-linear values).
-      const m = bind(image.texture, layers, 1, false, OUTPUT_LINEAR)
+      // Never false colour: the linear composite (metering and the tests' luminance reads see scene-linear values), or the signal.
+      const m = bind(image.texture, layers, exposure, false, output)
       try {
         renderer.autoClear = false
         renderer.setRenderTarget(into)

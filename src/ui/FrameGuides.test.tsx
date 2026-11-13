@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import { ACTION_SAFE, TITLE_SAFE } from '../core/optics/frame'
-import { FALSE_COLOUR_BANDS } from '../core/optics/falseColour'
+import { FALSE_COLOUR_BANDS, bandStopsText } from '../core/optics/falseColour'
+import { legendRoom, setLegendRoom } from '../engine/views/legendRoom'
 import { addNode, addShot } from '../core/scene/edit'
 import { createCamera, createEmptyScene } from '../core/schema/factory'
 import type { FrameGuide } from '../core/schema/types'
@@ -99,9 +100,20 @@ describe('frame guides', () => {
     expect(box(screen.getByTestId('frame-guide-delivery'))).toEqual(css(frameGuideRects(GATE, 36, 24, '2.39:1').delivery))
   })
 
-  it('lines are whole device pixels thick: 1 CSS px at a ratio of 2', () => {
-    render(<FrameGuides />)
-    expect(screen.getByTestId('frame-guide-delivery').style.borderWidth).toBe('1px')
+  it.each([
+    [1, 1],
+    [2, 1],
+    [1.5, 2 / 1.5],
+    [2.25, 2 / 2.25],
+  ])('lines are whole pixels of the screen: at a screen ratio of %s, %s CSS px', (screenRatio, width) => {
+    const original = window.devicePixelRatio
+    Object.defineProperty(window, 'devicePixelRatio', { value: screenRatio, configurable: true })
+    try {
+      render(<FrameGuides />)
+      expect(parseFloat(screen.getByTestId('frame-guide-delivery').style.borderWidth)).toBeCloseTo(width, 4)
+    } finally {
+      Object.defineProperty(window, 'devicePixelRatio', { value: original, configurable: true })
+    }
   })
 
   it('follow the gate when the views change', () => {
@@ -133,24 +145,24 @@ describe('false-colour legend', () => {
     publish({ rect: legendRect, placement: 'below' })
   })
 
-  it('lists every band of the core table with its name, range and a swatch of exactly its colour, and says what the signal is', () => {
+  it('lists every band of the core table with its name, range, stops and a swatch of exactly its colour, and says what the signal is', () => {
     render(<FalseColourLegend />)
     const legend = screen.getByRole('region', { name: 'False colour legend' })
     expect(box(legend)).toEqual(css(legendRect))
-    const rows = screen.getAllByRole('listitem')
+    const rows = within(legend).getAllByRole('listitem')
     expect(rows).toHaveLength(FALSE_COLOUR_BANDS.length)
     FALSE_COLOUR_BANDS.forEach((b, i) => {
       const row = rows[i]!
       expect(row.textContent).toContain(b.name)
       expect(row.textContent).toContain(`${b.from}–${b.to}%`)
+      expect(row.textContent).toContain(bandStopsText(i))
       const swatch = row.querySelector('[data-swatch]') as HTMLElement
       const [r, g, bl] = b.rgb.map((v) => Math.round(v * 255))
       expect(swatch.style.background).toBe(`rgb(${r}, ${g}, ${bl})`)
     })
-    expect(legend.textContent).toContain('Percent of display signal after tone mapping')
-    // Black (and empty space) is 0%: the lowest band's colour when that band includes 0.
-    expect(legend.textContent).toMatch(/black.*0%/i)
-    expect(legend.textContent).toMatch(/clipped/i)
+    expect(legend.textContent).toContain(
+      "Percent of Rec. 709 video signal for the camera's exposure. 18% grey reads 41% (green). Red: over Rec. 709 white, or beyond what the renderer can store. Empty space reads 0%.",
+    )
   })
 
   it('is shown only while false colour is on, available, and the camera view has a place for it', () => {
@@ -169,6 +181,26 @@ describe('false-colour legend', () => {
   it('beside the gate it is a column', () => {
     publish({ rect: { x: 1420, y: 300, width: 368, height: 400 }, placement: 'side' })
     render(<FalseColourLegend />)
-    expect(screen.getByRole('list').className).toContain('flex-col')
+    const legend = screen.getByRole('region', { name: 'False colour legend' })
+    expect(within(legend).getByRole('list').className).toContain('flex-col')
+  })
+
+  it('measures its content (at the camera view\'s width, and as a column) and tells the view renderer, also while false colour is off', () => {
+    useEditorStore.setState({ falseColour: false })
+    const heights = new Map<string, number>()
+    const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const w = parseFloat(this.style.width)
+      const h = w === 184 ? 210 : w > 0 ? 57.4 : 0
+      heights.set(this.style.width, h)
+      return { x: 0, y: 0, width: w, height: h, top: 0, left: 0, right: w, bottom: h, toJSON: () => ({}) } as DOMRect
+    })
+    try {
+      render(<FalseColourLegend />)
+      expect(legendRoom()).toEqual({ strip: 58, side: { width: 184, height: 210 } })
+      expect(heights.has('800px')).toBe(true) // the camera view's width: 1600 device px at ratio 2
+    } finally {
+      spy.mockRestore()
+      setLegendRoom(null)
+    }
   })
 })

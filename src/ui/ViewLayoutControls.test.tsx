@@ -31,6 +31,7 @@ it('switches the layout without touching the document history', async () => {
 
 describe('depth of field', () => {
   const toggle = () => screen.getByRole('button', { name: 'Depth of field' })
+  beforeEach(() => useEditorStore.setState({ viewLayout: 'split' }))
 
   it('a pressed toggle named by its visible text, on by default, a 44 px target, that switches it without touching the document history', async () => {
     render(<ViewLayoutControls />)
@@ -77,6 +78,7 @@ describe('depth of field', () => {
 
 describe('false colour', () => {
   const toggle = () => screen.getByRole('button', { name: 'False colour' })
+  beforeEach(() => useEditorStore.setState({ viewLayout: 'split' }))
 
   it('a pressed toggle named by its visible text, off by default, a 44 px target, next to depth of field, without touching the document history', async () => {
     render(<ViewLayoutControls />)
@@ -106,6 +108,7 @@ describe('false colour', () => {
 })
 
 describe('frame-guide overlays', () => {
+  beforeEach(() => useEditorStore.setState({ viewLayout: 'camera' }))
   it('action safe, title safe and centre cross: pressed toggles named by their text, off by default, 44 px, each switching its own', async () => {
     render(<ViewLayoutControls />)
     for (const [name, key] of [['Action safe', 'actionSafe'], ['Title safe', 'titleSafe'], ['Centre cross', 'centreCross']] as const) {
@@ -120,4 +123,22 @@ describe('frame-guide overlays', () => {
     }
     expect(useDocumentStore.getState().canUndo).toBe(false)
   })
+})
+
+it('in the editor layout the camera view\'s toggles stay in place but are disabled and not pressed, and come back pressed with a camera view', () => {
+  useEditorStore.setState({ viewLayout: 'editor', depthOfField: true, falseColour: true, actionSafe: true, titleSafe: true, centreCross: true })
+  const { rerender } = render(<ViewLayoutControls />)
+  const names = ['Depth of field', 'False colour', 'Action safe', 'Title safe', 'Centre cross']
+  for (const name of names) {
+    const b = screen.getByRole('button', { name })
+    expect(b).toBeVisible()
+    expect(b).toBeDisabled()
+    expect(b).toHaveAttribute('aria-pressed', 'false')
+  }
+  useEditorStore.setState({ viewLayout: 'split' })
+  rerender(<ViewLayoutControls />)
+  for (const name of names) {
+    expect(screen.getByRole('button', { name })).toBeEnabled()
+    expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true')
+  }
 })
