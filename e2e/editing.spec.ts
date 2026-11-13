@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { activate, pixelColour, deselect, tapAt, dragEmptyArea, dragFromNode, fill, nodeIdOf, press, screenPointOf, tapNode } from './helpers.js'
+import { activate, pixelColour, deselect, displayFrames, tapAt, dragEmptyArea, dragFromNode, fill, nodeIdOf, press, screenPointOf, tapNode } from './helpers.js'
 
 async function addBox(page: import('@playwright/test').Page) {
   await page.goto('/?e2e')
@@ -38,6 +38,21 @@ test('a gizmo drag is one snapped, undoable edit', async ({ page }) => {
   const z = Number(await page.getByLabel('Position Z', { exact: true }).inputValue())
   expect(Math.abs(x * 10 - Math.round(x * 10))).toBeLessThan(1e-6)
   expect(Math.abs(z * 10 - Math.round(z * 10))).toBeLessThan(1e-6)
+  await press(page, 'Undo')
+  await expect(page.getByLabel('Position X', { exact: true })).toHaveValue('0')
+  await expect(page.getByLabel('Position Z', { exact: true })).toHaveValue('0')
+})
+
+// A drag released while the finger still moves is a flick. On touch, Chromium made a fling of a flick in the viewport (despite its
+// touch-action: none), the fling began a frame after the lift, and a touch that went down while it ran only stopped it: the button got pointerdown
+// and pointerup and no click, so Undo did nothing. This taps one display frame after the lift, inside that window (on one worker, 16 of 16
+// lost before the viewport cancelled its touch moves). The gizmo tests above lost their Undo the same way, at random, depending on how long
+// their checks took between the lift and the tap.
+test('a tap straight after flicking a gizmo handle is not lost', async ({ page }) => {
+  const id = await addBox(page)
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Box 1')
+  await dragFromNode(page, id, { dx: 120, dy: 0 })
+  await displayFrames(page, 1)
   await press(page, 'Undo')
   await expect(page.getByLabel('Position X', { exact: true })).toHaveValue('0')
   await expect(page.getByLabel('Position Z', { exact: true })).toHaveValue('0')

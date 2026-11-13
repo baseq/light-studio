@@ -13,6 +13,7 @@ import { E2EHook } from './E2EHook'
 import { Gizmo } from './Gizmo'
 import { GroundPlane } from './GroundPlane'
 import { createIgnoredPointers } from './ignoredPointers'
+import { consumeTouchMoves } from './touchMoves'
 import { GridFloor } from './GridFloor'
 import { EDITOR_ONLY } from './metering'
 import { SceneNodes } from './SceneNodes'
@@ -100,6 +101,7 @@ export function Viewport() {
     const onWheel = (e: WheelEvent) => {
       if (outsideEditor(e)) e.stopPropagation()
     }
+    const stopConsumingTouchMoves = consumeTouchMoves(el)
     el.addEventListener('pointerdown', onDown, true)
     el.addEventListener('pointerup', onUp, true)
     el.addEventListener('click', onClick, true)
@@ -107,6 +109,7 @@ export function Viewport() {
     for (const type of ['pointermove', 'pointerup', 'pointercancel'] as const) window.addEventListener(type, swallow, true)
     window.addEventListener('blur', onBlur)
     return () => {
+      stopConsumingTouchMoves()
       window.removeEventListener('blur', onBlur)
       el.removeEventListener('pointerdown', onDown, true)
       el.removeEventListener('pointerup', onUp, true)
