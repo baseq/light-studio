@@ -282,6 +282,8 @@ test('with depth of field, a blurred clipped highlight is marked red where the s
   s.prop('sphere', { x: 0, y: 1, z: -20 }, { x: 0.6, y: 0.6, z: 0.6 }, '#ffffff', 'chrome')
   exposeAt(s, 12)
   if (!(await open(page, s, 'Camera view'))) return test.skip(true, 'no linear pipeline')
+  // False colour first: its legend may take room from the gate, which must not move between finding the glint and reading it.
+  await setFalseColour(page, true)
   const g = (await viewRects(page)).gate!
   const button = page.getByRole('button', { name: 'Depth of field', exact: true })
   // Without depth of field: the brightest pixel is clipped (the glint).
@@ -299,7 +301,8 @@ test('with depth of field, a blurred clipped highlight is marked red where the s
   // With depth of field: the composite there is under the ceiling, yet false colour marks it red.
   await activate(page, button)
   await expect(button).toHaveAttribute('aria-pressed', 'true')
-  await setFalseColour(page, true)
+  await settled(page)
+  expect((await viewRects(page)).gate).toEqual(g)
   const blurred = (await hook(page, 'cameraImageLuminance', { x: glint.x - 0.25, y: glint.y - 0.25, width: 0.5, height: 0.5 }))!
   expect(Math.max(...blurred.values)).toBeLessThan(60000)
   expect((await hook(page, 'cameraSignalAt', glint))!.clipped).toBe(true)
@@ -310,8 +313,9 @@ test('with depth of field, a blurred clipped highlight is marked red where the s
 test('metering and the linear reads are the same with false colour and guides on as off', async ({ page }) => {
   const s = sunlit()
   exposeAt(s, 15)
+  // A page wide enough for the legend beside the gate on every project: the gate (and the image) stay where they are.
+  await page.setViewportSize({ width: 2600, height: 1000 })
   if (!(await open(page, s, 'Camera view'))) return test.skip(true, 'no linear pipeline')
-  // In the camera layout the legend fits under the gate on every project, so the gate (and the image) stay where they are.
   const { gate } = await viewRects(page)
   const read = async () => ({
     meter: await hook(page, 'meterAverage', 'camera'),
