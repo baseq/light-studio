@@ -9,7 +9,7 @@ import { useEditorStore } from '../../store/editorStore'
 import { cameraViewBudget, type CameraBudget } from '../../core/view/cameraBudget'
 import { createDepthOfField, planDepthOfField, type DepthOfField, type DofLayers, type DofPlan, type DofPlanInput, type DofRun } from '../effects/dof'
 import { nearestContentM } from '../effects/nearestContent'
-import { takeFrameCause } from '../frames'
+import { markCameraViewDirty, takeFrameCause } from '../frames'
 import { dofQuality } from '../quality'
 import { useResolvedNode } from '../../store/resolvedNode'
 import { activeCameraExposure, activeCameraNode, prepareCineCamera, setActiveCameraNode } from './activeCamera'
@@ -551,6 +551,8 @@ export function ViewLayout() {
     }
     canvas.addEventListener('webglcontextrestored', restored)
     return () => canvas.removeEventListener('webglcontextrestored', restored)
+      // The kept camera image went with the context: the next frame draws the camera view, whatever asked for it.
+      markCameraViewDirty()
   }, [gl, ctx])
   // Before anything else in the frame (the orbit controls update at -1): why it was asked for. Requests made during it count for the next.
   useFrame(() => noteFrameCause(ctx), -2)

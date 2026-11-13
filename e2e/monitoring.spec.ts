@@ -28,6 +28,7 @@ type Hook = {
   programs(): number
   loseContext(): boolean
   restoreContext(): void
+  contextLost(): boolean
   requestFrame(): void
 }
 const hook = <K extends keyof Hook>(page: Page, method: K, ...args: Parameters<Hook[K]>): Promise<ReturnType<Hook[K]>> =>
@@ -654,8 +655,16 @@ test('a lost and restored context: both views come back with the same pixels (sp
   expect(await hook(page, 'loseContext')).toBe(true)
   await expect(page.getByText('Graphics paused', { exact: true })).toBeVisible()
   phase = 'restored'
-  await hook(page, 'restoreContext')
-  await expect(page.getByText('Graphics paused', { exact: true })).toBeHidden()
+  // The browser restores the context asynchronously (a new context from the GPU process: seconds under load). Wait for that event itself,
+  // listened for before asking, then for the frames that redraw everything (every program compiled again); by then the pause is gone (it is
+  // hidden in the restore event, before any frame: src/engine/graphicsPaused.ts).
+  await page.evaluate(async () => {
+    const canvas = document.querySelector('canvas')!
+    const restored = new Promise<void>((resolve) => canvas.addEventListener('webglcontextrestored', () => resolve(), { once: true }))
+    ;(window as unknown as { __lightStudioE2E: { restoreContext(): void } }).__lightStudioE2E.restoreContext()
+    await restored
+  })
+  expect(await hook(page, 'contextLost')).toBe(false)
   await settled(page)
   const after = await read()
   after.forEach((a, i) => expect(near(a, before[i]!, 2), `${i < 6 ? 'editor' : 'camera'} probe ${i % 6}: ${a} vs ${before[i]}`).toBe(true))
@@ -666,9 +675,8 @@ test('a lost and restored context: both views come back with the same pixels (sp
   expect((await hook(page, 'viewStats')).imageAllocations).toBe(allocations)
   expect(await rendererMemory(page)).toEqual(memory)
   expect(await framesRenderedDuring(page, 60)).toBe(0)
-  // None from the loss on. (Importing the KTX2 cube sometimes logs "THREE.GLTFLoader: Couldn't load texture" while the cube still shows its
-  // red texture: it happens on a plain import too, before anything here, and is noted, not asserted.)
-  const setUp = errors.filter((e) => e.startsWith('set up:'))
-  if (setUp.length > 0) test.info().annotations.push({ type: 'set-up console errors', description: setUp.join(' | ') })
-  expect(errors.filter((e) => !e.startsWith('set up:'))).toEqual([])
+  // None in any phase: the import, the HDRI, the camera, the split layout, the first depth-of-field and false-colour frames, the loss and
+  // the restore.
+  expect(errors).toEqual([])
 })
+  await expect(page.getByText('Graphics paused', { exact: true })).toBeHidden()

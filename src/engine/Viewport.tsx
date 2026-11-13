@@ -1,5 +1,5 @@
 import { Canvas } from '@react-three/fiber'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { PCFShadowMap } from 'three'
 import { useEditorStore } from '../store/editorStore'
 import { EditorOrbitControls } from './EditorOrbitControls'
@@ -15,6 +15,7 @@ import { GroundPlane } from './GroundPlane'
 import { createIgnoredPointers } from './ignoredPointers'
 import { consumeTouchMoves } from './touchMoves'
 import { GridFloor } from './GridFloor'
+import { useGraphicsPaused } from './graphicsPaused'
 import { EDITOR_ONLY } from './metering'
 import { SceneNodes } from './SceneNodes'
 import { ShadowFitter } from './ShadowFitter'
@@ -43,20 +44,11 @@ const ORBIT_TARGET: [number, number, number] = [0, 0, 0]
 
 export function Viewport() {
   const litSomewhere = useLitSomewhere()
-  const [paused, setPaused] = useState(false)
   const root = useRef<HTMLDivElement>(null)
-  // Context events do not bubble, so listen in the capture phase on the wrapper. That is set up
-  // before the canvas exists, so an early loss cannot be missed.
+  const paused = useGraphicsPaused(root)
   useEffect(() => {
     const el = root.current
     if (!el) return
-    const lost = (e: Event) => {
-      e.preventDefault()
-      setPaused(true)
-    }
-    const restored = () => setPaused(false)
-    el.addEventListener('webglcontextlost', lost, true)
-    el.addEventListener('webglcontextrestored', restored, true)
     // Interaction happens in the editor view only. A pointer that goes down on the canvas outside it (in the camera view) is ignored for its
     // whole life: its press is stopped here in the capture phase, and its moves, release and cancel are stopped at the window in the capture
     // phase, the first stop of every event, so neither react-three-fiber (on its container), nor the orbit controls and the gizmo (which
@@ -119,8 +111,6 @@ export function Viewport() {
       el.removeEventListener('click', onClick, true)
       el.removeEventListener('wheel', onWheel, true)
       for (const type of ['pointermove', 'pointerup', 'pointercancel'] as const) window.removeEventListener(type, swallow, true)
-      el.removeEventListener('webglcontextlost', lost, true)
-      el.removeEventListener('webglcontextrestored', restored, true)
     }
   }, [])
   return (

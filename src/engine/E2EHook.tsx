@@ -199,6 +199,10 @@ export function E2EHook() {
         loseContext.loseContext()
         return true
       },
+      /** Whether the renderer's WebGL context is lost now. */
+      contextLost(): boolean {
+        return gl.getContext().isContextLost()
+      },
       /** Test only: restores a context lost with `loseContext`. */
       restoreContext(): void {
         loseContext?.restoreContext()
