@@ -196,7 +196,7 @@ async function autoOnOvercast(page: Page, showBackground: boolean): Promise<void
     await settled(page) // the orbit's damping has finished
   }
   await openPanelAfterLoad(page) // the tap may follow a drag
-  await fill(page, 'Exposure value', '20.8')
+  await fill(page, 'Viewer exposure value', '20.8')
   if (!showBackground) await activate(page, field(page, 'Show background'))
   await closePanel(page)
   // With the sky hidden the neutral grey background alone displays about 13%; with the sky shown everything is dark at EV 20.8.
@@ -205,7 +205,7 @@ async function autoOnOvercast(page: Page, showBackground: boolean): Promise<void
   await openPanel(page)
   await press(page, 'Auto')
   await expect.poll(() => exposureEv(page)).not.toBe(20.8)
-  await expect(field(page, 'Exposure value')).not.toHaveValue('20.8')
+  await expect(field(page, 'Viewer exposure value')).not.toHaveValue('20.8')
   await closePanel(page)
 }
 
@@ -235,10 +235,10 @@ test('Auto meters only what is covered: a lit ground filling the frame and filli
   const readings = async (): Promise<{ auto: number; ground: number }> => {
     await settled(page)
     await openPanelAfterLoad(page)
-    await fill(page, 'Exposure value', '20.8')
+    await fill(page, 'Viewer exposure value', '20.8')
     await press(page, 'Auto')
-    await expect(field(page, 'Exposure value')).not.toHaveValue('20.8')
-    const auto = Number(await field(page, 'Exposure value').inputValue())
+    await expect(field(page, 'Viewer exposure value')).not.toHaveValue('20.8')
+    const auto = Number(await field(page, 'Viewer exposure value').inputValue())
     await closePanel(page)
     const l = await luminanceAtWorld(page, GROUND)
     requireFloatTargets(l === null)
@@ -274,10 +274,10 @@ async function autoAtOrbits(page: Page, positions: number[]): Promise<number[]> 
     if (!positions.includes(at)) continue
     await settled(page)
     await openPanelAfterLoad(page)
-    await fill(page, 'Exposure value', '20.8')
+    await fill(page, 'Viewer exposure value', '20.8')
     await press(page, 'Auto')
-    await expect(field(page, 'Exposure value')).not.toHaveValue('20.8')
-    evs.push(Number(await field(page, 'Exposure value').inputValue()))
+    await expect(field(page, 'Viewer exposure value')).not.toHaveValue('20.8')
+    evs.push(Number(await field(page, 'Viewer exposure value').inputValue()))
     await closePanel(page)
   }
   return evs
@@ -312,10 +312,10 @@ test('Auto sees a small sun: its exposure is within half a stop of the full-reso
   await dragEmptyArea(page, { dx: 0, dy: -400 })
   await settled(page)
   await openPanelAfterLoad(page) // the tap follows a drag and a heavy image load
-  await fill(page, 'Exposure value', '20.8')
+  await fill(page, 'Viewer exposure value', '20.8')
   await press(page, 'Auto')
-  await expect(field(page, 'Exposure value')).not.toHaveValue('20.8')
-  const autoEv = Number(await field(page, 'Exposure value').inputValue())
+  await expect(field(page, 'Viewer exposure value')).not.toHaveValue('20.8')
+  const autoEv = Number(await field(page, 'Viewer exposure value').inputValue())
   await closePanel(page)
   await settled(page)
   // The reference: the same view rendered at the full drawing-buffer resolution by the float-target path that `luminanceAt` uses, averaged over
@@ -361,7 +361,7 @@ test('the grid looks the same at any exposure in Lit view', async ({ page }) => 
   await press(page, 'Lit') // source none and no lights: the ground is black at every exposure, so only the grid can change
   const setEv = async (ev: number) => {
     await openPanel(page)
-    await fill(page, 'Exposure value', String(ev))
+    await fill(page, 'Viewer exposure value', String(ev))
     await closePanel(page)
     await settled(page)
   }
@@ -383,7 +383,7 @@ test('Auto says so when there is nothing to meter, and changes nothing', async (
   await openPanel(page)
   await press(page, 'Auto')
   await expect(page.getByRole('button', { name: 'Nothing to meter', exact: true })).toBeVisible()
-  await expect(field(page, 'Exposure value')).toHaveValue('8.79') // a new scene's exposure
+  await expect(field(page, 'Viewer exposure value')).toHaveValue('8.79') // a new scene's exposure
 })
 
 test('importing an HDRI stores it, uses it, and it survives a reload', async ({ page }) => {

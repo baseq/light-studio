@@ -4,8 +4,9 @@ import { exposureScale } from '../core/optics/exposure'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { createMeter, setMeterProbe, type Meter } from './metering'
-import { activeCameraNode, prepareCineCamera } from './views/activeCamera'
-import { litSomewhere } from './views/litSomewhere'
+import { requestEditorFrame } from './frames'
+import { activeCameraNode, prepareCineCameraFor } from './views/activeCamera'
+import { litSceneMounted, litSomewhere } from './views/litSomewhere'
 import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
 import { liveViews } from './views/viewState'
 
@@ -24,14 +25,16 @@ export function Exposure() {
   const ev = useDocumentStore((s) => s.doc.environment.exposureEv)
   useEffect(() => {
     get().gl.toneMappingExposure = lit ? exposureScale(ev) : 1
-    invalidate() // set on the renderer, not through a prop: ask for the frame that shows it
-  }, [get, invalidate, lit, ev])
+    // Set on the renderer, not through a prop: ask for the frame that shows it. Only the editor view uses it (the camera view keeps its image);
+    // a change of view mode is an editor-state change, which asks for a full frame of its own.
+    requestEditorFrame()
+  }, [get, lit, ev])
 
   useEffect(() => {
     let meter: Meter | null | undefined
     const saved = createSavedLook()
     setMeterProbe({
-      average(view) {
+      average(view, metered) {
         const { gl, scene, camera } = get()
         if (meter === undefined) meter = createMeter(gl, METER_SIZE)
         if (!meter) return null
@@ -42,11 +45,11 @@ export function Exposure() {
           const editor = liveViews()?.device.editor
           return meter.capture(scene, camera, editor && editor.width > 0 && editor.height > 0 ? editor : undefined).averageLuminance()
         }
-        // Scene lights exist only while some view is Lit: with the editor alone and in Layout view, a camera reading would be of an unlit
-        // scene, so there is none (null) rather than a wrong one.
-        if (!litSomewhere()) return null
-        const node = activeCameraNode()
-        const cine = prepareCineCamera()
+        // Scene lights exist only while some view is Lit or a camera's Auto asked for them, and only once they are mounted: before that a
+        // camera reading would be of an unlit scene, so there is none (null) rather than a wrong one.
+        if (!litSomewhere() || !litSceneMounted()) return null
+        const node = metered ?? activeCameraNode()
+        const cine = node ? prepareCineCameraFor(node) : null
         if (!node || !cine) return null
         enterCameraLook(scene, saved)
         try {
@@ -55,6 +58,10 @@ export function Exposure() {
         } finally {
           leaveCameraLook(scene, saved)
         }
+      },
+      supported() {
+        if (meter === undefined) meter = createMeter(get().gl, METER_SIZE)
+        return meter !== null
       },
       afterNextFrame(callback) {
         const remove = addAfterEffect(() => {

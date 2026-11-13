@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { cn } from './lib/utils'
 
-const format = (n: number): string => String(Math.round(n * 1000) / 1000 + 0) // up to 3 decimals, never "-0"
+const defaultFormat = (n: number): string => String(Math.round(n * 1000) / 1000 + 0) // up to 3 decimals, never "-0"
 
 export function NumberField(props: {
   label: string
@@ -10,8 +10,10 @@ export function NumberField(props: {
   onCommit: (value: number) => void
   unit?: string
   disabled?: boolean
+  /** How the value is shown (up to 3 decimals by default). Leaving the shown text unchanged commits nothing, so a rounded value is kept. */
+  format?: (n: number) => string
 }) {
-  const { label, value, parse, onCommit, unit, disabled } = props
+  const { label, value, parse, onCommit, unit, disabled, format = defaultFormat } = props
   const [text, setText] = useState(format(value))
   const [seen, setSeen] = useState(value)
   // Follow the value when it changes from outside (undo, gizmo, another field).

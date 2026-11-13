@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { addAsset, addNode, setEnvironment } from '../core/scene/edit';
 import { createEmptyScene, createLight, createProp } from '../core/schema/factory';
 import { useDocumentStore } from './documentStore';
-import { EDITOR_DEFAULTS, useEditorStore, viewModeFor } from './editorStore';
+import { EDITOR_DEFAULTS, OVERLAY_ONLY_KEYS, useEditorStore, viewModeFor } from './editorStore';
 
 const S = () => useDocumentStore.getState();
 const E = () => useEditorStore.getState();
@@ -94,5 +94,42 @@ describe('editor store', () => {
     expect(viewModeFor(S().doc)).toBe('lit');
     S().apply((d) => setEnvironment(d, { source: { kind: 'none' } }));
     expect(viewModeFor(S().doc)).toBe('layout');
+  });
+});
+
+describe("a camera's last Auto reading and note", () => {
+  const reading = { cameraId: 'c', stops: 0 };
+  const note = { cameraId: 'c', text: 'Still 2.0 stops over at ISO 50.' };
+  it('start empty, and are DOM-only: they never ask for a frame', () => {
+    expect(E().cameraReading).toBeNull();
+    expect(E().cameraNote).toBeNull();
+    expect(E().meterLights).toBe(false);
+    expect(OVERLAY_ONLY_KEYS).toContain('cameraReading');
+    expect(OVERLAY_ONLY_KEYS).toContain('cameraNote');
+    // The lights mounted for a camera reading change the scene: not DOM-only.
+    expect(OVERLAY_ONLY_KEYS).not.toContain('meterLights');
+  });
+  it('are cleared by any document change except one to the viewer exposure alone', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'B'), id: 'b' }));
+    useEditorStore.setState({ cameraReading: reading, cameraNote: note });
+    S().apply((d) => setEnvironment(d, { exposureEv: 3 }));
+    expect(E().cameraReading).toEqual(reading);
+    expect(E().cameraNote).toEqual(note);
+    S().apply((d) => setEnvironment(d, { illuminanceLux: 50 }));
+    expect(E().cameraReading).toBeNull();
+    expect(E().cameraNote).toBeNull();
+    useEditorStore.setState({ cameraReading: reading, cameraNote: note });
+    S().undo();
+    expect(E().cameraReading).toBeNull();
+    expect(E().cameraNote).toBeNull();
+  });
+  it('are cleared by a load and by a change of shot', () => {
+    useEditorStore.setState({ cameraReading: reading, cameraNote: note });
+    S().load(createEmptyScene('U', 0));
+    expect(E().cameraReading).toBeNull();
+    useEditorStore.setState({ cameraReading: reading, cameraNote: note });
+    useEditorStore.setState({ activeShotId: 'shot' });
+    expect(E().cameraReading).toBeNull();
+    expect(E().cameraNote).toBeNull();
   });
 });

@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { cameraEv100, shutterSeconds } from '../core/optics/exposure'
+import { autoIso, cameraEv100, cameraExposureScale, shutterSeconds } from '../core/optics/exposure'
+import { autoIsoNote, viewerCopyNote } from '../core/optics/format'
+import { setMeterProbe } from '../engine/metering'
+import { LitSceneMarker } from '../engine/views/litSomewhere'
 import { formatInFocus, formatMetres } from '../core/optics/format'
 import { circleOfConfusion, focusLimitsM, horizontalFovDeg, hyperfocalM, minFocusM, verticalFovDeg } from '../core/optics/lens'
 import { addNode, addShot } from '../core/scene/edit'
@@ -361,5 +364,137 @@ describe('actions', () => {
     await typeInto('ND value', '-1')
     expect(cam().ndStops).toBe(0.45)
     expect(depth()).toBe(2) // the two accepted edits only: the refused values added no history entry
+  })
+})
+
+describe('the exposure group', () => {
+  let average: number | null = 40
+  const metered: unknown[] = []
+  beforeEach(() => {
+    average = 40
+    metered.length = 0
+    setMeterProbe({ average: (_v, c) => (metered.push(c), average), afterNextFrame: (cb) => void setTimeout(cb, 0), supported: () => true })
+  })
+  afterEach(() => setMeterProbe(null))
+  /** The inspector with the scene lights in the scene, as a split view has them. */
+  const show = () => {
+    useEditorStore.setState({ viewLayout: 'split' })
+    return render(
+      <>
+        <InspectorPanel />
+        <LitSceneMarker />
+      </>,
+    )
+  }
+  const auto = () => userEvent.click(screen.getByRole('button', { name: 'Auto ISO' }))
+  const status = () => screen.getByRole('status', { name: 'Camera exposure note' })
+
+  it('lists, top to bottom: aperture, shutter angle, frame rate, ISO, ND, EV at ISO 100, Exposure, Auto and Copy to viewer', () => {
+    load()
+    show()
+    const group = screen.getByRole('group', { name: 'Camera exposure' })
+    const order = ['Aperture', 'Shutter angle', 'Shutter speed', 'Frame rate', 'ISO', 'ND', 'EV at ISO 100', 'Exposure', 'Auto ISO', 'Copy to viewer']
+    const els = order.map((name) => (name === 'Auto ISO' || name === 'Copy to viewer' ? screen.getByRole('button', { name }) : screen.getByLabelText(name, { selector: 'input, output' })))
+    for (const el of els) expect(group.contains(el)).toBe(true)
+    for (let i = 1; i < els.length; i++) expect(els[i - 1]!.compareDocumentPosition(els[i]!) & Node.DOCUMENT_POSITION_FOLLOWING, `${order[i - 1]} before ${order[i]}`).toBeTruthy()
+    // The buttons' accessible names contain what they show.
+    expect(screen.getByRole('button', { name: 'Auto ISO' }).textContent).toBe('Auto')
+    expect(screen.getByRole('button', { name: 'Copy to viewer' }).textContent).toBe('Copy to viewer')
+    // It says how Auto meters.
+    expect(group.textContent).toMatch(/18% grey/)
+    expect(group.textContent).toMatch(/empty space/i)
+  })
+
+  it('Exposure reads "–" until Auto has been used', () => {
+    load()
+    show()
+    expect(out('Exposure')).toBe('–')
+    expect(status().textContent).toBe('')
+  })
+
+  it('Auto meters this camera once and sets only its ISO, exactly, in one undo step; the field shows it whole and Exposure reads +0.0 stops', async () => {
+    load({ fNumber: 2.8, shutterAngle: 180, frameRate: 24, ndStops: 0, iso: 800 })
+    show()
+    const before = cam()
+    await auto()
+    const expected = autoIso(40, 2.8, shutterSeconds(180, 24), 0)!
+    await vi.waitFor(() => expect(cam().iso).toBe(expected.iso))
+    expect(Number.isInteger(cam().iso)).toBe(false)
+    expect({ ...cam(), iso: before.iso }).toEqual(before)
+    expect(metered).toEqual([before])
+    expect((screen.getByLabelText('ISO') as HTMLInputElement).value).toBe(String(Math.round(expected.iso)))
+    expect(40 * cameraExposureScale(cameraEv100(2.8, shutterSeconds(180, 24), cam().iso, 0))).toBeCloseTo(0.18, 9)
+    expect(out('Exposure')).toBe('+0.0 stops')
+    expect(status().textContent).toBe('')
+    expect(useEditorStore.getState().meterLights).toBe(false)
+    expect(undoDepth()).toBe(1)
+  })
+
+  it('in a shot, Auto writes the ISO to the shot override like any other camera edit', async () => {
+    load()
+    S().apply((d) => addShot(d, { id: 'shot', name: 'S', notes: '', cameraId: null, overrides: {} }, null))
+    S().load(S().doc)
+    useEditorStore.setState({ activeShotId: 'shot' })
+    show()
+    await auto()
+    await vi.waitFor(() => expect(S().doc.shots.shot!.overrides.C?.iso).toBeDefined())
+    expect(cam().iso).toBe(800)
+  })
+
+  it('clamped: a sunlit 18% ground at f/1.4 and 180 degrees needs ISO 0.2, so ISO 50 and a note saying how far over and what to change', async () => {
+    average = (100_000 * 0.18) / Math.PI
+    load({ fNumber: 1.4, shutterAngle: 180, frameRate: 24, ndStops: 0 })
+    show()
+    await auto()
+    await vi.waitFor(() => expect(cam().iso).toBe(50))
+    const r = autoIso(average, 1.4, shutterSeconds(180, 24), 0)!
+    expect(status().textContent).toBe(autoIsoNote(r.clampedStops, 50, 0))
+    expect(status().textContent).toBe('Still 7.9 stops over at ISO 50. Close the aperture or add ND (ND 7.9 would do it).')
+    expect(out('Exposure')).toBe('7.9 stops over')
+    // Any exposure control clears the note and the read-out.
+    await typeInto('ND value', '3')
+    expect(status().textContent).toBe('')
+    expect(out('Exposure')).toBe('–')
+  })
+
+  it('with nothing covered or lit it changes nothing and says why', async () => {
+    average = null
+    load()
+    show()
+    await auto()
+    await vi.waitFor(() => expect(status().textContent).toBe('Nothing to meter: the camera sees no lit surface.'))
+    expect(cam().iso).toBe(800)
+    expect(S().canUndo).toBe(false)
+    expect(out('Exposure')).toBe('–')
+  })
+
+  it("Copy to viewer sets the viewer exposure to the camera's EV100 in one undo step, and keeps the Auto read-out (the camera's view is unchanged)", async () => {
+    load({ fNumber: 4, shutterAngle: 180, frameRate: 24, iso: 400, ndStops: 1 })
+    show()
+    act(() => useEditorStore.setState({ cameraReading: { cameraId: 'C', stops: 0 } }))
+    expect(out('Exposure')).toBe('+0.0 stops')
+    await press('Copy to viewer')
+    expect(S().doc.environment.exposureEv).toBe(cameraEv100(4, shutterSeconds(180, 24), 400, 1))
+    expect(out('Exposure')).toBe('+0.0 stops')
+    expect(status().textContent).toBe('')
+    expect(undoDepth()).toBe(1)
+  })
+
+  it('Copy to viewer clamps a camera beyond the viewer range (f/22, 1 degree at 120 fps, ISO 50, ND 3: EV100 27) and says so', async () => {
+    load({ fNumber: 22, shutterAngle: 1, frameRate: 120, iso: 50, ndStops: 3 })
+    show()
+    await press('Copy to viewer')
+    const ev100 = cameraEv100(22, shutterSeconds(1, 120), 50, 3)
+    expect(ev100).toBeGreaterThan(24)
+    expect(S().doc.environment.exposureEv).toBe(24)
+    expect(status().textContent).toBe(viewerCopyNote(ev100, 24))
+  })
+
+  it('read-only: Auto and Copy to viewer are disabled', () => {
+    load()
+    S().setReadOnly(true)
+    show()
+    expect(screen.getByRole('button', { name: 'Auto ISO' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Copy to viewer' })).toBeDisabled()
   })
 })

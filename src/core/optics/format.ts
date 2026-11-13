@@ -42,3 +42,42 @@ export function formatInFocus(nearM: number, farM: number): string {
   while (decimals < 9 && Number(nearM.toFixed(decimals)) === Number(farM.toFixed(decimals))) decimals++;
   return `from ${nearM.toFixed(decimals)} m to ${farM.toFixed(decimals)} m`;
 }
+
+/** "1.0 stop" or "2.3 stops": a positive count of stops to one decimal. */
+const stopsText = (stops: number): string => {
+  const t = stops.toFixed(1);
+  return t === '1.0' ? `${t} stop` : `${t} stops`;
+};
+
+/**
+ * How the last metered average sits against 18% grey (stops: positive over, negative under): "+0.0 stops" when it is on grey to one decimal,
+ * otherwise "1.3 stops over" or "2.0 stops under".
+ */
+export function formatExposureOffset(stops: number): string {
+  if (Math.abs(stops) < 0.05) return '+0.0 stops';
+  return `${stopsText(Math.abs(stops))} ${stops > 0 ? 'over' : 'under'}`;
+}
+
+/** The ND range a camera offers (stops), for the note's suggestion. */
+const MAX_ND = 10;
+
+/**
+ * The note Auto leaves when the ISO it needed was outside the camera's range and was clamped to `iso`: how far the image is still off and
+ * what to change. `clampedStops` is from `isoForEv`: negative when still too bright, positive when still too dark. `ndStops` is the ND
+ * already in, so the suggested ND is the total. Null when Auto was not clamped, or by less than shows at one decimal.
+ */
+export function autoIsoNote(clampedStops: number, iso: number, ndStops: number): string | null {
+  if (Math.abs(clampedStops) < 0.05) return null;
+  const at = `at ISO ${Math.round(iso)}`;
+  if (clampedStops > 0) return `Still ${stopsText(clampedStops)} under ${at}. Open the aperture, lengthen the shutter or add light.`;
+  const over = -clampedStops;
+  const nd = ndStops + over;
+  return nd <= MAX_ND + 0.05
+    ? `Still ${stopsText(over)} over ${at}. Close the aperture or add ND (ND ${nd.toFixed(1)} would do it).`
+    : `Still ${stopsText(over)} over ${at}. Close the aperture and add ND (ND ${MAX_ND} alone is not enough).`;
+}
+
+/** The note "Copy to viewer" leaves when the camera's EV100 is beyond the viewer's range and the viewer was set to `set`, its limit. */
+export function viewerCopyNote(ev100: number, set: number): string {
+  return `The viewer's exposure stops at ${formatEv(set)} EV: set to ${formatEv(set)}, the camera is at ${formatEv(ev100)}.`;
+}

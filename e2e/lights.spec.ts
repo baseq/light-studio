@@ -88,7 +88,7 @@ test('warm and cool lights tint a grey surface', async ({ page }) => {
   // The first light metered the exposure for the preset's output; this test reads displayed colour at 300 lm, so it sets the exposure it was written for
   // (EV 8 with the exposure constant 1.2, which is EV 8.79 with 0.694; the field takes tenths).
   await press(page, 'Environment')
-  await fill(page, 'Exposure value', '8.8')
+  await fill(page, 'Viewer exposure value', '8.8')
   await page.keyboard.press('Escape')
   await fill(page, 'Colour temperature value', '3200')
   await expect.poll(async () => { const [r, , b] = await pixelColour(page, await screenPointOf(page, plane)); return r - b }).toBeGreaterThan(10)
@@ -596,6 +596,14 @@ test('clay mode removes colour and comes back off', async ({ page }) => {
   await fill(page, 'Position Z', '3')
   await press(page, '6500 K')
   await fill(page, 'Output (lumens) value', '100') // dim enough that the red box is not tone-mapped towards white
+  // An explicit viewer exposure: the one adding the light metered for this dim scene is the floor of the viewer's range, which moved
+  // (-5.2 to -6 in Task 7). -5.2 is what this test was written against.
+  await expect.poll(async () => JSON.parse(await readStoredScene(page)).environment.exposureEv).not.toBeCloseTo(8 + Math.log2(1.2 / 0.694), 6)
+  await press(page, 'Environment')
+  await fill(page, 'Viewer exposure value', '-5.2')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
+  await expect.poll(async () => JSON.parse(await readStoredScene(page)).environment.exposureEv).toBe(-5.2)
   const face = { x: 1.2, y: 0.3, z: 1.5 } // on the box's +Z face, off the gizmo
   const clay = pressed(page, 'Clay')
   await expect(pressed(page, 'Lit')).toHaveAttribute('aria-pressed', 'true')

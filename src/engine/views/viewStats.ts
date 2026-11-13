@@ -11,6 +11,8 @@ export const viewStats = {
    * orbit controls). Also 0 when no camera view is shown.
    */
   cameraRendersLastFrame: 0,
+  /** Camera-view scene renders since the canvas was made (a kept frame adds none). */
+  cameraRenders: 0,
   /** Shadow-map passes in the last frame, and the most in any frame so far. */
   shadowPassesLastFrame: 0,
   maxShadowPassesInAFrame: 0,

@@ -1,8 +1,10 @@
 import { useThree } from '@react-three/fiber'
 import { useEffect, useLayoutEffect } from 'react'
+import { onlyViewerExposureChanged } from '../core/scene/viewerExposure'
+import type { SceneDocument } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { OVERLAY_ONLY_KEYS, useEditorStore, type EditorState } from '../store/editorStore'
-import { markCameraViewDirty, requestFrame, setFrameInvalidator } from './frames'
+import { markCameraViewDirty, requestEditorFrame, requestFrame, setFrameInvalidator } from './frames'
 import { subscribeRegistry } from './objectRegistry'
 
 /** True when an editor-state change touched only what DOM overlays read (the frame-guide toggles): the canvas needs no new frame. */
@@ -18,7 +20,8 @@ function overlayOnly(state: EditorState, prev: EditorState): boolean {
 
 /**
  * Asks the on-demand viewport for a frame whenever something the scene shows may have changed without react-three-fiber noticing:
- * any document change (not the store's save status, which changes later on its own), any editor-state change except the frame-guide toggles
+ * any document change (not the store's save status, which changes later on its own; a change to the viewer's exposure alone asks for an
+ * editor-only frame, in which the camera view presents its kept image), any editor-state change except the DOM-only keys
  * (selection, gizmo mode, view mode, clay, shot, false colour), an object being registered or unregistered, a canvas
  * resize, and the WebGL context coming back (the drawing buffer is empty again). A frame is cheap to ask for: requests coalesce.
  */
@@ -47,7 +50,13 @@ export function FrameRequester() {
   }, [get, set])
   useEffect(() => {
     const ask = () => requestFrame()
-    const unsubscribers = [useDocumentStore.subscribe((state, prev) => state.doc !== prev.doc && ask()), useEditorStore.subscribe((state, prev) => !overlayOnly(state, prev) && ask()), subscribeRegistry(ask)]
+    // The viewer's exposure is what the editor view alone shows: the camera view presents the image it kept (no scene render, no depth of field).
+    const askForDocument = (state: { doc: SceneDocument }, prev: { doc: SceneDocument }) => {
+      if (state.doc === prev.doc) return
+      if (onlyViewerExposureChanged(prev.doc, state.doc)) requestEditorFrame()
+      else ask()
+    }
+    const unsubscribers = [useDocumentStore.subscribe(askForDocument), useEditorStore.subscribe((state, prev) => !overlayOnly(state, prev) && ask()), subscribeRegistry(ask)]
     canvas.addEventListener('webglcontextrestored', ask)
     ask()
     return () => {

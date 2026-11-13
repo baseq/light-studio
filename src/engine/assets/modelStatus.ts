@@ -21,3 +21,8 @@ export const setModelStatus = (nodeId: string, status: ModelStatus | null): void
 export function useModelStatus(nodeId: string): ModelStatus | undefined {
   return useStatusStore((s) => (Object.hasOwn(s.byNode, nodeId) ? s.byNode[nodeId] : undefined))
 }
+
+/** True while some model node's file is still loading (what a camera's Auto waits for before it meters). */
+export function modelsLoading(): boolean {
+  return Object.values(useStatusStore.getState().byNode).some((s) => s.state === 'loading')
+}

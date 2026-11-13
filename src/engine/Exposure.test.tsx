@@ -13,6 +13,7 @@ import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { Exposure } from './Exposure'
 import { hasMeterProbe, meterAverageLuminance } from './metering'
+import { litSceneMounted } from './views/litSomewhere'
 
 const S = () => useDocumentStore.getState()
 
@@ -65,6 +66,30 @@ it('gives no camera-view reading (null, never a dark one) while no view is Lit, 
   const r = await ReactThreeTestRenderer.create(<Exposure />)
   useEditorStore.setState({ viewMode: 'layout', viewLayout: 'editor' })
   expect(meterAverageLuminance('camera')).toBeNull()
+  await r.unmount()
+  unregister()
+  setActiveCameraNode(null)
+})
+
+it('a change of the viewer exposure asks for an editor-only frame: the camera view does not depend on it', async () => {
+  const { takeFrameCause } = await import('./frames')
+  useEditorStore.setState({ viewMode: 'lit' })
+  const r = await ReactThreeTestRenderer.create(<Exposure />)
+  takeFrameCause()
+  await ReactThreeTestRenderer.act(async () => S().apply((d) => setEnvironment(d, { exposureEv: 5 })))
+  expect(takeFrameCause()).toBe(true)
+  await r.unmount()
+})
+
+it('gives no camera-view reading while the lights asked for by a camera Auto are not yet mounted', async () => {
+  const camera = createCamera('C')
+  setActiveCameraNode(camera)
+  const unregister = registerObject(camera.id, new Object3D())
+  const r = await ReactThreeTestRenderer.create(<Exposure />)
+  useEditorStore.setState({ viewMode: 'layout', viewLayout: 'editor', meterLights: true })
+  expect(litSceneMounted()).toBe(false)
+  expect(meterAverageLuminance('camera')).toBeNull()
+  expect(meterAverageLuminance('camera', camera)).toBeNull()
   await r.unmount()
   unregister()
   setActiveCameraNode(null)

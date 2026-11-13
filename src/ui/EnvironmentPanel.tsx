@@ -38,6 +38,7 @@ const IMPORTED_DEFAULT_LUX = 10000
 /** How long Auto waits for a rendered frame before giving up. */
 const AUTO_WAIT_MS = 2000
 export const LAYOUT_METER_HINT = 'Switch to Lit view to meter'
+export const VIEWER_EXPOSURE_HELP = 'Brightness of the editor view only. Each camera has its own exposure.'
 
 const sameSource = (a: EnvironmentSource, b: EnvironmentSource): boolean =>
   a.kind === b.kind && (a.kind === 'builtin' ? a.name === (b as typeof a).name : a.kind === 'asset' ? a.assetId === (b as typeof a).assetId : true)
@@ -47,7 +48,7 @@ const commit = (patch: Partial<Environment>) => useDocumentStore.getState().appl
 
 /**
  * The environment controls: where the sky comes from, how bright it is (in lux, on an upward-facing surface), its rotation, whether it
- * is the background, and the exposure, with a one-shot Auto that meters the current view.
+ * is the background, and the viewer exposure (the editor view's; each camera has its own), with a one-shot Auto that meters the editor view.
  */
 export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHdri[]; onImportHdri: ((file: File) => Promise<ImportHdriResult>) | null }) {
   const env = useDocumentStore((s) => s.doc.environment)
@@ -184,7 +185,9 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
       </label>
 
       <div className="flex flex-col gap-1">
-        <SliderField label="Exposure" value={env.exposureEv} min={MIN_EV} max={MAX_EV} step={0.1} unit="EV" disabled={readOnly} onChange={(exposureEv) => commit({ exposureEv })} />
+        <span className="text-xs font-medium text-muted-foreground">Viewer exposure (EV)</span>
+        <SliderField label="Viewer exposure" value={env.exposureEv} min={MIN_EV} max={MAX_EV} step={0.1} unit="EV" disabled={readOnly} onChange={(exposureEv) => commit({ exposureEv })} />
+        <p className="text-xs text-muted-foreground">{VIEWER_EXPOSURE_HELP}</p>
         <div className="flex items-center gap-2">
           <Button disabled={readOnly || !lit} onClick={auto}>
             {nothing ? NOTHING_TO_METER : 'Auto'}

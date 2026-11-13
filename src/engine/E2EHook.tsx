@@ -91,6 +91,47 @@ export function E2EHook() {
       meterAverage(view: 'editor' | 'camera'): number | null {
         return meterAverageLuminance(view)
       },
+      /**
+       * The camera view's mean linear luminance over the covered part of the gate, before depth of field, rendered at the gate's full resolution
+       * (what the 256-px meter samples); null without a camera view or float targets.
+       */
+      cameraFrameAverage(): number | null {
+        const device = liveViews()?.device.gate
+        const cine = prepareCineCamera()
+        if (!device || !cine) return null
+        if (meter === undefined) meter = createMeter(gl)
+        if (!meter) return null
+        scene.updateMatrixWorld()
+        enterCameraLook(scene, saved)
+        try {
+          return meter.capture(scene, cine, device).averageLuminance()
+        } finally {
+          leaveCameraLook(scene, saved)
+        }
+      },
+      /**
+       * The image the camera view last presented (after depth of field when it ran), averaged over the whole gate as the meter averages: its
+       * premultiplied luminance summed over the coverage summed (so a frame that is all covered is the plain mean); null without one.
+       */
+      cameraImageAverage(): { average: number; coverage: number } | null {
+        const probe = cameraImage()
+        const iw = viewStats.cameraImageWidth
+        const ih = viewStats.cameraImageHeight
+        if (!probe || iw === 0) return null
+        const rgba = probe.readImage(0, 0, iw, ih)
+        if (!rgba) return null
+        let sum = 0
+        let cover = 0
+        for (let i = 0; i < rgba.length; i += 4) {
+          sum += luminanceOf(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!)
+          cover += rgba[i + 3]!
+        }
+        return cover > 0 ? { average: sum / cover, coverage: cover / (iw * ih) } : null
+      },
+      /** Whether the scene lights are mounted for a camera's Auto reading now (`meterLights`). */
+      meterLights(): boolean {
+        return useEditorStore.getState().meterLights
+      },
       /** The linear scene luminance at a page point inside the camera view's gate, in the camera view's look, at the gate's full resolution. */
       cameraLuminanceAt(p: Point): number | null {
         const gate = pageRect('gate')

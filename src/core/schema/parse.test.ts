@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createCamera, createEmptyScene, createLight, createModel, createProp, DEFAULT_ENVIRONMENT } from './factory';
 import { IDENTITY_TRANSFORM } from './types';
 import { parseScene, serializeScene, type Migrations } from './parse';
+import { exposureScale } from '../optics/exposure';
 import { sunAnglesOfPosition, sunRotation } from '../light/sunAngles';
 import type { CameraNode, PropNode, SceneDocument } from './types';
 
@@ -463,16 +464,35 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     }
   });
 
-  it('keeps every M1 exposure in the moved field range: 20 becomes 20.79; only the last hundredth of a stop at -6 is clamped, to -5.2', () => {
+  it('keeps every M1 exposure in the field range, unclamped: 20 becomes 20.79 and -6 becomes -5.21', () => {
     const top = parseScene(JSON.stringify(v3(20)));
     expect(top.ok && top.doc.environment.exposureEv).toBe(20 + SHIFT);
     const bottom = parseScene(JSON.stringify(v3(-6)));
-    expect(bottom.ok && bottom.doc.environment.exposureEv).toBe(-5.2);
+    expect(bottom.ok && bottom.doc.environment.exposureEv).toBe(-6 + SHIFT);
   });
-  it.each([-5.21, 20.81])('rejects an exposure of %s, outside -5.2 to 20.8', (ev) => {
+  it.each([-6.01, 24.01])('rejects an exposure of %s, outside -6 to 24', (ev) => {
     const d = lit();
     d.environment.exposureEv = ev;
     expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+  it.each([-6, 24, -5.2, 20.8])('accepts a version 4 exposure of %s: the range is -6 to 24, and the earlier limits -5.2 and 20.8 stay valid', (ev) => {
+    const d = lit();
+    d.environment.exposureEv = ev;
+    const r = parseScene(serializeScene(d));
+    expect(r).toEqual({ ok: true, doc: d });
+    expect(r.ok && r.doc.version).toBe(4);
+  });
+
+  it('the editor view looks the same after the migration: exposureScale(migrated EV) times a surface luminance is the M1 product', () => {
+    // M1 (src/core/light/exposure.ts at 9bccfe9): exposureFromEv(ev) = 1 / (1.2 * 2^ev), ev clamped to -6..20.
+    const m1Scale = (ev: number) => 1 / (1.2 * 2 ** Math.min(20, Math.max(-6, ev)));
+    for (const ev of [-6, -5.9, 0, 8, 11.25, 14.5, 20])
+      for (const nits of [0.01, 18, 5730]) {
+        const r = parseScene(JSON.stringify(v3(ev)));
+        if (!r.ok) throw new Error(r.message);
+        const product = exposureScale(r.doc.environment.exposureEv) * nits;
+        expect(product / (m1Scale(ev) * nits), `EV ${ev}, ${nits} nits`).toBeCloseTo(1, 12);
+      }
   });
 
   it('a scene saved in M1 opens with no camera and saves as version 4 without losing anything', () => {

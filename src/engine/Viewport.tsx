@@ -23,11 +23,11 @@ import { isTap, notePointerDown, notePointerUp, resetTapClaim, tapClaimed } from
 import { createEditorEvents } from './views/pointer'
 import { ViewLayout } from './views/ViewLayout'
 import { inEditorView } from './views/viewState'
-import { useLitSomewhere } from './views/litSomewhere'
+import { LitSceneMarker, useLitSomewhere } from './views/litSomewhere'
 import { WorkLight } from './WorkLight'
 
 /**
- * Whenever a view is Lit (the editor view in Lit view, or the camera view, which is always Lit). three.js 0.187 removed PCFSoftShadowMap (it
+ * Whenever a view is Lit (the editor view in Lit view, or the camera view, which is always Lit), or a camera's Auto meters with the lights. three.js 0.187 removed PCFSoftShadowMap (it
  * falls back to PCFShadowMap with a warning), so that is asked for directly. The maps are drawn on request (`ShadowFitter` asks when something
  * changed), not every frame, and once per frame however many views use them: the first render that has the lights draws them.
  */
@@ -139,7 +139,12 @@ export function Viewport() {
         <CameraPoseRegistrar />
         <ObstacleBoxesRegistrar />
         <ShadowFitter />
-        {litSomewhere && <GroundPlane />}
+        {litSomewhere && (
+          <>
+            <GroundPlane />
+            <LitSceneMarker />
+          </>
+        )}
         <group userData={{ [EDITOR_ONLY]: true }}>
           <GridFloor />
         </group>

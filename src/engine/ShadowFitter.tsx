@@ -1,6 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect } from 'react'
 import * as THREE from 'three'
+import { onlyViewerExposureChanged } from '../core/scene/viewerExposure'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { requestFrame } from './frames'
@@ -54,16 +55,20 @@ export function collectShadowScene(root: THREE.Object3D): { bounds: THREE.Box3; 
 
 /**
  * Keeps the shadow cameras fitted to the scene. Shadow maps are drawn only when something changed (`shadowMap.autoUpdate` is off), so
- * a still scene costs no shadow passes; this component is what asks for a redraw: on a document change, a gizmo drag, a view or shot
- * change, a model loading, and after a lost WebGL context is restored (the maps are render targets and come back empty).
+ * a still scene costs no shadow passes; this component is what asks for a redraw: on a document change (not the viewer exposure alone), a
+ * gizmo drag, a view or shot change, the lights mounted for a camera's Auto, a model loading, and after a lost WebGL context is restored (the maps are render targets and come back empty).
  */
 export function ShadowFitter() {
   const gl = useThree((s) => s.gl)
   useEffect(() => {
     const mark = () => invalidateShadows()
     const unsubscribers = [
-      useDocumentStore.subscribe((state, prev) => state.doc !== prev.doc && mark()),
-      useEditorStore.subscribe((state, prev) => (state.viewMode !== prev.viewMode || state.viewLayout !== prev.viewLayout || state.activeShotId !== prev.activeShotId) && mark()),
+      // The viewer's exposure alone changes no shadow (and must not make the camera view draw again).
+      useDocumentStore.subscribe((state, prev) => state.doc !== prev.doc && !onlyViewerExposureChanged(prev.doc, state.doc) && mark()),
+      useEditorStore.subscribe(
+        (state, prev) =>
+          (state.viewMode !== prev.viewMode || state.viewLayout !== prev.viewLayout || state.meterLights !== prev.meterLights || state.activeShotId !== prev.activeShotId) && mark(),
+      ),
       subscribeRegistry(mark),
     ]
     gl.domElement.addEventListener('webglcontextrestored', mark)

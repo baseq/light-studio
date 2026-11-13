@@ -9,9 +9,9 @@ import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { EnvironmentPanel, NOTHING_TO_METER } from './EnvironmentPanel'
 
-const metering = vi.hoisted(() => ({ average: vi.fn<() => number | null>(), pending: [] as (() => void)[], probe: true }))
+const metering = vi.hoisted(() => ({ average: vi.fn<(view?: string) => number | null>(), pending: [] as (() => void)[], probe: true }))
 vi.mock('../engine/metering', () => ({
-  meterAverageLuminance: () => metering.average(),
+  meterAverageLuminance: (view: string) => metering.average(view),
   hasMeterProbe: () => metering.probe,
   afterNextFrame: (cb: () => void) => {
     if (!metering.probe) return false
@@ -101,7 +101,7 @@ it('a typed illuminance is one edit, rotation and exposure and background commit
   }
   await type('Illuminance value', '2500')
   await type('Rotation value', '90')
-  await type('Exposure value', '12.5')
+  await type('Viewer exposure value', '12.5')
   await userEvent.click(screen.getByLabelText('Show background'))
   expect(S().doc.environment).toMatchObject({ illuminanceLux: 2500, rotationDeg: 90, exposureEv: 12.5, showBackground: false })
   expect(undoDepth()).toBe(4)
@@ -266,4 +266,18 @@ describe('importing an image', () => {
     choose()
     await waitFor(() => expect(onImport).toHaveBeenCalledOnce())
   })
+})
+
+it('the exposure control is the viewer exposure, -6 to 24 EV, says it is the editor view only, and its Auto meters the editor view', async () => {
+  metering.average.mockReturnValue(40)
+  render(<EnvironmentPanel bundled={[]} onImportHdri={null} />)
+  const slider = screen.getByRole('slider', { name: 'Viewer exposure' })
+  expect([slider.getAttribute('min'), slider.getAttribute('max')]).toEqual(['-6', '24'])
+  expect(screen.getByLabelText('Viewer exposure value')).toBeInTheDocument()
+  expect(screen.getByText('Brightness of the editor view only. Each camera has its own exposure.')).toBeInTheDocument()
+  expect(screen.getByText('Viewer exposure (EV)')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Exposure')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Auto' }))
+  await frame()
+  expect(metering.average).toHaveBeenCalledWith('editor')
 })

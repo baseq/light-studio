@@ -238,7 +238,7 @@ test("the camera view's brightness: the same as the editor view at the same EV, 
   expect(cameraEv100(16, shutterSeconds(180, 24), 100, nd)).toBeCloseTo(14, 9)
   const setViewerEv = async (ev: number) => {
     await press(page, 'Environment')
-    await fill(page, 'Exposure value', String(ev))
+    await fill(page, 'Viewer exposure value', String(ev))
     await page.keyboard.press('Escape')
     await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
   }
@@ -268,8 +268,9 @@ test("the camera view's brightness: the same as the editor view at the same EV, 
   await setViewerEv(13)
   const at13 = await both(ground)
   expect(same(at13.editor, iso200.camera), `${at13.editor} vs ${iso200.camera}`).toBe(true)
-  // Beyond the viewer's range: f/22, 1 degree at 120 fps, ISO 100, ND 3 is EV100 27.3; the viewer stops at 20.8. The white box top is
-  // visibly darker in the camera view than in the editor view at the viewer's limit, so the camera's exposure is not clamped to it.
+  // Beyond the viewer's range: f/22, 1 degree at 120 fps, ISO 100, ND 3 is EV100 27.3; the viewer stops at 24 (20.8 before Task 7). The white
+  // box top is visibly darker in the camera view than in the editor view at EV 20.8 (at 24 the editor view is too dark to compare), so the
+  // camera's exposure is not clamped to 20.8; that it is not clamped to 24 either is the unit test of cameraExposureScale.
   await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
   await fill(page, 'Aperture', '22')
   await fill(page, 'ISO', '100')
@@ -316,7 +317,7 @@ test('the camera view shows no light helper, gizmo or grid: there it shows the p
   }
   const differs = (a: number[], b: number[]) => Math.max(...a.map((v, k) => Math.abs(v - b[k]!)))
   await press(page, 'Environment')
-  await fill(page, 'Exposure value', '14')
+  await fill(page, 'Viewer exposure value', '14')
   await page.keyboard.press('Escape')
   await settled(page)
   const ground = await displayAt(page, await screenPointAtWorld(page, { x: 0.5, y: 0, z: 1.5 }))

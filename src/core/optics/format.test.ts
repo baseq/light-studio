@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { cameraEv100, shutterSeconds } from "./exposure";
-import { formatEv, formatInFocus, formatMetres, formatShutterSpeed } from "./format";
+import { autoIsoNote, formatEv, formatExposureOffset, formatInFocus, formatMetres, formatShutterSpeed, viewerCopyNote } from "./format";
 import { circleOfConfusion, focusLimitsM, minFocusM } from "./lens";
 
 describe("shutter speed text", () => {
@@ -83,5 +83,37 @@ describe("distance text", () => {
     const [near, far] = text.replace("from ", "").split(" to ");
     expect(near).not.toBe(far);
     expect(text).toBe("from 0.47999 m to 0.48001 m");
+  });
+});
+
+describe("camera exposure read-out and notes", () => {
+  it("how the metered average sits against 18% grey: +0.0 stops on it, else over or under to one decimal", () => {
+    expect(formatExposureOffset(0)).toBe("+0.0 stops");
+    expect(formatExposureOffset(-0.04)).toBe("+0.0 stops");
+    expect(formatExposureOffset(0.049)).toBe("+0.0 stops");
+    expect(formatExposureOffset(1.26)).toBe("1.3 stops over");
+    expect(formatExposureOffset(-2)).toBe("2.0 stops under");
+    expect(formatExposureOffset(1)).toBe("1.0 stop over");
+    expect(formatExposureOffset(-0.96)).toBe("1.0 stop under");
+  });
+  it("Auto's clamping note, too bright: the stops still over at ISO 50 and the ND that would do it", () => {
+    expect(autoIsoNote(-4.3, 50, 0)).toBe("Still 4.3 stops over at ISO 50. Close the aperture or add ND (ND 4.3 would do it).");
+    // On top of the ND already in.
+    expect(autoIsoNote(-2.04, 50, 1)).toBe("Still 2.0 stops over at ISO 50. Close the aperture or add ND (ND 3.0 would do it).");
+    // More than the ND range holds.
+    expect(autoIsoNote(-12.2, 50, 0)).toBe("Still 12.2 stops over at ISO 50. Close the aperture and add ND (ND 10 alone is not enough).");
+  });
+  it("Auto's clamping note, too dark: the stops still under at ISO 25600 and what to change", () => {
+    expect(autoIsoNote(2, 25600, 0)).toBe("Still 2.0 stops under at ISO 25600. Open the aperture, lengthen the shutter or add light.");
+    expect(autoIsoNote(1, 25600, 0)).toBe("Still 1.0 stop under at ISO 25600. Open the aperture, lengthen the shutter or add light.");
+  });
+  it("no note when Auto was not clamped, or by under a twentieth of a stop (it shows as 0.0)", () => {
+    expect(autoIsoNote(0, 800, 0)).toBeNull();
+    expect(autoIsoNote(-0.04, 50, 0)).toBeNull();
+    expect(autoIsoNote(0.04, 25600, 0)).toBeNull();
+  });
+  it("Copy to viewer's note when the camera is beyond the viewer's range", () => {
+    expect(viewerCopyNote(27.34, 24)).toBe("The viewer's exposure stops at 24.0 EV: set to 24.0, the camera is at 27.3.");
+    expect(viewerCopyNote(-8.15, -6)).toBe("The viewer's exposure stops at -6.0 EV: set to -6.0, the camera is at -8.2.");
   });
 });

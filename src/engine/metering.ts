@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { averageCoveredLuminance, luminanceOf } from '../core/light/luminance'
+import type { CameraNode } from '../core/schema/types'
 import { hideEditorOnly, showHidden } from './editorOnly'
 
 export { EDITOR_ONLY } from './editorOnly'
@@ -114,12 +115,16 @@ export type MeterProbe = {
   /**
    * Mean linear luminance of the covered part of `view` (scene geometry and an image background; editor objects and empty space against a
    * plain-colour background are left out), or null when float targets are unavailable, nothing is covered, or, for the camera view, there
-   * is no active camera or the scene's lights are not in the scene (the editor layout in Layout view: no view is Lit). A null is never a
-   * reading; callers must not treat it as a dark scene.
+   * is no camera or the scene's lights are not in the scene (the editor layout in Layout view, no view Lit, unless a camera's Auto asked
+   * for them: see `litSceneMounted`). A null is never a reading; callers must not treat it as a dark scene. The camera view is what
+   * `camera` sees (a camera node resolved for the active shot), or the active camera's when it is not given; over the sensor gate only,
+   * before depth of field.
    */
-  average(view: MeterView): number | null
+  average(view: MeterView, camera?: CameraNode): number | null
   /** Runs `callback` once, after the next frame is rendered, and asks for that frame. */
   afterNextFrame(callback: () => void): void
+  /** Whether this renderer can meter at all (float render targets); taken as true when not given. */
+  supported?(): boolean
 }
 
 let probe: MeterProbe | null = null
@@ -136,10 +141,15 @@ export function hasMeterProbe(): boolean {
 
 /**
  * The average luminance of the covered part of a view (nits, linear, before exposure), or null when it cannot be metered (no canvas, no float
- * targets, nothing covered, no active camera for the camera view).
+ * targets, nothing covered, no camera or no lights in the scene for the camera view). See `MeterProbe.average`.
  */
-export function meterAverageLuminance(view: MeterView): number | null {
-  return probe?.average(view) ?? null
+export function meterAverageLuminance(view: MeterView, camera?: CameraNode): number | null {
+  return probe?.average(view, camera) ?? null
+}
+
+/** True when a canvas is mounted whose renderer can meter (float render targets): a null reading then means nothing to meter. */
+export function meterSupported(): boolean {
+  return probe !== null && (probe.supported?.() ?? true)
 }
 
 /** Runs `callback` after the next rendered frame and returns true; returns false (and does not run it) when there is no canvas. */

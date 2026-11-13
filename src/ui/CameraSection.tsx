@@ -1,5 +1,6 @@
 import { cameraEv100, shutterSeconds } from '../core/optics/exposure'
-import { formatEv, formatInFocus, formatMetres, formatShutterSpeed } from '../core/optics/format'
+import { useState } from 'react'
+import { formatEv, formatExposureOffset, formatInFocus, formatMetres, formatShutterSpeed } from '../core/optics/format'
 import { circleOfConfusion, focusLimitsM, horizontalFovDeg, hyperfocalM, minFocusM, verticalFovDeg } from '../core/optics/lens'
 import { SENSOR_PRESETS } from '../core/optics/sensors'
 import { F_NUMBER_STOPS, ISO_STOPS, stepStop } from '../core/optics/stops'
@@ -8,8 +9,10 @@ import { NODE_FIELD_SCHEMAS } from '../core/schema/types'
 import type { CameraNode, FrameGuide, SensorPreset } from '../core/schema/types'
 import { parseFiniteNumber } from '../core/validate'
 import { useDocumentStore } from '../store/documentStore'
+import { useEditorStore } from '../store/editorStore'
 import { activeShot } from '../store/resolvedNode'
 import { lookThrough, makeCameraActive, setCameraFromView } from './actions'
+import { autoCameraIso, copyCameraToViewer } from './cameraExposure'
 import { Button } from './components/ui/button'
 import { NumberField } from './NumberField'
 import { SliderField } from './SliderField'
@@ -34,6 +37,9 @@ const FRAME_RATE = rangeOf(CAMERA_FIELDS.frameRate)
 const SENSOR_WIDTH = rangeOf(CAMERA_FIELDS.sensorWidth)
 const SENSOR_HEIGHT = rangeOf(CAMERA_FIELDS.sensorHeight)
 const ND = rangeOf(CAMERA_FIELDS.ndStops)
+
+/** ISO as shown: a whole number (Auto's exact value is kept in the document). */
+const wholeNumber = (n: number): string => String(Math.round(n))
 
 const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text-sm'
 
@@ -70,7 +76,7 @@ function ReadOut({ title, value }: { title: string; value: string }) {
 }
 
 /** A value of a standard series with a button each side to step it a third of a stop, and a field that takes any value in range. */
-function SeriesField(props: { label: string; value: number; series: readonly number[]; min: number; max: number; stepDown: string; stepUp: string; disabled: boolean; onChange(v: number): void }) {
+function SeriesField(props: { label: string; value: number; series: readonly number[]; min: number; max: number; stepDown: string; stepUp: string; disabled: boolean; format?: (n: number) => string; onChange(v: number): void }) {
   const { label, value, series, min, max, disabled } = props
   return (
     <div className="flex items-center gap-1">
@@ -78,7 +84,7 @@ function SeriesField(props: { label: string; value: number; series: readonly num
         -
       </Button>
       <div className="min-w-0 flex-1">
-        <NumberField label={label} value={value} parse={inRange(min, max)} disabled={disabled} onCommit={props.onChange} />
+        <NumberField label={label} value={value} parse={inRange(min, max)} format={props.format} disabled={disabled} onCommit={props.onChange} />
       </div>
       <Button aria-label={props.stepUp} disabled={disabled || value >= max} onClick={() => props.onChange(stepStop(series, value, 1))}>
         +
@@ -97,6 +103,14 @@ export function CameraSection({ node }: { node: CameraNode }) {
   const coc = circleOfConfusion(sensorWidth, sensorHeight)
   const limits = focusLimitsM(focalLength, fNumber, coc, focusDistance)
   const seconds = shutterSeconds(shutterAngle, frameRate)
+  const reading = useEditorStore((s) => (s.cameraReading?.cameraId === id ? s.cameraReading : null))
+  const note = useEditorStore((s) => (s.cameraNote?.cameraId === id ? s.cameraNote.text : null))
+  const [busy, setBusy] = useState(false)
+  const auto = () => {
+    setBusy(true)
+    useEditorStore.setState({ cameraNote: null })
+    void autoCameraIso(id).finally(() => setBusy(false))
+  }
 
   // A longer lens focuses no closer than its minimum: raising the focal length past the focus distance raises the focus with it, in the same edit.
   const setFocalLength = (f: number) => commit(id, minFocusM(f) > focusDistance ? { focalLength: f, focusDistance: Math.max(FOCUS.min, minFocusM(f)) } : { focalLength: f })
@@ -128,10 +142,6 @@ export function CameraSection({ node }: { node: CameraNode }) {
         </div>
       </Field>
 
-      <Field title="Aperture (f-number)">
-        <SeriesField label="Aperture" value={fNumber} series={F_NUMBER_STOPS} min={APERTURE.min} max={APERTURE.max} stepDown="Wider aperture" stepUp="Narrower aperture" disabled={readOnly} onChange={(fNumber) => commit(id, { fNumber })} />
-      </Field>
-
       <Field title="Focus distance (m)" help="Measured from the camera's position.">
         <SliderField label="Focus distance" value={focusDistance} min={minFocus} max={FOCUS.max} step={0.01} unit="m" scale="log" disabled={readOnly} onChange={(focusDistance) => commit(id, { focusDistance })} />
       </Field>
@@ -142,46 +152,76 @@ export function CameraSection({ node }: { node: CameraNode }) {
         <ReadOut title="In focus" value={formatInFocus(limits.nearM, limits.farM)} />
       </div>
 
-      <Field title="ISO">
-        <SeriesField label="ISO" value={iso} series={ISO_STOPS} min={ISO.min} max={ISO.max} stepDown="Lower ISO" stepUp="Higher ISO" disabled={readOnly} onChange={(iso) => commit(id, { iso })} />
-      </Field>
+      <div role="group" aria-label="Camera exposure" className="flex flex-col gap-3 border-t border-border pt-3">
+        <span className="text-sm font-medium">Exposure settings</span>
+        <Field title="Aperture (f-number)">
+          <SeriesField label="Aperture" value={fNumber} series={F_NUMBER_STOPS} min={APERTURE.min} max={APERTURE.max} stepDown="Wider aperture" stepUp="Narrower aperture" disabled={readOnly} onChange={(fNumber) => commit(id, { fNumber })} />
+        </Field>
 
-      <Field title="Shutter angle (deg)">
-        <div className="flex items-center gap-2">
-          <div className="w-28 shrink-0">
-            <NumberField label="Shutter angle" unit="°" value={shutterAngle} parse={inRange(SHUTTER.min, SHUTTER.max)} disabled={readOnly} onCommit={(shutterAngle) => commit(id, { shutterAngle })} />
+        <Field title="Shutter angle (deg)">
+          <div className="flex items-center gap-2">
+            <div className="w-28 shrink-0">
+              <NumberField label="Shutter angle" unit="°" value={shutterAngle} parse={inRange(SHUTTER.min, SHUTTER.max)} disabled={readOnly} onCommit={(shutterAngle) => commit(id, { shutterAngle })} />
+            </div>
+            <output aria-label="Shutter speed" className="text-sm tabular-nums">
+              {formatShutterSpeed(seconds)}
+            </output>
           </div>
-          <output aria-label="Shutter speed" className="text-sm tabular-nums">
-            {formatShutterSpeed(seconds)}
-          </output>
+          <div className="flex flex-wrap gap-1">
+            {SHUTTER_PRESETS.map((a) => (
+              <Button key={a} aria-label={`Shutter ${a}°`} aria-pressed={shutterAngle === a} variant={shutterAngle === a ? 'active' : 'default'} disabled={readOnly} onClick={() => commit(id, { shutterAngle: a })}>
+                {a}
+              </Button>
+            ))}
+          </div>
+        </Field>
+
+        <Field title="Frame rate (fps)">
+          <div className="w-28">
+            <NumberField label="Frame rate" unit="fps" value={frameRate} parse={inRange(FRAME_RATE.min, FRAME_RATE.max)} disabled={readOnly} onCommit={(frameRate) => commit(id, { frameRate })} />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {FRAME_RATE_PRESETS.map((r) => (
+              <Button key={r} aria-label={`${r} fps`} aria-pressed={frameRate === r} variant={frameRate === r ? 'active' : 'default'} disabled={readOnly} onClick={() => commit(id, { frameRate: r })}>
+                {r}
+              </Button>
+            ))}
+          </div>
+        </Field>
+
+        <Field title="ISO">
+          {/* Auto sets an exact ISO (not a third-stop mark); the field shows it as a whole number. */}
+          <SeriesField label="ISO" value={iso} series={ISO_STOPS} min={ISO.min} max={ISO.max} stepDown="Lower ISO" stepUp="Higher ISO" format={wholeNumber} disabled={readOnly} onChange={(iso) => commit(id, { iso })} />
+        </Field>
+
+        <Field title="ND (stops)">
+          <SliderField label="ND" value={ndStops} min={ND.min} max={ND.max} step={1 / 3} exactTyped disabled={readOnly} onChange={(ndStops) => commit(id, { ndStops })} />
+        </Field>
+
+        <div className="flex flex-col gap-1">
+          <ReadOut title="EV at ISO 100" value={formatEv(cameraEv100(fNumber, seconds, iso, ndStops))} />
+          <ReadOut title="Exposure" value={reading ? formatExposureOffset(reading.stops) : '–'} />
         </div>
-        <div className="flex flex-wrap gap-1">
-          {SHUTTER_PRESETS.map((a) => (
-            <Button key={a} aria-label={`Shutter ${a}°`} aria-pressed={shutterAngle === a} variant={shutterAngle === a ? 'active' : 'default'} disabled={readOnly} onClick={() => commit(id, { shutterAngle: a })}>
-              {a}
+
+        <div className="flex flex-col gap-1">
+          <div className="flex flex-wrap gap-2">
+            <Button aria-label="Auto ISO" aria-describedby={`auto-help-${id}`} disabled={readOnly || busy} onClick={auto}>
+              Auto
             </Button>
-          ))}
-        </div>
-      </Field>
-
-      <Field title="Frame rate (fps)">
-        <div className="w-28">
-          <NumberField label="Frame rate" unit="fps" value={frameRate} parse={inRange(FRAME_RATE.min, FRAME_RATE.max)} disabled={readOnly} onCommit={(frameRate) => commit(id, { frameRate })} />
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {FRAME_RATE_PRESETS.map((r) => (
-            <Button key={r} aria-label={`${r} fps`} aria-pressed={frameRate === r} variant={frameRate === r ? 'active' : 'default'} disabled={readOnly} onClick={() => commit(id, { frameRate: r })}>
-              {r}
+            <Button disabled={readOnly} onClick={() => copyCameraToViewer(id)}>
+              Copy to viewer
             </Button>
-          ))}
+          </div>
+          {/* Right under the buttons, so a note is seen where it was asked for; it only adds height below them. */}
+          <p role="status" aria-label="Camera exposure note" className="text-sm break-words">
+            {busy ? 'Metering…' : (note ?? '')}
+          </p>
+          <p id={`auto-help-${id}`} className="text-xs text-muted-foreground">
+            Auto meters this camera&apos;s view once and sets the ISO so its average lands on 18% grey. It averages the surfaces and sky image in
+            frame; empty space does not count. Copy to viewer gives the editor view this exposure.
+          </p>
         </div>
-      </Field>
-
-      <Field title="ND (stops)">
-        <SliderField label="ND" value={ndStops} min={ND.min} max={ND.max} step={1 / 3} exactTyped disabled={readOnly} onChange={(ndStops) => commit(id, { ndStops })} />
-      </Field>
-
-      <ReadOut title="EV at ISO 100" value={formatEv(cameraEv100(fNumber, seconds, iso, ndStops))} />
+      </div>
 
       <Field title="Frame guide">
         <select aria-label="Frame guide" disabled={readOnly} className={selectClass} value={node.frameGuide} onChange={(e) => commit(id, { frameGuide: e.target.value as FrameGuide })}>

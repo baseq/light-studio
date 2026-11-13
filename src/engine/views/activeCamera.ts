@@ -27,11 +27,18 @@ export function activeCameraNode(): CameraNode | null {
  * goes through this, so they cannot disagree.
  */
 export function prepareCineCamera(): THREE.PerspectiveCamera | null {
-  if (!node) return null
-  const object = getObject(node.id)
+  return node ? prepareCineCameraFor(node) : null
+}
+
+/**
+ * The same camera set to `camera`'s lens and placed where its object is (a camera resolved for the active shot, active or not: a camera's
+ * Auto meters what that camera sees); null when its object is not in the scene. The next `prepareCineCamera` sets it back.
+ */
+export function prepareCineCameraFor(camera: CameraNode): THREE.PerspectiveCamera | null {
+  const object = getObject(camera.id)
   if (!object) return null
   cine ??= createCineCamera()
-  applyLens(cine, node)
+  applyLens(cine, camera)
   placeAt(cine, object)
   return cine
 }

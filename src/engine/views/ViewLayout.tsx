@@ -233,6 +233,7 @@ function renderViews(state: RootState, ctx: FrameContext): void {
   viewStats.frames++
   viewStats.sceneRendersLastFrame = ctx.sceneRenders
   viewStats.cameraRendersLastFrame = cameraRenders
+  viewStats.cameraRenders += cameraRenders
   viewStats.shadowPassesLastFrame = ctx.shadowPasses
   viewStats.shadowPasses += ctx.shadowPasses
   viewStats.maxShadowPassesInAFrame = Math.max(viewStats.maxShadowPassesInAFrame, ctx.shadowPasses)

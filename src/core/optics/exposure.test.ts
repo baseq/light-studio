@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { EXPOSURE_CONSTANT, MAX_EV, MIN_EV, cameraEv100, cameraExposureScale, evForAverageLuminance, exposureScale, isoForEv, shutterSeconds } from "./exposure";
+import { EXPOSURE_CONSTANT, MAX_EV, MIN_EV, autoIso, cameraEv100, cameraExposureScale, evForAverageLuminance, exposureScale, isoForEv, meteredEv100, shutterSeconds, stopsFromMidGrey, viewerEvFor } from "./exposure";
 
 describe("exposure", () => {
   it("uses the handheld-meter constant 0.694", () => {
@@ -20,24 +20,24 @@ describe("exposure", () => {
     for (const L of [0.5, 40, 5000])
       expect(L * exposureScale(evForAverageLuminance(L))).toBeCloseTo(0.18, 6);
   });
-  it("allows -5.2 to 20.8: M1's -6 to 20 moved with the constant (log2(1.2 / 0.694) = 0.79), to tenths", () => {
-    expect([MIN_EV, MAX_EV]).toEqual([-5.2, 20.8]);
-    expect(Math.abs(MIN_EV - (-6 + Math.log2(1.2 / 0.694)))).toBeLessThan(0.011);
-    expect(Math.abs(MAX_EV - (20 + Math.log2(1.2 / 0.694)))).toBeLessThan(0.011);
+  it("allows -6 to 24, which holds every M1 exposure (-6 to 20 at the constant 1.2) moved by log2(1.2 / 0.694) = 0.79", () => {
+    expect([MIN_EV, MAX_EV]).toEqual([-6, 24]);
+    expect(MIN_EV).toBeLessThanOrEqual(-6 + Math.log2(1.2 / 0.694));
+    expect(MAX_EV).toBeGreaterThanOrEqual(20 + Math.log2(1.2 / 0.694));
   });
   it("clamps to the allowed range", () => {
-    expect(evForAverageLuminance(0)).toBe(-5.2);
-    expect(evForAverageLuminance(1e12)).toBe(20.8);
+    expect(evForAverageLuminance(0)).toBe(-6);
+    expect(evForAverageLuminance(1e12)).toBe(24);
   });
   it("stays finite for invalid input", () => {
-    expect(evForAverageLuminance(-3)).toBe(-5.2);
-    expect(evForAverageLuminance(NaN)).toBe(-5.2);
-    expect(evForAverageLuminance(Infinity)).toBe(20.8);
+    expect(evForAverageLuminance(-3)).toBe(-6);
+    expect(evForAverageLuminance(NaN)).toBe(-6);
+    expect(evForAverageLuminance(Infinity)).toBe(24);
     expect(Number.isFinite(exposureScale(NaN))).toBe(true);
     expect(Number.isFinite(exposureScale(Infinity))).toBe(true);
     expect(Number.isFinite(exposureScale(-Infinity))).toBe(true);
-    expect(exposureScale(1000)).toBe(exposureScale(20.8));
-    expect(exposureScale(-1000)).toBe(exposureScale(-5.2));
+    expect(exposureScale(1000)).toBe(exposureScale(24));
+    expect(exposureScale(-1000)).toBe(exposureScale(-6));
   });
 });
 
@@ -99,8 +99,8 @@ describe("camera exposure", () => {
   it("cameraExposureScale is 1 / (0.694 * 2^EV100) and is not clamped to the viewer's range", () => {
     expect(cameraExposureScale(0)).toBeCloseTo(1 / 0.694, 12);
     expect(cameraExposureScale(10)).toBeCloseTo(1 / (0.694 * 1024), 15);
-    // Sunny daylight settings (f/16, 1/50 s, ISO 100: EV100 13.6) are inside the viewer's range; f/32 at 1/8000 s ISO 50 is EV100 24 and is not.
-    const bright = cameraEv100(32, 1 / 8000, 50, 0);
+    // Sunny daylight settings (f/16, 1/50 s, ISO 100: EV100 13.6) are inside the viewer's range; f/32 at 1/8000 s ISO 50 with ND 3 is EV100 27 and is not.
+    const bright = cameraEv100(32, 1 / 8000, 50, 3);
     expect(bright).toBeGreaterThan(MAX_EV);
     expect(cameraExposureScale(bright)).toBeCloseTo(1 / (0.694 * 2 ** bright), 20);
     expect(cameraExposureScale(bright)).toBeLessThan(exposureScale(bright));
@@ -126,5 +126,60 @@ describe("camera exposure", () => {
     expect(cameraExposureScale(-Infinity)).toBe(cameraExposureScale(-128));
     expect(cameraExposureScale(Infinity)).toBeGreaterThan(0);
     expect(Number.isFinite(cameraExposureScale(-Infinity))).toBe(true);
+  });
+});
+
+describe("camera Auto (one reading sets the ISO)", () => {
+  it("meteredEv100 is evForAverageLuminance without the viewer's clamp: log2(nits / (0.18 * 0.694))", () => {
+    expect(meteredEv100(0.18 * 0.694 * 2 ** 10)).toBeCloseTo(10, 12);
+    // The 18% ground under 100 000 lux from straight above: 5730 nits, EV100 15.485.
+    expect(meteredEv100((100_000 * 0.18) / Math.PI)).toBeCloseTo(15.485, 3);
+    // Beyond the viewer's range either way: not clamped.
+    expect(meteredEv100(0.18 * 0.694 * 2 ** 30)).toBeCloseTo(30, 12);
+    expect(meteredEv100(0.18 * 0.694 * 2 ** -9)).toBeCloseTo(-9, 12);
+  });
+  it("meteredEv100 is null for no light, negative, NaN or infinite luminance: never a reading", () => {
+    for (const nits of [0, -1, NaN, Infinity]) expect(meteredEv100(nits)).toBeNull();
+  });
+  it("autoIso sets the exact ISO that lands the average on 18%: isoForEv(meteredEv100(average), N, t, ND)", () => {
+    const t = shutterSeconds(180, 24);
+    const r = autoIso(40, 2.8, t, 0)!;
+    expect(r.clampedStops).toBe(0);
+    expect(r).toEqual({ ...isoForEv(meteredEv100(40)!, 2.8, t, 0), ev100: meteredEv100(40) });
+    // Not snapped to a third-stop mark.
+    expect(r.iso).toBeCloseTo(100 * 2 ** (Math.log2(2.8 ** 2 / t) - Math.log2(40 / (0.18 * 0.694))), 9);
+    expect(Number.isInteger(r.iso)).toBe(false);
+    // At that ISO the camera exposes the average to 0.18 exactly.
+    expect(40 * cameraExposureScale(cameraEv100(2.8, t, r.iso, 0))).toBeCloseTo(0.18, 12);
+    expect(stopsFromMidGrey(40, cameraEv100(2.8, t, r.iso, 0))).toBeCloseTo(0, 12);
+  });
+  it("autoIso clamps: a sunlit 18% ground at f/1.4, 180 degrees, 24 fps, no ND needs ISO 0.2, so ISO 50 and 7.9 stops over", () => {
+    const t = shutterSeconds(180, 24);
+    const r = autoIso((100_000 * 0.18) / Math.PI, 1.4, t, 0)!;
+    expect(r.iso).toBe(50);
+    expect(r.clampedStops).toBeCloseTo(-7.929, 3);
+    // How far over it still is at ISO 50, as the read-out computes it.
+    expect(stopsFromMidGrey((100_000 * 0.18) / Math.PI, cameraEv100(1.4, t, 50, 0))).toBeCloseTo(-r.clampedStops, 9);
+  });
+  it("autoIso is null with no reading", () => {
+    expect(autoIso(0, 2.8, 1 / 48, 0)).toBeNull();
+    expect(autoIso(NaN, 2.8, 1 / 48, 0)).toBeNull();
+  });
+  it("stopsFromMidGrey: one stop over when the exposed average is 0.36, one under at 0.09", () => {
+    expect(stopsFromMidGrey(0.36 / cameraExposureScale(12), 12)).toBeCloseTo(1, 12);
+    expect(stopsFromMidGrey(0.09 / cameraExposureScale(-7), -7)).toBeCloseTo(-1, 12);
+  });
+});
+
+describe("copying a camera's exposure to the viewer", () => {
+  it("is the camera's EV100 inside the viewer's -6 to 24, and clamped outside it", () => {
+    expect(viewerEvFor(13.3)).toEqual({ ev: 13.3, clamped: false });
+    expect(viewerEvFor(-6)).toEqual({ ev: -6, clamped: false });
+    expect(viewerEvFor(24)).toEqual({ ev: 24, clamped: false });
+    expect(viewerEvFor(27.3)).toEqual({ ev: 24, clamped: true });
+    expect(viewerEvFor(-8.15)).toEqual({ ev: -6, clamped: true });
+  });
+  it("inside the range the two views get the same multiplier", () => {
+    for (const ev of [-6, 0, 15.485, 24]) expect(exposureScale(viewerEvFor(ev).ev)).toBeCloseTo(cameraExposureScale(ev), 15);
   });
 });

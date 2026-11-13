@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { DEFAULT_ROTATE_STEP_DEG, DEFAULT_TRANSLATE_STEP } from '../core/math/snap';
+import { onlyViewerExposureChanged } from '../core/scene/viewerExposure';
 import type { SceneDocument, Vec3 } from '../core/schema/types';
 import type { ViewLayout } from '../core/view/viewRects';
 import { useDocumentStore } from './documentStore';
@@ -55,6 +56,18 @@ export type EditorState = {
   actionSafe: boolean;
   titleSafe: boolean;
   centreCross: boolean;
+  /**
+   * Set while a camera's Auto meters with no Lit view on the canvas (the editor layout in Layout view): the scene lights are mounted for the
+   * reading (the editor view does not see them: they are on the Lit layer) and taken out again after it. Not saved, not undoable.
+   */
+  meterLights: boolean;
+  /**
+   * How the last Auto reading of a camera sat against 18% grey at the camera's settings after Auto (stops: positive over), for the inspector's
+   * "Exposure" read-out. Cleared by any change to the scene or the camera (except the viewer exposure alone), a load and a change of shot.
+   */
+  cameraReading: { cameraId: string; stops: number } | null;
+  /** The note Auto or Copy to viewer left for a camera (clamped, or nothing to meter); cleared as `cameraReading` is. */
+  cameraNote: { cameraId: string; text: string } | null;
   select(id: string | null): void;
   setGizmoMode(m: GizmoMode): void;
   setSnapEnabled(on: boolean): void;
@@ -93,6 +106,9 @@ export const EDITOR_DEFAULTS = {
   actionSafe: false,
   titleSafe: false,
   centreCross: false,
+  meterLights: false,
+  cameraReading: null,
+  cameraNote: null,
 } as const satisfies Partial<EditorState>;
 
 export const useEditorStore = create<EditorState>()((set) => ({
@@ -115,19 +131,28 @@ export const useEditorStore = create<EditorState>()((set) => ({
 }));
 
 /**
- * Editor state that only the DOM reads: changing it needs no new frame of the viewport. The frame-guide overlays, and what the camera view
- * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame.
+ * Editor state that only the DOM reads: changing it needs no new frame of the viewport. The frame-guide overlays, what the camera view
+ * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame, and a camera's
+ * last Auto reading and note.
  */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending'] as const satisfies readonly (keyof EditorState)[];
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote'] as const satisfies readonly (keyof EditorState)[];
 
 /** The view a scene opens in: Lit when it has any light or an environment source other than none, otherwise Layout. */
 export function viewModeFor(doc: SceneDocument): ViewMode {
   return doc.environment.source.kind !== 'none' || Object.values(doc.nodes).some((n) => n.kind === 'light') ? 'lit' : 'layout';
 }
 
-useDocumentStore.subscribe((state) => {
-  const { selectedId } = useEditorStore.getState();
+useDocumentStore.subscribe((state, prev) => {
+  const { selectedId, cameraReading, cameraNote } = useEditorStore.getState();
   if (selectedId !== null && !Object.hasOwn(state.doc.nodes, selectedId)) {
     useEditorStore.setState({ selectedId: null });
   }
+  // A camera's last reading describes the scene and the settings it was taken with: any other change makes it stale.
+  if ((cameraReading || cameraNote) && state.doc !== prev.doc && !onlyViewerExposureChanged(prev.doc, state.doc)) {
+    useEditorStore.setState({ cameraReading: null, cameraNote: null });
+  }
+});
+
+useEditorStore.subscribe((state, prev) => {
+  if (state.activeShotId !== prev.activeShotId && (state.cameraReading || state.cameraNote)) useEditorStore.setState({ cameraReading: null, cameraNote: null });
 });

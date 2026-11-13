@@ -71,10 +71,10 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await expect(field(page, 'Illuminance value')).toHaveValue('2000')
 
   // 5. Auto exposure.
-  const evBefore = await field(page, 'Exposure value').inputValue()
+  const evBefore = await field(page, 'Viewer exposure value').inputValue()
   await press(page, 'Auto')
-  await expect.poll(() => field(page, 'Exposure value').inputValue(), { timeout: 15_000 }).not.toBe(evBefore)
-  const exposure = await field(page, 'Exposure value').inputValue()
+  await expect.poll(() => field(page, 'Viewer exposure value').inputValue(), { timeout: 15_000 }).not.toBe(evBefore)
+  const exposure = await field(page, 'Viewer exposure value').inputValue()
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
   await settled(page)
@@ -141,7 +141,7 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await press(page, 'Environment')
   await expect(page.getByRole('radio', { name: 'Overcast sky', exact: true })).toHaveAttribute('aria-checked', 'true')
   await expect(field(page, 'Illuminance value')).toHaveValue('2000')
-  await expect(field(page, 'Exposure value')).toHaveValue(exposure)
+  await expect(field(page, 'Viewer exposure value')).toHaveValue(exposure)
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
   await expect.poll(() => isDrawn(page), { timeout: 20_000 }).toBe(true)

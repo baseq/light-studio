@@ -1,9 +1,10 @@
 /**
- * The exposure range. M1 allowed -6 to 20 with the constant 1.2; moved with the constant (log2(1.2 / 0.694) = 0.79) and rounded to tenths,
- * so the brightest and darkest images are M1's to within 0.01 stop and every M1 exposure migrates into the range.
+ * The viewer's exposure range (the editor view's EV). M1 allowed -6 to 20 with the constant 1.2, which is -5.21 to 20.79 with 0.694
+ * (log2(1.2 / 0.694) = 0.79 stops up): -6 to 24 holds every M1 exposure exactly, and reaches a sunlit scene's bright end. A document valid
+ * with the earlier -5.2 to 20.8 stays valid.
  */
-export const MIN_EV = -5.2;
-export const MAX_EV = 20.8;
+export const MIN_EV = -6;
+export const MAX_EV = 24;
 
 /** Reflectance of the 18% grey card exposure is metered against. */
 const MID_GREY = 0.18;
@@ -90,4 +91,43 @@ export function isoForEv(
   const wanted = 100 * 2 ** Math.min(MAX_STOPS, Math.max(-MAX_STOPS, stops));
   const iso = Math.min(MAX_ISO, Math.max(MIN_ISO, wanted));
   return { iso, clampedStops: iso === wanted ? 0 : Math.log2(wanted / iso) };
+}
+
+/**
+ * The camera EV100 that lands an average luminance of `nits` on 18% grey: log2(nits / (0.18 * 0.694)), as {@link evForAverageLuminance}
+ * but not clamped to the viewer's range (a camera's settings reach beyond it). Null for zero, negative, NaN or infinite luminance: there is
+ * no reading then, and callers must not treat it as a dark scene.
+ */
+export function meteredEv100(nits: number): number | null {
+  if (!(nits > 0) || !Number.isFinite(nits)) return null;
+  return Math.log2(nits / (MID_GREY * EXPOSURE_CONSTANT));
+}
+
+/**
+ * Auto for a camera: the ISO that lands a metered average luminance (`nits`) on 18% grey at the camera's f-number, exposure time (s) and ND
+ * (stops), holding those: `isoForEv(meteredEv100(nits), fNumber, shutterS, ndStops)`, exact (not snapped to a third-stop mark), clamped to
+ * the ISO range with `clampedStops` saying how far off that leaves the image (see {@link isoForEv}). `ev100` is the EV100 the average asks
+ * for. Null when there is no reading.
+ */
+export function autoIso(nits: number, fNumber: number, shutterS: number, ndStops: number): { iso: number; clampedStops: number; ev100: number } | null {
+  const ev100 = meteredEv100(nits);
+  if (ev100 === null) return null;
+  return { ...isoForEv(ev100, fNumber, shutterS, ndStops), ev100 };
+}
+
+/**
+ * How a metered average luminance (`nits`) sits against 18% grey at a camera's EV100, in stops: log2(nits * cameraExposureScale(ev100) /
+ * 0.18). Positive is over (brighter than mid grey), negative under.
+ */
+export function stopsFromMidGrey(nits: number, ev100: number): number {
+  return Math.log2((nits * cameraExposureScale(ev100)) / MID_GREY);
+}
+
+/**
+ * The viewer exposure that matches a camera's EV100 ("Copy to viewer"): the same value, held to the viewer's range (MIN_EV..MAX_EV;
+ * `clamped` says so). Inside the range `exposureScale(ev)` equals `cameraExposureScale(ev100)`, so the two views show the scene alike.
+ */
+export function viewerEvFor(ev100: number): { ev: number; clamped: boolean } {
+  const ev = Math.min(MAX_EV, Math.max(MIN_EV, Number.isNaN(ev100) ? 0 : ev100));
+  return { ev, clamped: ev !== ev100 };
 }
