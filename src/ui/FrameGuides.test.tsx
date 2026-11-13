@@ -161,7 +161,7 @@ describe('false-colour legend', () => {
       expect(swatch.style.background).toBe(`rgb(${r}, ${g}, ${bl})`)
     })
     expect(legend.textContent).toContain(
-      "Percent of Rec. 709 video signal for the camera's exposure. 18% grey reads 41% (green). Red: over Rec. 709 white, or beyond what the renderer can store. Empty space reads 0%.",
+      "Percent of Rec. 709 video signal for the camera's exposure. 18% grey reads 41% (green). Each band is labelled in stops from 18% grey. Red: over Rec. 709 white, or beyond what the renderer can store. Empty space reads 0%.",
     )
   })
 

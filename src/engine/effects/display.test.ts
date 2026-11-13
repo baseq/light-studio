@@ -17,8 +17,8 @@ describe('falseColourUniforms', () => {
 
   it('follow the table they are given: a different table gives different uniforms', () => {
     const table: FalseColourBand[] = [
-      { name: 'a', from: 0, to: 10, rgb: [1, 0, 0] },
-      { name: 'b', from: 50, to: 100, rgb: [0, 0, 1] },
+      { name: 'a', fromStops: -Infinity, toStops: -3, from: 0, to: 10, rgb: [1, 0, 0] },
+      { name: 'b', fromStops: 1, toStops: Infinity, from: 50, to: 100, rgb: [0, 0, 1] },
     ]
     const u = falseColourUniforms(table)
     expect(u.bandCount.value).toBe(2)
@@ -27,7 +27,7 @@ describe('falseColourUniforms', () => {
   })
 
   it('refuses a table longer than the shader holds', () => {
-    const many = Array.from({ length: MAX_BANDS + 1 }, (_, i) => ({ name: `${i}`, from: i, to: i + 0.5, rgb: [0, 0, 0] as const }))
+    const many = Array.from({ length: MAX_BANDS + 1 }, (_, i) => ({ name: `${i}`, fromStops: i, toStops: i + 0.5, from: i, to: i + 0.5, rgb: [0, 0, 0] as const }))
     expect(() => falseColourUniforms(many)).toThrow()
   })
 })
@@ -37,8 +37,9 @@ describe('the display shader', () => {
     const source = `${DISPLAY_FRAGMENT}\n${FALSE_COLOUR_GLSL}`
     const numbers = new Set<number>()
     for (const b of FALSE_COLOUR_BANDS) {
-      // 0 and 1 are too common to look for (and are not band edges of interest); every other edge and component is.
-      for (const v of [b.from, b.to, ...b.rgb]) if (v !== 0 && v !== 1 && v !== 100) numbers.add(v)
+      // 0, 0.5 and 1 are too common in any shader to look for (the uniforms test above holds the table itself); every other edge and
+      // component is.
+      for (const v of [b.from, b.to, ...b.rgb]) if (v !== 0 && v !== 0.5 && v !== 1 && v !== 100) numbers.add(v)
     }
     for (const v of numbers) {
       // A number as a literal: not part of a name (vec4) or of a longer number.

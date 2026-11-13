@@ -97,7 +97,7 @@ const COLUMN_WIDTH = 184
 /** What 18% grey reads, and its band's name, for the help text (computed from the core definition, not typed). */
 const GREY_SIGNAL = videoSignalPercent(MID_GREY_EXPOSED, MID_GREY_EXPOSED, MID_GREY_EXPOSED)
 const GREY_BAND = FALSE_COLOUR_BANDS.find((b) => falseColourOf(GREY_SIGNAL) === b.rgb)?.name
-export const LEGEND_HELP = `Percent of Rec. 709 video signal for the camera's exposure. 18% grey reads ${Math.round(GREY_SIGNAL)}%${GREY_BAND ? ` (${GREY_BAND})` : ''}. Red: over Rec. 709 white, or beyond what the renderer can store. Empty space reads 0%.`
+export const LEGEND_HELP = `Percent of Rec. 709 video signal for the camera's exposure. 18% grey reads ${Math.round(GREY_SIGNAL)}%${GREY_BAND ? ` (${GREY_BAND})` : ''}. Each band is labelled in stops from 18% grey. Red: over Rec. 709 white, or beyond what the renderer can store. Empty space reads 0%.`
 
 /** The legend's rows and help text: a column (beside the gate) or rows that wrap (under it). */
 function LegendContent({ side }: { side: boolean }) {

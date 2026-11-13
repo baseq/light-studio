@@ -1,22 +1,46 @@
 import { describe, it, expect } from "vitest";
-import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, SIGNAL_LUMA_WEIGHTS, bandStopsText, falseColourOf, rec709Oetf, stopsFromGrey, videoSignalPercent } from "./falseColour";
+import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, SIGNAL_LUMA_WEIGHTS, bandStopsText, falseColourOf, rec709Oetf, signalAtStops, stopsFromGrey, videoSignalPercent } from "./falseColour";
 
+/** Every edge, in stops (exact) and in percent (pinned, from the OETF), with the colours. */
 const expected = [
-  ["purple", 0, 2.5],
-  ["blue", 2.5, 4],
-  ["green", 38, 42],
-  ["pink", 52, 56],
-  ["yellow", 90, 99],
-  ["red", 99, 100],
+  ["purple", -Infinity, -5, 0, 2.5313, [0.55, 0.15, 0.85]],
+  ["blue", -5, -13 / 3, 2.5313, 4.0181, [0.1, 0.35, 1]],
+  ["teal", -13 / 6, -11 / 6, 15.9444, 18.7761, [0, 0.5, 0.5]],
+  ["green", -1 / 6, 1 / 6, 38.3273, 43.6116, [0.1, 0.8, 0.2]],
+  ["pink", 5 / 6, 7 / 6, 55.9805, 63.1989, [1, 0.55, 0.75]],
+  ["orange", 11 / 6, 2.1, 80.0953, 87.9011, [1, 0.46, 0]],
+  ["yellow", 13 / 6, 2.45, 89.9561, 99.1827, [1, 0.9, 0.1]],
+  ["red", 2.45, Infinity, 99.1827, 100, [0.95, 0.1, 0.1]],
 ] as const;
 
 describe("false colour", () => {
-  it("the table holds the six bands in order", () => {
-    expect(FALSE_COLOUR_BANDS.map((b) => [b.name, b.from, b.to])).toEqual(expected.map((e) => [...e]));
+  it("the table holds the eight bands in exposure order, each edge stored in stops and pinned in percent", () => {
+    expect(FALSE_COLOUR_BANDS).toHaveLength(8);
+    FALSE_COLOUR_BANDS.forEach((b, i) => {
+      const [name, fromStops, toStops, from, to, rgb] = expected[i]!;
+      expect(b.name).toBe(name);
+      expect(b.fromStops).toBe(fromStops);
+      expect(b.toStops).toBe(toStops);
+      expect(b.from).toBeCloseTo(from, 4);
+      expect(b.to).toBeCloseTo(to, 4);
+      expect([...b.rgb]).toEqual([...rgb]);
+    });
   });
-  it("the six colours are distinct, valid sRGB", () => {
+  it("percent and stops of every edge agree through the core functions", () => {
+    for (const b of FALSE_COLOUR_BANDS) {
+      expect(b.from).toBe(signalAtStops(b.fromStops));
+      expect(b.to).toBe(signalAtStops(b.toStops));
+      if (Number.isFinite(b.fromStops)) expect(stopsFromGrey(b.from)).toBeCloseTo(b.fromStops, 9);
+      if (Number.isFinite(b.toStops)) expect(stopsFromGrey(b.to)).toBeCloseTo(b.toStops, 9);
+    }
+  });
+  it("bands follow each other upward and never overlap; orange stops short of yellow", () => {
+    for (let i = 1; i < FALSE_COLOUR_BANDS.length; i++) expect(FALSE_COLOUR_BANDS[i]!.from).toBeGreaterThanOrEqual(FALSE_COLOUR_BANDS[i - 1]!.to);
+    expect(FALSE_COLOUR_BANDS[5]!.to).toBeLessThan(FALSE_COLOUR_BANDS[6]!.from);
+  });
+  it("the eight colours are distinct, valid sRGB", () => {
     const keys = new Set(FALSE_COLOUR_BANDS.map((b) => b.rgb.join(",")));
-    expect(keys.size).toBe(6);
+    expect(keys.size).toBe(8);
     for (const b of FALSE_COLOUR_BANDS) for (const c of b.rgb) expect(c >= 0 && c <= 1).toBe(true);
   });
   it("each band returns its colour at its start, centre and just below its end", () => {
@@ -26,13 +50,13 @@ describe("false colour", () => {
       expect(falseColourOf(b.to - 1e-9)).toEqual(b.rgb);
     }
   });
-  it("bands are [from, to): the shared edges belong to the upper band, 100 belongs to red", () => {
-    expect(falseColourOf(2.5)).toEqual(FALSE_COLOUR_BANDS[1]!.rgb);
-    expect(falseColourOf(99)).toEqual(FALSE_COLOUR_BANDS[5]!.rgb);
-    expect(falseColourOf(100)).toEqual(FALSE_COLOUR_BANDS[5]!.rgb);
+  it("bands are [from, to): a shared edge belongs to the upper band, 100 belongs to red", () => {
+    expect(falseColourOf(FALSE_COLOUR_BANDS[1]!.from)).toEqual(FALSE_COLOUR_BANDS[1]!.rgb);
+    expect(falseColourOf(FALSE_COLOUR_BANDS[7]!.from)).toEqual(FALSE_COLOUR_BANDS[7]!.rgb);
+    expect(falseColourOf(100)).toEqual(FALSE_COLOUR_BANDS[7]!.rgb);
   });
   it("null between bands and outside 0..100", () => {
-    for (const v of [4, 20, 37.99, 42, 50, 51.99, 56, 80, 89.99, -0.1, 100.1, NaN]) expect(falseColourOf(v)).toBeNull();
+    for (const v of [4.1, 10, 15.9, 18.8, 30, 38.3, 43.62, 50, 55.97, 63.2, 70, 80.09, 87.91, 89.95, -0.1, 100.1, NaN]) expect(falseColourOf(v)).toBeNull();
   });
   it("the shared table cannot be changed by a caller", () => {
     expect(Object.isFrozen(FALSE_COLOUR_BANDS)).toBe(true);
@@ -87,22 +111,47 @@ describe("Rec. 709 video signal", () => {
     expect(stopsFromGrey(0)).toBe(-Infinity);
   });
   it("18% grey reads green", () => {
-    expect(falseColourOf(videoSignalPercent(0.18, 0.18, 0.18))).toEqual(FALSE_COLOUR_BANDS[2]!.rgb);
+    expect(falseColourOf(videoSignalPercent(0.18, 0.18, 0.18))).toEqual(FALSE_COLOUR_BANDS[3]!.rgb);
   });
 });
 
 describe("band stop ranges for the legend", () => {
-  it("each band's range in stops from 18% grey, one decimal, signed with a true minus; the first open below, the last open above", () => {
+  it("each band's range in stops from 18% grey, at most two decimals, signed with a true minus; the open ends say below and above", () => {
     expect(FALSE_COLOUR_BANDS.map((_, i) => bandStopsText(i))).toEqual([
-      "below −5.0 stops",
-      "−5.0 to −4.3 stops",
-      "−0.2 to +0.1 stops",
-      "+0.6 to +0.8 stops",
-      "+2.2 to +2.4 stops",
-      "above +2.4 stops",
+      "below −5 stops",
+      "−5 to −4.33 stops",
+      "−2.17 to −1.83 stops",
+      "−0.17 to +0.17 stops",
+      "+0.83 to +1.17 stops",
+      "+1.83 to +2.1 stops",
+      "+2.17 to +2.45 stops",
+      "above +2.45 stops",
     ]);
+  });
+  it("nothing for an index outside the table", () => {
+    expect(bandStopsText(-1)).toBe("");
+    expect(bandStopsText(FALSE_COLOUR_BANDS.length)).toBe("");
   });
   it("the signal 18% grey gives, rounded, for the help text", () => {
     expect(Math.round(videoSignalPercent(MID_GREY_EXPOSED, MID_GREY_EXPOSED, MID_GREY_EXPOSED))).toBe(41);
+  });
+});
+
+describe("non-finite inputs", () => {
+  it("the OETF: NaN reads 0 (no light), Infinity stays Infinity (clamped by the signal)", () => {
+    expect(rec709Oetf(NaN)).toBe(0);
+    expect(rec709Oetf(-Infinity)).toBe(0);
+    expect(rec709Oetf(Infinity)).toBe(Infinity);
+    expect(videoSignalPercent(Infinity, Infinity, Infinity)).toBe(100);
+    expect(videoSignalPercent(NaN, NaN, NaN)).toBe(0);
+  });
+  it("stops from grey: Infinity is held at 100% (full scale), NaN gives NaN", () => {
+    expect(stopsFromGrey(Infinity)).toBeCloseTo(Math.log2(1 / 0.18), 10);
+    expect(stopsFromGrey(-Infinity)).toBe(-Infinity);
+    expect(stopsFromGrey(NaN)).toBeNaN();
+  });
+  it("signal at stops: the open ends are 0 and 100", () => {
+    expect(signalAtStops(-Infinity)).toBe(0);
+    expect(signalAtStops(Infinity)).toBe(100);
   });
 });

@@ -215,7 +215,7 @@ async function setIsoNd(page: Page, iso: number, nd: number) {
   await settled(page)
 }
 
-test('in a sunlit scene: the 18% ground exposed by the convention is green; 2.3 stops over yellow, 2.5 over red, 5.5 under purple; the legend shows the table and its stops in the colours the pixels have', async ({ page }) => {
+test('in a sunlit scene: the 18% ground exposed by the convention is green; one stop over pink, two orange, three red; two under teal, 5.5 under purple; the legend shows the table and its stops in the colours the pixels have', async ({ page }) => {
   const s = sunlit(ANGLED)
   const nd = exposeAt(s, evForAverageLuminance(GROUND_NITS * (6 / Math.hypot(4, 6, 2))))
   if (!(await open(page, s, 'Camera view'))) return test.skip(true, 'no linear pipeline')
@@ -231,7 +231,7 @@ test('in a sunlit scene: the 18% ground exposed by the convention is green; 2.3 
     const lookup = (await hook(page, 'falseColourOfSignals', [(b.from + b.to) / 2]))!
     expect(swatch, b.name).toBe(`rgb(${lookup[0]}, ${lookup[1]}, ${lookup[2]})`)
   }
-  await expect(legend).toContainText("Percent of Rec. 709 video signal for the camera's exposure. 18% grey reads 41% (green).")
+  await expect(legend).toContainText("18% grey reads 41% (green). Each band is labelled in stops from 18% grey.")
   const ground = (await hook(page, 'cameraScreenPointAtWorld', { x: 0.2, y: 0, z: 1.5 }))!
   const swatchOf = (name: string) => legend.getByRole('listitem').filter({ hasText: name }).locator('[data-swatch]').evaluate((el) => getComputedStyle(el).backgroundColor)
   // Exposed by the convention: the ground's pixel is green, the very colour of the green swatch.
@@ -242,7 +242,7 @@ test('in a sunlit scene: the 18% ground exposed by the convention is green; 2.3 
   expect(await swatchOf('purple')).toBe(`rgb(${(await canvasAt(page, { x: g.x + g.width / 2, y: g.y + 6 })).join(', ')})`)
   // Over and under, with ISO (up) and ND (down).
   const results: string[] = []
-  for (const [stops, name] of [[2.3, 'yellow'], [2.5, 'red'], [-5.5, 'purple']] as const) {
+  for (const [stops, name] of [[1, 'pink'], [2, 'orange'], [3, 'red'], [-2, 'teal'], [-5.5, 'purple']] as const) {
     await setIsoNd(page, stops > 0 ? 100 * 2 ** stops : 100, stops > 0 ? nd : nd - stops)
     const px = await canvasAt(page, ground)
     const sig = (await hook(page, 'cameraSignalAt', ground))!
@@ -269,9 +269,10 @@ test("an 18% surface exposed by the app's convention reads 40.9% (green)", async
   expect(Math.abs(sig.signal - neutral(0.18))).toBeLessThanOrEqual(0.7)
   expect(Math.abs(sig.signal - 40.9)).toBeLessThanOrEqual(0.7)
   expect(sig.clipped).toBe(false)
-  // And on screen with false colour on: the green band.
+  // And on screen with false colour on: the green band (where the ground is now: the legend may have taken room from the gate).
   await setFalseColour(page, true)
-  expect(near(await canvasAt(page, p), bytes(band('green').rgb), 1)).toBe(true)
+  const q = (await hook(page, 'cameraScreenPointAtWorld', { x: 0.2, y: 0, z: 1.5 }))!
+  expect(near(await canvasAt(page, q), bytes(band('green').rgb), 1)).toBe(true)
 })
 
 test('with depth of field, a blurred clipped highlight is marked red where the sensor clipped, though the blur took it under the ceiling', async ({ page }) => {
