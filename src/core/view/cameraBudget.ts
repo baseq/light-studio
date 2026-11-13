@@ -21,13 +21,15 @@ export function imageBytesPerPixel(samples: number): number {
 }
 
 /**
- * Bytes per working pixel of depth of field: the working colour (8, half-float RGBA) and blur circles (2, half float), the near and far
- * layers (8 each, a quarter of that when they are at half resolution), and the prefiltered levels (colour 8 and share 2, over a third of
- * the working area in all). The per-tile data is a few bytes per 256 pixels.
+ * Bytes per working pixel of depth of field, in the formats the engine allocates: the working colour (8, half-float RGBA), the blur circles
+ * (2 as R16F where float targets are renderable, 8 as RGBA16F where they are not), the near and far layers (8 each, a quarter of that when
+ * they are at half resolution), and the prefiltered levels (colour 8 and share 8, both RGBA16F, over a third of the working area in all).
+ * The per-tile data is a few bytes per 256 pixels.
  */
-export function dofBytesPerWorkingPixel(halfResolution: boolean): number {
+export function dofBytesPerWorkingPixel(halfResolution: boolean, floatTargets = true): number {
   const layers = halfResolution ? 4 : 16
-  return 8 + 2 + layers + 10 / 3 + 0.1
+  const scalar = floatTargets ? 2 : 8
+  return 8 + scalar + layers + 16 / 3 + 0.1
 }
 
 /** Bytes per image pixel that depth of field keeps at the image's own size: the in-focus mask (1, R8) and the change hashes (per tile). */
@@ -42,6 +44,8 @@ export type CameraBudgetInput = {
   dofHalfResolution: boolean
   /** The most MSAA samples this device offers for half-float colour (0 or 4). */
   maxSamples: number
+  /** Whether float targets are renderable (EXT_color_buffer_float): one-channel targets are then R16F, otherwise RGBA16F. */
+  floatTargets?: boolean
 }
 
 export type CameraBudget = {
@@ -88,7 +92,7 @@ export function cameraViewBudget(input: CameraBudgetInput): CameraBudget {
   const imagePx = imageWidth * imageHeight
   const imageBytes = imagePx * imageBytesPerPixel(samples)
   if (!input.depthOfField) return { samples, scale, imageWidth, imageHeight, imageBytes, dofScale: 1, dofWidth: imageWidth, dofHeight: imageHeight, dofBytes: 0 }
-  const perWorking = dofBytesPerWorkingPixel(input.dofHalfResolution)
+  const perWorking = dofBytesPerWorkingPixel(input.dofHalfResolution, input.floatTargets ?? true)
   const fixed = imagePx * DOF_BYTES_PER_IMAGE_PIXEL
   const workingPx = Math.min(imagePx, (DOF_BUDGET_BYTES - fixed) / perWorking)
   // A pixel short of the budget's square root, so rounding the sides up cannot pass it.

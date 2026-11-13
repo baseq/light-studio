@@ -1,11 +1,28 @@
+import { cameraViewBudget } from '../core/view/cameraBudget'
 import { EDITOR_DEFAULTS } from '../store/editorStore'
-import { DEFAULT_QUALITY, DOF_QUALITY, MAX_BLUR_FRACTION } from './quality'
+import { PREFILTER_LEVELS } from './effects/dofShaders'
+import { DEFAULT_QUALITY, DOF_QUALITY } from './quality'
 
-it('depth of field: High 64 samples at full resolution, Medium 32 and Low 16 at half; High by default', () => {
-  expect(DOF_QUALITY).toEqual({ high: { samples: 64, halfResolution: false }, medium: { samples: 32, halfResolution: true }, low: { samples: 16, halfResolution: true } })
+it('depth of field: High 64 samples at full resolution and blur up to 16%, Medium 32 at half and 16%, Low 16 at half and 12%; High by default', () => {
+  expect(DOF_QUALITY).toEqual({
+    high: { samples: 64, halfResolution: false, maxBlurFraction: 0.16 },
+    medium: { samples: 32, halfResolution: true, maxBlurFraction: 0.16 },
+    low: { samples: 16, halfResolution: true, maxBlurFraction: 0.12 },
+  })
   expect(DEFAULT_QUALITY).toBe('high')
   expect(EDITOR_DEFAULTS.qualityTier).toBe(DEFAULT_QUALITY)
-  expect(MAX_BLUR_FRACTION).toBeGreaterThanOrEqual(0.02)
+})
+
+it('at every tier the prefiltered levels reach the spacing of its samples over its largest blur circle, on the largest working image', () => {
+  for (const [tier, q] of Object.entries(DOF_QUALITY)) {
+    for (const [w, h] of [[1640, 1093], [2360, 1573], [2732, 1821], [4096, 2731]] as const) {
+      const b = cameraViewBudget({ gateWidth: w, gateHeight: h, depthOfField: true, dofHalfResolution: q.halfResolution, maxSamples: 4, floatTargets: true })
+      // The gather's reach (half the blur circle, plus half a pixel, in working pixels) and the spacing of its samples over it.
+      const reach = (q.maxBlurFraction * b.dofWidth) / 2 + 0.5
+      const spacing = reach * Math.sqrt(Math.PI / q.samples)
+      expect(spacing, `${tier} at ${w} x ${h}`).toBeLessThanOrEqual(2 ** PREFILTER_LEVELS)
+    }
+  }
 })
 
 it('depth of field is on by default, not limited, and available until the camera view says otherwise', () => {

@@ -7,6 +7,7 @@ const frustum: ViewFrustum = { tanX: 1, tanY: 1, near: 0.05, far: 500 }
 const modelView = new THREE.Matrix4()
 const v = new THREE.Vector3()
 const size = new THREE.Vector3()
+const posedSphere = new THREE.Sphere()
 let camera: THREE.PerspectiveCamera | null = null
 let nearest = Infinity
 
@@ -37,17 +38,24 @@ function visit(o: THREE.Object3D): void {
     if (!outside(v.x, v.y, v.z, r)) nearest = Math.min(nearest, Math.max(frustum.near, -v.z - r))
     return
   }
-  // Skinned and instanced meshes move their vertices away from the geometry's box (a posed figure's limbs): taken to reach the near plane.
+  let box: THREE.Box3 | null
+  let sphere: THREE.Sphere | null
   if ((o as THREE.SkinnedMesh).isSkinnedMesh || (o as THREE.InstancedMesh).isInstancedMesh) {
-    nearest = frustum.near
-    return
+    // Skinned and instanced meshes move their vertices away from the geometry's box (a posed figure's limbs, the instances): their own box,
+    // recomputed each time (the posed vertices with the skeleton's last bone matrices; all instances), in the object's space.
+    const posed = o as THREE.SkinnedMesh | THREE.InstancedMesh
+    posed.computeBoundingBox()
+    box = posed.boundingBox
+    if (!box || box.isEmpty()) return
+    sphere = box.getBoundingSphere(posedSphere)
+  } else {
+    const geometry = (o as THREE.Mesh).geometry
+    // Computed once per geometry. With morph targets, three includes their extents in both (a conservative bound for any morph weights).
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere()
+    if (!geometry.boundingBox) geometry.computeBoundingBox()
+    sphere = geometry.boundingSphere
+    box = geometry.boundingBox
   }
-  const geometry = (o as THREE.Mesh).geometry
-  // Computed once per geometry. With morph targets, three includes their extents in both (a conservative bound for any morph weights).
-  if (!geometry.boundingSphere) geometry.computeBoundingSphere()
-  if (!geometry.boundingBox) geometry.computeBoundingBox()
-  const sphere = geometry.boundingSphere
-  const box = geometry.boundingBox
   if (!sphere || !box || box.isEmpty()) return
   // Rejected by its bounding sphere first: outside the view, or no nearer than what is already known.
   v.copy(sphere.center).applyMatrix4(modelView)

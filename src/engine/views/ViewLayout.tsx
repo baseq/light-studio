@@ -9,14 +9,14 @@ import { useEditorStore } from '../../store/editorStore'
 import { cameraViewBudget, type CameraBudget } from '../../core/view/cameraBudget'
 import { createDepthOfField, planDepthOfField, type DepthOfField, type DofLayers, type DofPlan, type DofPlanInput, type DofRun } from '../effects/dof'
 import { nearestContentM } from '../effects/nearestContent'
-import { dofQuality, MAX_BLUR_FRACTION } from '../quality'
+import { dofQuality } from '../quality'
 import { useResolvedNode } from '../../store/resolvedNode'
 import { activeCameraExposure, activeCameraNode, prepareCineCamera, setActiveCameraNode } from './activeCamera'
 import { createCameraView, type CameraView } from './cameraView'
 import { fitEditorCamera, showLitLayer, takeAspectFromRenderer } from './cineCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook, type SavedLook } from './viewLook'
 import { liveViews, liveViewsOf, sameRects, setLiveViews } from './viewState'
-import { forcedImageScale, setCameraImageProbe, setPresentProbe, setRenderNow, viewStats } from './viewStats'
+import { forcedDofWorkingScale, forcedImageScale, setCameraImageProbe, setPresentProbe, setRenderNow, viewStats } from './viewStats'
 
 /** Runs after every other frame callback (controls, shadow fitting, frame counting) and, being positive, replaces react-three-fiber's own render. */
 const RENDER_PRIORITY = 1
@@ -58,6 +58,8 @@ type FrameContext = {
   budgetKey: number[]
   /** Pending release of depth of field's targets after it stayed skipped. */
   releaseTimer: ReturnType<typeof setTimeout> | null
+  /** Whether depth of field has had its first frame: the very first presents the plain image and leaves its passes to the next. */
+  dofStarted: boolean
 }
 
 const BLACK = new THREE.Color(0x000000)
@@ -207,23 +209,29 @@ function releaseCameraView(ctx: FrameContext): void {
 export const DOF_RELEASE_DELAY_MS = 2000
 
 /** The image's and depth of field's sizes for a gate: recomputed only when the gate, the setting or the quality changes (no allocation per frame). */
-function budgetFor(ctx: FrameContext, gate: Rect, dofOn: boolean, half: boolean): CameraBudget {
+function budgetFor(ctx: FrameContext, gate: Rect, dofOn: boolean, half: boolean, floatTargets: boolean): CameraBudget {
   const k = ctx.budgetKey
   const forced = forcedImageScale()
-  if (ctx.budget && k[0] === gate.width && k[1] === gate.height && k[2] === (dofOn ? 1 : 0) && k[3] === (half ? 1 : 0) && k[4] === (forced ?? 0)) return ctx.budget
+  const forcedDof = forcedDofWorkingScale()
+  if (ctx.budget && k[0] === gate.width && k[1] === gate.height && k[2] === (dofOn ? 1 : 0) && k[3] === (half ? 1 : 0) && k[4] === (forced ?? 0) && k[5] === (forcedDof ?? 0)) return ctx.budget
   k[0] = gate.width
   k[1] = gate.height
   k[2] = dofOn ? 1 : 0
   k[3] = half ? 1 : 0
   k[4] = forced ?? 0
+  k[5] = forcedDof ?? 0
   const maxSamples = ctx.view.format.kind === 'half-float' ? ctx.view.format.samples : 0
-  let b = cameraViewBudget({ gateWidth: gate.width, gateHeight: gate.height, depthOfField: dofOn, dofHalfResolution: half, maxSamples })
+  let b = cameraViewBudget({ gateWidth: gate.width, gateHeight: gate.height, depthOfField: dofOn, dofHalfResolution: half, maxSamples, floatTargets })
   if (forced !== null) {
     // Test only: a forced image scale (the budget's choice for a huge gate, on a small screen).
     const w = Math.max(1, Math.round(gate.width * forced))
     const h = Math.max(1, Math.round(gate.height * forced))
-    b = cameraViewBudget({ gateWidth: w, gateHeight: h, depthOfField: dofOn, dofHalfResolution: half, maxSamples })
+    b = cameraViewBudget({ gateWidth: w, gateHeight: h, depthOfField: dofOn, dofHalfResolution: half, maxSamples, floatTargets })
     b = { ...b, scale: forced }
+  }
+  if (forcedDof !== null && dofOn) {
+    // Test only: a forced working scale for depth of field (the budget's choice for a large image).
+    b = { ...b, dofScale: forcedDof, dofWidth: Math.max(1, Math.round(b.imageWidth * forcedDof)), dofHeight: Math.max(1, Math.round(b.imageHeight * forcedDof)) }
   }
   ctx.budget = b
   return b
@@ -240,7 +248,7 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
   const editor = useEditorStore.getState()
   const dofOn = editor.depthOfField && ctx.view.format.kind === 'half-float'
   const quality = dofQuality(editor.qualityTier)
-  const budget = budgetFor(ctx, gate, dofOn, quality.halfResolution)
+  const budget = budgetFor(ctx, gate, dofOn, quality.halfResolution, gl.extensions.has('EXT_color_buffer_float'))
   // The editor view is drawn after this one, with the viewer's exposure: whatever is changed here is put back before returning.
   const editorExposure = gl.toneMappingExposure
   const image = ctx.view.image(budget.imageWidth, budget.imageHeight, budget.samples)
@@ -281,7 +289,7 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
     return
   }
   if (!node) releaseDepthOfField(ctx)
-  const layers = node ? depthOfField(gl, ctx, image, node, cine, dofOn, budget) : null
+  const layers = node ? depthOfField(gl, ctx, image, node, cine, dofOn, budget, state.invalidate) : null
   ctx.presented.image = image
   ctx.presented.layers = layers
   setRect(gl, gate, bufferHeight, ratio)
@@ -293,7 +301,7 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
  * field is off, unavailable, or could not change any pixel by a whole pixel, in which case no pass runs. Its targets are freed when it is
  * off, and when it has been skipped for DOF_RELEASE_DELAY_MS.
  */
-function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.WebGLRenderTarget, node: CameraNode, cine: THREE.PerspectiveCamera, on: boolean, budget: CameraBudget): DofLayers | null {
+function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.WebGLRenderTarget, node: CameraNode, cine: THREE.PerspectiveCamera, on: boolean, budget: CameraBudget, requestFrame: () => void): DofLayers | null {
   const input = ctx.planInput
   const lens = input.lens
   lens.focalLength = node.focalLength
@@ -303,6 +311,7 @@ function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.W
   input.enabled = on
   input.nearestM = ctx.nearestM
   input.imageWidthPx = image.width
+  input.maxFraction = dofQuality(useEditorStore.getState().qualityTier).maxBlurFraction
   const plan = planDepthOfField(input, ctx.plan)
   viewStats.dofNearestM = ctx.nearestM
   viewStats.dofLargestPx = plan.largestPx
@@ -315,6 +324,16 @@ function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.W
   }
   cancelDepthOfFieldRelease(ctx)
   ctx.dof ??= createDepthOfField(gl)
+  if (!ctx.dofStarted) {
+    // The first frame that would run depth of field compiles its programs (and allocates its targets): it presents the plain image now and
+    // asks for exactly one more frame, which runs it, so a camera view appears without waiting for that.
+    ctx.dofStarted = true
+    viewStats.dofRan = false
+    viewStats.dofPassesLastFrame = 0
+    viewStats.dofSkipReason = 'first-frame'
+    requestFrame()
+    return null
+  }
   const run = ctx.run
   run.lens = lens
   run.near = cine.near
@@ -403,12 +422,13 @@ export function ViewLayout() {
       dof: null,
       nearestM: Infinity,
       plan: { run: false, reason: null, largestPx: 0, maxDiameterPx: 0, limited: false },
-      planInput: { enabled: true, available: true, lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, nearestM: Infinity, imageWidthPx: 1, maxFraction: MAX_BLUR_FRACTION },
+      planInput: { enabled: true, available: true, lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, nearestM: Infinity, imageWidthPx: 1, maxFraction: dofQuality('high').maxBlurFraction },
       run: { lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, near: 0.05, far: 500, maxDiameterPx: 8, largestReachPx: 4.5, workingWidth: 1, workingHeight: 1, quality: dofQuality('high') },
       presented: { image: null, layers: null },
       budget: null,
       budgetKey: [],
       releaseTimer: null,
+      dofStarted: false,
     }),
     [gl],
   )
@@ -447,6 +467,8 @@ export function ViewLayout() {
     const canvas = gl.domElement
     const restored = () => {
       ctx.dof?.invalidate()
+      // Every program is compiled again: the first frame shows the plain image, as at the start.
+      ctx.dofStarted = false
       ctx.budget = null
       ctx.rects = null
     }

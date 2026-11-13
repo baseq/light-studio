@@ -44,19 +44,19 @@
 - **Why:** half-float targets are what every target device can render to and filter; a float32 image would double the memory of the camera view.
 - **Status:** accepted on 2026-11-12. `e2e/views.spec.ts` checks the ceiling, edge pixels at partial coverage, and non-finite values.
 
-## Depth of field draws blur circles at most 16% of the image width
+## Depth of field draws blur circles at most 16% of the image width (12% at Low quality)
 
-- **What:** the camera view's depth of field draws each point's blur circle at the size the thin-lens formula gives (`blurCircleMm` in `src/core/optics/lens.ts`), up to 16% of the image width (at least 8 px). A larger blur circle is drawn at 16%: such a strongly defocused part of the picture looks less blurred than the lens would make it.
-- **How large:** a background at infinity through an 85 mm at f/1.4 focused at 2 m has a blur circle of f² / (N (s − f)) = 85² / (1.4 × 1915) = 2.69 mm, 7.5% of a 36 mm sensor: drawn true. Through a 135 mm at f/1.4 focused at 2 m it is 6.98 mm, 19% of the width: drawn at 16%. Long lenses wide open on close subjects, and anything very close to the lens, reach the limit.
+- **What:** the camera view's depth of field draws each point's blur circle at the size the thin-lens formula gives (`blurCircleMm` in `src/core/optics/lens.ts`), up to a limit: 16% of the image width at High and Medium quality, 12% at Low (at least 8 px). A larger blur circle is drawn at the limit: such a strongly defocused part of the picture looks less blurred than the lens would make it.
+- **How large:** a background at infinity through an 85 mm at f/1.4 focused at 2 m has a blur circle of f² / (N (s − f)) = 85² / (1.4 × 1915) = 2.69 mm, 7.5% of a 36 mm sensor: drawn true at every tier. Through a 135 mm at f/1.4 focused at 2 m it is 6.98 mm, 19% of the width: drawn at 16% (12% at Low). Long lenses wide open on close subjects, and anything very close to the lens, reach the limit.
 - **Shown:** the camera view's controls say "Blur limited" whenever something in view may have a blur circle above the limit. The bound comes from the lens and the nearest object in view (by bounding box) or, behind the focus, infinity: it can say "Blur limited" when the frame holds nothing quite that near.
-- **Why:** each pixel averages a fixed number of samples (64 at High quality) over its blur circle. At 16% a blurred straight edge is still smooth, straight and of the predicted width, and a small bright source still makes a round disc, on gates from 670 to 2640 px wide (`e2e/dof.spec.ts`). The prefiltered levels the far gather reads stop at 32 px blocks, which is the spacing of 64 samples over a radius of 16% of the largest working image the memory budget allows. Beyond that a small bright source would turn speckled. The cost does not depend on the limit.
-- **Status:** accepted on 2026-11-12. `src/engine/quality.ts` (`MAX_BLUR_FRACTION`); `e2e/dof.spec.ts` checks the note at 400 mm f/0.95.
+- **Why:** each pixel averages a fixed number of samples (64 at High, 32 at Medium, 16 at Low) over its blur circle. At each tier's limit a blurred straight edge is still smooth, straight and of the predicted width on gates from 670 to 4020 px wide (`e2e/dof.spec.ts`, every tier). The far gather reads prefiltered levels up to 64 px blocks; at each tier's limit its samples are at most that far apart on the largest working image the memory budget allows (`src/engine/quality.test.ts`: about 31 px at High, 55 px at Medium; 16 samples over 16% at Low would be 78 px apart, hence 12%, 59 px). Beyond that a small bright source would turn speckled. The cost does not depend on the limit.
+- **Status:** accepted on 2026-11-12; the per-tier limit on 2026-11-13. `src/engine/quality.ts` (`maxBlurFraction`); `e2e/dof.spec.ts` checks the note at 400 mm f/0.95.
 
 ## Depth of field: what it approximates
 
 - **Clipped highlights:** a pixel at the half-float ceiling (see above) is blurred as if it were exactly at the ceiling. The disc of an out-of-focus sun glint or lamp is therefore as bright as the dimmest it could be and usually shows grey, where a real lens would show a white disc. A disc stays white only where the blurred values stay at or above the ceiling (a large clipped area).
-- **What is behind a blurred object:** the image holds only the nearest surface at each pixel. Through the soft edge of a blurred object, the background is taken from what is visible around the object.
-- **Edges of objects in focus:** a pixel on a silhouette holds a mix of the object and what is behind it (multisampling) but one depth. Such pixels are given the nearer depth (the nearest in the 3 by 3 neighbourhood), so the object's edge stays sharp and never spreads over a blurred background; a blurred background keeps a one-pixel unblurred rim against an object in focus.
+- **What is behind a blurred object:** the image holds only the nearest surface at each pixel. Through the soft edge of a blurred object, the background is taken from what is visible around the object. Each side of a silhouette estimates that hidden background over its own blur radius, so where a less blurred object stands before a more blurred background whose brightness changes across the edge (a cube against the far ground at the horizon) the two sides' estimates differ slightly: a faint line along the silhouette, a few percent of the edge's contrast (up to 9% where two blurred edges cross, measured in `e2e/dof.spec.ts`).
+- **Edges of objects in focus:** a pixel on a silhouette holds a mix of the object and what is behind it (multisampling) but one depth. Such pixels are given the nearer depth (the nearest in the 3 by 3 neighbourhood), so the object's edge stays sharp and never spreads over a blurred background; a blurred background keeps a one-pixel unblurred rim against an object in focus. When depth of field works on a smaller image than the camera's (large views), what is in focus is left out of that image wherever it covers something blurred too, and is drawn from the full image: the blurred background beside it is not brightened or darkened beyond that one pixel.
 - **Transparent and cut-out materials:** the depth is the camera render's own: a cut-out (alpha-tested) leaf has its own depth and its holes the depth of what is seen through them; a transparent surface that writes depth (three.js's default) is blurred at its own depth together with what is seen through it.
 - **Noise:** the samples are turned per pixel, so a strongly blurred area shows a fine, still grain rather than rings. It is most visible in the faint outer edge of a blurred object over a dark background (where a few percent of the light is spread thin), and over the edge of a moderately blurred object beside a much more blurred one. A small bright source far out of focus makes a round, even disc whose edge is softened by about the samples' spacing.
 - **Thin blurred foreground objects:** a wire or edge 1 to 2 px wide, far in front of the focus, spreads its little light over a large disc; with a fixed number of samples its blur is a faint, grainy veil rather than an even one. Its average brightness is right.
@@ -76,13 +76,13 @@
 
   | Gate | MSAA | Image scale | Depth of field works at | Image + depth of field |
   |---|---|---|---|---|
-  | 603 × 402 | 4 | 1 | 603 × 402 | 13.9 + 7.1 |
-  | 1106 × 737 | 4 | 1 | 1106 × 737 | 46.6 + 23.8 |
-  | 1640 × 1093 | 4 | 1 | 1640 × 1093 | 102.6 + 52.2 |
-  | 2360 × 1573 | 2 | 1 | 1789 × 1193 | 127.5 + 63.9 |
-  | 2732 × 1821 (12.9-inch, full screen) | none | 1 | 1769 × 1179 | 56.9 + 63.9 |
+  | 603 × 402 | 4 | 1 | 603 × 402 | 13.9 + 7.5 |
+  | 1106 × 737 | 4 | 1 | 1106 × 737 | 46.6 + 25.3 |
+  | 1640 × 1093 | 4 | 1 | 1640 × 1093 | 102.6 + 55.7 |
+  | 2360 × 1573 (11-inch class) | 2 | 1 | 1731 × 1154 | 127.5 + 63.9 |
+  | 2732 × 1821 (12.9-inch, full screen) | none | 1 | 1712 × 1141 | 56.9 + 63.9 |
 
-  The image is rendered below the gate only beyond about 11 megapixels. Depth of field's memory is freed when it is off, when it has been skipped (blur under a pixel) for 2 s, and with the camera's image when no camera view is shown.
+  Gates above about 3.7 megapixels (the 12.9-inch tablets full screen, 5 megapixels) render without MSAA; the 11-inch class (2360 × 1573, 3.71 megapixels) keeps 2 samples, and gates up to about 2.2 megapixels keep 4. Depth of field's sizes count the formats allocated: where float targets are not renderable its one-channel targets are four-channel half float, and it works at a smaller size. The image is rendered below the gate only beyond about 11 megapixels. Depth of field's memory is freed when it is off, when it has been skipped (blur under a pixel) for 2 s, and with the camera's image when no camera view is shown.
 - **Status:** accepted on 2026-11-12. Task 8 will make the budgets depend on the quality tier.
 
 ## False colour: what the signal is, and out-of-focus clipped highlights

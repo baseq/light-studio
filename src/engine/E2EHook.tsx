@@ -9,7 +9,7 @@ import { shadowFitCount } from './ShadowFitter'
 import { prepareCineCamera } from './views/activeCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
 import { liveViews } from './views/viewState'
-import { cameraImage, probePresent, renderFrameNow, setForcedImageScale, viewStats } from './views/viewStats'
+import { cameraImage, probePresent, renderFrameNow, setForcedDofScale, setForcedImageScale, viewStats } from './views/viewStats'
 import { luminanceOf } from '../core/light/luminance'
 import { useEditorStore, type QualityTier } from '../store/editorStore'
 import { cameraPipeline } from './views/cameraView'
@@ -138,8 +138,9 @@ export function E2EHook() {
        * The linear luminance (Rec. 709, before exposure) the camera view last presented (after depth of field when it ran), over a page
        * rectangle in the gate, one value per pixel of the camera view's image (the gate's device pixels, unless the image is scaled), rows from
        * the top, with the rectangle's origin in those pixels (from the gate's top left). Premultiplied: an uncovered pixel reads 0, as shown.
+       * With 'coverage', the composite's alpha (coverage) instead of luminance.
        */
-      cameraImageLuminance(r: PageRect): { x: number; y: number; width: number; height: number; values: number[] } | null {
+      cameraImageLuminance(r: PageRect, channel: 'luminance' | 'coverage' = 'luminance'): { x: number; y: number; width: number; height: number; values: number[] } | null {
         const gate = pageRect('gate')
         const probe = cameraImage()
         const iw = viewStats.cameraImageWidth
@@ -154,7 +155,7 @@ export function E2EHook() {
         const rgba = probe.readImage(x, y, width, height) // drawn into a target of its own: the canvas is untouched
         if (!rgba) return null
         const values: number[] = []
-        for (let i = 0; i < rgba.length; i += 4) values.push(luminanceOf(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!))
+        for (let i = 0; i < rgba.length; i += 4) values.push(channel === 'coverage' ? rgba[i + 3]! : luminanceOf(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!))
         return { x, y, width, height, values }
       },
       /**
@@ -211,6 +212,11 @@ export function E2EHook() {
       /** Test only: forces the camera view's image scale (null: the memory budget's). */
       setForcedImageScale(scale: number | null): void {
         setForcedImageScale(scale)
+        requestFrame()
+      },
+      /** Test only: forces depth of field's working scale over the image (null: the memory budget's). */
+      setForcedDofScale(scale: number | null): void {
+        setForcedDofScale(scale)
         requestFrame()
       },
       /** Test only: the canvas's pixel ratio (to render a large gate on a small screen). */

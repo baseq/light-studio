@@ -16,6 +16,8 @@ import { viewStats } from './viewStats'
 const S = () => useDocumentStore.getState()
 
 let gl: THREE.WebGLRenderer | null = null
+/** How many follow-up frames the views asked for (react-three-fiber's invalidate). */
+let invalidations = 0
 function Capture() {
   const state = useThree()
   useEffect(() => {
@@ -65,7 +67,14 @@ async function mount() {
       <CameraNodeObject id="C" />
       <Capture />
     </>,
-    { width: 800, height: 600, onCreated: (state) => stubRenderTargets(state.gl) },
+    {
+      width: 800,
+      height: 600,
+      onCreated: (state) => {
+        stubRenderTargets(state.gl)
+        state.set({ invalidate: () => void invalidations++ })
+      },
+    },
   )
   return r
 }
@@ -203,13 +212,38 @@ describe('depth of field', () => {
   const blurred = () => S().apply((d) => void Object.assign(d.nodes.C!, { focalLength: 135, fNumber: 1.4, focusDistance: 2 }))
   const prefilter = ['dof-prefilter-colour', 'dof-prefilter-share']
   const changeTest = ['dof-hash', 'dof-rows', 'dof-gate']
+  /** Mounted, past depth of field's first frame (which presents the plain image and leaves its passes to the next). */
+  const mountStarted = async () => {
+    const r = await mount()
+    await r.advanceFrames(1, 16)
+    return r
+  }
+
+  it('its first frame presents the plain image and asks for exactly one more frame, which runs it', async () => {
+    useEditorStore.setState({ viewLayout: 'camera' })
+    blurred()
+    const r = await mount()
+    const renders = recordRenders(gl!)
+    invalidations = 0
+    await r.advanceFrames(1, 16)
+    expect(renders.map((x) => x.material).filter((m) => m.startsWith('dof-'))).toEqual([])
+    expect(viewStats.dofRan).toBe(false)
+    expect(invalidations).toBe(1)
+    renders.length = 0
+    await r.advanceFrames(1, 16)
+    expect(viewStats.dofRan).toBe(true)
+    expect(renders.map((x) => x.material)).toContain('dof-far-64')
+    // Nothing more is asked for: an unchanged scene then renders no frames.
+    expect(invalidations).toBe(1)
+    await r.unmount()
+  })
 
   it('runs between the scene render and the presentation, which composites its layers; the editor view is drawn as without it', async () => {
     useEditorStore.setState({ viewLayout: 'split' })
     expect(useEditorStore.getState().depthOfField).toBe(true) // on by default
     // 135 mm at f/1.4 focused at 2 m: strongly blurred, so every pass runs (the prefilter only runs for large blur circles).
     blurred()
-    const r = await mount()
+    const r = await mountStarted()
     const renderer = gl!
     const renders = recordRenders(renderer)
     renderer.toneMappingExposure = 0.0123
@@ -228,18 +262,19 @@ describe('depth of field', () => {
       ...prefilter,
       ...prefilter,
       ...prefilter,
+      ...prefilter,
       'dof-near-64',
       'dof-far-64',
       // (No mask pass: the working image is the image's size, so the present pass takes the blend from the blur circles.)
       'camera-view-present-dof',
       '',
     ])
-    for (const p of renders.slice(1, 20)) {
+    for (const p of renders.slice(1, 22)) {
       expect(p.target).not.toBeNull()
       expect(p.target).not.toBe(renders[0]!.target)
     }
     expect(viewStats.dofRan).toBe(true)
-    expect(viewStats.dofPassesLastFrame).toBe(19)
+    expect(viewStats.dofPassesLastFrame).toBe(21)
     expect(viewStats.sceneRendersLastFrame).toBe(2)
     // The image target has a depth texture (the resolve writes it; depth of field reads it), and the working image is the image's size.
     const image = renders[0]!.target as THREE.WebGLRenderTarget
@@ -247,7 +282,7 @@ describe('depth of field', () => {
     const working = renders[4]!.target as THREE.WebGLRenderTarget
     expect([working.width, working.height]).toEqual([image.width, image.height])
     // The editor view: same state as with depth of field off.
-    const editor = renders[21]!
+    const editor = renders[23]!
     expect(editor.target).toBeNull()
     expect(editor.exposure).toBe(0.0123)
     expect(editor.toneMapping).toBe(THREE.ACESFilmicToneMapping)
@@ -262,7 +297,7 @@ describe('depth of field', () => {
 
   it('skips the prefilter when no blur circle in view is large enough for any gather to read it', async () => {
     useEditorStore.setState({ viewLayout: 'camera' })
-    const r = await mount()
+    const r = await mountStarted()
     const names = recordRenders(gl!)
     await r.advanceFrames(1, 16)
     expect(viewStats.dofRan).toBe(true)
@@ -272,7 +307,7 @@ describe('depth of field', () => {
 
   it('compares each run with the last: the tile hashes alternate between two targets, the rows pass reads both, every later pass is gated', async () => {
     useEditorStore.setState({ viewLayout: 'camera' })
-    const r = await mount()
+    const r = await mountStarted()
     const seen: { name: string; target: THREE.RenderTarget | null; uniforms: Record<string, THREE.IUniform> }[] = []
     const realRender = gl!.render.bind(gl!)
     gl!.render = (sc, c) => {
@@ -291,7 +326,8 @@ describe('depth of field', () => {
     expect(first.now).not.toBe(first.before)
     const gateIndex = seen.findIndex((x) => x.name === 'dof-gate')
     const gated = seen.slice(gateIndex + 1).filter((x) => x.name.startsWith('dof-'))
-    expect(gated.length).toBeGreaterThan(5)
+    // Every pass after the change test (in this scene: working scale 1, no blur circle large enough for the prefilter, so no mask or levels).
+    expect(gated.map((x) => x.name)).toEqual(['dof-prep-colour', 'dof-prep-coc', 'dof-tiles', 'dof-dilate', 'dof-near-64', 'dof-far-64'])
     for (const x of gated) expect(x.uniforms.gate?.value, x.name).toBeTruthy()
     seen.length = 0
     await r.advanceFrames(1, 16)
@@ -303,7 +339,7 @@ describe('depth of field', () => {
 
   it('half resolution on Medium and Low: 32 and 16 samples, the gathers into half-size targets', async () => {
     useEditorStore.setState({ viewLayout: 'camera', qualityTier: 'medium' })
-    const r = await mount()
+    const r = await mountStarted()
     const renders = recordRenders(gl!)
     await r.advanceFrames(1, 16)
     const near = renders.find((x) => x.material === 'dof-near-32')!
@@ -321,7 +357,7 @@ describe('depth of field', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
       useEditorStore.setState({ viewLayout: 'camera' })
-      const r = await mount()
+      const r = await mountStarted()
       const renders = recordRenders(gl!)
       await r.advanceFrames(1, 16)
       expect(viewStats.dofRan).toBe(true)
@@ -350,7 +386,7 @@ describe('depth of field', () => {
   it('toggled off it frees its targets at once, and on again makes them; the editor layout frees the image and depth of field', async () => {
     useEditorStore.setState({ viewLayout: 'camera' })
     blurred()
-    const r = await mount()
+    const r = await mountStarted()
     const targets = new Set<THREE.RenderTarget>()
     const realRender = gl!.render.bind(gl!)
     gl!.render = (s, c) => {
@@ -381,7 +417,7 @@ describe('depth of field', () => {
 
   it('its targets follow the gate: remade when its size changes, at the new size', async () => {
     useEditorStore.setState({ viewLayout: 'camera' })
-    const r = await mount()
+    const r = await mountStarted()
     const renders = recordRenders(gl!)
     await r.advanceFrames(1, 16)
     const before = renders.find((x) => x.material === 'dof-prep-colour')!.target!
@@ -401,7 +437,7 @@ describe('depth of field', () => {
     useEditorStore.setState({ viewLayout: 'camera' })
     // 135 mm f/1.4 focused at 2 m: at infinity 6.98 mm, 19% of the sensor width, over the maximum (8%).
     blurred()
-    const r = await mount()
+    const r = await mountStarted()
     await r.advanceFrames(1, 16)
     expect(viewStats.blurLimited).toBe(true)
     expect(useEditorStore.getState().blurLimited).toBe(true)

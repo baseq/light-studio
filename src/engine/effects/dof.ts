@@ -8,6 +8,7 @@ import {
   GATE_FRAGMENT,
   GATED_VERTEX,
   HASH_FRAGMENT,
+  IN_FOCUS_PX,
   MASK_FRAGMENT,
   MAX_DILATE,
   NEAR_FRAGMENT,
@@ -159,7 +160,7 @@ const LEVEL_SHARE = Array.from({ length: PREFILTER_LEVELS }, (_, i) => `levelSha
  * What a run's results depend on besides its inputs (the image and its depth, which the hashes compare): a change of any of these
  * recomputes everything. Exported for its test: dropping a field must make a change of that field go unseen.
  */
-export const SETTINGS_FIELDS = ['focalLength', 'fNumber', 'focusDistance', 'sensorWidth', 'maxDiameterPx', 'near', 'far', 'samples', 'halfResolution', 'workingWidth', 'workingHeight'] as const
+export const SETTINGS_FIELDS = ['focalLength', 'fNumber', 'focusDistance', 'sensorWidth', 'maxDiameterPx', 'near', 'far', 'samples', 'halfResolution', 'workingWidth', 'workingHeight', 'largestReachPx', 'maxBlurFraction'] as const
 
 export function writeSettings(out: Float64Array, run: DofRun): void {
   out[0] = run.lens.focalLength
@@ -173,6 +174,9 @@ export function writeSettings(out: Float64Array, run: DofRun): void {
   out[8] = run.quality.halfResolution ? 1 : 0
   out[9] = run.workingWidth
   out[10] = run.workingHeight
+  // Whether the prefiltered levels are drawn depends on it (and the far gather reads them).
+  out[11] = run.largestReachPx
+  out[12] = run.quality.maxBlurFraction
 }
 
 const scratchSettings = new Float64Array(SETTINGS_FIELDS.length)
@@ -202,8 +206,8 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
   const hash = pass(shader('dof-hash', HASH_FRAGMENT, { image: { value: null }, depthTexture: { value: null }, tile: { value: TILE } }, floats ? { WIDE: 1 } : {}))
   const rows = pass(shader('dof-rows', ROWS_FRAGMENT, { now: { value: null }, before: { value: null }, history: { value: 0 } }))
   const gate = pass(shader('dof-gate', GATE_FRAGMENT, { rows: { value: null } }))
-  const prepColour = pass(gated('dof-prep-colour', PREP_COLOUR_FRAGMENT, { image: { value: null }, ratio: { value: new THREE.Vector2(1, 1) } }))
-  const prepCoc = pass(gated('dof-prep-coc', PREP_COC_FRAGMENT, { depthTexture: { value: null }, ratio: { value: new THREE.Vector2(1, 1) }, workingScale: { value: 1 }, ...lensUniforms() }))
+  const prepColour = pass(gated('dof-prep-colour', PREP_COLOUR_FRAGMENT, { image: { value: null }, focusMask: { value: null }, ratio: { value: new THREE.Vector2(1, 1) }, separate: { value: 0 } }))
+  const prepCoc = pass(gated('dof-prep-coc', PREP_COC_FRAGMENT, { depthTexture: { value: null }, focusMask: { value: null }, ratio: { value: new THREE.Vector2(1, 1) }, workingScale: { value: 1 }, separate: { value: 0 }, ...lensUniforms() }))
   const tile = pass(gated('dof-tiles', TILE_FRAGMENT, { coc: { value: null }, image: { value: null }, tile: { value: TILE } }))
   const dilate = pass(gated('dof-dilate', DILATE_FRAGMENT, { tiles: { value: null }, reach: { value: 1 } }))
   const prefilterColour = pass(gated('dof-prefilter-colour', PREFILTER_FRAGMENT, { image: { value: null }, coc: { value: null }, block: { value: 2 } }, { COLOUR: 1 }))
@@ -215,7 +219,7 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
     let g = gathers.get(samples)
     if (!g) {
       const common = () => ({ image: { value: null }, coc: { value: null }, scale: { value: 1 }, nearTiles: { value: null } })
-      const levels: Record<string, THREE.IUniform> = { levels: { value: 0 } }
+      const levels: Record<string, THREE.IUniform> = { levels: { value: 0 }, separate: { value: 0 }, inFocus: { value: 0 } }
       for (let i = 0; i < PREFILTER_LEVELS; i++) {
         levels[LEVEL_COLOUR[i]!] = { value: null }
         levels[LEVEL_SHARE[i]!] = { value: null }
@@ -313,7 +317,8 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
     for (let level = 1; level <= PREFILTER_LEVELS; level++) {
       const w = Math.max(1, Math.ceil(width / 2 ** level))
       const h = Math.max(1, Math.ceil(height / 2 ** level))
-      t.levels.push({ colour: colour(w, h), share: scalar(w, h, true) })
+      // Share, smallest and largest blur circle: four-channel half float, filtered linearly.
+      t.levels.push({ colour: colour(w, h), share: colour(w, h) })
     }
     layers.mask = t.mask ? t.mask.texture : t.coc.texture
     layers.maskIsCoc = t.mask === null
@@ -384,15 +389,28 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
         draw(gate, targets.gate)
         for (let i = 0; i < gatedPasses.length; i++) uniforms(gatedPasses[i]!).gate!.value = targets.gate.texture
 
+        // Below a working scale of 1, the in-focus mask at the image's size first: the working image leaves out what it draws from the image.
+        if (targets.mask) {
+          const mu = uniforms(mask)
+          mu.depthTexture!.value = depth
+          setLens(mu, run.lens, image.width, run.maxDiameterPx, run.near, run.far)
+          draw(mask, targets.mask)
+        }
+
         // The working image: colour and blur circles (in working px).
         const pc = uniforms(prepColour)
         pc.image!.value = image.texture
         ;(pc.ratio!.value as THREE.Vector2).set(image.width / targets.width, image.height / targets.height)
+        // Below a working scale of 1 what is in focus is drawn from the image (the mask): the working image keeps only what is blurred.
+        pc.focusMask!.value = targets.mask ? targets.mask.texture : null
+        pc.separate!.value = targets.mask ? 1 : 0
         draw(prepColour, targets.colour)
         const pz = uniforms(prepCoc)
         pz.depthTexture!.value = depth
         ;(pz.ratio!.value as THREE.Vector2).set(image.width / targets.width, image.height / targets.height)
         pz.workingScale!.value = workingScale
+        pz.focusMask!.value = targets.mask ? targets.mask.texture : null
+        pz.separate!.value = targets.mask ? 1 : 0
         setLens(pz, run.lens, image.width, run.maxDiameterPx, run.near, run.far)
         draw(prepCoc, targets.coc)
 
@@ -433,19 +451,14 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
         }
         const fu = uniforms(g.far)
         fu.levels!.value = prefilter ? 1 : 0
+        fu.separate!.value = targets.mask ? 1 : 0
+        fu.inFocus!.value = IN_FOCUS_PX * workingScale
         for (let i = 0; i < PREFILTER_LEVELS; i++) {
           fu[LEVEL_COLOUR[i]!]!.value = targets.levels[i]!.colour.texture
           fu[LEVEL_SHARE[i]!]!.value = targets.levels[i]!.share.texture
         }
         draw(g.near, targets.near)
         draw(g.far, targets.far)
-
-        if (targets.mask) {
-          const mu = uniforms(mask)
-          mu.depthTexture!.value = depth
-          setLens(mu, run.lens, image.width, run.maxDiameterPx, run.near, run.far)
-          draw(mask, targets.mask)
-        }
         targets.history = true
         writeSettings(targets.settings, run)
         ran = true

@@ -18,8 +18,8 @@ export const IN_FOCUS_PX = 1
 /** Half float's largest value: what a clipped (or non-finite) stored channel is taken as, times its coverage. */
 export const HALF_MAX = 65504
 
-/** Levels of the prefiltered far sources: blocks of 2, 4, 8, 16 and 32 working pixels. */
-export const PREFILTER_LEVELS = 5
+/** Levels of the prefiltered far sources: blocks of 2, 4, 8, 16, 32 and 64 working pixels. */
+export const PREFILTER_LEVELS = 6
 
 export const FULLSCREEN_VERTEX = /* glsl */ `
 void main() {
@@ -105,9 +105,13 @@ vec4 sanitize(vec4 t) {
 `
 
 /**
- * Change test, per tile of the image: two 32-bit hashes (FNV-1a over the stored bits of every colour channel and the depth of each of its
- * pixels). Any change of any stored bit changes the hash, except for a collision (about one in 2^64 with a float target, 2^32 with a
- * half-float one, which then shows the last result until the next change). Written as 16-bit (or 8-bit) pieces, exact in the target.
+ * Change test, per tile of the image: two 32-bit hashes over the stored bits of every colour channel and the depth of each of its pixels
+ * (src/core/view/tileHash.ts is the reference this mirrors step for step: each word folded onto itself, then FNV-style, then lowbias32 at
+ * the end). Each step is a bijection of the running hash for a fixed word and of the word for a fixed hash: a change of any single stored
+ * word (one ulp of one channel of one pixel) always changes both hashes, and the zero low bits of a half float widened to float32 still
+ * reach every bit. Several changes at once collide only by
+ * chance: about one in 2^64 with float targets (both words written as 16-bit pieces), one in 2^44 with half-float ones (h1 and 12 bits of
+ * h2, as 11-bit pieces, exact in half float); a collision shows the last result until the next change.
  */
 export const HASH_FRAGMENT = /* glsl */ `
 precision highp float;
@@ -115,6 +119,15 @@ precision highp int;
 uniform highp sampler2D image;
 uniform highp sampler2D depthTexture;
 uniform int tile;
+/** lowbias32: an invertible 32-bit mix. */
+uint mix32(uint x) {
+  x ^= x >> 16u;
+  x *= 0x7feb352du;
+  x ^= x >> 15u;
+  x *= 0x846ca68bu;
+  x ^= x >> 16u;
+  return x;
+}
 void main() {
   ivec2 size = textureSize(image, 0);
   ivec2 origin = ivec2(gl_FragCoord.xy) * tile;
@@ -126,14 +139,21 @@ void main() {
       if (q.x >= size.x || q.y >= size.y) continue;
       uvec4 c = floatBitsToUint(texelFetch(image, q, 0));
       uint d = floatBitsToUint(texelFetch(depthTexture, q, 0).r);
-      h1 = (h1 ^ c.r) * 16777619u; h1 = (h1 ^ c.g) * 16777619u; h1 = (h1 ^ c.b) * 16777619u; h1 = (h1 ^ c.a) * 16777619u; h1 = (h1 ^ d) * 16777619u;
-      h2 = (h2 ^ d) * 2246822519u; h2 = (h2 ^ c.a) * 2246822519u; h2 = (h2 ^ c.b) * 2246822519u; h2 = (h2 ^ c.g) * 2246822519u; h2 = (h2 ^ c.r) * 2246822519u;
+      uvec4 f1 = c ^ (c >> 16u);
+      uvec4 f2 = c ^ (c >> 13u);
+      h1 = (h1 ^ f1.r) * 16777619u; h2 = (h2 ^ f2.r) * 0x85ebca77u;
+      h1 = (h1 ^ f1.g) * 16777619u; h2 = (h2 ^ f2.g) * 0x85ebca77u;
+      h1 = (h1 ^ f1.b) * 16777619u; h2 = (h2 ^ f2.b) * 0x85ebca77u;
+      h1 = (h1 ^ f1.a) * 16777619u; h2 = (h2 ^ f2.a) * 0x85ebca77u;
+      h1 = (h1 ^ d ^ (d >> 16u)) * 16777619u; h2 = (h2 ^ d ^ (d >> 13u)) * 0x85ebca77u;
     }
   }
+  h1 = mix32(h1);
+  h2 = mix32(h2);
 #ifdef WIDE
   gl_FragColor = vec4(float(h1 & 65535u), float(h1 >> 16u), float(h2 & 65535u), float(h2 >> 16u));
 #else
-  gl_FragColor = vec4(float(h1 & 255u), float((h1 >> 8u) & 255u), float((h1 >> 16u) & 255u), float(h1 >> 24u));
+  gl_FragColor = vec4(float(h1 & 2047u), float((h1 >> 11u) & 2047u), float((h1 >> 22u) | ((h2 & 1u) << 10u)), float((h2 >> 1u) & 2047u));
 #endif
 }
 `
@@ -174,12 +194,19 @@ void main() {
 /**
  * The working colour: the image, sanitised, averaged over the area each working pixel covers (an exact box filter: each image pixel weighted
  * by its overlap). At a working scale of 1 it is the image itself, pixel for pixel.
+ *
+ * Below a working scale of 1 (`separate` 1) a working pixel that covers both blurred image pixels and pixels in focus (by the in-focus mask,
+ * drawn first: its 3 by 3 nearest depth counts a multisampled silhouette pixel as in focus) is the blurred ones' average alone: the pixels in
+ * focus are drawn from the image itself, and the far layer, read with linear filtering between working pixels, must not carry them out over
+ * the blurred background as a halo.
  */
 export const PREP_COLOUR_FRAGMENT = /* glsl */ `
 precision highp float;
 uniform highp sampler2D image;
+uniform sampler2D focusMask;
 /** Image pixels per working pixel (1 / the working scale), in x and y. */
 uniform vec2 ratio;
+uniform int separate;
 ${SANITIZE_GLSL}
 void main() {
   ivec2 size = textureSize(image, 0);
@@ -189,15 +216,22 @@ void main() {
   ivec2 b = min(ivec2(ceil(hi)) - 1, size - 1);
   vec4 sum = vec4(0.0);
   float weight = 0.0;
+  vec4 blurredSum = vec4(0.0);
+  float blurredWeight = 0.0;
   for (int y = a.y; y <= b.y; y++) {
     float wy = min(hi.y, float(y + 1)) - max(lo.y, float(y));
     for (int x = a.x; x <= b.x; x++) {
       float w = wy * (min(hi.x, float(x + 1)) - max(lo.x, float(x)));
-      sum += w * sanitize(texelFetch(image, ivec2(x, y), 0));
+      vec4 v = w * sanitize(texelFetch(image, ivec2(x, y), 0));
+      sum += v;
       weight += w;
+      if (separate == 1 && texelFetch(focusMask, ivec2(x, y), 0).r > 0.0) {
+        blurredSum += v;
+        blurredWeight += w;
+      }
     }
   }
-  gl_FragColor = sum / weight;
+  gl_FragColor = blurredWeight > 0.0 ? blurredSum / blurredWeight : sum / weight;
 }
 `
 
@@ -206,25 +240,43 @@ void main() {
  * pixels the working pixel covers and one more on each side (at a working scale of 1, the 3 by 3 neighbourhood): a silhouette pixel's colour
  * is a multisampled mix of the object and what is behind it, while the depth buffer holds one sample; taking the nearer depth treats every
  * such mixed pixel as the object (in focus, it stays sharp and is never spread over a blurred background as a halo).
+ *
+ * Below a working scale of 1 (`separate` 1), where the mask draws what is in focus from the image, a working pixel that covers any blurred
+ * image pixel (by the mask) takes the nearest depth of the blurred ones (its colour is theirs alone, as the working colour's): pixels in
+ * focus are left out of the working image wherever it has something blurred to show.
  */
 export const PREP_COC_FRAGMENT = /* glsl */ `
 precision highp float;
 uniform highp sampler2D depthTexture;
+uniform sampler2D focusMask;
 uniform vec2 ratio;
 /** The working scale: working pixels per image pixel. */
 uniform float workingScale;
+uniform int separate;
 ${BLUR_CIRCLE_GLSL}
 ${VIEW_DEPTH_GLSL}
 void main() {
   ivec2 size = textureSize(depthTexture, 0);
   vec2 lo = floor(gl_FragCoord.xy) * ratio;
-  ivec2 a = max(ivec2(floor(lo)) - 1, ivec2(0));
-  ivec2 b = min(ivec2(ceil(lo + ratio)), size - 1);
+  ivec2 inA = ivec2(floor(lo));
+  ivec2 inB = min(ivec2(ceil(lo + ratio)) - 1, size - 1);
+  ivec2 a = max(inA - 1, ivec2(0));
+  ivec2 b = min(inB + 1, size - 1);
   float w = 1.0;
+  float wBlurred = 1.0;
+  bool blurredInside = false;
   for (int y = a.y; y <= b.y; y++) {
-    for (int x = a.x; x <= b.x; x++) w = min(w, texelFetch(depthTexture, ivec2(x, y), 0).r);
+    for (int x = a.x; x <= b.x; x++) {
+      ivec2 q = ivec2(x, y);
+      float d = texelFetch(depthTexture, q, 0).r;
+      w = min(w, d);
+      if (separate == 1 && texelFetch(focusMask, q, 0).r > 0.0) {
+        wBlurred = min(wBlurred, d);
+        if (all(greaterThanEqual(q, inA)) && all(lessThanEqual(q, inB))) blurredInside = true;
+      }
+    }
   }
-  gl_FragColor = vec4(blurCirclePx(viewDepth(w)) * workingScale, 0.0, 0.0, 1.0);
+  gl_FragColor = vec4(blurCirclePx(viewDepth(blurredInside ? wBlurred : w)) * workingScale, 0.0, 0.0, 1.0);
 }
 `
 
@@ -299,9 +351,11 @@ void main() {
 `
 
 /**
- * Prefilter, one level, straight from the working image: each texel is the average over its block (2^level working pixels a side) of the
- * far sources blurred at least that much, premultiplied by their share of the block, and that share. Read with linear filtering at any
- * position, the ratio of the two is the local colour of such sources, continuous across blocks. A sharp or near source is never in it.
+ * Prefilter, one level, straight from the working image: each texel is the average over its block (2^level working pixels a side; at the
+ * right and top edges, the part of it inside the image) of the far sources blurred at least that much, premultiplied by their share of the
+ * block; that share; and the smallest and largest blur circle among them. Read with linear filtering at any position, the ratio of the
+ * first two is the local colour of such sources, continuous across blocks. A sharp or near source is never in it, and a reader uses it only
+ * where the sources in it are at its own depth (their blur circles' range around its own), so sources at different depths are never mixed.
  * Two outputs, drawn by two programs (COLOUR defined or not).
  */
 export const PREFILTER_FRAGMENT = /* glsl */ `
@@ -314,20 +368,29 @@ void main() {
   ivec2 origin = ivec2(gl_FragCoord.xy) * block;
   vec4 colour = vec4(0.0);
   float share = 0.0;
+  float area = 0.0;
+  float lowest = 1e30;
+  float highest = -1e30;
   float threshold = float(block);
   for (int y = 0; y < block; y++) {
     for (int x = 0; x < block; x++) {
-      ivec2 q = min(origin + ivec2(x, y), size - 1);
-      if (texelFetch(coc, q, 0).r < threshold) continue;
+      ivec2 q = origin + ivec2(x, y);
+      if (q.x >= size.x || q.y >= size.y) continue;
+      area += 1.0;
+      float c = texelFetch(coc, q, 0).r;
+      if (c < threshold) continue;
+#ifdef COLOUR
       colour += texelFetch(image, q, 0);
+#endif
       share += 1.0;
+      lowest = min(lowest, c);
+      highest = max(highest, c);
     }
   }
-  float area = float(block * block);
 #ifdef COLOUR
   gl_FragColor = colour / area;
 #else
-  gl_FragColor = vec4(share / area, 0.0, 0.0, 1.0);
+  gl_FragColor = share > 0.0 ? vec4(share / area, lowest, highest, 1.0) : vec4(0.0);
 #endif
 }
 `
@@ -474,44 +537,55 @@ uniform highp sampler2D levelColour4;
 uniform highp sampler2D levelShare4;
 uniform highp sampler2D levelColour5;
 uniform highp sampler2D levelShare5;
+uniform highp sampler2D levelColour6;
+uniform highp sampler2D levelShare6;
 /** 1 when the prefiltered levels were drawn this run (some pixel's samples can be more than 2 px apart). */
 uniform int levels;
+/** 1 below a working scale of 1: what is in focus is drawn from the image (the mask), not from this layer. */
+uniform int separate;
+/** In focus by the mask's measure (IN_FOCUS_PX image pixels), in working pixels: such sources are not laid over a pixel behind them. */
+uniform float inFocus;
 
-/** The colour of the far sources blurred at least level L's block, around the working position at; (-1) when there are none there. */
-vec4 levelAt(int L, vec2 at) {
+/**
+ * A source's colour at level L: the far sources blurred at least the level's block, averaged around the working position at, weighed by
+ * how far their blur circles are at the source's own c (fully within one margin of it, not at all beyond two, smoothly between; filtered
+ * across texels the range is only approximate, and a texel with no such sources reads (0, 0), which only makes it stricter), and its own
+ * pixel for the rest: continuous in every input.
+ */
+vec4 colourAt(int L, vec2 at, ivec2 q, float c) {
+  vec4 own = texelFetch(image, q, 0);
+  if (L <= 0 || c < exp2(float(L))) return own;
   vec4 cs;
-  float share;
+  vec4 info;
   if (L == 1) {
     vec2 uv = at / (2.0 * vec2(textureSize(levelColour1, 0)));
+    info = texture(levelShare1, uv);
     cs = texture(levelColour1, uv);
-    share = texture(levelShare1, uv).r;
   } else if (L == 2) {
     vec2 uv = at / (4.0 * vec2(textureSize(levelColour2, 0)));
+    info = texture(levelShare2, uv);
     cs = texture(levelColour2, uv);
-    share = texture(levelShare2, uv).r;
   } else if (L == 3) {
     vec2 uv = at / (8.0 * vec2(textureSize(levelColour3, 0)));
+    info = texture(levelShare3, uv);
     cs = texture(levelColour3, uv);
-    share = texture(levelShare3, uv).r;
   } else if (L == 4) {
     vec2 uv = at / (16.0 * vec2(textureSize(levelColour4, 0)));
+    info = texture(levelShare4, uv);
     cs = texture(levelColour4, uv);
-    share = texture(levelShare4, uv).r;
-  } else {
+  } else if (L == 5) {
     vec2 uv = at / (32.0 * vec2(textureSize(levelColour5, 0)));
+    info = texture(levelShare5, uv);
     cs = texture(levelColour5, uv);
-    share = texture(levelShare5, uv).r;
+  } else {
+    vec2 uv = at / (64.0 * vec2(textureSize(levelColour6, 0)));
+    info = texture(levelShare6, uv);
+    cs = texture(levelColour6, uv);
   }
-  return share > 1e-3 ? cs / share : vec4(-1.0);
-}
-
-/** A source's colour at level L: the prefiltered colour when the source is blurred at least the block, otherwise its own pixel's. */
-vec4 colourAt(int L, vec2 at, ivec2 q, float c) {
-  if (L > 0 && c >= exp2(float(L))) {
-    vec4 v = levelAt(L, at);
-    if (v.a >= 0.0) return v;
-  }
-  return texelFetch(image, q, 0);
+  if (info.r <= 1e-3) return own;
+  float m = margin(c);
+  float trust = 1.0 - smoothstep(m, 2.0 * m, max(c - info.g, info.b - c));
+  return mix(own, cs / info.r, trust);
 }
 
 void main() {
@@ -520,6 +594,21 @@ void main() {
   ivec2 here = clamp(ivec2(floor(p)), ivec2(0), size - 1);
   vec4 own = texelFetch(image, here, 0);
   float cp = texelFetch(coc, here, 0).r;
+  if (separate == 1 && abs(cp) <= inFocus) {
+    // In focus, below a working scale of 1: the image shows this pixel itself, and the far layer here is only read, filtered linearly, by
+    // the blurred image pixels around it. It stands for its most blurred neighbour (its blur and colour), so that what is in focus is
+    // never carried out over the blurred background beside it as a halo.
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        ivec2 q = clamp(here + ivec2(x, y), ivec2(0), size - 1);
+        float c = texelFetch(coc, q, 0).r;
+        if (abs(c) > abs(cp)) {
+          cp = c;
+          own = texelFetch(image, q, 0);
+        }
+      }
+    }
+  }
   float radius = abs(cp) * 0.5;
   // Nothing drawn anywhere this pixel's samples could reach (an empty sky): it stays empty.
   if (radius < 0.5 || texelFetch(nearTiles, ivec2(p) / ${TILE}, 0).g == 0.0) {
@@ -557,10 +646,17 @@ void main() {
       ivec2 q = clamp(ivec2(floor(at)), ivec2(0), size - 1);
       float c = texelFetch(coc, q, 0).r;
       if (c < limit) continue;
+      // A source in focus in front of this pixel is drawn from the image (the mask, or the blur circles at a working scale of 1) and
+      // spreads nowhere: it is not laid over this one. (Counted, a silhouette's mixed pixel next to this one would weigh as a disc of half a
+      // pixel: a one-pixel halo.) Behind a blurred foreground it is what shows through, and counts.
+      if (abs(c) <= inFocus && c < cp) continue;
       float r = max(abs(c) * 0.5, 0.5);
-      bool isBehind = c > cp + m;
-      // Behind this pixel a source is spread at least as much as the pixel itself.
-      float spread = isBehind ? max(r, radius) : r;
+      // Soft at the layers' boundaries: a source between one and two margins from this pixel's depth counts partly in both layers, so
+      // neighbouring pixels whose sources sit near a boundary do not switch layer from one pixel to the next.
+      float beyond = smoothstep(m, 2.0 * m, c - cp);
+      float before = smoothstep(m, 2.0 * m, cp - c);
+      // Behind this pixel a source is spread at least as much as the pixel itself (continuously across the boundary).
+      float spread = mix(r, max(r, radius), beyond);
       bool isSmall = small > 0.0 && spread + 0.5 <= small;
       if ((set == 0) == isSmall) continue;
       vec4 colour;
@@ -570,25 +666,32 @@ void main() {
         colour = colourAt(l0, at, q, c);
         if (lf > 0.0) colour = mix(colour, colourAt(l0 + 1, at, q, c), lf);
       }
-      if (isBehind) {
-        float w = covers(spread, length(at - p)) * area / (spread * spread);
-        behind += w * colour;
-        behindWeight += w;
-      } else {
-        float w = covers(r, length(at - p)) * area / (r * r);
-        if (c < cp - m) {
-          front += w * colour;
-          frontWeight += w;
-        } else {
-          same += w * colour;
-          sameWeight += w;
-        }
-      }
+      // What is behind is a normalised average, so its weight is the share of this pixel's gather disc it fills (sources behind are spread
+      // at least this pixel's radius, so each covers the whole disc): whatever this pixel's own depth leaves uncovered and lies behind sums
+      // to that share, and fills it fully.
+      float wBehind = covers(spread, length(at - p)) * area / (reach * reach);
+      float w = covers(r, length(at - p)) * area / (r * r);
+      behind += beyond * wBehind * colour;
+      behindWeight += beyond * wBehind;
+      front += before * w * colour;
+      frontWeight += before * w;
+      same += (1.0 - beyond - before) * w * colour;
+      sameWeight += (1.0 - beyond - before) * w;
     }
   }
+  // The share of this pixel its own depth leaves uncovered is filled by what is behind, as far as anything behind was found, and by its
+  // own layer otherwise: continuous, whether the behind is a few samples of empty sky or none at all.
   vec4 layer;
-  if (sameWeight >= 1.0 || behindWeight == 0.0) layer = sameWeight > 0.0 ? same / sameWeight : (behindWeight > 0.0 ? behind / behindWeight : own);
-  else layer = same + (1.0 - sameWeight) * behind / behindWeight;
+  if (sameWeight >= 1.0) {
+    layer = same / sameWeight;
+  } else if (sameWeight > 0.0 || behindWeight > 0.0) {
+    vec4 fillSame = sameWeight > 0.0 ? same / sameWeight : behind / behindWeight;
+    vec4 fillBehind = behindWeight > 0.0 ? behind / behindWeight : fillSame;
+    float found = clamp(behindWeight / max(1.0 - sameWeight, 1e-3), 0.0, 1.0);
+    layer = same + (1.0 - sameWeight) * mix(fillSame, fillBehind, found);
+  } else {
+    layer = own;
+  }
   if (frontWeight > 1.0) front /= frontWeight;
   gl_FragColor = front + (1.0 - front.a) * layer;
 }

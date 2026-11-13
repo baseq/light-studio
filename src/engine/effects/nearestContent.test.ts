@@ -46,14 +46,51 @@ it('counts lines, points and sprites, not only meshes', () => {
   expect(nearest(scene, camera)).toBeGreaterThan(2.8)
 })
 
-it('a skinned mesh in view counts as reaching the near plane (its posed vertices are not in its box); objects off the camera layers do not count', () => {
-  const { camera, scene } = cameraAndScene()
+/** A unit box skinned to one bone, the bone moved `offset` from its bind pose (the posed box is the geometry's box moved by it). */
+function skinnedBox(at: THREE.Vector3, offset: THREE.Vector3) {
   const geometry = new THREE.BoxGeometry(1, 1, 1)
-  const skinned = new THREE.SkinnedMesh(geometry)
-  skinned.position.set(0, 0, -10)
-  scene.add(skinned)
-  expect(nearest(scene, camera)).toBe(0.05)
-  skinned.layers.set(3)
+  const count = geometry.attributes.position!.count
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(count * 4), 4))
+  const weights = new Float32Array(count * 4)
+  for (let i = 0; i < count; i++) weights[i * 4] = 1
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4))
+  const mesh = new THREE.SkinnedMesh(geometry)
+  const bone = new THREE.Bone()
+  mesh.add(bone)
+  mesh.position.copy(at)
+  mesh.updateMatrixWorld(true)
+  mesh.bind(new THREE.Skeleton([bone]))
+  bone.position.copy(offset)
+  mesh.updateMatrixWorld(true)
+  mesh.skeleton.update()
+  return mesh
+}
+
+it('a skinned mesh: by its posed box, in view, out of view and behind the camera', () => {
+  const { camera, scene } = cameraAndScene()
+  // Posed 2 m toward the camera from its bind pose at 10 m: its front face at 7.5 m, not the geometry box's 9.5 m.
+  const posed = skinnedBox(new THREE.Vector3(0, 0, -10), new THREE.Vector3(0, 0, 2))
+  scene.add(posed)
+  expect(nearest(scene, camera)).toBeCloseTo(7.5, 6)
+  posed.position.set(40, 0, -10)
+  expect(nearest(scene, camera)).toBe(Infinity)
+  posed.position.set(0, 0, 10)
+  expect(nearest(scene, camera)).toBe(Infinity)
+  posed.position.set(0, 0, -10)
+  posed.layers.set(3)
+  expect(nearest(scene, camera)).toBe(Infinity)
+})
+
+it('an instanced mesh: by the box of all its instances, in view, out of view and behind the camera', () => {
+  const { camera, scene } = cameraAndScene()
+  const instanced = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), undefined, 2)
+  instanced.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 0, -10))
+  instanced.setMatrixAt(1, new THREE.Matrix4().makeTranslation(0, 0, -6))
+  scene.add(instanced)
+  expect(nearest(scene, camera)).toBeCloseTo(5.5, 6)
+  instanced.position.set(60, 0, 0)
+  expect(nearest(scene, camera)).toBe(Infinity)
+  instanced.position.set(0, 0, 20)
   expect(nearest(scene, camera)).toBe(Infinity)
 })
 

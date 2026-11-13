@@ -44,6 +44,17 @@ export function forcedImageScale(): number | null {
   return forcedScale
 }
 
+/** Test only: a forced working scale for depth of field, over the image (null: the memory budget's). */
+let forcedDofScale: number | null = null
+
+export function setForcedDofScale(scale: number | null): void {
+  forcedDofScale = scale
+}
+
+export function forcedDofWorkingScale(): number | null {
+  return forcedDofScale
+}
+
 /** Renders one frame now, synchronously, outside react-three-fiber's loop (for timing it in the browser tests); null before the renderer is up. */
 let renderNow: (() => void) | null = null
 

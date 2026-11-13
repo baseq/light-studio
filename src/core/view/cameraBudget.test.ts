@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cameraViewBudget, DOF_BUDGET_BYTES, IMAGE_BUDGET_BYTES, MIB } from './cameraBudget'
+import { cameraViewBudget, DOF_BUDGET_BYTES, dofBytesPerWorkingPixel, IMAGE_BUDGET_BYTES, MIB } from './cameraBudget'
 
 const budget = (width: number, height: number, depthOfField = true, halfResolution = false) =>
   cameraViewBudget({ gateWidth: width, gateHeight: height, depthOfField, dofHalfResolution: halfResolution, maxSamples: 4 })
@@ -46,6 +46,18 @@ describe('the camera view memory budget', () => {
     expect(big.dofWidth * big.dofHeight).toBeGreaterThan(1.8e6)
     expect(big.dofWidth * big.dofHeight).toBeLessThan(2.3e6)
     expect(big.dofScale).toBeCloseTo(0.65, 1)
+  })
+
+  it('counts the formats the engine allocates: two-byte scalars with float targets, four-channel half float without, and four-channel share levels', () => {
+    // Colour 8, blur circles 2 (R16F) or 8 (RGBA16F), near and far 16 (4 at half resolution), levels (colour 8 + share 8) over a third.
+    expect(dofBytesPerWorkingPixel(false, true)).toBeCloseTo(8 + 2 + 16 + 16 / 3 + 0.1, 6)
+    expect(dofBytesPerWorkingPixel(false, false)).toBeCloseTo(8 + 8 + 16 + 16 / 3 + 0.1, 6)
+    expect(dofBytesPerWorkingPixel(true, false)).toBeCloseTo(8 + 8 + 4 + 16 / 3 + 0.1, 6)
+    const input = { gateWidth: 2732, gateHeight: 1821, depthOfField: true, dofHalfResolution: false, maxSamples: 4 }
+    const withFloats = cameraViewBudget({ ...input, floatTargets: true })
+    const without = cameraViewBudget({ ...input, floatTargets: false })
+    expect(without.dofBytes).toBeLessThanOrEqual(DOF_BUDGET_BYTES)
+    expect(without.dofWidth * without.dofHeight).toBeLessThan(withFloats.dofWidth * withFloats.dofHeight)
   })
 
   it('without MSAA support it does not ask for samples', () => {
