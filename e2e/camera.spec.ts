@@ -206,8 +206,13 @@ test('a second camera does not sit on top of the first', async ({ page }) => {
   await expect(field(page, 'Name')).toHaveValue('Camera 2')
 })
 
-/** Per-channel tolerance for finding the helper's colour on a thin antialiased line; the smallest value that held on all three projects: 10 and 5 failed on some runs, 20 passed 5 of 5 repeats on each. */
-const LINE_TOLERANCE = 20
+/**
+ * Per-channel tolerance for finding the helper's colour on a thin antialiased line. On a GPU the canvas is multisampled, so a 1-pixel line is
+ * blended with what is behind it along its whole length (measured on the Radeon: 235,175,78 for the helper's 255,176,46, a blue difference of 32);
+ * 20 held only on the software renderer. The scene has no other warm-coloured surface, and the side-middle check below is what pins the
+ * rectangle to the focus distance.
+ */
+const LINE_TOLERANCE = 40
 
 test('the frustum is drawn: the focus rectangle has its corner at the focus distance, in the helper colour', async ({ page }) => {
   await stageScene(page)
@@ -507,7 +512,8 @@ test('deleting the active camera while looking through it shows No camera, and A
   const box = (await region.boundingBox())!
   expect(box.width).toBeCloseTo(canvas.width, 0)
   expect(box.height).toBeCloseTo(canvas.height, 0)
-  expect((await viewRects(page)).gate).toBeNull()
+  // The view rectangles are published by the next frame; the overlay above is DOM and can appear before it.
+  await expect.poll(async () => (await viewRects(page)).gate).toBeNull()
   await chooseLayout(page, 'Split view')
   await expect(region.getByText('No camera', { exact: true })).toBeVisible()
   const add = region.getByRole('button', { name: 'Add camera', exact: true })

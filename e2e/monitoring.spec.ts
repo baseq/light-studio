@@ -216,6 +216,15 @@ async function setIsoNd(page: Page, iso: number, nd: number) {
   await settled(page)
 }
 
+/**
+ * A legend swatch's computed CSS colour equals a shader-drawn colour within one 8-bit step per channel: a component like 0.1 (25.5 of 255)
+ * is rounded to 26 by CSS and may be stored as 25 by a GPU.
+ */
+function expectSameColour(css: string, drawn: readonly number[], name: string) {
+  const c = css.match(/\d+/g)!.map(Number)
+  for (const k of [0, 1, 2]) expect(Math.abs(c[k]! - drawn[k]!), `${name} channel ${k}: swatch ${css}, drawn ${drawn.join(',')}`).toBeLessThanOrEqual(1)
+}
+
 test('in a sunlit scene: the 18% ground exposed by the convention is green; one stop over pink, two orange, three red; two under teal, 5.5 under purple; the legend shows the table and its stops in the colours the pixels have', async ({ page }) => {
   const s = sunlit(ANGLED)
   const nd = exposeAt(s, evForAverageLuminance(GROUND_NITS * (6 / Math.hypot(4, 6, 2))))
@@ -230,17 +239,17 @@ test('in a sunlit scene: the 18% ground exposed by the convention is green; one 
     await expect(row).toContainText(bandStopsText(i))
     const swatch = await row.locator('[data-swatch]').evaluate((el) => getComputedStyle(el).backgroundColor)
     const lookup = (await hook(page, 'falseColourOfSignals', [(b.from + b.to) / 2]))!
-    expect(swatch, b.name).toBe(`rgb(${lookup[0]}, ${lookup[1]}, ${lookup[2]})`)
+    expectSameColour(swatch, lookup, b.name)
   }
   await expect(legend).toContainText("18% grey reads 41% (green). Each band is labelled in stops from 18% grey.")
   const ground = (await hook(page, 'cameraScreenPointAtWorld', { x: 0.2, y: 0, z: 1.5 }))!
   const swatchOf = (name: string) => legend.getByRole('listitem').filter({ hasText: name }).locator('[data-swatch]').evaluate((el) => getComputedStyle(el).backgroundColor)
   // Exposed by the convention: the ground's pixel is green, the very colour of the green swatch.
   const exposed = await canvasAt(page, ground)
-  expect(await swatchOf('green')).toBe(`rgb(${exposed.join(', ')})`)
+  expectSameColour(await swatchOf('green'), exposed, 'green')
   // The empty sky (nothing drawn) is purple, the purple swatch's colour.
   const g = (await viewRects(page)).gate!
-  expect(await swatchOf('purple')).toBe(`rgb(${(await canvasAt(page, { x: g.x + g.width / 2, y: g.y + 6 })).join(', ')})`)
+  expectSameColour(await swatchOf('purple'), await canvasAt(page, { x: g.x + g.width / 2, y: g.y + 6 }), 'purple')
   // Over and under, with ISO (up) and ND (down).
   const results: string[] = []
   for (const [stops, name] of [[1, 'pink'], [2, 'orange'], [3, 'red'], [-2, 'teal'], [-5.5, 'purple']] as const) {

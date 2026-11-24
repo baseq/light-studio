@@ -10,6 +10,24 @@ function lanAddress(): string | null {
 }
 
 const lanHost = lanAddress()
+
+/**
+ * Browser launch for every project. By default the tests render on the machine's GPU through ANGLE's Vulkan backend: about 150 times
+ * faster than the software renderer (SwiftShader) headless Chromium uses otherwise, and closer to the tablets the app targets, which all
+ * render on GPUs. `channel: 'chromium'` selects Chromium's full headless mode; the slim headless shell cannot use a GPU.
+ * Set LIGHT_STUDIO_SOFTWARE_GL=1 on a machine without a usable GPU to run on SwiftShader as before.
+ */
+const browser =
+  process.env.LIGHT_STUDIO_SOFTWARE_GL === '1'
+    ? { browserName: 'chromium' as const }
+    : {
+        browserName: 'chromium' as const,
+        channel: 'chromium',
+        launchOptions: { args: ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--enable-gpu'] },
+      }
+
+/** At most half the cores, and at most 4: several browsers rendering at once otherwise make the whole desktop unresponsive. */
+const workers = Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2)))
 const LAN_SPEC = '**/lan.spec.ts'
 const MEMORY_SPEC = '**/memory.spec.ts'
 const SKIP = [LAN_SPEC, MEMORY_SPEC]
@@ -19,6 +37,7 @@ export default defineConfig({
   testMatch: '**/*.spec.ts',
   // Headless software WebGL is slow: the default 30 s left too little headroom for the longer specs.
   timeout: 60_000,
+  workers,
   webServer: {
     // --host also serves on the LAN address, which the `lan` project loads.
     command: 'npm run build && npm run preview -- --port 4173 --strictPort --host',
@@ -28,22 +47,22 @@ export default defineConfig({
   },
   use: { baseURL: 'http://localhost:4173' },
   projects: [
-    { name: 'desktop', testIgnore: SKIP, use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } } },
-    { name: 'ipad', testIgnore: SKIP, use: { ...devices['iPad Pro 11 landscape'], browserName: 'chromium' } },
-    { name: 'android-tablet', testIgnore: SKIP, use: { ...devices['Galaxy Tab S4 landscape'], browserName: 'chromium' } },
+    { name: 'desktop', testIgnore: SKIP, use: { ...browser, viewport: { width: 1440, height: 900 } } },
+    { name: 'ipad', testIgnore: SKIP, use: { ...devices['iPad Pro 11 landscape'], ...browser } },
+    { name: 'android-tablet', testIgnore: SKIP, use: { ...devices['Galaxy Tab S4 landscape'], ...browser } },
     {
       name: 'lan',
       testMatch: LAN_SPEC,
       metadata: { lanHost },
       use: {
-        browserName: 'chromium',
+        ...browser,
         viewport: { width: 1440, height: 900 },
         ...(lanHost && { baseURL: `http://${lanHost}:4173` }),
       },
     },
     // Opt-in: `npm run e2e` runs it after the other projects (scripts/e2e.mjs sets LIGHT_STUDIO_MEMORY=1 for it).
     ...(process.env.LIGHT_STUDIO_MEMORY === '1'
-      ? [{ name: 'memory', testMatch: MEMORY_SPEC, use: { browserName: 'chromium' as const, viewport: { width: 1440, height: 900 } } }]
+      ? [{ name: 'memory', testMatch: MEMORY_SPEC, use: { ...browser, viewport: { width: 1440, height: 900 } } }]
       : []),
   ],
 })
