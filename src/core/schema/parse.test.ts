@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createCamera, createEmptyScene, createLight, createModel, createProp, DEFAULT_ENVIRONMENT } from './factory';
 import { IDENTITY_TRANSFORM } from './types';
-import { parseScene, serializeScene, type Migrations } from './parse';
+import { parseScene, serializeScene, V4_EXPOSURE_RANGE, type Migrations } from './parse';
 import { exposureScale } from '../optics/exposure';
 import { sunAnglesOfPosition, sunRotation } from '../light/sunAngles';
 import type { CameraNode, PropNode, SceneDocument } from './types';
@@ -469,6 +469,14 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     expect(top.ok && top.doc.environment.exposureEv).toBe(20 + SHIFT);
     const bottom = parseScene(JSON.stringify(v3(-6)));
     expect(bottom.ok && bottom.doc.environment.exposureEv).toBe(-6 + SHIFT);
+  });
+  it('clamps with bounds of its own, frozen for version 4 (-6 and 24), not the live field range: a later range change cannot change what it gives', () => {
+    expect(V4_EXPOSURE_RANGE).toEqual({ min: -6, max: 24 });
+    // Out of M1's range (only a damaged file has these), clamped to the frozen limits as written.
+    const high = parseScene(JSON.stringify(v3(30)));
+    expect(high.ok && high.doc.environment.exposureEv).toBe(24);
+    const low = parseScene(JSON.stringify(v3(-20)));
+    expect(low.ok && low.doc.environment.exposureEv).toBe(-6);
   });
   it.each([-6.01, 24.01])('rejects an exposure of %s, outside -6 to 24', (ev) => {
     const d = lit();

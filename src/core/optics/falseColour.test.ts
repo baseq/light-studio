@@ -159,3 +159,10 @@ describe("non-finite inputs", () => {
     expect(signalAtStops(Infinity)).toBe(100);
   });
 });
+
+describe("the signal inverts to the exposed value", () => {
+  it("0.18 * 2^stopsFromGrey(signal of a neutral L) is L (what the browser tests use to read exposure back from the shader's signal)", () => {
+    for (const L of [0.01, 0.09, 0.18, 0.36]) expect(MID_GREY_EXPOSED * 2 ** stopsFromGrey(videoSignalPercent(L, L, L))).toBeCloseTo(L, 9);
+    expect(SIGNAL_LUMA_WEIGHTS.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9);
+  });
+});

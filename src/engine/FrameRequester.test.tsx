@@ -107,3 +107,12 @@ it("asks for no frame for a camera's last Auto reading or note (DOM only), and a
   expect(takeFrameCause()).toBe(false)
   useEditorStore.setState({ meterLights: false })
 })
+
+it('an editor-state write that changes nothing asks for no frame', async () => {
+  const { useEditorStore } = await import('../store/editorStore')
+  render(<FrameRequester />)
+  three.invalidate.mockClear()
+  useEditorStore.setState({ cameraNote: null })
+  useEditorStore.setState({ viewMode: useEditorStore.getState().viewMode })
+  expect(three.invalidate).not.toHaveBeenCalled()
+})

@@ -1,4 +1,3 @@
-import { MAX_EV, MIN_EV } from '../optics/exposure';
 import { sunAnglesOf, sunPositionFor } from '../light/sunAngles';
 import { EXPOSURE_SHIFT_V4, freshEnvironment, V2_DEFAULT_EXPOSURE_EV } from './factory';
 import { CAMERA_OVERRIDABLE_KEYS, LIGHT_ONLY_OVERRIDE_KEYS, NODE_FIELD_SCHEMAS, SCENE_VERSION, SceneDocumentSchema } from './types';
@@ -10,6 +9,12 @@ export type ParseResult =
 
 /** Each entry upgrades a document from version N to N + 1; the loop stamps N + 1 on the result. */
 export type Migrations = Readonly<Record<number, (old: unknown) => unknown>>;
+
+/**
+ * The exposure range migration 3 -> 4 clamps to: the viewer's range when version 4 shipped, written out so that a later change of the live
+ * range (MIN_EV / MAX_EV) cannot change what a shipped migration gives. Every M1 exposure (-6 to 20, raised by 0.79) lies inside it.
+ */
+export const V4_EXPOSURE_RANGE = Object.freeze({ min: -6, max: 24 });
 
 const MIGRATIONS: Migrations = {
   // 1 -> 2: node kinds, the asset table and the environment block.
@@ -57,7 +62,7 @@ const MIGRATIONS: Migrations = {
     const env = doc.environment;
     const environment =
       isRecord(env) && typeof env.exposureEv === 'number' && Number.isFinite(env.exposureEv)
-        ? { ...env, exposureEv: Math.min(MAX_EV, Math.max(MIN_EV, env.exposureEv + EXPOSURE_SHIFT_V4)) }
+        ? { ...env, exposureEv: Math.min(V4_EXPOSURE_RANGE.max, Math.max(V4_EXPOSURE_RANGE.min, env.exposureEv + EXPOSURE_SHIFT_V4)) }
         : env;
     return { ...doc, environment, activeCameraId: null };
   },

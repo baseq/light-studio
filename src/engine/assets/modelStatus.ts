@@ -26,3 +26,13 @@ export function useModelStatus(nodeId: string): ModelStatus | undefined {
 export function modelsLoading(): boolean {
   return Object.values(useStatusStore.getState().byNode).some((s) => s.state === 'loading')
 }
+
+/** Calls `listener` whenever a model node's load state changes (a file starts or finishes loading, goes missing, or its node goes). */
+export function subscribeModelStates(listener: () => void): () => void {
+  return useStatusStore.subscribe((s, p) => {
+    const a = s.byNode
+    const b = p.byNode
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+    for (const k of keys) if (a[k]?.state !== b[k]?.state) return listener()
+  })
+}

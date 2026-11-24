@@ -7,15 +7,16 @@ import { OVERLAY_ONLY_KEYS, useEditorStore, type EditorState } from '../store/ed
 import { markCameraViewDirty, requestEditorFrame, requestFrame, setFrameInvalidator } from './frames'
 import { subscribeRegistry } from './objectRegistry'
 
-/** True when an editor-state change touched only what DOM overlays read (the frame-guide toggles): the canvas needs no new frame. */
+/**
+ * True when an editor-state write changed nothing the canvas shows: only what DOM overlays read (OVERLAY_ONLY_KEYS), or nothing at all (a
+ * write of the values already there). The canvas needs no new frame then.
+ */
 function overlayOnly(state: EditorState, prev: EditorState): boolean {
-  let overlay = false
   for (const key of Object.keys(state) as (keyof EditorState)[]) {
     if (state[key] === prev[key]) continue
     if (!(OVERLAY_ONLY_KEYS as readonly string[]).includes(key)) return false
-    overlay = true
   }
-  return overlay
+  return true
 }
 
 /**

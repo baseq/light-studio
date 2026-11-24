@@ -398,7 +398,9 @@ describe('the exposure group', () => {
     for (const el of els) expect(group.contains(el)).toBe(true)
     for (let i = 1; i < els.length; i++) expect(els[i - 1]!.compareDocumentPosition(els[i]!) & Node.DOCUMENT_POSITION_FOLLOWING, `${order[i - 1]} before ${order[i]}`).toBeTruthy()
     // The buttons' accessible names contain what they show.
-    expect(screen.getByRole('button', { name: 'Auto ISO' }).textContent).toBe('Auto')
+    expect(screen.getByRole('button', { name: 'Auto ISO' }).textContent).toBe('Auto ISO')
+    // One name for the group, the one it shows.
+    expect(screen.getByText('Camera exposure', { selector: 'span' }).id).toBe(group.getAttribute('aria-labelledby'))
     expect(screen.getByRole('button', { name: 'Copy to viewer' }).textContent).toBe('Copy to viewer')
     // It says how Auto meters.
     expect(group.textContent).toMatch(/18% grey/)

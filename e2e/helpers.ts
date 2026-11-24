@@ -775,6 +775,18 @@ export async function fingers(page: Page): Promise<{ down(id: number, p: Point):
   }
 }
 
+/** An empty scene: storage cleared, the app opened with `/?e2e`, and the scene entered. */
+export async function freshScene(page: Page): Promise<void> {
+  await page.goto('/?e2e')
+  await page.evaluate(async () => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+  })
+  await page.goto('/?e2e')
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+}
+
 // ---- Scenes written straight into storage ----
 
 /**

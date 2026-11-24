@@ -15,3 +15,10 @@ export const useEnvironmentClipped = (): boolean => useStatusStore((s) => s.clip
 
 /** The environment image's status, read once (for code outside React). */
 export const environmentStatus = (): EnvironmentStatus => useStatusStore.getState().status
+
+/** Calls `listener` whenever the environment image's status changes (it starts or finishes loading, or fails). */
+export function subscribeEnvironmentStatus(listener: () => void): () => void {
+  return useStatusStore.subscribe((s, p) => {
+    if (s.status !== p.status || s.clipped !== p.clipped) listener()
+  })
+}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { evForAverageLuminance, MAX_EV, MIN_EV } from '../core/optics/exposure'
 import { setEnvironment } from '../core/scene/edit'
+import { samePlain } from '../core/scene/viewerExposure'
 import type { Environment, EnvironmentSource } from '../core/schema/types'
 import { useEnvironmentClipped, useEnvironmentStatus } from '../engine/assets/environmentStatus'
 import { afterNextFrame, meterAverageLuminance } from '../engine/metering'
@@ -39,9 +40,6 @@ const IMPORTED_DEFAULT_LUX = 10000
 const AUTO_WAIT_MS = 2000
 export const LAYOUT_METER_HINT = 'Switch to Lit view to meter'
 export const VIEWER_EXPOSURE_HELP = 'Brightness of the editor view only. Each camera has its own exposure.'
-
-const sameSource = (a: EnvironmentSource, b: EnvironmentSource): boolean =>
-  a.kind === b.kind && (a.kind === 'builtin' ? a.name === (b as typeof a).name : a.kind === 'asset' ? a.assetId === (b as typeof a).assetId : true)
 
 /** One document edit (one undo step): applies the patch to the environment. */
 const commit = (patch: Partial<Environment>) => useDocumentStore.getState().apply((d) => setEnvironment(d, patch))
@@ -104,7 +102,7 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
       <div role="radiogroup" aria-label="Source" className="flex flex-col gap-1">
         <span className="text-xs font-medium text-muted-foreground">Source</span>
         {options.map((o) => {
-          const on = sameSource(env.source, o.source)
+          const on = samePlain(env.source, o.source)
           return (
             <Button key={o.key} role="radio" aria-checked={on} variant={on ? 'active' : 'default'} disabled={readOnly} className="justify-start" onClick={() => choose(o.source, o.defaultLux)}>
               {o.label}

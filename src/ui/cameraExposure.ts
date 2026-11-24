@@ -9,7 +9,7 @@ import { useEditorStore } from '../store/editorStore'
 import { activeShot } from '../store/resolvedNode'
 
 export const NOTHING_TO_METER_CAMERA = 'Nothing to meter: the camera sees no lit surface.'
-export const SCENE_CHANGED_WHILE_METERING = 'The scene changed while metering: press Auto again.'
+export const SCENE_CHANGED_WHILE_METERING = 'The scene changed while metering. Press Auto ISO again.'
 
 const doc = () => useDocumentStore.getState()
 

@@ -9,6 +9,7 @@ import { activeCameraNode, prepareCineCameraFor } from './views/activeCamera'
 import { litSceneMounted, litSomewhere } from './views/litSomewhere'
 import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
 import { liveViews } from './views/viewState'
+import { viewStats } from './views/viewStats'
 
 /** Pixels on the long side of the float target a frame average is metered in (the canvas's aspect is kept). */
 const METER_SIZE = 256
@@ -52,6 +53,7 @@ export function Exposure() {
         const cine = node ? prepareCineCameraFor(node) : null
         if (!node || !cine) return null
         enterCameraLook(scene, saved)
+        viewStats.cameraMeterRenders++
         try {
           // The sensor's shape: only the aspect matters, the meter target has a fixed long side.
           return meter.capture(scene, cine, { width: node.sensorWidth * 100, height: node.sensorHeight * 100 }).averageLuminance()
@@ -63,12 +65,13 @@ export function Exposure() {
         if (meter === undefined) meter = createMeter(get().gl, METER_SIZE)
         return meter !== null
       },
-      afterNextFrame(callback) {
+      afterNextFrame(callback, editorOnly) {
         const remove = addAfterEffect(() => {
           remove()
           callback()
         })
-        invalidate()
+        if (editorOnly) requestEditorFrame()
+        else invalidate()
       },
     })
     return () => {

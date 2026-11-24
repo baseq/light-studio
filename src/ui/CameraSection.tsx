@@ -152,8 +152,10 @@ export function CameraSection({ node }: { node: CameraNode }) {
         <ReadOut title="In focus" value={formatInFocus(limits.nearM, limits.farM)} />
       </div>
 
-      <div role="group" aria-label="Camera exposure" className="flex flex-col gap-3 border-t border-border pt-3">
-        <span className="text-sm font-medium">Exposure settings</span>
+      <div role="group" aria-labelledby={`camera-exposure-${id}`} className="flex flex-col gap-3 border-t border-border pt-3">
+        <span id={`camera-exposure-${id}`} className="text-sm font-medium">
+          Camera exposure
+        </span>
         <Field title="Aperture (f-number)">
           <SeriesField label="Aperture" value={fNumber} series={F_NUMBER_STOPS} min={APERTURE.min} max={APERTURE.max} stepDown="Wider aperture" stepUp="Narrower aperture" disabled={readOnly} onChange={(fNumber) => commit(id, { fNumber })} />
         </Field>
@@ -205,8 +207,8 @@ export function CameraSection({ node }: { node: CameraNode }) {
 
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap gap-2">
-            <Button aria-label="Auto ISO" aria-describedby={`auto-help-${id}`} disabled={readOnly || busy} onClick={auto}>
-              Auto
+            <Button aria-describedby={`auto-help-${id}`} disabled={readOnly || busy} onClick={auto}>
+              Auto ISO
             </Button>
             <Button disabled={readOnly} onClick={() => copyCameraToViewer(id)}>
               Copy to viewer
@@ -217,7 +219,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
             {busy ? 'Metering…' : (note ?? '')}
           </p>
           <p id={`auto-help-${id}`} className="text-xs text-muted-foreground">
-            Auto meters this camera&apos;s view once and sets the ISO so its average lands on 18% grey. It averages the surfaces and sky image in
+            Auto ISO meters this camera&apos;s view once and sets the ISO so its average lands on 18% grey. It averages the surfaces and sky image in
             frame; empty space does not count. Copy to viewer gives the editor view this exposure.
           </p>
         </div>

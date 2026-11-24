@@ -13,6 +13,8 @@ export const viewStats = {
   cameraRendersLastFrame: 0,
   /** Camera-view scene renders since the canvas was made (a kept frame adds none). */
   cameraRenders: 0,
+  /** Metering renders of a camera's view (outside frames) since the canvas was made. */
+  cameraMeterRenders: 0,
   /** Shadow-map passes in the last frame, and the most in any frame so far. */
   shadowPassesLastFrame: 0,
   maxShadowPassesInAFrame: 0,

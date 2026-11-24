@@ -121,8 +121,11 @@ export type MeterProbe = {
    * before depth of field.
    */
   average(view: MeterView, camera?: CameraNode): number | null
-  /** Runs `callback` once, after the next frame is rendered, and asks for that frame. */
-  afterNextFrame(callback: () => void): void
+  /**
+   * Runs `callback` once, after the next frame is rendered, and asks for that frame; `editorOnly`: as a frame the camera view does not need
+   * (it presents its kept image unless something else asks for it to be drawn).
+   */
+  afterNextFrame(callback: () => void, editorOnly?: boolean): void
   /** Whether this renderer can meter at all (float render targets); taken as true when not given. */
   supported?(): boolean
 }
@@ -153,8 +156,8 @@ export function meterSupported(): boolean {
 }
 
 /** Runs `callback` after the next rendered frame and returns true; returns false (and does not run it) when there is no canvas. */
-export function afterNextFrame(callback: () => void): boolean {
+export function afterNextFrame(callback: () => void, editorOnly = false): boolean {
   if (!probe) return false
-  probe.afterNextFrame(callback)
+  probe.afterNextFrame(callback, editorOnly)
   return true
 }

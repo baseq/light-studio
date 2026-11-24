@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 import { autoIso, cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/optics/exposure.js'
 import { autoIsoNote, formatExposureOffset, viewerCopyNote } from '../src/core/optics/format.js'
-import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, REC709_OETF, SIGNAL_LUMA_WEIGHTS, videoSignalPercent } from '../src/core/optics/falseColour.js'
-import { activate, chooseLayout, deselect, fill, frameCount, framesRenderedDuring, openSceneDocument, press, readStoredScene, settled, viewRects, type PageRect } from './helpers.js'
+import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, stopsFromGrey, videoSignalPercent } from '../src/core/optics/falseColour.js'
+import { activate, chooseLayout, deselect, fill, frameCount, framesRenderedDuring, freshScene, openSceneDocument, press, readStoredScene, settled, viewRects, type PageRect } from './helpers.js'
 import { dofScene, type Lens, type SceneBuilder } from './dofScenes.js'
 
 // Task 7: the camera's exposure controls, Auto (meters once, sets ISO) and Copy to viewer, and the viewer exposure's independence. Values are
@@ -10,7 +10,7 @@ import { dofScene, type Lens, type SceneBuilder } from './dofScenes.js'
 
 type Point = { x: number; y: number }
 type Rgb = [number, number, number]
-type Stats = { frames: number; cameraRenders: number; cameraRendersLastFrame: number; dofPassesLastFrame: number; dofRan: boolean; sceneRendersLastFrame: number }
+type Stats = { frames: number; cameraRenders: number; cameraMeterRenders: number; cameraRendersLastFrame: number; dofPassesLastFrame: number; dofRan: boolean; sceneRendersLastFrame: number }
 type Hook = {
   canvasPixels(r: PageRect): { data: number[] } | null
   canvasDigest(r: PageRect): { hash: number; bytes: number } | null
@@ -18,6 +18,7 @@ type Hook = {
   cameraImageLuminance(r: PageRect): { values: number[] } | null
   cameraFrameAverage(): number | null
   cameraImageAverage(): { average: number; coverage: number } | null
+  cameraLuminanceAt(p: Point): number | null
   meterAverage(view: 'editor' | 'camera'): number | null
   meterLights(): boolean
   cameraPipeline(): string
@@ -43,12 +44,8 @@ const readOut = (page: Page) => page.getByLabel('Exposure', { exact: true })
 const near = (a: readonly number[], b: readonly number[], tolerance: number) => a.every((v, i) => Math.abs(v - b[i]!) <= tolerance)
 const bytes = (rgb: readonly number[]): Rgb => rgb.map((v) => Math.round(v * 255)) as Rgb
 
-/** The exposed linear value of a neutral pixel whose false-colour signal is `percent` (the inverse of the BT.709 OETF). */
-function exposedOf(percent: number): number {
-  const { slope, linearBelow, gain, exponent, offset } = REC709_OETF
-  const V = percent / 100
-  return V < slope * linearBelow ? V / slope : ((V + offset) / gain) ** (1 / exponent)
-}
+/** The exposed linear value of a neutral pixel whose false-colour signal is `percent` (the inverse of the BT.709 OETF; unit-tested in core). */
+const exposedOf = (percent: number): number => MID_GREY_EXPOSED * 2 ** stopsFromGrey(percent)
 
 /** The sun up and to the left: perpendicular-ish to nothing in particular, so the camera body straight over the frame casts no shadow into it. */
 const ANGLED = { x: -4, y: 6, z: -2 }
@@ -200,8 +197,15 @@ test('Auto on a frame half bright and half dark lands the average on 18%, neithe
   const half = async (left: boolean) => mean((await hook(page, 'cameraImageLuminance', { x: g.x + (left ? 0.1 : 0.6) * g.width, y: g.y + 0.2 * g.height, width: 0.3 * g.width, height: 0.6 * g.height }))!.values)
   const bright = (await half(true)) * scale
   const dark = (await half(false)) * scale
-  const average = (await hook(page, 'meterAverage', 'camera'))! * scale
-  test.info().annotations.push({ type: 'halves', description: `bright ${bright.toFixed(3)}, dark ${dark.toFixed(4)}, average ${average.toFixed(4)}` })
+  const metered = (await hook(page, 'meterAverage', 'camera'))!
+  const average = metered * scale
+  // Independently: the camera looks straight down over x = 0, where the two boxes meet, so each fills exactly half the frame; their
+  // luminances, read at single points in the middle of each half, give the expected mean (L bright + L dark) / 2.
+  const lBright = (await hook(page, 'cameraLuminanceAt', { x: g.x + 0.25 * g.width, y: g.y + 0.5 * g.height }))!
+  const lDark = (await hook(page, 'cameraLuminanceAt', { x: g.x + 0.75 * g.width, y: g.y + 0.5 * g.height }))!
+  const expected = (lBright + lDark) / 2
+  test.info().annotations.push({ type: 'halves', description: `bright ${bright.toFixed(3)}, dark ${dark.toFixed(4)}, average ${average.toFixed(4)}; metered ${metered.toFixed(1)} nits, halves ${lBright.toFixed(1)} and ${lDark.toFixed(1)}, expected mean ${expected.toFixed(1)}` })
+  expect(Math.abs(metered / expected - 1)).toBeLessThan(0.01)
   expect(Math.abs(Math.log2(average / 0.18))).toBeLessThan(0.1)
   expect(bright).toBeGreaterThan(0.18 * 1.5)
   expect(dark).toBeLessThan(0.18 / 1.5)
@@ -250,7 +254,13 @@ test('Auto in the editor layout in Layout view meters with the lights, gives the
   // No reading of an unlit scene is offered: the lights are not in the scene.
   expect(await hook(page, 'meterAverage', 'camera')).toBeNull()
   await selectCamera(page)
-  await auto(page)
+  // Timed from the press to the button being enabled again: the lights are mounted and taken out (shadow programs compiled and back).
+  const t0 = Date.now()
+  await press(page, 'Auto ISO')
+  await expect(note(page)).toHaveText('Metering…')
+  await expect(page.getByRole('button', { name: 'Auto ISO', exact: true })).toBeEnabled({ timeout: 30_000 })
+  const layoutMs = Date.now() - t0
+  await settled(page)
   await expect.poll(async () => (await storedCamera(page)).iso).not.toBe(800)
   const inLayout = (await storedCamera(page)).iso
   expect(await hook(page, 'meterLights')).toBe(false)
@@ -261,10 +271,14 @@ test('Auto in the editor layout in Layout view meters with the lights, gives the
   await fill(page, 'ISO', '800')
   await chooseLayout(page, 'Split view', 20_000)
   await settled(page)
-  await auto(page)
+  const t1 = Date.now()
+  await press(page, 'Auto ISO')
+  await expect(page.getByRole('button', { name: 'Auto ISO', exact: true })).toBeEnabled({ timeout: 30_000 })
+  const splitMs = Date.now() - t1
+  await settled(page)
   await expect.poll(async () => (await storedCamera(page)).iso).not.toBe(800)
   const inSplit = (await storedCamera(page)).iso
-  test.info().annotations.push({ type: 'ISO', description: `editor layout, Layout view ${inLayout.toFixed(2)}; split ${inSplit.toFixed(2)}` })
+  test.info().annotations.push({ type: 'ISO', description: `editor layout, Layout view ${inLayout.toFixed(2)} (${layoutMs} ms press to done); split ${inSplit.toFixed(2)} (${splitMs} ms)` })
   expect(Math.abs(Math.log2(inLayout / inSplit))).toBeLessThan(0.01)
   expect(await framesRenderedDuring(page, 60)).toBe(0)
 })
@@ -285,6 +299,52 @@ test('the meter reads before depth of field: the whole-gate average with heavy b
   expect(post.coverage).toBeGreaterThan(0.999)
   expect(Math.abs(post.average / pre - 1)).toBeLessThan(0.005)
   expect(Math.abs(meter / pre - 1)).toBeLessThan(0.01)
+})
+
+test('with partial coverage (a blurred object against empty space) the coverage-weighted average before and after depth of field agree within 0.5%', async ({ page }) => {
+  // A camera 0.4 m up looking level: the ground below the horizon, empty space above it. A white box 0.6 m from the lens, far before the
+  // 6 m focus at f/1.4, so its edges blur out into the uncovered sky; a grey box in focus further away.
+  const s = dofScene({ x: 0, y: 0.4, z: 2 }, { x: 0, y: 0.4, z: -10 }, { focalLength: 35, fNumber: 1.4, focusDistance: 6, ndStops: 7 }, ANGLED)
+  s.prop('box', { x: 0.12, y: 0.5, z: 1.4 }, { x: 0.12, y: 0.12, z: 0.12 }, '#ffffff')
+  s.prop('box', { x: -0.6, y: 0.4, z: -4 }, { x: 0.8, y: 0.8, z: 0.8 }, '#808080')
+  if (!(await open(page, s))) return test.skip(true, 'no linear pipeline')
+  const stats = await hook(page, 'viewStats')
+  expect(stats.dofRan).toBe(true)
+  const pre = (await hook(page, 'cameraFrameAverage'))!
+  const post = (await hook(page, 'cameraImageAverage'))!
+  const meter = (await hook(page, 'meterAverage', 'camera'))!
+  const difference = post.average / pre - 1
+  test.info().annotations.push({ type: 'partial coverage', description: `pre-blur ${pre.toFixed(2)}, post-blur ${post.average.toFixed(2)} (coverage ${post.coverage.toFixed(4)}): ${(100 * difference).toFixed(3)}%; 256-px meter ${meter.toFixed(2)}` })
+  expect(post.coverage).toBeGreaterThan(0.3)
+  expect(post.coverage).toBeLessThan(0.8)
+  expect(Math.abs(difference)).toBeLessThan(0.005)
+})
+
+test('Auto in split view with a Lit view: one metering render, and no more frames or camera renders than the ISO change itself needs', async ({ page }) => {
+  if (!(await open(page, sunlit(), 'Split view'))) return test.skip(true, 'no linear pipeline')
+  await press(page, 'Lit')
+  await settled(page)
+  await selectCamera(page)
+  await settled(page)
+  // What a typed ISO change costs.
+  const e0 = await hook(page, 'viewStats')
+  const ef0 = await frameCount(page)
+  await fill(page, 'ISO', '200')
+  await settled(page)
+  const e1 = await hook(page, 'viewStats')
+  const edit = { frames: (await frameCount(page)) - ef0, cameraRenders: e1.cameraRenders - e0.cameraRenders }
+  // What Auto costs: its editor-only wait frame (the camera view keeps its image), its metering render, and the ISO change.
+  const a0 = await hook(page, 'viewStats')
+  const af0 = await frameCount(page)
+  await auto(page)
+  await expect.poll(async () => (await storedCamera(page)).iso).not.toBe(200)
+  const a1 = await hook(page, 'viewStats')
+  const autoCost = { frames: (await frameCount(page)) - af0, cameraRenders: a1.cameraRenders - a0.cameraRenders, meterRenders: a1.cameraMeterRenders - a0.cameraMeterRenders }
+  test.info().annotations.push({ type: 'cost', description: `ISO typed: ${JSON.stringify(edit)}; Auto: ${JSON.stringify(autoCost)}` })
+  expect(autoCost.meterRenders).toBe(1)
+  expect(autoCost.cameraRenders).toBeLessThanOrEqual(edit.cameraRenders)
+  expect(autoCost.frames).toBeLessThanOrEqual(edit.frames + 1)
+  expect(await framesRenderedDuring(page, 60)).toBe(0)
 })
 
 // ---- Copy to viewer, and independence ----
@@ -372,22 +432,11 @@ test("the viewer and camera exposures are independent: each changes only its own
 
 // ---- Reference scenes (numbers for the report) ----
 
-async function fresh(page: Page) {
-  await page.goto('/?e2e')
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
-  await page.goto('/?e2e')
-  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-}
-
 const REFERENCE = ['sunlit exterior (Sun preset)', 'interior (Large soft box)', 'HDRI (Sunny sky)'] as const
 
 for (const scene of REFERENCE) {
   test(`reference scene, ${scene}: Auto lands the default camera on 18%, or clamps and says so`, async ({ page }) => {
-    await fresh(page)
+    await freshScene(page)
     await press(page, 'Add')
     await press(page, 'Box')
     if (scene.startsWith('sunlit')) {
@@ -427,12 +476,6 @@ for (const scene of REFERENCE) {
     if (r.clampedStops === 0) expect(Math.abs(Math.log2((average * cameraExposureScale(ev100Of(after))) / 0.18))).toBeLessThan(0.1)
   })
 }
-
-// Keep the helper used by the signal checks honest: it inverts videoSignalPercent for a neutral value.
-test('exposedOf inverts the core signal of a neutral value', () => {
-  for (const L of [0.01, 0.09, 0.18, 0.36]) expect(exposedOf(videoSignalPercent(L, L, L))).toBeCloseTo(L, 9)
-  expect(SIGNAL_LUMA_WEIGHTS.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9)
-})
 
 // ---- Touch: a portrait tablet, where the inspector is a drawer ----
 

@@ -64,12 +64,20 @@ const MAX_ND = 10;
 /**
  * The note Auto leaves when the ISO it needed was outside the camera's range and was clamped to `iso`: how far the image is still off and
  * what to change. `clampedStops` is from `isoForEv`: negative when still too bright, positive when still too dark. `ndStops` is the ND
- * already in, so the suggested ND is the total. Null when Auto was not clamped, or by less than shows at one decimal.
+ * already in: too bright, the suggested ND is the total; too dark, removing it comes first (how much of it, or all of it and what else). Null when Auto was not clamped, or by less than shows at one decimal.
  */
 export function autoIsoNote(clampedStops: number, iso: number, ndStops: number): string | null {
   if (Math.abs(clampedStops) < 0.05) return null;
   const at = `at ISO ${Math.round(iso)}`;
-  if (clampedStops > 0) return `Still ${stopsText(clampedStops)} under ${at}. Open the aperture, lengthen the shutter or add light.`;
+  if (clampedStops > 0) {
+    const still = `Still ${stopsText(clampedStops)} under ${at}.`;
+    const elsewhere = 'open the aperture, lengthen the shutter or add light.';
+    // ND in front of the lens is the first thing to take away.
+    if (ndStops < 0.05) return `${still} ${elsewhere[0]!.toUpperCase()}${elsewhere.slice(1)}`;
+    if (clampedStops < ndStops - 0.05) return `${still} Remove ND (${clampedStops.toFixed(1)} of your ${ndStops.toFixed(1)} stops would do it).`;
+    if (clampedStops <= ndStops + 0.05) return `${still} Remove the ND (all ${stopsText(ndStops)} would do it).`;
+    return `${still} Remove the ND and you are still ${stopsText(clampedStops - ndStops)} under: ${elsewhere}`;
+  }
   const over = -clampedStops;
   const nd = ndStops + over;
   return nd <= MAX_ND + 0.05

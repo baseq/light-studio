@@ -103,9 +103,18 @@ describe("camera exposure read-out and notes", () => {
     // More than the ND range holds.
     expect(autoIsoNote(-12.2, 50, 0)).toBe("Still 12.2 stops over at ISO 50. Close the aperture and add ND (ND 10 alone is not enough).");
   });
-  it("Auto's clamping note, too dark: the stops still under at ISO 25600 and what to change", () => {
+  it("Auto's clamping note, too dark with no ND: the stops still under at ISO 25600 and what to change", () => {
     expect(autoIsoNote(2, 25600, 0)).toBe("Still 2.0 stops under at ISO 25600. Open the aperture, lengthen the shutter or add light.");
     expect(autoIsoNote(1, 25600, 0)).toBe("Still 1.0 stop under at ISO 25600. Open the aperture, lengthen the shutter or add light.");
+  });
+  it("Auto's clamping note, too dark with ND in that covers the shortfall: remove that much ND first", () => {
+    expect(autoIsoNote(2, 25600, 3)).toBe("Still 2.0 stops under at ISO 25600. Remove ND (2.0 of your 3.0 stops would do it).");
+    expect(autoIsoNote(3, 25600, 3)).toBe("Still 3.0 stops under at ISO 25600. Remove the ND (all 3.0 stops would do it).");
+    expect(autoIsoNote(0.98, 25600, 1)).toBe("Still 1.0 stop under at ISO 25600. Remove the ND (all 1.0 stop would do it).");
+  });
+  it("Auto's clamping note, too dark with less ND in than the shortfall: remove it, then what else to change", () => {
+    expect(autoIsoNote(4.2, 25600, 3)).toBe("Still 4.2 stops under at ISO 25600. Remove the ND and you are still 1.2 stops under: open the aperture, lengthen the shutter or add light.");
+    expect(autoIsoNote(1.5, 25600, 0.5)).toBe("Still 1.5 stops under at ISO 25600. Remove the ND and you are still 1.0 stop under: open the aperture, lengthen the shutter or add light.");
   });
   it("no note when Auto was not clamped, or by under a twentieth of a stop (it shows as 0.0)", () => {
     expect(autoIsoNote(0, 800, 0)).toBeNull();
