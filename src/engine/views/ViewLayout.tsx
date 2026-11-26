@@ -219,6 +219,11 @@ function renderViews(state: RootState, ctx: FrameContext): void {
           renderCameraView(state, ctx, cine, rects.gate, bufferHeight, ratio, toneMapping)
           cameraRenders = 1
           ctx.keptRects = rects
+        } else {
+          // Nothing drawn (no camera object to draw with yet): the bars alone. What was presented before is another picture, which a later
+          // editor-only frame must not present again, nor the tests' reads take for this one.
+          forgetPresented(ctx)
+          cancelPendingDof(ctx)
         }
       }
     }
@@ -262,13 +267,29 @@ function noteFrameCause(ctx: FrameContext): void {
   ctx.keepCamera = takeFrameCause()
 }
 
-/** Frees the camera view's image and depth of field (nothing shows them). */
-function releaseCameraView(ctx: FrameContext): void {
-  releaseDepthOfField(ctx)
-  ctx.view.release()
+/** Forgets what the camera view last presented: no later frame presents it again (its targets are kept for reuse). */
+function forgetPresented(ctx: FrameContext): void {
   ctx.presented.image = null
   ctx.presented.layers = null
   ctx.keptRects = null
+}
+
+/**
+ * Depth of field's deferred first frame will not run for this view (it is gone, or has nothing to draw with): not pending, so "Rendering
+ * depth of field…" does not stay up; and since its programs were never compiled, its next first frame is deferred again.
+ */
+function cancelPendingDof(ctx: FrameContext): void {
+  if (!useEditorStore.getState().dofPending) return
+  ctx.dofStarted = false
+  setDofPending(false)
+}
+
+/** Frees the camera view's image and depth of field (nothing shows them); depth of field is no longer pending. */
+function releaseCameraView(ctx: FrameContext): void {
+  releaseDepthOfField(ctx)
+  ctx.view.release()
+  forgetPresented(ctx)
+  cancelPendingDof(ctx)
   viewStats.cameraImageWidth = 0
   viewStats.cameraImageHeight = 0
   viewStats.estimatedImageBytes = 0

@@ -332,6 +332,43 @@ describe('depth of field', () => {
       await r.unmount()
     })
 
+    it('the layout goes to the editor view alone while pending: not pending (the camera view is released)', async () => {
+      useEditorStore.setState({ viewLayout: 'camera', dofPending: false })
+      blurred()
+      const r = await mount()
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(true)
+      await ReactThreeTestRenderer.act(async () => useEditorStore.setState({ viewLayout: 'editor' }))
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(false)
+      // The deferred follow-up frame then finds nothing to do: still not pending.
+      await afterPaint()
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(false)
+      // Back to the camera view: its first depth-of-field frame (programs never compiled) is deferred again, as at the start.
+      await ReactThreeTestRenderer.act(async () => useEditorStore.setState({ viewLayout: 'camera' }))
+      await r.advanceFrames(1, 16)
+      expect(viewStats.dofSkipReason).toBe('first-frame')
+      expect(pending()).toBe(true)
+      await afterPaint()
+      await r.advanceFrames(1, 16)
+      expect(viewStats.dofRan).toBe(true)
+      expect(pending()).toBe(false)
+      await r.unmount()
+    })
+
+    it('the active camera is deleted while pending: not pending', async () => {
+      useEditorStore.setState({ viewLayout: 'split', dofPending: false })
+      blurred()
+      const r = await mount()
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(true)
+      await ReactThreeTestRenderer.act(async () => S().apply((d) => void (d.activeCameraId = null)))
+      await r.advanceFrames(1, 16)
+      expect(pending()).toBe(false)
+      await r.unmount()
+    })
+
     it('skipped (no blur circle reaches a pixel): not pending', async () => {
       useEditorStore.setState({ viewLayout: 'camera', dofPending: true })
       S().apply((d) => void Object.assign(d.nodes.C!, { focalLength: 8, fNumber: 22, focusDistance: 1 }))
@@ -690,6 +727,25 @@ describe('editor-only frames: the camera view presents the image it kept', () =>
     await ReactThreeTestRenderer.act(async () => change())
     await r.advanceFrames(1, 16)
     expect(viewStats.cameraRendersLastFrame, name).toBe(1)
+    await r.unmount()
+  })
+
+  it('a camera view with no camera to draw it with (its object not in the scene yet) forgets the kept image: a later orbit frame does not present the previous camera\'s picture', async () => {
+    const r = await started()
+    // Another camera of the same sensor (the same gate) becomes active before its object is registered.
+    await ReactThreeTestRenderer.act(async () =>
+      S().apply((d) => {
+        addNode(d, { ...createCamera('D'), id: 'D' })
+        d.activeCameraId = 'D'
+      }),
+    )
+    await r.advanceFrames(1, 16)
+    expect(viewStats.cameraRendersLastFrame).toBe(0)
+    const renders = recordRenders(gl!)
+    requestEditorFrame()
+    await r.advanceFrames(1, 16)
+    expect(renders.map((x) => x.material).filter((m) => m.startsWith('camera-view-present'))).toEqual([])
+    expect(viewStats.cameraRendersLastFrame).toBe(0)
     await r.unmount()
   })
 
