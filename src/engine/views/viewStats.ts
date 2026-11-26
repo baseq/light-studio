@@ -42,6 +42,8 @@ export const viewStats = {
   /** How many times the camera view's image target has been allocated since the canvas was made. */
   imageAllocations: 0,
   estimatedDofBytes: 0,
+  /** Camera helpers not drawn in the last editor-view frame because the editor camera was inside them. */
+  camerasHiddenAroundEditor: 0,
 }
 
 /** Test only: a forced image scale for the camera view (null: the memory budget's). */

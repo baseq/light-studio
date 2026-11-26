@@ -11,6 +11,7 @@ import { cameraBudgets, type DeviceClass } from '../../core/view/quality'
 import { deviceClass } from '../deviceClass'
 import { createDepthOfField, planDepthOfField, type DepthOfField, type DofLayers, type DofPlan, type DofPlanInput, type DofRun } from '../effects/dof'
 import { nearestContentM } from '../effects/nearestContent'
+import { hideCameraHelpersAround } from '../cameraHelpers'
 import { markCameraViewDirty, takeFrameCause } from '../frames'
 import { dofQuality, tierSettings } from '../quality'
 import { useResolvedNode } from '../../store/resolvedNode'
@@ -73,6 +74,8 @@ type FrameContext = {
   keepCamera: boolean
   /** The rectangles the kept camera image was drawn for: a frame with other rectangles draws it again. */
   keptRects: ViewRects | null
+  /** The editor camera's world position this frame (reused). */
+  eye: THREE.Vector3
 }
 
 const BLACK = new THREE.Color(0x000000)
@@ -225,6 +228,8 @@ function renderViews(state: RootState, ctx: FrameContext): void {
       gl.toneMapping = toneMapping
       gl.toneMappingExposure = exposure
       gl.clear()
+      // A camera's helper is not drawn while the editor camera is inside it (after Set from view it would cover the view).
+      viewStats.camerasHiddenAroundEditor = hideCameraHelpersAround(editorCamera.getWorldPosition(ctx.eye))
       renderScene(gl, scene, camera, ctx)
     }
   } finally {
@@ -527,6 +532,7 @@ export function ViewLayout() {
       dofSamples: 0,
       keepCamera: false,
       keptRects: null,
+      eye: new THREE.Vector3(),
     }),
     [gl],
   )

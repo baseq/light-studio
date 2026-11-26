@@ -3,7 +3,7 @@ import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/op
 import { FALSE_COLOUR_BANDS, falseColourOf, stopsFromGrey } from '../src/core/optics/falseColour.js'
 import { deliveryFrame } from '../src/core/optics/frame.js'
 import { blurCircleMm, circleOfConfusion } from '../src/core/optics/lens.js'
-import { test, expect, activate, cacheStats, chooseLayout, deselect, dragEmptyArea, fill, fingers, freshScene, importModel, nodeIdOf, press, readStoredScene, settled, viewRects, type PageRect } from './helpers.js'
+import { test, expect, activate, cacheStats, chooseLayout, deselect, dragEmptyArea, fill, fingers, freshScene, holdDrag, importModel, nodeIdOf, press, readStoredScene, settled, viewRects, type PageRect } from './helpers.js'
 
 // The M2 acceptance journey (Task 9): a cinematographer's camera workflow, done through the UI (buttons, fields, taps on the touch projects),
 // measured through the browser hook (src/engine/E2EHook.tsx) and predicted with src/core/optics. Three tests, each runnable alone: each
@@ -11,8 +11,8 @@ import { test, expect, activate, cacheStats, chooseLayout, deselect, dragEmptyAr
 //   1. Split, 50 mm f/2 focused on the cube: the cube is sharp, the cube 4 m behind it blurred by the predicted amount;
 //   2. Auto ISO, False colour on the 18% grey ball's lit face, the 2.39:1 guide;
 //   3. a reload restores the camera, its lens and exposure, the active camera and the scene; the layout (editor state) does not come back.
-// No console errors in any phase of any of them. A fourth, small test pins a defect the journey found (Set from view leaves the editor view
-// inside the camera's own body), marked as expected to fail until the controller rules.
+// No console errors in any phase of any of them. A fourth, small test covers a defect the journey found (Set from view left the editor view
+// inside the camera's own body; fixed by ruling R9-1).
 
 type Point = { x: number; y: number }
 type Vec = { x: number; y: number; z: number }
@@ -30,7 +30,7 @@ type StoredCamera = StoredNode & { focalLength: number; fNumber: number; focusDi
 type StoredScene = { nodes: Record<string, StoredNode>; nodeOrder: string[]; activeCameraId: string | null; assets: Record<string, unknown> }
 
 type Hook = {
-  viewStats(): { cameraImageWidth: number; cameraImageHeight: number; dofRan: boolean; dofMaxDiameterPx: number }
+  viewStats(): { cameraImageWidth: number; cameraImageHeight: number; dofRan: boolean; dofMaxDiameterPx: number; camerasHiddenAroundEditor: number }
   blurCircleAt(p: Point): number | null
   cameraImageLuminance(r: PageRect): { x: number; y: number; width: number; height: number; values: number[] } | null
   cameraScreenPointAtWorld(w: Vec): Point | null
@@ -651,7 +651,7 @@ test('M2 journey, 3 of 3: a reload restores the camera, its lens and exposure, t
   expect(built.errors.errors).toEqual([])
 })
 
-// ---- A defect the journey found (reported; marked as expected to fail until the controller rules) ----
+// ---- A defect the journey found (ruling R9-1: fixed) ----
 
 /** The share of a page rectangle's pixels within `tolerance` (per channel) of `rgb`, from a real screenshot, reduced in the page. */
 async function colourShare(page: Page, r: PageRect, rgb: Rgb, tolerance = 24): Promise<number> {
@@ -679,12 +679,11 @@ async function colourShare(page: Page, r: PageRect, rgb: Rgb, tolerance = 24): P
 /** The active camera's helper colour (ACTIVE_CAMERA_COLOUR in src/engine/CameraObject.tsx). */
 const ACTIVE_CAMERA_RGB: Rgb = [0xff, 0xb0, 0x2e]
 
-test('after Set from view, the camera\'s own body does not cover the editor view in split', async ({ page }) => {
-  // DEFECT found by the journey (screenshot in the Task 9 report): Set from view puts the camera exactly where the editor camera is, so the
-  // editor view looks out from inside the camera's helper body, and its lens barrel, drawn in the active camera's orange, fills most of the
-  // editor view until the view is orbited away. Expected to fail until the controller rules on a fix (for example: not drawing a camera's
-  // body while the editor camera is inside its pick volume).
-  test.fail()
+test('after Set from view, the camera\'s own body does not cover the editor view in split; it comes back once the view orbits away', async ({ page }) => {
+  // Found by the journey (screenshot in the Task 9 report): Set from view puts the camera exactly where the editor camera is, so the editor
+  // view looked out from inside the camera's helper body, and its lens barrel, in the active camera's orange, filled 50-64% of the editor
+  // view. Ruling R9-1: a camera's helper is not drawn in the editor view while the editor camera is inside its pick volume plus 0.3 m
+  // (src/engine/cameraHelpers.ts); it stays selectable in the hierarchy.
   const errors = watchErrors(page)
   await freshScene(page)
   await press(page, 'Add')
@@ -699,6 +698,23 @@ test('after Set from view, the camera\'s own body does not cover the editor view
   await deselect(page)
   const after = await colourShare(page, (await viewRects(page)).editor!, ACTIVE_CAMERA_RGB)
   measured('editor view in the active camera\'s colour', `${(before * 100).toFixed(1)}% before Set from view, ${(after * 100).toFixed(1)}% after`)
-  expect(errors.errors).toEqual([])
   expect(after, 'share of the editor view covered by the camera body after Set from view').toBeLessThan(0.05)
+  expect((await hook(page, 'viewStats')).camerasHiddenAroundEditor).toBe(1)
+  // Still selectable from the hierarchy.
+  await activate(page, item(page, 'Camera 1'))
+  await expect(item(page, 'Camera 1')).toHaveAttribute('aria-selected', 'true')
+  await deselect(page)
+  // Orbiting the editor view away (a drag across the editor view) leaves the helper's volume: it is drawn again.
+  const editor = (await viewRects(page)).editor!
+  const from = { x: editor.x + editor.width * 0.3, y: editor.y + editor.height * 0.7 }
+  const drag = await holdDrag(page, from)
+  for (let i = 1; i <= 8; i++) await drag.moveTo({ x: from.x + (editor.width * 0.4 * i) / 8, y: from.y })
+  await drag.release()
+  await settled(page)
+  const eye = (await hook(page, 'editorCamera')).position
+  const cam = (await cameraNow(page))!.transform.position
+  measured('editor camera from the camera after the orbit', `${length(sub(eye, cam)).toFixed(2)} m`)
+  expect(length(sub(eye, cam)), 'the orbit moved the editor camera well away from the camera').toBeGreaterThan(1)
+  expect((await hook(page, 'viewStats')).camerasHiddenAroundEditor).toBe(0)
+  expect(errors.errors).toEqual([])
 })

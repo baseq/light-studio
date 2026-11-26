@@ -1,8 +1,9 @@
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import type { CameraNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { frustumPoints } from './cameraFrustum'
+import { BODY_CENTRE_Z, BODY_SIZE, LENS_LENGTH, LENS_RADIUS, PICK_CENTRE_Z, PICK_SIZE, registerCameraHelper } from './cameraHelpers'
 import { EDITOR_ONLY } from './metering'
 
 /** The helper colours, as sRGB hex: the active camera is drawn in a different colour from the others. */
@@ -10,22 +11,10 @@ export const CAMERA_COLOUR = '#5cc8ff'
 export const ACTIVE_CAMERA_COLOUR = '#ffb02e'
 const BODY_FILL = '#2c3038'
 
-/** The camera body, in local space (the lens looks along -Z): a box with a lens barrel in front of it. */
-const BODY_SIZE: [number, number, number] = [0.21, 0.27, 0.45]
-const BODY_CENTRE_Z = 0.08
-const LENS_RADIUS = 0.085
-const LENS_LENGTH = 0.18
-/** The tappable volume is the body and lens barrel's own bounds plus this margin on every side (metres). */
-const PICK_MARGIN = 0.05
-const LENS_FRONT_Z = BODY_CENTRE_Z - BODY_SIZE[2] / 2 - LENS_LENGTH
-const BODY_BACK_Z = BODY_CENTRE_Z + BODY_SIZE[2] / 2
-const PICK_SIZE: [number, number, number] = [BODY_SIZE[0] + 2 * PICK_MARGIN, BODY_SIZE[1] + 2 * PICK_MARGIN, BODY_BACK_Z - LENS_FRONT_Z + 2 * PICK_MARGIN]
-const PICK_CENTRE_Z = (BODY_BACK_Z + LENS_FRONT_Z) / 2
-
 /**
  * What a camera looks like in the editor: a small body, the frustum of its field of view out to the focus distance with the focus plane drawn,
  * and a larger invisible box to tap. Unlit, not tone-mapped, never casts or receives shadows, and left out of metering. `node` is already
- * resolved for the active shot.
+ * resolved for the active shot. Not drawn in the editor view while the editor camera is inside it (see `hideCameraHelpersAround`).
  */
 export function CameraObject({ node }: { node: CameraNode }) {
   const active = useDocumentStore((s) => s.doc.activeCameraId === node.id)
@@ -35,8 +24,10 @@ export function CameraObject({ node }: { node: CameraNode }) {
   const edges = useMemo(() => new THREE.EdgesGeometry(new THREE.BoxGeometry(...BODY_SIZE)), [])
   useEffect(() => () => frustum.dispose(), [frustum])
   useEffect(() => () => edges.dispose(), [edges])
+  // Stable, so React does not unregister and re-register on every render; the returned function unregisters on unmount.
+  const register = useCallback((group: THREE.Group | null) => (group ? registerCameraHelper(group) : undefined), [])
   return (
-    <group userData={{ [EDITOR_ONLY]: true }}>
+    <group ref={register} userData={{ [EDITOR_ONLY]: true }}>
       <mesh position={[0, 0, BODY_CENTRE_Z]} castShadow={false} receiveShadow={false}>
         <boxGeometry args={BODY_SIZE} />
         <meshBasicMaterial color={BODY_FILL} toneMapped={false} />
