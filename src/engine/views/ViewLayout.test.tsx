@@ -3,12 +3,14 @@ import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { useEffect, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
-import { cameraEv100, cameraExposureScale } from '../../core/optics/exposure'
-import { addNode } from '../../core/scene/edit'
+import { cameraEv100, cameraExposureScale, shutterSeconds } from '../../core/optics/exposure'
+import { addNode, updateNode } from '../../core/scene/edit'
 import { createCamera, createEmptyScene } from '../../core/schema/factory'
+import type { CameraNode } from '../../core/schema/types'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
 import { FrameRequester } from '../FrameRequester'
+import { ShadowFitter } from '../ShadowFitter'
 import { markCameraViewDirty, requestEditorFrame, requestFrame } from '../frames'
 import { setLegendRoom } from './legendRoom'
 import { registerObject } from '../objectRegistry'
@@ -755,14 +757,16 @@ describe('editor-only frames: the camera view presents the image it kept', () =>
   // pending, never reaches the wrapped invalidate. Every scene prop in the app comes from a store (FrameRequester asks for those) or asks
   // with requestFrame() itself; a component that changes a scene prop from its own state must call requestFrame() too.
   describe('a scene prop changed from a component\'s own state while an orbit frame is pending', () => {
-    let setShown: ((v: boolean) => void) | null = null
+    const local: { setShown: ((v: boolean) => void) | null } = { setShown: null }
     const pendingFrame = () => void ((storeGet!() as unknown as { internal: { frames: number } }).internal.frames = 1)
     function LocalProp({ ask }: { ask: boolean }) {
       const [shown, setter] = useState(true)
-      setShown = (v) => {
-        setter(v)
-        if (ask) requestFrame()
-      }
+      useEffect(() => {
+        local.setShown = (v) => {
+          setter(v)
+          if (ask) requestFrame()
+        }
+      }, [ask])
       return (
         <mesh visible={shown} position={[0, 1.5, 0]}>
           <boxGeometry />
@@ -777,7 +781,7 @@ describe('editor-only frames: the camera view presents the image it kept', () =>
       // The orbit's frame is pending, as react-three-fiber's invalidate records it with frameloop="demand" (the test renderer's 'never' does not).
       pendingFrame()
       const before = invalidations
-      await ReactThreeTestRenderer.act(async () => setShown!(false))
+      await ReactThreeTestRenderer.act(async () => local.setShown!(false))
       // React applied the prop, but react-three-fiber did not call the (wrapped) invalidate: a frame was already pending.
       expect(invalidations).toBe(before)
       await r.advanceFrames(1, 16)
@@ -789,9 +793,85 @@ describe('editor-only frames: the camera view presents the image it kept', () =>
       const r = await started(true, <LocalProp ask />)
       requestEditorFrame()
       pendingFrame()
-      await ReactThreeTestRenderer.act(async () => setShown!(false))
+      await ReactThreeTestRenderer.act(async () => local.setShown!(false))
       await r.advanceFrames(1, 16)
       expect(viewStats.cameraRendersLastFrame).toBe(1)
+      await r.unmount()
+    })
+  })
+
+  describe('camera settings: no shadow redraw; exposure alone presents the kept image', () => {
+    /** Started in split with FrameRequester, ShadowFitter and a shadow-casting light, past the first shadow redraw. */
+    const withShadows = async () => {
+      const r = await started(true, (
+        <>
+          <ShadowFitter />
+          <directionalLight castShadow position={[2, 4, 1]} />
+        </>
+      ))
+      gl!.shadowMap.enabled = true
+      gl!.shadowMap.autoUpdate = false
+      await ReactThreeTestRenderer.act(async () => requestFrame())
+      await r.advanceFrames(1, 16)
+      expect(viewStats.shadowPassesLastFrame).toBe(1)
+      await r.advanceFrames(1, 16)
+      expect(viewStats.shadowPassesLastFrame).toBe(0)
+      return r
+    }
+    const presentExposures = (renderer: THREE.WebGLRenderer) => {
+      const seen: number[] = []
+      const realRender = renderer.render.bind(renderer)
+      renderer.render = (sc, c) => {
+        const m = (sc.children[0] as THREE.Mesh | undefined)?.material as THREE.ShaderMaterial | undefined
+        if (m?.name.startsWith('camera-view-present')) seen.push(m.uniforms.exposure!.value as number)
+        realRender(sc, c)
+      }
+      return seen
+    }
+
+    const exposureEdits: [string, Record<string, unknown>][] = [
+      ['ISO', { iso: 1600 }],
+      ['shutter angle', { shutterAngle: 90 }],
+      ['frame rate', { frameRate: 48 }],
+      ['ND', { ndStops: 2 }],
+    ]
+    it.each(exposureEdits)('%s: the kept image presented with the new exposure, no camera scene render, no depth of field, no shadow pass', async (name, patch) => {
+      const r = await withShadows()
+      const before = viewStats.cameraRenders
+      const exposures = presentExposures(gl!)
+      await ReactThreeTestRenderer.act(async () => S().apply((d) => updateNode(d, null, 'C', patch)))
+      await r.advanceFrames(1, 16)
+      expect(viewStats.cameraRenders - before, name).toBe(0)
+      expect(viewStats.cameraRendersLastFrame).toBe(0)
+      expect(viewStats.dofPassesLastFrame).toBe(0)
+      expect(viewStats.shadowPassesLastFrame).toBe(0)
+      expect(viewStats.sceneRendersLastFrame).toBe(1) // the editor view
+      const c = S().doc.nodes.C as CameraNode
+      expect(exposures).toEqual([cameraExposureScale(cameraEv100(c.fNumber, shutterSeconds(c.shutterAngle, c.frameRate), c.iso, c.ndStops))])
+      await r.unmount()
+    })
+
+    const opticsEdits: [string, Record<string, unknown>][] = [
+      ['focus', { focusDistance: 2.5 }],
+      ['focal length', { focalLength: 100 }],
+      ['aperture', { fNumber: 2 }],
+      ['sensor', { sensorPreset: 'super-35', sensorWidth: 24.89, sensorHeight: 18.66 }],
+    ]
+    it.each(opticsEdits)('%s: the camera view drawn again, but no shadow pass', async (name, patch) => {
+      const r = await withShadows()
+      await ReactThreeTestRenderer.act(async () => S().apply((d) => updateNode(d, null, 'C', patch)))
+      await r.advanceFrames(1, 16)
+      expect(viewStats.cameraRendersLastFrame, name).toBe(1)
+      expect(viewStats.shadowPassesLastFrame).toBe(0)
+      await r.unmount()
+    })
+
+    it('a camera moved: the shadows are drawn again (any other change still redraws them)', async () => {
+      const r = await withShadows()
+      await ReactThreeTestRenderer.act(async () => S().apply((d) => void (d.nodes.C!.transform.position.x += 0.5)))
+      await r.advanceFrames(1, 16)
+      expect(viewStats.cameraRendersLastFrame).toBe(1)
+      expect(viewStats.shadowPassesLastFrame).toBe(1)
       await r.unmount()
     })
   })

@@ -1,5 +1,6 @@
 import { useThree } from '@react-three/fiber'
 import { useEffect, useLayoutEffect } from 'react'
+import { onlyCameraExposureChanged } from '../core/scene/cameraSettings'
 import { onlyViewerExposureChanged } from '../core/scene/viewerExposure'
 import type { SceneDocument } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
@@ -21,8 +22,8 @@ function overlayOnly(state: EditorState, prev: EditorState): boolean {
 
 /**
  * Asks the on-demand viewport for a frame whenever something the scene shows may have changed without react-three-fiber noticing:
- * any document change (not the store's save status, which changes later on its own; a change to the viewer's exposure alone asks for an
- * editor-only frame, in which the camera view presents its kept image), any editor-state change except the DOM-only keys
+ * any document change (not the store's save status, which changes later on its own; a change to the viewer's exposure alone, or to
+ * cameras' exposure settings alone, asks for an editor-only frame, in which the camera view presents its kept image), any editor-state change except the DOM-only keys
  * (selection, gizmo mode, view mode, clay, shot, false colour), an object being registered or unregistered, a canvas
  * resize, and the WebGL context coming back (the drawing buffer is empty again). A frame is cheap to ask for: requests coalesce.
  */
@@ -52,10 +53,12 @@ export function FrameRequester() {
   }, [get, set])
   useEffect(() => {
     const ask = () => requestFrame()
-    // The viewer's exposure is what the editor view alone shows: the camera view presents the image it kept (no scene render, no depth of field).
+    // The viewer's exposure is what the editor view alone shows, and a camera's exposure (ISO, shutter, frame rate, ND) or frame guide is
+    // applied by the camera view's display pass (or a DOM overlay): either way the camera view presents the image it kept, with the
+    // exposure as it now is (no scene render, no depth of field).
     const askForDocument = (state: { doc: SceneDocument }, prev: { doc: SceneDocument }) => {
       if (state.doc === prev.doc) return
-      if (onlyViewerExposureChanged(prev.doc, state.doc)) requestEditorFrame()
+      if (onlyViewerExposureChanged(prev.doc, state.doc) || onlyCameraExposureChanged(prev.doc, state.doc)) requestEditorFrame()
       else ask()
     }
     const unsubscribers = [useDocumentStore.subscribe(askForDocument), useEditorStore.subscribe((state, prev) => !overlayOnly(state, prev) && ask()), subscribeRegistry(ask)]

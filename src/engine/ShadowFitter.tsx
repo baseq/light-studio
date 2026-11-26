@@ -1,6 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect } from 'react'
 import * as THREE from 'three'
+import { onlyCameraSettingsChanged } from '../core/scene/cameraSettings'
 import { onlyViewerExposureChanged } from '../core/scene/viewerExposure'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
@@ -55,7 +56,7 @@ export function collectShadowScene(root: THREE.Object3D): { bounds: THREE.Box3; 
 
 /**
  * Keeps the shadow cameras fitted to the scene. Shadow maps are drawn only when something changed (`shadowMap.autoUpdate` is off), so
- * a still scene costs no shadow passes; this component is what asks for a redraw: on a document change (not the viewer exposure alone), a
+ * a still scene costs no shadow passes; this component is what asks for a redraw: on a document change (not the viewer exposure alone, nor cameras' lens and exposure settings alone), a
  * gizmo drag, a view or shot change, the lights mounted for a camera's Auto, a model loading, and after a lost WebGL context is restored (the maps are render targets and come back empty).
  */
 export function ShadowFitter() {
@@ -63,8 +64,9 @@ export function ShadowFitter() {
   useEffect(() => {
     const mark = () => invalidateShadows()
     const unsubscribers = [
-      // The viewer's exposure alone changes no shadow (and must not make the camera view draw again).
-      useDocumentStore.subscribe((state, prev) => state.doc !== prev.doc && !onlyViewerExposureChanged(prev.doc, state.doc) && mark()),
+      // The viewer's exposure, and cameras' lens and exposure settings, change no shadow (cameras cast none; their helpers are editor-only).
+      // A shadow refit asks for an ordinary frame, which would also make the camera view draw again for an exposure change.
+      useDocumentStore.subscribe((state, prev) => state.doc !== prev.doc && !onlyViewerExposureChanged(prev.doc, state.doc) && !onlyCameraSettingsChanged(prev.doc, state.doc) && mark()),
       useEditorStore.subscribe(
         (state, prev) =>
           (state.viewMode !== prev.viewMode || state.viewLayout !== prev.viewLayout || state.meterLights !== prev.meterLights || state.activeShotId !== prev.activeShotId) && mark(),
