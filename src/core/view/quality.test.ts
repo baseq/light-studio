@@ -49,11 +49,15 @@ describe('the quality tier table', () => {
 })
 
 describe('budgets by device class', () => {
-  it("a touch device (coarse primary pointer, no fine pointer) is 'touch'; anything with a fine pointer is 'pointer'", () => {
-    expect(deviceClassOf(true, false)).toBe('touch')
-    expect(deviceClassOf(true, true)).toBe('pointer') // a tablet with a trackpad, a touch laptop
-    expect(deviceClassOf(false, true)).toBe('pointer')
-    expect(deviceClassOf(false, false)).toBe('pointer')
+  it("a device with touch points and any coarse pointer is 'touch', whatever else is attached (ruling R8-5); otherwise 'pointer'", () => {
+    // A bare tablet, and an iPad with a trackpad or keyboard-trackpad case (its primary pointer may then be fine): the same inputs.
+    expect(deviceClassOf(5, true)).toBe('touch')
+    expect(deviceClassOf(10, true)).toBe('touch') // a touch-screen laptop: the safe budget, accepted
+    expect(deviceClassOf(1, true)).toBe('touch')
+    expect(deviceClassOf(5, false)).toBe('pointer') // touch points reported but no coarse pointer (touch disabled, some desktops)
+    expect(deviceClassOf(0, true)).toBe('pointer') // a coarse pointer without touch points (a stylus-like or emulated pointer)
+    expect(deviceClassOf(0, false)).toBe('pointer') // a desktop with a mouse
+    expect(deviceClassOf(Number.NaN, true)).toBe('pointer')
   })
 
   it('on a touch device image and depth of field never exceed 128 + 64 MiB at any tier; a pointer device keeps each tier\'s budgets', () => {

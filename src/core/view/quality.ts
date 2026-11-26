@@ -69,13 +69,14 @@ export function cappedShadowMapSize(tier: QualityTier, selected: number): number
 // ---- Budgets by device class ----
 
 /**
- * The device's class, for the camera view's memory: 'touch' when its primary pointer is coarse and it has no fine pointer at all
- * (`(pointer: coarse)` and not `(any-pointer: fine)`: a tablet or phone without a mouse or trackpad), else 'pointer' (a desktop or laptop).
+ * The device's class, for the camera view's memory: 'touch' whenever it has a touch screen, that is `navigator.maxTouchPoints > 0` and
+ * `(any-pointer: coarse)` matches, whatever else is attached (ruling R8-5: an iPad with a trackpad or keyboard-trackpad case is still an
+ * iPad's memory; a touch-screen laptop gets the safe budget too, which is accepted); else 'pointer' (a desktop or laptop).
  */
 export type DeviceClass = 'touch' | 'pointer'
 
-export function deviceClassOf(primaryCoarse: boolean, anyFine: boolean): DeviceClass {
-  return primaryCoarse && !anyFine ? 'touch' : 'pointer'
+export function deviceClassOf(maxTouchPoints: number, anyCoarse: boolean): DeviceClass {
+  return maxTouchPoints > 0 && anyCoarse ? 'touch' : 'pointer'
 }
 
 /**
