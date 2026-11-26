@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The loaders are stubbed: the test is about when a parse starts, not about decoding.
 const calls = vi.hoisted(() => ({ parse: 0, detect: 0 }))
@@ -61,6 +61,13 @@ beforeEach(() => {
   vi.resetModules()
   calls.parse = 0
   calls.detect = 0
+  // A browser with WebGL 2 (jsdom has none).
+  vi.stubGlobal('WebGL2RenderingContext', class {})
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('parseModel and the KTX2 transcoder', () => {
@@ -101,6 +108,56 @@ describe('parseModel and the KTX2 transcoder', () => {
     expect(calls.parse).toBe(0)
     configureKtx2({} as never)
     await parsed
+    expect(calls.parse).toBe(1)
+  })
+})
+
+describe('parseModel without a canvas: a KTX2 model does not wait for ever', () => {
+  it('rejects after KTX2_WAIT_MS when no canvas has been made (the import shows its error)', async () => {
+    vi.useFakeTimers()
+    const { KTX2_WAIT_MS, parseModel } = await import('./loaders')
+    let outcome: string | null = null
+    const parsed = parseModel(glb(['KHR_texture_basisu'])).then(
+      () => (outcome = 'parsed'),
+      (e: Error) => (outcome = e.message),
+    )
+    await vi.advanceTimersByTimeAsync(KTX2_WAIT_MS - 1)
+    expect(outcome).toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
+    await parsed
+    expect(outcome).toMatch(/no canvas/i)
+    expect(calls.parse).toBe(0)
+  })
+
+  it('a canvas made within the wait: parsed, and the timer is gone (nothing rejects later)', async () => {
+    vi.useFakeTimers()
+    const { KTX2_WAIT_MS, configureKtx2, parseModel } = await import('./loaders')
+    const parsed = parseModel(glb(['KHR_texture_basisu']))
+    await vi.advanceTimersByTimeAsync(KTX2_WAIT_MS / 2)
+    configureKtx2({} as never)
+    await parsed
+    expect(calls.parse).toBe(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('the wait is ten seconds', async () => {
+    const { KTX2_WAIT_MS } = await import('./loaders')
+    expect(KTX2_WAIT_MS).toBe(10_000)
+  })
+
+  it('rejects at once when the browser has no WebGL 2 at all', async () => {
+    vi.unstubAllGlobals()
+    vi.useFakeTimers()
+    const { parseModel } = await import('./loaders')
+    await expect(parseModel(glb(['KHR_texture_basisu']))).rejects.toThrow(/WebGL 2/)
+    expect(vi.getTimerCount()).toBe(0)
+    expect(calls.parse).toBe(0)
+  })
+
+  it('a model without KTX2 textures still parses without a canvas, and without WebGL 2', async () => {
+    vi.unstubAllGlobals()
+    const { parseModel } = await import('./loaders')
+    await parseModel(glb([]))
     expect(calls.parse).toBe(1)
   })
 })
