@@ -157,7 +157,7 @@ describe('after a completed move, a marker in OPFS stops IndexedDB being copied 
     expect(local.has(PENDING_MOVE_DELETIONS_KEY)).toBe(false)
   })
 
-  it('with the marker, a post-move IndexedDB scene never overwrites the OPFS scene of the same id, and a tombstoned one is not copied', async () => {
+  it('with the marker and nothing remembered, a newer IndexedDB scene does not replace the OPFS scene of the same id (the clock alone decides nothing), and a tombstoned one is not copied', async () => {
     const T0 = Date.UTC(2026, 10, 26, 12)
     vi.spyOn(Date, 'now').mockReturnValue(T0)
     await createIdbStorage().write(summary('a', T0 - 5000), 'ta')
@@ -193,7 +193,7 @@ describe('after a completed move, a marker in OPFS stops IndexedDB being copied 
     expect(failing.rootFiles.has(MOVE_MARKER_FILE)).toBe(false)
   })
 
-  it('a marker that cannot be written leaves the move complete (OPFS remembered); without it a later localStorage-only clear copies again, as before', async () => {
+  it('a marker that cannot be written leaves the move complete (OPFS remembered); without it a later localStorage-only clear copies everything again, as before', async () => {
     await createIdbStorage().write(summary('a', 1), 'ta')
     const opfs = fakeOpfsRoot()
     opfs.root.getFileHandle.mockRejectedValue(new DOMException('no', 'NoModificationAllowedError'))
@@ -201,6 +201,91 @@ describe('after a completed move, a marker in OPFS stops IndexedDB being copied 
     const s = (await openStorage()).scenes
     expect(await s.read('a')).toBe('ta')
     expect(local.get(BACKEND_KEY)).toBe('opfs')
+    // Without a marker, a later localStorage-only clear copies everything again, as before the marker existed: a deleted scene returns.
+    await s.remove('a')
+    local.clear()
+    const again = (await openStorage()).scenes
+    expect(await again.read('a')).toBe('ta')
+  })
+
+  it('with the marker and IndexedDB remembered (a session that fell back to it), a newer IndexedDB copy of a scene replaces the OPFS one, an older does not', async () => {
+    const T0 = Date.UTC(2026, 10, 26, 12)
+    vi.spyOn(Date, 'now').mockReturnValue(T0)
+    await createIdbStorage().write(summary('a', T0 - 5000), 'ta')
+    await createIdbStorage().write(summary('b', T0 - 4000), 'tb')
+    const opfs = fakeOpfsRoot()
+    stubOpfs(async () => opfs.root)
+    const moved = await openStorage()
+    await moved.scenes.write(summary('a', T0 + 1000), 'ta in opfs')
+    await moved.scenes.write(summary('b', T0 + 9000), 'tb in opfs')
+    const idb = createIdbStorage()
+    await idb.write(summary('a', T0 + 2000), 'ta edited on idb')
+    await idb.write(summary('b', T0 + 3000), 'tb edited on idb, older than opfs')
+    local.clear()
+    local.set(BACKEND_KEY, 'idb')
+    const later = await openStorage()
+    expect(await later.scenes.read('a')).toBe('ta edited on idb')
+    expect(await later.scenes.read('b')).toBe('tb in opfs')
+  })
+
+  it('a catch-up copy moves the marker\'s date on: a scene it copied, then deleted in OPFS, stays deleted after another localStorage-only clear', async () => {
+    const T0 = Date.UTC(2026, 10, 26, 12)
+    const now = vi.spyOn(Date, 'now').mockReturnValue(T0)
+    await createIdbStorage().write(summary('a', T0 - 5000), 'ta')
+    const opfs = fakeOpfsRoot()
+    stubOpfs(async () => opfs.root)
+    await openStorage()
+    await createIdbStorage().write(summary('n', T0 + 1000), 'tn') // made on IndexedDB after the move
+    local.clear()
+    now.mockReturnValue(T0 + 2000)
+    const caughtUp = await openStorage()
+    expect(await caughtUp.scenes.read('n')).toBe('tn')
+    expect(String(opfs.rootFiles.get(MOVE_MARKER_FILE))).toContain(new Date(T0 + 2000).toISOString())
+    await caughtUp.scenes.remove('n')
+    local.clear()
+    const later = await openStorage()
+    expect((await later.scenes.list()).map((x) => x.id)).toEqual(['a'])
+  })
+
+  it('a scene modified at the very time in the marker is copied, not hidden', async () => {
+    const T0 = Date.UTC(2026, 10, 26, 12)
+    vi.spyOn(Date, 'now').mockReturnValue(T0)
+    await createIdbStorage().write(summary('a', T0 - 5000), 'ta')
+    const opfs = fakeOpfsRoot()
+    stubOpfs(async () => opfs.root)
+    await openStorage()
+    await createIdbStorage().write(summary('tie', T0), 'ttie')
+    local.clear()
+    const later = await openStorage()
+    expect(await later.scenes.read('tie')).toBe('ttie')
+  })
+
+  it('a marker with no readable date (an empty file: the write failed after it was created) uses the file\'s time', async () => {
+    const T0 = Date.UTC(2026, 10, 26, 12)
+    const opfs = fakeOpfsRoot({ lastModified: T0 })
+    opfs.rootFiles.set(MOVE_MARKER_FILE, '')
+    const idb = createIdbStorage()
+    await idb.write(summary('old', T0 - 1), 'told')
+    await idb.write(summary('new', T0 + 1), 'tnew')
+    stubOpfs(async () => opfs.root)
+    const s = (await openStorage()).scenes
+    expect((await s.list()).map((x) => x.id)).toEqual(['new'])
+  })
+
+  it('a catch-up copy puts the blobs a scene uses before the scene: a scene write that fails leaves its blob in OPFS and no scene', async () => {
+    const T0 = Date.UTC(2026, 10, 26, 12)
+    vi.spyOn(Date, 'now').mockReturnValue(T0)
+    const blob = 'c'.repeat(64)
+    const text = sceneTextWith('N', [blob])
+    await createIdbAssets().put(blob, new Blob(['model']))
+    await createIdbStorage().write(summary('n', T0 + 1000), text)
+    const opfs = fakeOpfsRoot({ failWrite: (d) => (d === text ? new DOMException('full', 'QuotaExceededError') : undefined) })
+    opfs.rootFiles.set(MOVE_MARKER_FILE, `moved on ${new Date(T0).toISOString()}`)
+    stubOpfs(async () => opfs.root)
+    const opened = await openStorage()
+    expect(opened.movePending).toBe(true)
+    expect(opfs.blobs.has(blob)).toBe(true)
+    expect(opfs.files.has('n.scene.json')).toBe(false)
   })
 })
 

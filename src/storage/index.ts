@@ -98,8 +98,8 @@ async function openOpfs(): Promise<{ storage: AppStorage; root: FileSystemDirect
 }
 
 /**
- * A file at the OPFS root, written once the IndexedDB scenes have all been copied into OPFS (it holds the date). While it exists only
- * IndexedDB scenes modified after that date are copied, whatever localStorage says: clearing localStorage alone forgets that OPFS is the
+ * A file at the OPFS root, written once the IndexedDB scenes have all been copied into OPFS, and again after each catch-up copy (it holds
+ * the date). While it exists only IndexedDB scenes modified at or after that date are copied, whatever localStorage says: clearing localStorage alone forgets that OPFS is the
  * backend, and a full copy would then bring back IndexedDB scenes the user has since deleted in OPFS; but a scene made or edited on
  * IndexedDB after the move (a session that fell back to IndexedDB because OPFS would not open) must still reach OPFS. The IndexedDB data
  * itself is never deleted (safer).
@@ -137,8 +137,10 @@ async function markMoved(root: FileSystemDirectoryHandle): Promise<void> {
  * remembered (localStorage unwritable, say) the copy runs at every start and the comparison rests on the device clock, so an OPFS scene is
  * never replaced. A blob is never replaced (its id is its content). A scene deleted on IndexedDB while the move was pending is never copied.
  *
- * `movedAt` (the marker's date, after a completed move): only scenes modified after it are copied, never over an OPFS scene, with only
- * the blobs they use (all missing blobs if one cannot be parsed); OPFS scenes are never removed.
+ * `movedAt` (the marker's date, after a completed move): only scenes modified at or after it are copied (a catch-up copy: scenes made or
+ * edited on IndexedDB since, in a session that fell back to it), with the same rule for an id OPFS already has as above (replaced only by a
+ * newer IndexedDB copy, and only when IndexedDB is the remembered backend: the user's latest work is what they last saw), the blobs they
+ * use first (all missing blobs if one cannot be parsed); OPFS scenes are never removed.
  */
 async function copyIdbInto(opfs: AppStorage, idbIsCurrent: boolean, movedAt: number | null = null): Promise<void> {
   if (typeof indexedDB === 'undefined') return
@@ -160,10 +162,13 @@ async function copyIdbInto(opfs: AppStorage, idbIsCurrent: boolean, movedAt: num
     }
   }
   if (movedAt !== null) {
-    const have = new Set((await opfs.scenes.list()).map((s) => s.id))
+    const have = new Map((await opfs.scenes.list()).map((s) => [s.id, s.modified]))
     const scenes: { summary: (typeof summaries)[number]; text: string }[] = []
     for (const summary of summaries) {
-      if (summary.modified <= movedAt || deleted.has(summary.id) || have.has(summary.id)) continue
+      // A tie is copied: hiding a scene costs more than copying one twice.
+      if (summary.modified < movedAt || deleted.has(summary.id)) continue
+      const opfsModified = have.get(summary.id)
+      if (opfsModified !== undefined && (!idbIsCurrent || opfsModified >= summary.modified)) continue
       scenes.push({ summary, text: await idb.read(summary.id) })
     }
     if (scenes.length === 0) return
@@ -214,7 +219,7 @@ export type OpenedStorage = AppStorage & { movePending?: boolean }
  * A copy of the IndexedDB scenes into OPFS that does not finish (a full disk, an unreadable record) opens IndexedDB instead,
  * with `movePending`, and records nothing new, so the next open resumes the copy where it stopped. If IndexedDB then cannot be
  * opened, the open fails when IndexedDB was the remembered backend, and runs on OPFS only when no backend was ever remembered.
- * A completed copy leaves a marker in OPFS (MOVE_MARKER_FILE); with it, only IndexedDB scenes modified since are copied, even when localStorage has lost
+ * A completed copy leaves (or moves on) a marker in OPFS (MOVE_MARKER_FILE); with it, only IndexedDB scenes modified since are copied, even when localStorage has lost
  * which backend was used.
  */
 export async function openStorage(): Promise<OpenedStorage> {
@@ -236,8 +241,10 @@ export async function openStorage(): Promise<OpenedStorage> {
       // A marker: the move completed before and localStorage has forgotten it. Only scenes made or edited on IndexedDB since are copied.
       const movedAt = await moveMarkedAt(root)
       try {
-        await copyIdbInto(opfs, movedAt === null && remembered === 'idb', movedAt)
-        if (movedAt === null) await markMoved(root)
+        await copyIdbInto(opfs, remembered === 'idb', movedAt)
+        // Written after the first move and moved on after each catch-up copy: a scene it copied and the user then deletes in OPFS is older
+        // than the marker, so another localStorage-only clear does not bring it back.
+        await markMoved(root)
         rememberBackend('opfs')
         clearPendingMoveDeletions()
         storage = opfs
