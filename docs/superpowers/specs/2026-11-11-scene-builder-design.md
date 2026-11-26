@@ -322,7 +322,7 @@ Recorded from the M2 plan (`docs/superpowers/plans/2026-11-12-m2-camera-and-moni
     | teal | −13/6 to −11/6 | 15.944 to 18.776% | 0.00, 0.50, 0.50 |
     | green | −1/6 to +1/6 | 38.327 to 43.612% | 0.10, 0.80, 0.20 |
     | pink | +5/6 to +7/6 | 55.981 to 63.199% | 1.00, 0.55, 0.75 |
-    | orange | +11/6 to +2.1 | 80.095 to 87.901% | 1.00, 0.46, 0.00 |
+    | orange | +11/6 to +13/6 (to +2.1 until 2026-11-26, see section 20) | 80.095 to 89.956% | 1.00, 0.46, 0.00 |
     | yellow | +13/6 to +2.45 | 89.956 to 99.183% | 1.00, 0.90, 0.10 |
     | red | above +2.45, and clipped pixels | 99.183 to 100% | 0.95, 0.10, 0.10 |
 
@@ -357,7 +357,7 @@ Memory and quality tiers (section 19, decision 7)
 - **The browser tests start from a stored High result** written by the test fixture, with no automation check in the product (2026-11-24). Reason: product code should not behave differently under automation. Cost if wrong: none.
 
 Exposure and monitoring
-- **False colour bands the Rec. 709 video signal for the camera's exposure, with stop-anchored bands:** see section 19, decisions 9 and 10 (2026-11-13; they replace decision 5).
+- **False colour bands the Rec. 709 video signal for the camera's exposure, with stop-anchored bands:** see section 19, decisions 9 and 10 (2026-11-13; they replace decision 5). Amended 2026-11-26 (final fix wave): orange extends from +2.1 to +13/6 stops (87.901% to 89.956%), ending where yellow starts, so a matte white of about 78 to 81% reflectance (the acceptance scene's 80% cubes) reads orange instead of falling uncoloured between the two bands.
 - **The viewer exposure's range is −6 to 24 EV** (2026-11-13; corrects section 19, decision 2's −5.2 to 20.8). Reason: the interim range kept M1's images identical across the constant's change, and Task 7, which reworked exposure, widened it to round numbers that hold every migrated value without clamping (an M1 EV of −6 migrates to −5.21). Cost if wrong: none.
 - **Auto is one-shot, sets only the ISO, and meters the covered pixels of the selected camera's gate before depth of field** (2026-11-13; refines section 19, decision 3). Empty space does not count; aperture, shutter and ND are held; when the ISO range cannot reach 18% the note says how far off it is and which ND or aperture change would do it. The button is named "Auto ISO". Reason: the planner's decision, kept simple for M2; the pre-blur average differs from the post-blur one by at most 0.22% and is available at once. Cost if wrong: in sunlight a new camera clamps at ISO 50 (6.1 stops over) until ND is added; a cinematographer may expect Auto to solve for ND or aperture (proposed for a later milestone with a "light needed" read-out and a spot meter).
 - **"Copy to viewer" clamps to the viewer's range and says so** (2026-11-13). Reason: a camera's EV100 can exceed the viewer's range. Cost if wrong: none.

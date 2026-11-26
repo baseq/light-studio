@@ -8,7 +8,7 @@ const expected = [
   ["teal", -13 / 6, -11 / 6, 15.9444, 18.7761, [0, 0.5, 0.5]],
   ["green", -1 / 6, 1 / 6, 38.3273, 43.6116, [0.1, 0.8, 0.2]],
   ["pink", 5 / 6, 7 / 6, 55.9805, 63.1989, [1, 0.55, 0.75]],
-  ["orange", 11 / 6, 2.1, 80.0953, 87.9011, [1, 0.46, 0]],
+  ["orange", 11 / 6, 13 / 6, 80.0953, 89.9561, [1, 0.46, 0]],
   ["yellow", 13 / 6, 2.45, 89.9561, 99.1827, [1, 0.9, 0.1]],
   ["red", 2.45, Infinity, 99.1827, 100, [0.95, 0.1, 0.1]],
 ] as const;
@@ -34,9 +34,13 @@ describe("false colour", () => {
       if (Number.isFinite(b.toStops)) expect(stopsFromGrey(b.to)).toBeCloseTo(b.toStops, 9);
     }
   });
-  it("bands follow each other upward and never overlap; orange stops short of yellow", () => {
+  it("bands follow each other upward and never overlap; orange ends where yellow starts (no gap: a matte white of about 80% reads orange)", () => {
     for (let i = 1; i < FALSE_COLOUR_BANDS.length; i++) expect(FALSE_COLOUR_BANDS[i]!.from).toBeGreaterThanOrEqual(FALSE_COLOUR_BANDS[i - 1]!.to);
-    expect(FALSE_COLOUR_BANDS[5]!.to).toBeLessThan(FALSE_COLOUR_BANDS[6]!.from);
+    expect(FALSE_COLOUR_BANDS[5]!.toStops).toBe(FALSE_COLOUR_BANDS[6]!.fromStops);
+    expect(FALSE_COLOUR_BANDS[5]!.to).toBe(FALSE_COLOUR_BANDS[6]!.from);
+    // An 80% reflector exposed by the convention (18% grey on 18%): log2(0.8 / 0.18) = +2.15 stops.
+    const white80 = 0.8;
+    expect(falseColourOf(videoSignalPercent(white80, white80, white80))).toEqual(FALSE_COLOUR_BANDS[5]!.rgb);
   });
   it("the eight colours are distinct, valid sRGB", () => {
     const keys = new Set(FALSE_COLOUR_BANDS.map((b) => b.rgb.join(",")));
@@ -56,7 +60,7 @@ describe("false colour", () => {
     expect(falseColourOf(100)).toEqual(FALSE_COLOUR_BANDS[7]!.rgb);
   });
   it("null between bands and outside 0..100", () => {
-    for (const v of [4.1, 10, 15.9, 18.8, 30, 38.3, 43.62, 50, 55.97, 63.2, 70, 80.09, 87.91, 89.95, -0.1, 100.1, NaN]) expect(falseColourOf(v)).toBeNull();
+    for (const v of [4.1, 10, 15.9, 18.8, 30, 38.3, 43.62, 50, 55.97, 63.2, 70, 80.09, -0.1, 100.1, NaN]) expect(falseColourOf(v)).toBeNull();
   });
   it("the shared table cannot be changed by a caller", () => {
     expect(Object.isFrozen(FALSE_COLOUR_BANDS)).toBe(true);
@@ -123,13 +127,13 @@ describe("band stop ranges for the legend", () => {
       "−2.17 to −1.83 stops",
       "−0.17 to +0.17 stops",
       "+0.83 to +1.17 stops",
-      "+1.83 to +2.1 stops",
+      "+1.83 to +2.17 stops",
       "+2.17 to +2.45 stops",
       "above +2.45 stops",
     ]);
   });
   it("each band's percent range, one decimal", () => {
-    expect(FALSE_COLOUR_BANDS.map((_, i) => bandPercentText(i))).toEqual(["0–2.5%", "2.5–4%", "15.9–18.8%", "38.3–43.6%", "56–63.2%", "80.1–87.9%", "90–99.2%", "99.2–100%"]);
+    expect(FALSE_COLOUR_BANDS.map((_, i) => bandPercentText(i))).toEqual(["0–2.5%", "2.5–4%", "15.9–18.8%", "38.3–43.6%", "56–63.2%", "80.1–90%", "90–99.2%", "99.2–100%"]);
   });
   it("nothing for an index outside the table", () => {
     expect(bandPercentText(-1)).toBe("");

@@ -73,12 +73,13 @@ const band = (name: string, fromStops: number, toStops: number, rgb: [number, nu
  * | teal   | -13/6 to -11/6       | 15.944 to 18.776  | 0.00, 0.50, 0.50  |
  * | green  | -1/6 to +1/6         | 38.327 to 43.612  | 0.10, 0.80, 0.20  |
  * | pink   | +5/6 to +7/6         | 55.981 to 63.199  | 1.00, 0.55, 0.75  |
- * | orange | +11/6 to +2.1        | 80.095 to 87.901  | 1.00, 0.46, 0.00  |
+ * | orange | +11/6 to +13/6       | 80.095 to 89.956  | 1.00, 0.46, 0.00  |
  * | yellow | +13/6 to +2.45       | 89.956 to 99.183  | 1.00, 0.90, 0.10  |
  * | red    | above +2.45          | 99.183 to 100     | 0.95, 0.10, 0.10  |
  *
- * Teal, green, pink and orange are two stops under, grey, one and two stops over, each about a sixth of a stop either side (orange stops
- * at +2.1, short of yellow). Purple, blue, yellow and red keep the conventional edges' meaning: blue ends near 4%, yellow covers the last
+ * Teal, green, pink and orange are two stops under, grey, one and two stops over, each about a sixth of a stop either side; orange runs on
+ * to where yellow starts (ruling of 2026-11-26: it ended at +2.1 before, and a matte white of about 78-81% reflectance, +2.1 to +2.17
+ * stops, fell between the two and read uncoloured). Purple, blue, yellow and red keep the conventional edges' meaning: blue ends near 4%, yellow covers the last
  * fraction of a stop under Rec. 709 white, red is over it.
  */
 export const FALSE_COLOUR_BANDS: readonly FalseColourBand[] = Object.freeze([
@@ -87,7 +88,7 @@ export const FALSE_COLOUR_BANDS: readonly FalseColourBand[] = Object.freeze([
   band('teal', -13 / 6, -11 / 6, [0, 0.5, 0.5]),
   band('green', -1 / 6, 1 / 6, [0.1, 0.8, 0.2]),
   band('pink', 5 / 6, 7 / 6, [1, 0.55, 0.75]),
-  band('orange', 11 / 6, 2.1, [1, 0.46, 0]),
+  band('orange', 11 / 6, 13 / 6, [1, 0.46, 0]),
   band('yellow', 13 / 6, 2.45, [1, 0.9, 0.1]),
   band('red', 2.45, Infinity, [0.95, 0.1, 0.1]),
 ]);
