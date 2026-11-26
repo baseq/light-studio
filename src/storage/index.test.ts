@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto'
 import { createIdbAssets } from './idbAssets'
 import { createIdbStorage } from './idbStorage'
 import { fakeOpfsRoot } from './testing/fakeOpfs'
+import { sceneTextWith } from './testing/testScene'
 import { BACKEND_KEY, MOVE_MARKER_FILE, openStorage, PENDING_MOVE_DELETIONS_KEY } from './index'
 
 function stubOpfs(getDirectory: () => Promise<unknown>, writable = true) {
@@ -119,6 +120,59 @@ describe('after a completed move, a marker in OPFS stops IndexedDB being copied 
     expect(local.get(BACKEND_KEY)).toBe('opfs')
     // The IndexedDB data is never deleted.
     expect(await idb.read('a')).toBe('ta')
+  })
+
+  it('move, clear localStorage, OPFS fails so the session runs on IndexedDB: the scene made and edited there reaches OPFS with its edits and its blob; pre-move deletions stay deleted; a deleted post-move scene stays deleted', async () => {
+    const T0 = Date.UTC(2026, 10, 26, 12)
+    const now = vi.spyOn(Date, 'now').mockReturnValue(T0)
+    const blob = 'b'.repeat(64)
+    const idb = createIdbStorage()
+    await idb.write(summary('a', T0 - 5000), 'ta')
+    await idb.write(summary('b', T0 - 4000), 'tb')
+    const opfs = fakeOpfsRoot()
+    stubOpfs(async () => opfs.root)
+    // Boot 1: the move completes (marker at T0); the user deletes a in OPFS.
+    const moved = await openStorage()
+    await moved.scenes.remove('a')
+    // localStorage alone is cleared; boot 2: OPFS fails to open, so the app runs on IndexedDB (remembered 'idb', deletions recorded).
+    local.clear()
+    stubOpfs(() => Promise.reject(new Error('transient')))
+    const fallback = await openStorage()
+    expect(local.get(BACKEND_KEY)).toBe('idb')
+    now.mockReturnValue(T0 + 60_000)
+    await fallback.assets.put(blob, new Blob(['model']))
+    await fallback.scenes.write(summary('n', T0 + 60_000), sceneTextWith('N', [blob]))
+    const edited = sceneTextWith('N edited', [blob])
+    await fallback.scenes.write(summary('n', T0 + 90_000), edited)
+    await fallback.scenes.write(summary('gone', T0 + 70_000), 'tgone')
+    await fallback.scenes.remove('gone')
+    // Boot 3: OPFS opens again.
+    stubOpfs(async () => opfs.root)
+    const later = await openStorage()
+    expect((await later.scenes.list()).map((x) => x.id).sort()).toEqual(['b', 'n'])
+    expect(await later.scenes.read('n')).toBe(edited)
+    expect((await later.scenes.list()).find((x) => x.id === 'n')!.modified).toBe(T0 + 90_000)
+    expect(await later.assets.has(blob)).toBe(true)
+    expect(local.get(BACKEND_KEY)).toBe('opfs')
+    expect(local.has(PENDING_MOVE_DELETIONS_KEY)).toBe(false)
+  })
+
+  it('with the marker, a post-move IndexedDB scene never overwrites the OPFS scene of the same id, and a tombstoned one is not copied', async () => {
+    const T0 = Date.UTC(2026, 10, 26, 12)
+    vi.spyOn(Date, 'now').mockReturnValue(T0)
+    await createIdbStorage().write(summary('a', T0 - 5000), 'ta')
+    const opfs = fakeOpfsRoot()
+    stubOpfs(async () => opfs.root)
+    const moved = await openStorage()
+    await moved.scenes.write(summary('a', T0 + 1000), 'ta in opfs')
+    const idb = createIdbStorage()
+    await idb.write(summary('a', T0 + 2000), 'ta newer in idb')
+    await idb.write(summary('t', T0 + 3000), 'tt')
+    local.clear()
+    local.set(PENDING_MOVE_DELETIONS_KEY, JSON.stringify(['t']))
+    const later = await openStorage()
+    expect(await later.scenes.read('a')).toBe('ta in opfs')
+    expect((await later.scenes.list()).map((x) => x.id)).toEqual(['a'])
   })
 
   it('the marker is written once the move completes, with its date; never when the copy fails', async () => {

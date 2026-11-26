@@ -1,3 +1,5 @@
+import { parseScene } from '../core/schema/parse'
+import { referencedAssetIds } from '../core/scene/edit'
 import { removeUnreferencedAssets } from './assetGc'
 import { createIdbAssets, IDB_ASSETS_DATABASE } from './idbAssets'
 import { createIdbStorage, IDB_SCENES_DATABASE } from './idbStorage'
@@ -96,22 +98,26 @@ async function openOpfs(): Promise<{ storage: AppStorage; root: FileSystemDirect
 }
 
 /**
- * A file at the OPFS root, written once the IndexedDB scenes have all been copied into OPFS (it holds the date). While it exists nothing is
- * copied from IndexedDB again, whatever localStorage says: clearing localStorage alone forgets that OPFS is the backend, and the copy would
- * then bring back IndexedDB scenes the user has since deleted in OPFS. The IndexedDB data itself is never deleted (safer).
+ * A file at the OPFS root, written once the IndexedDB scenes have all been copied into OPFS (it holds the date). While it exists only
+ * IndexedDB scenes modified after that date are copied, whatever localStorage says: clearing localStorage alone forgets that OPFS is the
+ * backend, and a full copy would then bring back IndexedDB scenes the user has since deleted in OPFS; but a scene made or edited on
+ * IndexedDB after the move (a session that fell back to IndexedDB because OPFS would not open) must still reach OPFS. The IndexedDB data
+ * itself is never deleted (safer).
  */
 export const MOVE_MARKER_FILE = '.moved-from-idb'
 
-async function moveMarked(root: FileSystemDirectoryHandle): Promise<boolean> {
+/** When the move completed (ms), from the marker's text, else its file time; null when there is no marker (or it cannot be read). */
+async function moveMarkedAt(root: FileSystemDirectoryHandle): Promise<number | null> {
   try {
-    await root.getFileHandle(MOVE_MARKER_FILE)
-    return true
+    const file = await (await root.getFileHandle(MOVE_MARKER_FILE)).getFile()
+    const written = Date.parse(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/.exec(await file.text())?.[0] ?? '')
+    return Number.isFinite(written) ? written : file.lastModified
   } catch {
-    return false // NotFoundError, or unreadable: the copy runs as it always did
+    return null // NotFoundError, or unreadable: the copy runs as it always did
   }
 }
 
-/** Best effort: without the marker, a later boot that has lost localStorage copies again (deleted scenes may return; nothing is lost). */
+/** Best effort: without the marker, a later boot that has lost localStorage copies everything again (deleted scenes may return; nothing is lost). */
 async function markMoved(root: FileSystemDirectoryHandle): Promise<void> {
   try {
     const file = await root.getFileHandle(MOVE_MARKER_FILE, { create: true })
@@ -129,9 +135,12 @@ async function markMoved(root: FileSystemDirectoryHandle): Promise<void> {
  * An OPFS scene is replaced only by a newer IndexedDB one, and only when IndexedDB is the remembered backend: after a failed copy the
  * user works on IndexedDB, and an edit made there to a scene copied before the failure must not be lost to the stale copy. With nothing
  * remembered (localStorage unwritable, say) the copy runs at every start and the comparison rests on the device clock, so an OPFS scene is
- * never replaced. A blob is never replaced (its id is its content).
+ * never replaced. A blob is never replaced (its id is its content). A scene deleted on IndexedDB while the move was pending is never copied.
+ *
+ * `movedAt` (the marker's date, after a completed move): only scenes modified after it are copied, never over an OPFS scene, with only
+ * the blobs they use (all missing blobs if one cannot be parsed); OPFS scenes are never removed.
  */
-async function copyIdbInto(opfs: AppStorage, idbIsCurrent: boolean): Promise<void> {
+async function copyIdbInto(opfs: AppStorage, idbIsCurrent: boolean, movedAt: number | null = null): Promise<void> {
   if (typeof indexedDB === 'undefined') return
   // Opening a database that does not exist creates it, which costs a round trip and disk work on every fresh
   // browser's first boot: ask which ones exist (where the browser can say) and open only those.
@@ -142,12 +151,35 @@ async function copyIdbInto(opfs: AppStorage, idbIsCurrent: boolean): Promise<voi
   const idb = createIdbStorage()
   const [blobIds, summaries] = await Promise.all([hasAssets ? idbAssets.list() : [], hasScenes ? idb.list() : []])
   const deleted = pendingMoveDeletions()
-  for (const id of deleted) await opfs.scenes.remove(id) // copied by an earlier attempt, then deleted on IndexedDB
+  if (movedAt === null) for (const id of deleted) await opfs.scenes.remove(id) // copied by an earlier attempt, then deleted on IndexedDB
   if (blobIds.length === 0 && summaries.length === 0) return // nothing to copy: spare OPFS the listing
-  for (const id of blobIds) {
-    if (await opfs.assets.has(id)) continue
-    await opfs.assets.put(id, await idbAssets.get(id))
+  const putMissingBlobs = async (ids: Iterable<string>) => {
+    for (const id of ids) {
+      if (await opfs.assets.has(id)) continue
+      await opfs.assets.put(id, await idbAssets.get(id))
+    }
   }
+  if (movedAt !== null) {
+    const have = new Set((await opfs.scenes.list()).map((s) => s.id))
+    const scenes: { summary: (typeof summaries)[number]; text: string }[] = []
+    for (const summary of summaries) {
+      if (summary.modified <= movedAt || deleted.has(summary.id) || have.has(summary.id)) continue
+      scenes.push({ summary, text: await idb.read(summary.id) })
+    }
+    if (scenes.length === 0) return
+    const used = new Set<string>()
+    let allBlobs = false
+    for (const { text } of scenes) {
+      const parsed = parseScene(text)
+      if (!parsed.ok) allBlobs = true
+      else for (const a of [...Object.keys(parsed.doc.assets), ...referencedAssetIds(parsed.doc)]) used.add(a)
+    }
+    const stored = new Set(blobIds)
+    await putMissingBlobs(allBlobs ? blobIds : [...used].filter((id) => stored.has(id)))
+    for (const { summary, text } of scenes) await opfs.scenes.write(summary, text)
+    return
+  }
+  await putMissingBlobs(blobIds)
   const have = new Map((await opfs.scenes.list()).map((s) => [s.id, s.modified]))
   for (const summary of summaries) {
     if (deleted.has(summary.id)) continue
@@ -182,7 +214,7 @@ export type OpenedStorage = AppStorage & { movePending?: boolean }
  * A copy of the IndexedDB scenes into OPFS that does not finish (a full disk, an unreadable record) opens IndexedDB instead,
  * with `movePending`, and records nothing new, so the next open resumes the copy where it stopped. If IndexedDB then cannot be
  * opened, the open fails when IndexedDB was the remembered backend, and runs on OPFS only when no backend was ever remembered.
- * A completed copy leaves a marker in OPFS (MOVE_MARKER_FILE); with it, IndexedDB is never copied again, even when localStorage has lost
+ * A completed copy leaves a marker in OPFS (MOVE_MARKER_FILE); with it, only IndexedDB scenes modified since are copied, even when localStorage has lost
  * which backend was used.
  */
 export async function openStorage(): Promise<OpenedStorage> {
@@ -200,15 +232,12 @@ export async function openStorage(): Promise<OpenedStorage> {
       // First use, or IndexedDB was used before: fall back to IndexedDB.
     }
     if (opfs && remembered === 'opfs') storage = opfs
-    else if (opfs && root && (await moveMarked(root))) {
-      // The move completed before and localStorage has forgotten it: OPFS holds every scene, and IndexedDB only old copies.
-      rememberBackend('opfs')
-      clearPendingMoveDeletions()
-      storage = opfs
-    } else if (opfs && root) {
+    else if (opfs && root) {
+      // A marker: the move completed before and localStorage has forgotten it. Only scenes made or edited on IndexedDB since are copied.
+      const movedAt = await moveMarkedAt(root)
       try {
-        await copyIdbInto(opfs, remembered === 'idb')
-        await markMoved(root)
+        await copyIdbInto(opfs, movedAt === null && remembered === 'idb', movedAt)
+        if (movedAt === null) await markMoved(root)
         rememberBackend('opfs')
         clearPendingMoveDeletions()
         storage = opfs
