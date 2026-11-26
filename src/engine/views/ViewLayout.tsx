@@ -17,6 +17,7 @@ import { dofQuality, tierSettings } from '../quality'
 import { useResolvedNode } from '../../store/resolvedNode'
 import { activeCameraExposure, activeCameraNode, prepareCineCamera, setActiveCameraNode } from './activeCamera'
 import { createCameraView, type CameraView } from './cameraView'
+import { cssForDevicePx } from './deviceRect'
 import { fitEditorCamera, showLitLayer, takeAspectFromRenderer } from './cineCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook, type SavedLook } from './viewLook'
 import { legendRoom } from './legendRoom'
@@ -91,12 +92,17 @@ function falseColourShown(ctx: FrameContext): boolean {
   return e.falseColour && e.viewLayout !== 'editor' && ctx.view.format.kind === 'half-float'
 }
 
-/** Sets viewport and scissor to a device-pixel rectangle counted from the top (three.js wants CSS pixels counted from the bottom). */
+/**
+ * Sets viewport and scissor to a device-pixel rectangle counted from the top (three.js wants CSS pixels counted from the bottom), in values
+ * that come back as exactly these device pixels at any pixel ratio (`cssForDevicePx`).
+ */
 function setRect(gl: THREE.WebGLRenderer, r: Rect, bufferHeight: number, ratio: number): void {
-  const x = r.x / ratio
-  const y = (bufferHeight - r.y - r.height) / ratio
-  gl.setViewport(x, y, r.width / ratio, r.height / ratio)
-  gl.setScissor(x, y, r.width / ratio, r.height / ratio)
+  const x = cssForDevicePx(r.x, ratio)
+  const y = cssForDevicePx(bufferHeight - r.y - r.height, ratio)
+  const w = cssForDevicePx(r.width, ratio)
+  const h = cssForDevicePx(r.height, ratio)
+  gl.setViewport(x, y, w, h)
+  gl.setScissor(x, y, w, h)
 }
 
 /**

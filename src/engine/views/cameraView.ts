@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { DofLayers } from '../effects/dof'
 import { createDisplayMaterial, createFalseColourProbeMaterial, DISPLAY_INPUTS, OUTPUT_DISPLAY, OUTPUT_LINEAR, OUTPUT_SIGNAL } from '../effects/display'
+import { cssForDevicePx } from './deviceRect'
 
 /**
  * The camera view's image chain. Each frame the scene is rendered through the active camera into an offscreen target of scene-linear
@@ -260,8 +261,9 @@ export function createCameraView(gl: THREE.WebGLRenderer): CameraView {
       try {
         renderer.setRenderTarget(null)
         renderer.autoClear = false
-        renderer.setViewport(0, 0, 1 / ratio, 1 / ratio)
-        renderer.setScissor(0, 0, 1 / ratio, 1 / ratio)
+        const one = cssForDevicePx(1, ratio)
+        renderer.setViewport(0, 0, one, one)
+        renderer.setScissor(0, 0, one, one)
         renderer.setScissorTest(true)
         this.present(renderer, data, exposure)
         const context = renderer.getContext()

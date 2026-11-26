@@ -16,6 +16,9 @@ import { liveViews } from './viewState'
 import { DOF_RELEASE_DELAY_MS, ViewLayout } from './ViewLayout'
 import { viewStats } from './viewStats'
 
+/** A CSS-pixel viewport as three.js turns it into device pixels: the same by floor (setRenderTarget) and by round (setViewport), or NaN. */
+const asDevice = (v: number[], ratio: number): number[] => v.map((x) => (Math.floor(x * ratio) === Math.round(x * ratio) ? Math.floor(x * ratio) : Number.NaN))
+
 const S = () => useDocumentStore.getState()
 
 let gl: THREE.WebGLRenderer | null = null
@@ -143,8 +146,8 @@ it('in split, draws the camera view then the editor view, each in its own rectan
   const ratio = renderer.getPixelRatio()
   const gate = views.device.gate!
   const bufferHeight = renderer.domElement.height
-  // three.js counts viewports in CSS pixels from the bottom.
-  expect(present!.viewport).toEqual([gate.x / ratio, (bufferHeight - gate.y - gate.height) / ratio, gate.width / ratio, gate.height / ratio])
+  // three.js counts viewports in CSS pixels from the bottom; they come back as exactly the device rectangle (by floor and by round).
+  expect(asDevice(present!.viewport, ratio)).toEqual([gate.x, bufferHeight - gate.y - gate.height, gate.width, gate.height])
   expect(image!.exposure).toBe(1)
   // The camera's exposure for its own view (ISO 800, f/2.8, 1/48 s by default) is the display pass's own uniform (the pass does its own
   // tone mapping); the viewer's is the renderer's, for the editor view drawn after it.
@@ -156,7 +159,7 @@ it('in split, draws the camera view then the editor view, each in its own rectan
   expect(editor!.toneMapping).toBe(THREE.ACESFilmicToneMapping)
   const e = views.device.editor!
   expect(editor!.target).toBeNull()
-  expect(editor!.viewport).toEqual([0, 0, e.width / ratio, e.height / ratio])
+  expect(asDevice(editor!.viewport, ratio)).toEqual([0, 0, e.width, e.height])
   expect(editor!.scissor).toEqual(editor!.viewport)
   expect(((editor!.camera as THREE.PerspectiveCamera).aspect)).toBeCloseTo(e.width / e.height, 9)
   // Put back.
@@ -392,7 +395,7 @@ describe('depth of field', () => {
     expect(editor.clearAlpha).toBe(0.25)
     const e = liveViews()!.device.editor!
     const ratio = renderer.getPixelRatio()
-    expect(editor.viewport).toEqual([0, 0, e.width / ratio, e.height / ratio])
+    expect(asDevice(editor.viewport, ratio)).toEqual([0, 0, e.width, e.height])
     expect(renderer.getRenderTarget()).toBeNull()
     await r.unmount()
   })
