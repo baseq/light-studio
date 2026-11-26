@@ -158,3 +158,9 @@
 - **What:** the browser tests run the iPad and Android tablet as emulated touch screens in desktop Chromium. Two touch defects were found and fixed in M2 this way (a tap right after a flick was lost in Chromium; the first gizmo drag after selecting started from a stale position), but Safari on a real iPad, and the feel of the camera view at each quality tier on a real tablet, have not been checked.
 - **Status:** open on 2026-11-26: `docs/manual-checks/m2-tablet.md` (parts C and D) is the check, on the owner's devices.
 
+## A button tapped while another finger is down does nothing (Chromium)
+
+- **What:** Chromium sends no click for a tap made while another finger is already down anywhere on the page (measured in the emulated tablets with the first finger on the hierarchy panel, so neither the canvas nor the editor controls are involved): its pointerdown and pointerup reach the button, but the button's action does not run. Tapping Undo or Snap with the other hand during a gizmo drag or an orbit therefore does nothing; since the M2 final fix wave it no longer ends or commits the drag or disturbs the orbit either (the editor controls follow only the pointers of their own gesture).
+- **Workaround:** lift the dragging finger, then tap.
+- **Status:** accepted on 2026-11-26 (browser behaviour); Safari on a real iPad is not checked.
+

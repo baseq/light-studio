@@ -64,6 +64,21 @@ async function splitScene(page: Page) {
   return chooseLayout(page, 'Split view')
 }
 
+/**
+ * Records the pointer events that reach a button (in the page, from now on). A tap made with a second finger while another is down gets its
+ * pointerdown and pointerup, but Chromium sends no click for it (checked with the first finger on the hierarchy panel too, no canvas
+ * involved): the tests can only check that nothing swallows its events, and that a tap after the gesture works.
+ */
+async function watchButton(page: Page, name: string): Promise<() => Promise<string[]>> {
+  await page.evaluate((label) => {
+    const w = window as unknown as { buttonEvents: string[] }
+    w.buttonEvents = []
+    const el = document.querySelector(`button[aria-label="${label}"]`)!
+    for (const t of ['pointerdown', 'pointerup']) el.addEventListener(t, () => w.buttonEvents.push(t))
+  }, name)
+  return () => page.evaluate(() => (window as unknown as { buttonEvents: string[] }).buttonEvents)
+}
+
 const azimuthOf = (c: { position: Vec; target: Vec }) => Math.atan2(c.position.x - c.target.x, c.position.z - c.target.z)
 
 test('a finger resting in the camera view neither moves nor ends an orbit made by another finger in the editor view', async ({ page }, testInfo) => {
@@ -145,6 +160,86 @@ test('a gizmo drag in the editor view ends where it would alone, as one undo ste
   await expect(field(page, 'Position X')).toHaveValue(startX)
   await press(page, 'Redo')
   await expect(field(page, 'Position X')).toHaveValue(expected)
+})
+
+test('a second finger tapping a toolbar button during a gizmo drag: the drag follows the first finger and ends only when it lifts, as one undo step; the button gets its events', async ({ page }, testInfo) => {
+  test.skip(!isTouchProject(testInfo.project.name), 'several fingers: touch projects')
+  // three-stdlib's controls follow every pointer's moves and releases on the document: the second finger's release on the button ended and
+  // committed the drag half way (src/engine/gesturePointers.ts).
+  await splitScene(page)
+  await activate(page, page.getByRole('treeitem', { name: 'Box 1', exact: true }))
+  await expect(field(page, 'Name')).toHaveValue('Box 1')
+  const lit = page.getByRole('button', { name: 'Lit', exact: true })
+  await expect(lit).toHaveAttribute('aria-pressed', 'false')
+  const startX = await field(page, 'Position X').inputValue()
+  const origin = { x: Number(startX), y: Number(await field(page, 'Position Y').inputValue()), z: Number(await field(page, 'Position Z').inputValue()) }
+  // Snapped to 0.1 m, a drag 0.53 m along X ends 0.5 m along.
+  const expected = String(Math.round((origin.x + 0.53) / 0.1) / 10)
+  await settled(page)
+  const on = await gizmoHandleAlong(page, origin, { x: 1, y: 0, z: 0 }, 'X')
+  const from = await screenPointAtWorld(page, on)
+  const end = await screenPointAtWorld(page, { ...on, x: on.x + 0.53 })
+  const at = (i: number) => ({ x: from.x + ((end.x - from.x) * i) / 8, y: from.y + ((end.y - from.y) * i) / 8 })
+  const box = (await lit.boundingBox())!
+  const button = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  const buttonEvents = await watchButton(page, 'Lit')
+  const f = await fingers(page)
+  await f.down(1, from)
+  for (let i = 1; i <= 3; i++) await f.move(1, at(i))
+  // The other hand taps Lit while the first finger is still dragging.
+  await f.down(2, button)
+  await f.move(1, at(4))
+  await f.up(2)
+  expect(await buttonEvents()).toEqual(['pointerdown', 'pointerup'])
+  // Nothing was committed by that tap's release: the box is not moved in the document yet.
+  await displayFrames(page, 5)
+  await expect(field(page, 'Position X')).toHaveValue(startX)
+  for (let i = 5; i <= 8; i++) await f.move(1, at(i))
+  await f.up(1)
+  await f.done()
+  await expect.poll(() => field(page, 'Position X').inputValue()).toBe(expected)
+  // One undo step for the drag: a single Undo puts the box back where it started, a Redo where the finger put it.
+  await press(page, 'Undo')
+  await expect(field(page, 'Position X')).toHaveValue(startX)
+  await press(page, 'Redo')
+  await expect(field(page, 'Position X')).toHaveValue(expected)
+  // A tap on the button once the drag is over works.
+  await activate(page, lit)
+  await expect(lit).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('a second finger tapping a toolbar button during a one-finger orbit: the view turns as the first finger alone turns it', async ({ page }, testInfo) => {
+  test.skip(!isTouchProject(testInfo.project.name), 'several fingers: touch projects')
+  const r = await splitScene(page)
+  const editor = r.editor!
+  await settled(page)
+  const start = await editorCamera(page)
+  const height = (await page.locator('canvas').boundingBox())!.height
+  const lit = page.getByRole('button', { name: 'Lit', exact: true })
+  const box = (await lit.boundingBox())!
+  const button = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  const buttonEvents = await watchButton(page, 'Lit')
+  const a = { x: editor.x + editor.width * 0.3, y: editor.y + editor.height * 0.6 }
+  const dx = 60
+  const f = await fingers(page)
+  await f.down(1, a)
+  for (let i = 1; i <= 3; i++) await f.move(1, { x: a.x + (dx * i) / 6, y: a.y })
+  // The second finger presses the button, drifts across the page while pressed (a move far from the first finger), and lifts.
+  await f.down(2, button)
+  await f.move(2, { x: button.x + 4, y: button.y + 3 })
+  await f.up(2)
+  for (let i = 4; i <= 6; i++) await f.move(1, { x: a.x + (dx * i) / 6, y: a.y })
+  await f.up(1)
+  await f.done()
+  expect(await buttonEvents()).toEqual(['pointerdown', 'pointerup'])
+  await settled(page, 40_000) // the orbit's damping plays out
+  const endCamera = await editorCamera(page)
+  const turned = azimuthOf(endCamera) - azimuthOf(start)
+  const expectedTurn = (-2 * Math.PI * dx) / height
+  expect(Math.abs(turned / expectedTurn - 1)).toBeLessThan(0.02)
+  expect(endCamera.position.y).toBeCloseTo(start.position.y, 3)
+  await activate(page, lit)
+  await expect(lit).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('a two-finger pinch wholly inside the camera view does nothing', async ({ page }, testInfo) => {
