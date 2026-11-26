@@ -19,7 +19,6 @@ Success: on the owner's iPad, a scene (a room with walls, a table and a chair ma
 - A Plan view (overhead, orthographic) alongside the 3D view, editing the same scene.
 - Aiming lights and cameras by a target dot dragged in the plan; height and tilt in a small side view.
 - Simple walls, drawn in the plan, real in 3D.
-- Every interaction tested on Safari's engine (WebKit) as well as Chromium.
 
 ## 3. Non-goals for M3
 
@@ -42,7 +41,7 @@ Success: on the owner's iPad, a scene (a room with walls, a table and a chair ma
 ## 5. Constraints
 
 - Everything in the product spec's sections 5 to 10 and 17 to 20 still holds (layers, on-demand rendering with zero idle frames, one undo step per gesture, storage, accuracy).
-- Touch on a real iPad behaves differently from Chromium's emulation (three touch bugs and the menu clipping were found in M2). M3 adds a Playwright WebKit project; it needs two system libraries installed once by the owner (`sudo apt-get install libevent-2.1-7t64 libmanette-0.2-0`).
+- Touch on a real iPad behaves differently from Chromium's emulation (three touch bugs and the menu clipping were found in M2). The owner does not want a WebKit test project (2026-11-26): the automated tests stay on Chromium, and iPad behaviour is checked at the owner's checkpoints on the device. When something misbehaves there, the on-device event log used for the M2 menu bug (a `?debug` overlay that sends its lines to a collector on the development PC) is the tool for finding out why, before any fix.
 - Testing rule (owner's): fix rounds run only the touched specs; the complete suite once per task and before merging; the GPU, low priority, at most four browsers.
 - The owner reaches the app on the iPad only through a server on the development PC, over its Tailscale IPv4 address and plain HTTP (owner: fine for now). Install to the home screen and offline use, which need HTTPS, are therefore not checked on the device in M3; `tailscale serve` is the route to HTTPS when wanted.
 - Scene document changes need a version bump and migration (walls, target points).
@@ -128,11 +127,11 @@ Switching stage never changes the scene or the selection; it changes the ring, t
 - How the plan's orthographic view shares the canvas with the 3D and camera views (one more rectangle in the M2 view layout is the expected route).
 - The scene document fields for walls and targets, and the migration.
 - How the drawer reuses today's inspector components.
-- The WebKit Playwright project's scope (which specs run there), keeping the owner's testing rule.
+- Whether the `?debug` on-device log becomes a permanent, opt-in developer tool (it was a throwaway in M2).
 
 ## 9. Order of work (for the plan)
 
-1. WebKit test project; a press-and-hold gesture primitive and the ring component.
+1. A press-and-hold gesture primitive and the ring component.
 2. The new screen frame behind the setting: stage switch, drawer (reusing the inspector), rings wired to today's actions.
    **Owner checkpoint 1 on the iPad** (press-and-hold timing, the rings, the drawer), over the dev server.
 3. Plan view: orthographic rendering in the view layout, overlay, selection, dragging, rotating, snapping, distances.
