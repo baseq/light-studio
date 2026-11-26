@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { cn } from './lib/utils'
 
 /**
- * A menu body under its anchor button, positioned in the viewport (`fixed`) so no scrolling or clipping ancestor (the toolbar scrolls
- * sideways) can cut it off. It is placed before the first paint: below the anchor, moved left when it would run off the right edge,
- * and no taller than the space below.
+ * A menu body under its anchor button, positioned in the viewport (`fixed`) and rendered at the page level (a portal into `document.body`):
+ * iPad Safari clips a fixed element to an ancestor that scrolls, and the toolbar scrolls sideways, so a menu rendered inside it showed only
+ * its first row (seen on an iPad, iOS 18.7; Chromium does not clip). It is placed before the first paint: below the anchor, moved left when
+ * it would run off the right edge, and no taller than the space below. It stacks above its backdrop (z-40 over z-30) and below a modal
+ * dialog (z-50).
  */
 export function Popup({ anchor, className, children }: { anchor: RefObject<HTMLElement | null>; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -19,9 +22,10 @@ export function Popup({ anchor, className, children }: { anchor: RefObject<HTMLE
     el.style.maxHeight = `${Math.max(120, window.innerHeight - top - 8)}px`
     el.style.visibility = 'visible'
   }, [anchor])
-  return (
-    <div ref={ref} style={{ position: 'fixed', top: 0, left: 0, visibility: 'hidden' }} className={cn('z-20 overflow-y-auto rounded-md border border-border bg-popover shadow-md', className)}>
+  return createPortal(
+    <div ref={ref} style={{ position: 'fixed', top: 0, left: 0, visibility: 'hidden' }} className={cn('z-40 overflow-y-auto rounded-md border border-border bg-popover shadow-md', className)}>
       {children}
-    </div>
+    </div>,
+    document.body,
   )
 }
