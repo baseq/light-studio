@@ -88,11 +88,39 @@ function opfsSupported(): boolean {
 }
 
 /** Opens OPFS for real: the listings read (and if needed create) the scenes and assets folders. */
-async function openOpfs(): Promise<AppStorage> {
+async function openOpfs(): Promise<{ storage: AppStorage; root: FileSystemDirectoryHandle }> {
   const root = await navigator.storage.getDirectory()
   const storage = { scenes: createOpfsStorage(root), assets: createOpfsAssets(root) }
   await Promise.all([storage.scenes.list(), storage.assets.list()])
-  return storage
+  return { storage, root }
+}
+
+/**
+ * A file at the OPFS root, written once the IndexedDB scenes have all been copied into OPFS (it holds the date). While it exists nothing is
+ * copied from IndexedDB again, whatever localStorage says: clearing localStorage alone forgets that OPFS is the backend, and the copy would
+ * then bring back IndexedDB scenes the user has since deleted in OPFS. The IndexedDB data itself is never deleted (safer).
+ */
+export const MOVE_MARKER_FILE = '.moved-from-idb'
+
+async function moveMarked(root: FileSystemDirectoryHandle): Promise<boolean> {
+  try {
+    await root.getFileHandle(MOVE_MARKER_FILE)
+    return true
+  } catch {
+    return false // NotFoundError, or unreadable: the copy runs as it always did
+  }
+}
+
+/** Best effort: without the marker, a later boot that has lost localStorage copies again (deleted scenes may return; nothing is lost). */
+async function markMoved(root: FileSystemDirectoryHandle): Promise<void> {
+  try {
+    const file = await root.getFileHandle(MOVE_MARKER_FILE, { create: true })
+    const w = await file.createWritable()
+    await w.write(`Scenes and assets moved from IndexedDB to OPFS on ${new Date(Date.now()).toISOString()}\n`)
+    await w.close()
+  } catch (e) {
+    console.warn(`Could not write the OPFS move marker: ${String(e)}`)
+  }
 }
 
 /**
@@ -154,22 +182,33 @@ export type OpenedStorage = AppStorage & { movePending?: boolean }
  * A copy of the IndexedDB scenes into OPFS that does not finish (a full disk, an unreadable record) opens IndexedDB instead,
  * with `movePending`, and records nothing new, so the next open resumes the copy where it stopped. If IndexedDB then cannot be
  * opened, the open fails when IndexedDB was the remembered backend, and runs on OPFS only when no backend was ever remembered.
+ * A completed copy leaves a marker in OPFS (MOVE_MARKER_FILE); with it, IndexedDB is never copied again, even when localStorage has lost
+ * which backend was used.
  */
 export async function openStorage(): Promise<OpenedStorage> {
   const remembered = rememberedBackend()
   let storage: OpenedStorage | undefined
   if (opfsSupported()) {
     let opfs: AppStorage | undefined
+    let root: FileSystemDirectoryHandle | undefined
     try {
-      opfs = await openOpfs()
+      const opened = await openOpfs()
+      opfs = opened.storage
+      root = opened.root
     } catch (e) {
       if (remembered === 'opfs') throw new StorageError('failed', `Could not open OPFS: ${String(e)}`)
       // First use, or IndexedDB was used before: fall back to IndexedDB.
     }
     if (opfs && remembered === 'opfs') storage = opfs
-    else if (opfs) {
+    else if (opfs && root && (await moveMarked(root))) {
+      // The move completed before and localStorage has forgotten it: OPFS holds every scene, and IndexedDB only old copies.
+      rememberBackend('opfs')
+      clearPendingMoveDeletions()
+      storage = opfs
+    } else if (opfs && root) {
       try {
         await copyIdbInto(opfs, remembered === 'idb')
+        await markMoved(root)
         rememberBackend('opfs')
         clearPendingMoveDeletions()
         storage = opfs

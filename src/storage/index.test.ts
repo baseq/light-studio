@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { createIdbAssets } from './idbAssets'
 import { createIdbStorage } from './idbStorage'
 import { fakeOpfsRoot } from './testing/fakeOpfs'
-import { BACKEND_KEY, openStorage, PENDING_MOVE_DELETIONS_KEY } from './index'
+import { BACKEND_KEY, MOVE_MARKER_FILE, openStorage, PENDING_MOVE_DELETIONS_KEY } from './index'
 
 function stubOpfs(getDirectory: () => Promise<unknown>, writable = true) {
   vi.stubGlobal('navigator', { storage: { getDirectory, persist: vi.fn(async () => true) } })
@@ -99,6 +99,55 @@ it('copies IndexedDB scenes into OPFS once, keeping the IndexedDB copies', async
   await idb.write(summary('c', 3), 'tc')
   const again = (await openStorage()).scenes
   expect((await again.list()).map((x) => x.id)).toEqual(['b'])
+})
+
+describe('after a completed move, a marker in OPFS stops IndexedDB being copied again', () => {
+  it('move, delete in OPFS, clear localStorage alone, boot: the deleted scene stays deleted; IndexedDB keeps its copies', async () => {
+    local.set(BACKEND_KEY, 'idb')
+    const idb = createIdbStorage()
+    await idb.write(summary('a', 1), 'ta')
+    await idb.write(summary('b', 2), 'tb')
+    const opfs = fakeOpfsRoot()
+    stubOpfs(async () => opfs.root)
+    const s = (await openStorage()).scenes
+    expect((await s.list()).map((x) => x.id)).toEqual(['b', 'a'])
+    await s.remove('a')
+    // The user clears this site's localStorage alone (OPFS and IndexedDB stay).
+    local.clear()
+    const again = (await openStorage()).scenes
+    expect((await again.list()).map((x) => x.id)).toEqual(['b'])
+    expect(local.get(BACKEND_KEY)).toBe('opfs')
+    // The IndexedDB data is never deleted.
+    expect(await idb.read('a')).toBe('ta')
+  })
+
+  it('the marker is written once the move completes, with its date; never when the copy fails', async () => {
+    local.set(BACKEND_KEY, 'idb')
+    await createIdbStorage().write(summary('a', 1), 'ta')
+    const opfs = fakeOpfsRoot()
+    stubOpfs(async () => opfs.root)
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 26, 12))
+    await openStorage()
+    expect(String(opfs.rootFiles.get(MOVE_MARKER_FILE))).toContain('2026-11-26T12:00:00.000Z')
+
+    // A copy that fails part-way: no marker, so the next open resumes it.
+    local.set(BACKEND_KEY, 'idb')
+    const failing = fakeOpfsRoot({ failWrite: () => new DOMException('full', 'QuotaExceededError') })
+    stubOpfs(async () => failing.root)
+    const opened = await openStorage()
+    expect(opened.movePending).toBe(true)
+    expect(failing.rootFiles.has(MOVE_MARKER_FILE)).toBe(false)
+  })
+
+  it('a marker that cannot be written leaves the move complete (OPFS remembered); without it a later localStorage-only clear copies again, as before', async () => {
+    await createIdbStorage().write(summary('a', 1), 'ta')
+    const opfs = fakeOpfsRoot()
+    opfs.root.getFileHandle.mockRejectedValue(new DOMException('no', 'NoModificationAllowedError'))
+    stubOpfs(async () => opfs.root)
+    const s = (await openStorage()).scenes
+    expect(await s.read('a')).toBe('ta')
+    expect(local.get(BACKEND_KEY)).toBe('opfs')
+  })
 })
 
 it('migration never overwrites an OPFS scene with the same id', async () => {

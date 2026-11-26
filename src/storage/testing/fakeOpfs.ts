@@ -74,13 +74,22 @@ export function fakeOpfsRoot(opts: FakeOpfsOptions = {}) {
 
   fileMap('scenes')
   fileMap('assets')
-  const root = { getDirectoryHandle: vi.fn(async (name: string) => dirHandle(fileMap(name), name)) }
+  // Files at the root (the move marker) are kept apart from the sub-directories' files.
+  const rootFiles = new Map<string, Stored>()
+  const rootFileDir = dirHandle(rootFiles, '<root>')
+  const root = {
+    getDirectoryHandle: vi.fn(async (name: string) => dirHandle(fileMap(name), name)),
+    getFileHandle: vi.fn(rootFileDir.getFileHandle),
+    removeEntry: vi.fn(rootFileDir.removeEntry),
+  }
   return {
     root,
     /** The scenes directory's files. */
     files: fileMap('scenes'),
     /** The assets directory's files. */
     blobs: fileMap('assets'),
+    /** Files at the root (not in a sub-directory). */
+    rootFiles,
     handle: root as unknown as FileSystemDirectoryHandle,
   }
 }
