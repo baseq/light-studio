@@ -1,14 +1,14 @@
 import { useFrame, useThree } from '@react-three/fiber'
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { requestEditorFrame } from './frames'
-import { gestureElement } from './gesturePointers'
+import { useGestureElement } from './gesturePointers'
 
 /**
  * The editor view's orbit controls (three-stdlib's, as drei's OrbitControls sets them up: updated before every frame, the renderer's
  * default controls). Unlike drei's, a move asks for an editor-only frame (`requestEditorFrame`): the editor camera is all it changes, and
  * the editor camera is in no view but the editor's, so the camera view presents the image it kept. Damping frames ask the same way. A
- * pointer that is not part of the orbit (a finger on the toolbar, say) can neither move nor end it (`gestureElement`).
+ * pointer that is not part of the orbit (a finger on the toolbar, say) can neither move nor end it (`useGestureElement`).
  */
 export function EditorOrbitControls({ target, maxPolarAngle }: { target: [number, number, number]; maxPolarAngle: number }) {
   const camera = useThree((s) => s.camera)
@@ -29,13 +29,13 @@ export function EditorOrbitControls({ target, maxPolarAngle }: { target: [number
   useFrame(() => {
     if (controls.enabled) controls.update()
   }, -1)
-  // The orbit follows only the pointers that went down on the element (its own pinch included): see gesturePointers.ts.
-  const gesture = useMemo(() => gestureElement(element, 'multi'), [element])
-  useEffect(() => () => gesture.dispose(), [gesture])
+  // The orbit follows only the pointers it took up (every press while enabled, its own pinch included): see gesturePointers.ts.
+  const tookUp = useCallback(() => controls.enabled, [controls])
+  const standIn = useGestureElement(element, true, tookUp)
   useEffect(() => {
-    controls.connect(gesture.element)
+    controls.connect(standIn)
     return () => controls.dispose()
-  }, [controls, gesture])
+  }, [controls, standIn])
   useEffect(() => {
     const changed = () => requestEditorFrame()
     controls.addEventListener('change', changed)

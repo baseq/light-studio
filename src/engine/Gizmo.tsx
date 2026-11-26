@@ -1,11 +1,11 @@
 import { TransformControls } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ComponentRef } from 'react'
+import { useCallback, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react'
 import { degToRad, SCALE_STEP } from '../core/math/snap'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { commitTransform } from './commitTransform'
-import { gestureElement } from './gesturePointers'
+import { useGestureElement } from './gesturePointers'
 import { getObject, subscribeRegistry } from './objectRegistry'
 import { orientPlaneBeforePress } from './gizmoPress'
 import { EDITOR_ONLY } from './metering'
@@ -26,15 +26,17 @@ export function Gizmo() {
   const [controls, setControls] = useState<ComponentRef<typeof TransformControls> | null>(null)
   const canvas = useThree((s) => s.gl.domElement)
   const events = useThree((s) => s.events)
-  // A drag follows only the finger (or mouse) that started it: another pointer's moves and releases never reach the gizmo (see
+  // A drag follows only the pointer (finger, pen or mouse) whose press started it; a press that hits no handle takes nothing (see
   // gesturePointers.ts). Given to drei in place of the element it would pick itself (the events' element, else the canvas).
   const listenOn = (events.connected as HTMLElement | undefined) ?? canvas
-  const gesture = useMemo(() => gestureElement(listenOn, 'single'), [listenOn])
-  useEffect(() => () => gesture.dispose(), [gesture])
+  const current = useRef<{ dragging?: boolean } | null>(null)
+  const tookUp = useCallback(() => current.current?.dragging === true, [])
+  const standIn = useGestureElement(listenOn, false, tookUp)
   // The gizmo is an editor aid: a metered render and the camera view leave it out. It is grabbed in the editor view's coordinates, not the
   // whole canvas's (three-stdlib calls its own `getPointer` for every press, hover and move).
   const setEditorControls = useCallback(
     (c: ComponentRef<typeof TransformControls> | null) => {
+      current.current = c as unknown as { dragging?: boolean } | null
       if (c) {
         c.userData[EDITOR_ONLY] = true
         ;(c as unknown as { getPointer: (e: PointerEvent) => { x: number; y: number; button: number } }).getPointer = editorGizmoPointer(canvas)
@@ -61,7 +63,7 @@ export function Gizmo() {
   return (
     <TransformControls
       ref={setEditorControls}
-      domElement={gesture.element}
+      domElement={standIn}
       object={object}
       // A light or a camera has no size to scale, and a sun is aimed by where it is, not by turning it: those show the move handles instead.
       mode={((lightType !== null || isCamera) && mode === 'scale') || (lightType === 'sun' && mode === 'rotate') ? 'translate' : mode}

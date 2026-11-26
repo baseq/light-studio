@@ -1,115 +1,124 @@
+import { useEffect, useMemo } from 'react'
+
 /**
- * Keeps each editor control (the gizmo's TransformControls, the orbit's OrbitControls) to the pointers that started its gesture.
+ * Keeps each editor control (the gizmo's TransformControls, the orbit's OrbitControls) to the pointers of its own gesture, and keeps the
+ * control's idea of those pointers the same as ours.
  *
  * three-stdlib's controls follow moves and releases on the document with no pointer id check: once a drag or orbit has started, any
- * pointer's `pointermove` moves it and any pointer's `pointerup` ends it. A finger on the toolbar, the inspector or the hierarchy (a tap on
- * Undo or Snap with the other hand, a thumb resting on the inspector) or a second finger in the editor view could therefore end a gizmo drag
- * half way and commit it, make the orbit jump, or set the orbit to no state while the finger is still down. The controls are not changed;
- * they are given an element of our own instead (`gestureElement`), which stands for the real one and passes them every listener's events
- * except those of pointers that are not part of their gesture:
+ * pointer's `pointermove` moves it and any pointer's `pointerup` ends it. A finger on the toolbar, the inspector or the hierarchy, or a
+ * second finger in the editor view, could therefore end a gizmo drag half way and commit it, make the orbit jump, or stop it with the finger
+ * still down. The controls are not changed; they are given an element of our own instead (`gestureElement`), which stands for the real one:
  *
- * - a press on the element starts or joins the gesture. Policy 'single' (the gizmo): the first press owns the gesture; another pointer's
- *   press while it is down is not passed on (a drag follows one finger). Policy 'multi' (the orbit): every press on the element joins (its
- *   own two-finger pinch and pan), which is exactly the set of pointers OrbitControls tracks.
- * - moves, releases and cancels the controls listen for, on the document or on the element, are passed on only for pointers of the gesture;
- *   a release or cancel ends that pointer's part.
- * - a primary press (no other pointer of its kind is down, so any of that kind still recorded lost its release) and the window losing
- *   focus forget the pointers recorded, so a lost release never locks a control.
+ * - **Presses.** A press on the element is passed to the control, unless the gesture is not `shared` (the gizmo: a drag follows one
+ *   pointer) and another pointer owns it. The pointer then belongs to the gesture only if the control took it up (`tookUp`, asked right
+ *   after: the gizmo started a drag, that is a handle was hit; the orbit was enabled, so it tracks the pointer). A press that hits no handle
+ *   (a resting palm, a finger orbiting) owns nothing, so a later pen, mouse or finger can still grab a handle, in any order.
+ * - **Moves** the control listens for on the document are passed on only for pointers of the gesture.
+ * - **Releases and cancels** reach the control only through the stand-in's own listeners on the real document (capture phase, so nothing on
+ *   the page can stop them first): a pointerup or pointercancel of a pointer of the gesture is always given to the control's release
+ *   listener, and the pointer leaves the gesture; any other is never given to it. TransformControls has no cancel listener of its own: a
+ *   cancelled gizmo drag now ends as a release would (committed up to there, one undo step, the orbit back on).
+ * - **A release that never comes.** A primary press (no other pointer of its kind is down) ends the gesture's part of every pointer of that
+ *   kind still recorded, through the control's release listener as if it had been released: the gizmo commits the stale drag, the orbit
+ *   forgets the pointer (it would otherwise go on treating the next finger as the second of a pinch).
+ * - **The window losing focus ends nothing.** On a tablet a notification, Slide Over or Split View can take the focus while the finger stays
+ *   down and goes on moving, and its release then still arrives (pointer events are not tied to focus); when the system really takes the
+ *   touch the browser sends pointercancel, which ends the gesture as above. A release lost for good is covered by the primary-press rule.
  *
  * Everything else (the mouse hovering the gizmo's handles, the wheel, the context menu, sizes, style) goes to the real element unchanged.
+ * The document listeners are added by `attach` and removed by the function it returns (`useGestureElement` does both in one effect).
  * Viewport stops pointers that went down outside the editor view before any of this sees them.
  */
-export type GesturePolicy = 'single' | 'multi'
+export type GestureOptions = {
+  /** Whether a press is passed on while another pointer belongs to the gesture (the orbit, for its pinch: yes; the gizmo: no). */
+  shared: boolean
+  /** Asked right after a press reached the control: whether the control took it up (the pointer then belongs to the gesture). */
+  tookUp: () => boolean
+}
+
+export type GestureStandIn = {
+  /** The element to give the control (`connect`, or its constructor). */
+  element: HTMLElement
+  /** Starts following releases and cancels on the real document; returns the function that stops. */
+  attach(): () => void
+}
 
 type Listener = EventListenerOrEventListenerObject
+type Pointer = { type: string; x: number; y: number }
 
-/** The decisions for one control: which pointers are part of its gesture. */
-export function createGestureFilter(policy: GesturePolicy) {
-  /** Pointer id to pointer type, for the pointers of the gesture. */
-  const owned = new Map<number, string>()
-  /** One decision per event: every listener of the control sees the same (a release ends the pointer's part once). */
-  const decided = new WeakMap<Event, boolean>()
-  const decide = (e: Event, f: () => boolean): boolean => {
-    const known = decided.get(e)
-    if (known !== undefined) return known
-    const pass = f()
-    decided.set(e, pass)
-    return pass
-  }
-  return {
-    /** A press on the element: whether the control sees it. */
-    press(e: PointerEvent): boolean {
-      return decide(e, () => {
-        if (e.isPrimary) for (const [id, type] of owned) if (type === e.pointerType) owned.delete(id)
-        if (policy === 'single' && owned.size > 0 && !owned.has(e.pointerId)) return false
-        owned.set(e.pointerId, e.pointerType)
-        return true
-      })
-    },
-    /** A move, release or cancel: whether the control sees it. A release or cancel ends the pointer's part in the gesture. */
-    follow(e: PointerEvent): boolean {
-      return decide(e, () => {
-        const pass = owned.has(e.pointerId)
-        if (e.type === 'pointerup' || e.type === 'pointercancel') owned.delete(e.pointerId)
-        return pass
-      })
-    },
-    /** The window lost focus: releases may never arrive. */
-    forget(): void {
-      owned.clear()
-    },
-  }
+const call = (fn: Listener, e: Event) => (typeof fn === 'function' ? fn(e) : fn.handleEvent(e))
+
+/** What a control receives as the release of a pointer whose own release never came. */
+function syntheticRelease(id: number, p: Pointer): PointerEvent {
+  return { type: 'pointercancel', pointerId: id, pointerType: p.type, isPrimary: false, button: 0, buttons: 0, clientX: p.x, clientY: p.y, pageX: p.x, pageY: p.y } as unknown as PointerEvent
 }
 
-type GestureFilter = ReturnType<typeof createGestureFilter>
-
-const FOLLOWED = new Set(['pointermove', 'pointerup', 'pointercancel'])
-
-/** Listeners registered through a stand-in, wrapped once each (so adding the same listener twice stays one, and removing finds it). */
-function listenerTarget(target: EventTarget, wrapFor: (type: string) => ((e: PointerEvent) => boolean) | null) {
-  const wrapped = new Map<string, WeakMap<object, EventListener>>()
-  const lookup = (type: string, fn: Listener): EventListener | null => {
-    const test = wrapFor(type)
-    if (!test) return null
-    let byFn = wrapped.get(type)
-    if (!byFn) wrapped.set(type, (byFn = new WeakMap()))
-    let w = byFn.get(fn)
-    if (!w) {
-      w = (e: Event) => {
-        if (!test(e as PointerEvent)) return
-        if (typeof fn === 'function') fn(e)
-        else fn.handleEvent(e)
-      }
-      byFn.set(fn, w)
-    }
-    return w
-  }
-  return {
-    addEventListener(type: string, fn: Listener | null, options?: AddEventListenerOptions | boolean): void {
-      if (fn) target.addEventListener(type, lookup(type, fn) ?? fn, options)
-    },
-    removeEventListener(type: string, fn: Listener | null, options?: EventListenerOptions | boolean): void {
-      if (fn) target.removeEventListener(type, lookup(type, fn) ?? fn, options)
-    },
-  }
-}
-
-/**
- * A stand-in for `element` to give three-stdlib's TransformControls or OrbitControls (`connect`, or the constructor): it has what they use
- * of an element (listeners, `ownerDocument` for theirs on the document, `style`, size, `getBoundingClientRect`, pointer capture), with the
- * pointer filter of `policy` in front of their pointer listeners. `dispose` removes the window-focus listener.
- */
-export function gestureElement(element: HTMLElement, policy: GesturePolicy): { element: HTMLElement; filter: GestureFilter; dispose(): void } {
-  const filter = createGestureFilter(policy)
+export function gestureElement(element: HTMLElement, options: GestureOptions): GestureStandIn {
   const doc = element.ownerDocument
-  const onElement = listenerTarget(element, (type) => (type === 'pointerdown' ? filter.press : type === 'pointercancel' ? filter.follow : null))
-  const onDocument = listenerTarget(doc, (type) => (FOLLOWED.has(type) ? filter.follow : null))
-  const view = doc.defaultView
-  const forget = () => filter.forget()
-  view?.addEventListener('blur', forget)
+  /** The pointers of the gesture, with their type and last position. */
+  const owned = new Map<number, Pointer>()
+  /** The control's own listeners, by target and type, as it registered them; and the wrapped ones on the real targets. */
+  const registered = { element: new Map<string, Set<Listener>>(), document: new Map<string, Set<Listener>>() }
+  const wrappers = new WeakMap<Listener, Map<string, EventListener>>()
+
+  /** Gives the control the release of pointer `id` (its document pointerup listener, else its element pointercancel listener). */
+  const release = (id: number, e: PointerEvent | null) => {
+    const p = owned.get(id)
+    if (!p) return
+    owned.delete(id)
+    const fns = registered.document.get('pointerup')?.size ? registered.document.get('pointerup')! : (registered.element.get('pointercancel') ?? new Set<Listener>())
+    const event = e ?? syntheticRelease(id, p)
+    for (const fn of [...fns]) call(fn, event)
+  }
+
+  const onPress = (fn: Listener) => (e: Event) => {
+    const pe = e as PointerEvent
+    if (pe.isPrimary) for (const [id, p] of [...owned]) if (p.type === pe.pointerType) release(id, null)
+    if (!options.shared && owned.size > 0) return
+    call(fn, e)
+    if (options.tookUp()) owned.set(pe.pointerId, { type: pe.pointerType, x: pe.clientX, y: pe.clientY })
+  }
+  const onMove = (fn: Listener) => (e: Event) => {
+    const pe = e as PointerEvent
+    const p = owned.get(pe.pointerId)
+    if (!p) return
+    p.x = pe.clientX
+    p.y = pe.clientY
+    call(fn, e)
+  }
+  /** Releases and cancels come through `attach`'s listeners, never straight from the page. */
+  const never = () => () => {}
+
+  const wrapperFor = (where: 'element' | 'document', type: string): ((fn: Listener) => EventListener) | null => {
+    if (where === 'element') return type === 'pointerdown' ? onPress : type === 'pointercancel' || type === 'pointerup' ? never : null
+    return type === 'pointermove' ? onMove : type === 'pointerup' || type === 'pointercancel' ? never : null
+  }
+  const target = (where: 'element' | 'document', real: EventTarget) => ({
+    addEventListener(type: string, fn: Listener | null, o?: AddEventListenerOptions | boolean): void {
+      if (!fn) return
+      const wrap = wrapperFor(where, type)
+      if (!wrap) return real.addEventListener(type, fn, o)
+      let byKey = wrappers.get(fn)
+      if (!byKey) wrappers.set(fn, (byKey = new Map()))
+      const key = `${where}:${type}`
+      let w = byKey.get(key)
+      if (!w) byKey.set(key, (w = wrap(fn)))
+      let set = registered[where].get(type)
+      if (!set) registered[where].set(type, (set = new Set()))
+      set.add(fn)
+      real.addEventListener(type, w, o)
+    },
+    removeEventListener(type: string, fn: Listener | null, o?: EventListenerOptions | boolean): void {
+      if (!fn) return
+      const w = wrappers.get(fn)?.get(`${where}:${type}`)
+      registered[where].get(type)?.delete(fn)
+      real.removeEventListener(type, w ?? fn, o)
+    },
+  })
+
   const standIn = {
-    ...onElement,
-    ownerDocument: onDocument,
+    ...target('element', element),
+    ownerDocument: target('document', doc),
     get style() {
       return element.style
     },
@@ -121,8 +130,37 @@ export function gestureElement(element: HTMLElement, policy: GesturePolicy): { e
     },
     getBoundingClientRect: () => element.getBoundingClientRect(),
     setPointerCapture: (id: number) => element.setPointerCapture(id),
-    releasePointerCapture: (id: number) => element.releasePointerCapture(id),
+    // OrbitControls releases the capture of the last pointer it tracked, which may not be captured (a release that never came).
+    releasePointerCapture: (id: number) => {
+      try {
+        element.releasePointerCapture(id)
+      } catch {
+        // not captured: nothing to release
+      }
+    },
     hasPointerCapture: (id: number) => element.hasPointerCapture(id),
   }
-  return { element: standIn as unknown as HTMLElement, filter, dispose: () => view?.removeEventListener('blur', forget) }
+
+  return {
+    element: standIn as unknown as HTMLElement,
+    attach() {
+      const ended = (e: Event) => release((e as PointerEvent).pointerId, e as PointerEvent)
+      doc.addEventListener('pointerup', ended, true)
+      doc.addEventListener('pointercancel', ended, true)
+      return () => {
+        doc.removeEventListener('pointerup', ended, true)
+        doc.removeEventListener('pointercancel', ended, true)
+      }
+    },
+  }
+}
+
+/**
+ * The stand-in for `element`, made once per element (and `shared`, `tookUp`: pass a stable function), with its document listeners added and
+ * removed in one effect (StrictMode mounts twice in development: exactly one set stays).
+ */
+export function useGestureElement(element: HTMLElement, shared: boolean, tookUp: () => boolean): HTMLElement {
+  const gesture = useMemo(() => gestureElement(element, { shared, tookUp }), [element, shared, tookUp])
+  useEffect(() => gesture.attach(), [gesture])
+  return gesture.element
 }
