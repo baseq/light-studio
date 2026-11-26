@@ -49,7 +49,7 @@ export function QualityControl() {
   useDismiss(open, close)
   const label = testing ? 'Quality: Testing…' : choice === 'auto' ? `Quality: Auto (${TIER_LABELS[tier]})` : `Quality: ${TIER_LABELS[tier]}`
   return (
-    <div className={open ? 'relative z-20' : 'relative'}>
+    <div className={open ? 'relative z-[35]' : 'relative'}>
       {open && <MenuBackdrop onClose={close} />}
       <Button ref={anchor} aria-expanded={open} aria-haspopup="dialog" variant={open ? 'active' : 'default'} className="whitespace-nowrap" onClick={() => setOpen((o) => !o)}>
         {label}

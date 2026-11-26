@@ -62,7 +62,7 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
   }
 
   return (
-    <div className={view !== 'closed' ? 'relative z-20 w-full' : 'relative w-full'}>
+    <div className={view !== 'closed' ? 'relative z-[35] w-full' : 'relative w-full'}>
       {view !== 'closed' && <MenuBackdrop onClose={closeMenu} />}
       <Button ref={anchor} aria-label={`Scene menu: ${title}`} title={title} aria-haspopup="true" aria-expanded={view !== 'closed'} className="w-full" onClick={() => setView(view === 'closed' ? 'menu' : 'closed')}>
         <span className="truncate">{title}</span>

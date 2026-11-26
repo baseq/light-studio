@@ -36,7 +36,7 @@ function EnvironmentPopover({ bundled, onImportHdri }: { bundled: BundledHdri[];
   }, [])
   useDismiss(open, close)
   return (
-    <div className={open ? 'relative z-20' : 'relative'}>
+    <div className={open ? 'relative z-[35]' : 'relative'}>
       {open && <MenuBackdrop onClose={close} />}
       <Button ref={anchor} aria-label="Environment" aria-expanded={open} aria-haspopup="true" variant={open ? 'active' : 'default'} onClick={() => setOpen((o) => !o)}>
         Environment
@@ -103,7 +103,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
         {props.sceneMenu}
       </div>
       {props.drawerButtons}
-      <div className={addOpen ? 'relative z-20' : 'relative'}>
+      <div className={addOpen ? 'relative z-[35]' : 'relative'}>
         {addOpen && <MenuBackdrop onClose={closeAdd} />}
         <Button ref={addAnchor} aria-label="Add" aria-expanded={addOpen} aria-haspopup="true" disabled={readOnly} onClick={() => setAddOpen((o) => !o)}>
           Add
