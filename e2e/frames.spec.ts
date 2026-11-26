@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { activate, dragEmptyArea, fill, framesRenderedDuring, gizmoHandleAt, holdDrag, importModel, nodeIdOf, pixelColour, press, redPixelNear, removeStoredAssets, screenAxisOf, screenPointAtWorld, settled, storedNodes } from './helpers.js'
+import { type Page } from '@playwright/test'
+import { test, expect, activate, dragEmptyArea, fill, framesRenderedDuring, gizmoHandleAt, holdDrag, importModel, nodeIdOf, pixelColour, press, redPixelNear, removeStoredAssets, screenAxisOf, screenPointAtWorld, settled, storedNodes } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const differs = (a: number[], b: number[]) => a.some((v, i) => Math.abs(v - b[i]!) > 6)

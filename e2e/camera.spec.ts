@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { type Page } from '@playwright/test'
 import { horizontalFovDeg, verticalFovDeg } from '../src/core/optics/lens.js'
-import { activate, deselect, colourPixelNear, holdDrag, press, readStoredScene, screenPointAtWorld, screenPointOf, tapNode, nodeIdOf, fill, cameraScreenPointAtWorld, chooseLayout, pagePixels, reddishNear, settled, framesRenderedDuring, displayFrames, viewRects, tapAt, rendererMemory, type PageRect, type ViewRects, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
+import { test, expect, activate, deselect, colourPixelNear, holdDrag, press, readStoredScene, screenPointAtWorld, screenPointOf, tapNode, nodeIdOf, fill, cameraScreenPointAtWorld, chooseLayout, pagePixels, reddishNear, settled, framesRenderedDuring, displayFrames, viewRects, tapAt, rendererMemory, type PageRect, type ViewRects, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cameraViewBudget, dofBytesPerWorkingPixel, MIB } from './cameraBudget'
-import { QUALITY_TIERS, type QualityTier } from './quality'
+import { QUALITY_TIERS, cameraBudgets, type DeviceClass, type QualityTier } from './quality'
 
 // Medium's budgets (128 MiB and 64 MiB, those of M2 before the tiers) unless a test names a tier.
 const IMAGE_BUDGET_BYTES = QUALITY_TIERS.medium.imageBudgetBytes
@@ -14,7 +14,24 @@ const budget = (width: number, height: number, depthOfField = true, halfResoluti
 const atTier = (tier: QualityTier, width: number, height: number) =>
   cameraViewBudget({ gateWidth: width, gateHeight: height, depthOfField: true, dofHalfResolution: QUALITY_TIERS[tier].dof.halfResolution, maxSamples: 4, floatTargets: true, imageBudgetBytes: QUALITY_TIERS[tier].imageBudgetBytes, dofBudgetBytes: QUALITY_TIERS[tier].dofBudgetBytes })
 
+/** The budget at a tier on a device class, as the engine asks for it. */
+const onDevice = (tier: QualityTier, device: DeviceClass, width: number, height: number) =>
+  cameraViewBudget({ gateWidth: width, gateHeight: height, depthOfField: true, dofHalfResolution: QUALITY_TIERS[tier].dof.halfResolution, maxSamples: 4, floatTargets: true, ...cameraBudgets(tier, device) })
+
 describe('the camera view memory budget', () => {
+  it('on a touch device High stays within 128 + 64 MiB: the 11-inch gate keeps 2 samples, the 12.9-inch none; Medium and Low at the gates their pixel ratio gives on a tablet of ratio 2', () => {
+    const row = (tier: QualityTier, device: DeviceClass, gates: readonly (readonly [number, number])[]) =>
+      gates.map(([w, h]) => {
+        const b = onDevice(tier, device, w, h)
+        expect(b.imageBytes + b.dofBytes).toBeLessThanOrEqual(192 * MIB)
+        return [b.samples, b.scale, b.dofWidth, b.dofHeight]
+      })
+    const gates = [[1106, 737], [1640, 1093], [2360, 1573], [2732, 1821]] as const
+    expect(row('high', 'touch', gates)).toEqual([[4, 1, 1106, 737], [4, 1, 1640, 1093], [2, 1, 1731, 1154], [0, 1, 1712, 1141]])
+    expect(row('medium', 'touch', [[830, 553], [1230, 820], [1770, 1180], [2049, 1366]])).toEqual([[4, 1, 830, 553], [4, 1, 1230, 820], [4, 1, 1770, 1180], [2, 1, 2049, 1366]])
+    expect(row('low', 'touch', [[553, 369], [820, 547], [1180, 787], [1366, 911]])).toEqual([[4, 1, 553, 369], [4, 1, 820, 547], [4, 1, 1180, 787], [2, 1, 1366, 911]])
+  })
+
   it("Medium's budgets are 128 MiB for the image target and 64 MiB for depth of field", () => {
     expect(IMAGE_BUDGET_BYTES).toBe(128 * MIB)
     expect(DOF_BUDGET_BYTES).toBe(64 * MIB)

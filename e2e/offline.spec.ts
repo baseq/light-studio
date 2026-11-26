@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-import { press, readStoredScene } from './helpers.js'
+import { test, expect, press, readStoredScene } from './helpers.js'
 
 test('loads and keeps work with the network off', async ({ page, context }) => {
   await page.goto('/')

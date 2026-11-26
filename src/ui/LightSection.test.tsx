@@ -378,3 +378,23 @@ it('says when the quality tier draws the shadow map smaller than chosen, and not
   await userEvent.click(screen.getByRole('button', { name: 'Medium' }))
   expect(screen.queryByText(/^Drawn at/)).toBeNull()
 })
+
+it('a point light: the note counts its half size per face (4096 chosen is 1024 per face at High and Medium, 512 at Low)', async () => {
+  load('point')
+  render(<InspectorPanel />)
+  await userEvent.click(screen.getByRole('button', { name: 'Very high' }))
+  act(() => useEditorStore.setState({ qualityTier: 'medium' }))
+  expect(screen.queryByText(/^Drawn at/)).toBeNull()
+  act(() => useEditorStore.setState({ qualityTier: 'low' }))
+  expect(screen.getByText('Drawn at 512 px per face at Low quality')).toBeTruthy()
+})
+
+it('no note while the light casts no shadow', async () => {
+  load('sun')
+  render(<InspectorPanel />)
+  await userEvent.click(screen.getByRole('button', { name: 'Very high' }))
+  act(() => useEditorStore.setState({ qualityTier: 'low' }))
+  expect(screen.getByText('Drawn at 1024 px at Low quality')).toBeTruthy()
+  await userEvent.click(screen.getByLabelText('Cast shadows'))
+  expect(screen.queryByText(/^Drawn at/)).toBeNull()
+})

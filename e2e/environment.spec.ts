@@ -1,7 +1,7 @@
-import { expect, test, type Page } from '@playwright/test'
+import { type Page } from '@playwright/test'
 import { EXPOSURE_CONSTANT, evForAverageLuminance } from '../src/core/optics/exposure.js'
 import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
-import { activate, tapUntilOpened, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointAtWorld, screenPointOf, storedAssetIds, requireFloatTargets } from './helpers.js'
+import { test, expect, activate, tapUntilOpened, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointAtWorld, screenPointOf, storedAssetIds, requireFloatTargets } from './helpers.js'
 
 /** A new scene's exposure: M1's EV 8 raised by the version 4 shift, as `DEFAULT_ENVIRONMENT` computes it (src/core/schema/factory.ts). */
 const NEW_SCENE_EV = 8 + Math.log2(1.2 / EXPOSURE_CONSTANT)

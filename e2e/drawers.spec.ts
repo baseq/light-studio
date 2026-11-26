@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { activate, fill, press } from './helpers.js'
+import { type Page } from '@playwright/test'
+import { test, expect, activate, fill, press } from './helpers.js'
 
 // A portrait tablet: below 1024 px the side panels become drawers opened from the toolbar.
 test.use({ viewport: { width: 834, height: 1194 }, hasTouch: true })

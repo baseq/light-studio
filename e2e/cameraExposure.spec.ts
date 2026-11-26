@@ -1,8 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import { type Page } from '@playwright/test'
 import { autoIso, cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/optics/exposure.js'
 import { autoIsoNote, formatExposureOffset, viewerCopyNote } from '../src/core/optics/format.js'
 import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, stopsFromGrey, videoSignalPercent } from '../src/core/optics/falseColour.js'
-import { activate, chooseLayout, deselect, fill, frameCount, framesRenderedDuring, freshScene, openSceneDocument, press, readStoredScene, settled, viewRects, type PageRect } from './helpers.js'
+import { test, expect, activate, chooseLayout, deselect, fill, frameCount, framesRenderedDuring, freshScene, openSceneDocument, press, readStoredScene, settled, viewRects, type PageRect } from './helpers.js'
 import { dofScene, type Lens, type SceneBuilder } from './dofScenes.js'
 
 // Task 7: the camera's exposure controls, Auto (meters once, sets ISO) and Copy to viewer, and the viewer exposure's independence. Values are

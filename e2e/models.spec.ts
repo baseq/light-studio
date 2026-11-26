@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { activate, deselect, fill, importModel, nodeIdOf, pixelColour, press, readStoredScene, redPixelNear, removeStoredAssets, screenPointAtWorld, screenPointOf, settled, storedAssetIds, storedNodes, tapAt, tapNode, tapUntilOpened } from './helpers.js'
+import { type BrowserContext, type Page } from '@playwright/test'
+import { test, expect, activate, deselect, fill, importModel, nodeIdOf, pixelColour, press, readStoredScene, redPixelNear, removeStoredAssets, screenPointAtWorld, screenPointOf, settled, storedAssetIds, storedNodes, tapAt, tapNode, tapUntilOpened } from './helpers.js'
 
 const CUBE = 'e2e/fixtures/cube.glb'
 const DRACO = 'e2e/fixtures/cube-draco.glb'

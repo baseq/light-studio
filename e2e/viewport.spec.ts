@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-import { activate, deselect, importModel, distinctPixelColours, fill, luminanceAtWorld, nodeIdOf, pixelColour, press, screenPointOf, requireFloatTargets } from './helpers.js'
+import { test, expect, activate, deselect, importModel, distinctPixelColours, fill, luminanceAtWorld, nodeIdOf, pixelColour, press, screenPointOf, requireFloatTargets } from './helpers.js'
 
 test('draws something other than the background', async ({ page }) => {
   await page.goto('/')

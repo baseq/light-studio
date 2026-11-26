@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { type Page } from '@playwright/test'
 import { blurCircleMm, minFocusM } from '../src/core/optics/lens.js'
-import { activate, cameraScreenPointAtWorld, chooseLayout, deselect, fill, framesRenderedDuring, openSceneDocument, pagePixels, press, rendererMemory, settled, viewRects, type PageRect, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
+import { test, expect, activate, cameraScreenPointAtWorld, chooseLayout, deselect, fill, framesRenderedDuring, openSceneDocument, pagePixels, press, rendererMemory, settled, viewRects, type PageRect, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
 import { dofScene, type Lens, type SceneBuilder } from './dofScenes.js'
 import { hashTile, packHash } from '../src/core/view/tileHash.js'
 import { cameraViewBudget } from '../src/core/view/cameraBudget.js'

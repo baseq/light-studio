@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/optics/exposure.js'
-import { activate, cameraScreenPointAtWorld, chooseLayout, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, pagePixels, press, screenPointAtWorld, settled, viewRects, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
+import { test, expect, activate, cameraScreenPointAtWorld, chooseLayout, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, pagePixels, press, screenPointAtWorld, settled, viewRects, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
 
 // Tests of the camera view added in the review round of Task 4: pointer isolation with several fingers, the present pass's clipping and
 // arithmetic, the camera view's brightness against the editor view, editor objects never in the camera view, and panning in split.

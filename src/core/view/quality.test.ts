@@ -2,8 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { MIB } from './cameraBudget'
 import {
   BENCHMARK,
-  BENCHMARK_THRESHOLDS,
+  FRAME_PER_GATHER_MPX,
   LOW_MEMORY_GB,
+  TARGET_FRAME_MS,
+  TOUCH_BUDGET_CAP,
+  cameraBudgets,
+  deviceClassOf,
+  largestGateMpx,
+  predictedFrameMs,
+  type ScreenSize,
   QUALITY_TIERS,
   cappedShadowMapSize,
   decideTier,
@@ -41,69 +48,112 @@ describe('the quality tier table', () => {
   })
 })
 
-describe('the start-up timing test decision', () => {
-  const [high, medium] = BENCHMARK_THRESHOLDS
-  const steady = (ms: number, n = 20) => Array.from({ length: n }, () => ms)
-
-  it('thresholds are one ordered table: High, then Medium, Low beyond', () => {
-    expect(BENCHMARK_THRESHOLDS.map((t) => t.tier)).toEqual(['high', 'medium'])
-    expect(high!.maxMs).toBeLessThan(medium!.maxMs)
-    expect(BENCHMARK.version).toBeGreaterThanOrEqual(1)
+describe('budgets by device class', () => {
+  it("a touch device (coarse primary pointer, no fine pointer) is 'touch'; anything with a fine pointer is 'pointer'", () => {
+    expect(deviceClassOf(true, false)).toBe('touch')
+    expect(deviceClassOf(true, true)).toBe('pointer') // a tablet with a trackpad, a touch laptop
+    expect(deviceClassOf(false, true)).toBe('pointer')
+    expect(deviceClassOf(false, false)).toBe('pointer')
   })
 
-  it('picks the tier from the median', () => {
-    expect(decideTier({ samplesMs: steady(high!.maxMs * 0.5) })).toMatchObject({ tier: 'high', reason: 'measured' })
-    expect(decideTier({ samplesMs: steady(high!.maxMs) }).tier).toBe('high')
-    expect(decideTier({ samplesMs: steady(high!.maxMs + 0.01) }).tier).toBe('medium')
-    expect(decideTier({ samplesMs: steady(medium!.maxMs) }).tier).toBe('medium')
-    expect(decideTier({ samplesMs: steady(medium!.maxMs + 0.01) }).tier).toBe('low')
-    // A few outliers (a garbage collection, a notification) do not move the median.
-    const noisy = [...steady(high!.maxMs * 0.5, 17), 500, 900, 1200]
-    expect(decideTier({ samplesMs: noisy })).toMatchObject({ tier: 'high', medianMs: high!.maxMs * 0.5 })
+  it('on a touch device image and depth of field never exceed 128 + 64 MiB at any tier; a pointer device keeps each tier\'s budgets', () => {
+    expect(TOUCH_BUDGET_CAP).toEqual({ imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB })
+    expect(cameraBudgets('high', 'touch')).toEqual({ imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB })
+    expect(cameraBudgets('medium', 'touch')).toEqual({ imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB })
+    expect(cameraBudgets('low', 'touch')).toEqual({ imageBudgetBytes: 64 * MIB, dofBudgetBytes: 32 * MIB })
+    expect(cameraBudgets('high', 'pointer')).toEqual({ imageBudgetBytes: 192 * MIB, dofBudgetBytes: 128 * MIB })
+    expect(cameraBudgets('medium', 'pointer')).toEqual({ imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB })
+    expect(cameraBudgets('low', 'pointer')).toEqual({ imageBudgetBytes: 64 * MIB, dofBudgetBytes: 32 * MIB })
+  })
+})
+
+describe('the start-up timing test decision', () => {
+  // An 11-inch iPad (1194 x 834 CSS px at a ratio of 2), a 12.9-inch iPad (1366 x 1024 at 2), and a desktop monitor at a ratio of 1.
+  const IPAD_11: ScreenSize = { width: 1194, height: 834, devicePixelRatio: 2 }
+  const IPAD_13: ScreenSize = { width: 1366, height: 1024, devicePixelRatio: 2 }
+  const DESKTOP: ScreenSize = { width: 1440, height: 900, devicePixelRatio: 1 }
+  const steady = (ms: number, n = 20) => Array.from({ length: n }, () => ms)
+  /** The largest per-gather time at which `tier`'s predicted frame on `screen` is within the target. */
+  const limit = (tier: 'high' | 'medium', screen: ScreenSize) => TARGET_FRAME_MS / (FRAME_PER_GATHER_MPX[tier] * largestGateMpx(tier, screen))
+  const decide = (samplesMs: number[], screen = IPAD_11, deviceMemoryGb?: number) => decideTier({ samplesMs, screen, deviceMemoryGb })
+
+  it('the benchmark is version 2 (version 1 timed one load per frame)', () => {
+    expect(BENCHMARK.version).toBe(2)
+    expect(FRAME_PER_GATHER_MPX).toEqual({ high: 31, medium: 22, low: 31 })
+    expect(TARGET_FRAME_MS).toBe(40)
+  })
+
+  it('the largest gate is the whole screen at the tier\'s pixel ratio; the predicted frame is per-gather time x factor x megapixels', () => {
+    expect(largestGateMpx('high', IPAD_11)).toBeCloseTo((1194 * 834 * 4) / 1e6, 9)
+    expect(largestGateMpx('medium', IPAD_11)).toBeCloseTo((1194 * 834 * 2.25) / 1e6, 9)
+    expect(largestGateMpx('low', IPAD_11)).toBeCloseTo((1194 * 834) / 1e6, 9)
+    expect(largestGateMpx('high', DESKTOP)).toBeCloseTo(1.296, 9)
+    expect(predictedFrameMs('high', 0.5, IPAD_11)).toBeCloseTo(0.5 * 31 * 3.983184, 4)
+    expect(predictedFrameMs('high', -0.1, IPAD_11)).toBe(0)
+    expect(largestGateMpx('high', { width: Number.NaN, height: 800, devicePixelRatio: 2 })).toBe(0)
+  })
+
+  it('picks the highest tier whose predicted picture-changing frame is within the target', () => {
+    // On the 11-inch iPad: High within about 0.32 ms a gather, Medium within about 0.81 ms.
+    expect(limit('high', IPAD_11)).toBeCloseTo(0.324, 3)
+    expect(limit('medium', IPAD_11)).toBeCloseTo(0.811, 3)
+    expect(decide(steady(limit('high', IPAD_11)))).toMatchObject({ tier: 'high', reason: 'measured' })
+    expect(decide(steady(limit('high', IPAD_11) + 0.001)).tier).toBe('medium')
+    expect(decide(steady(limit('medium', IPAD_11))).tier).toBe('medium')
+    expect(decide(steady(limit('medium', IPAD_11) + 0.001)).tier).toBe('low')
+    // A few outliers do not move the median.
+    expect(decide([...steady(0.1, 17), 50, 90, 120])).toMatchObject({ tier: 'high', medianMs: 0.1 })
+  })
+
+  it('the same device on a larger screen chooses a lower tier: its largest camera gate costs more', () => {
+    const g = 0.3
+    expect(decide(steady(g), DESKTOP).tier).toBe('high')
+    expect(decide(steady(g), IPAD_11).tier).toBe('high')
+    expect(decide(steady(g), IPAD_13).tier).toBe('medium')
+    const h = 0.7
+    expect(decide(steady(h), DESKTOP).tier).toBe('high')
+    expect(decide(steady(h), IPAD_11).tier).toBe('medium')
+    expect(decide(steady(h), IPAD_13).tier).toBe('low')
   })
 
   it('the median of an even count is the upper of the two middle values (the slower)', () => {
-    expect(decideTier({ samplesMs: [1, 2, 3, 4, 5, 6, 7, 8] }).medianMs).toBe(5)
+    expect(decide([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]).medianMs).toBe(0.5)
   })
 
   it('no samples (or none usable): Medium, with no median', () => {
-    expect(decideTier({ samplesMs: [] })).toEqual({ tier: 'medium', medianMs: null, samples: 0, reason: 'no-samples', memoryCapped: false })
-    expect(decideTier({ samplesMs: [Number.NaN, Infinity, -1, Number.NaN] })).toMatchObject({ tier: 'medium', medianMs: null, samples: 0, reason: 'no-samples' })
+    expect(decide([])).toEqual({ tier: 'medium', medianMs: null, samples: 0, reason: 'no-samples', memoryCapped: false })
+    expect(decide([Number.NaN, Infinity, -Infinity, Number.NaN])).toMatchObject({ tier: 'medium', medianMs: null, samples: 0, reason: 'no-samples' })
   })
 
-  it('NaN, infinite and negative timings are left out', () => {
-    expect(decideTier({ samplesMs: [...steady(high!.maxMs * 0.5, 6), Number.NaN, -3, Infinity] })).toMatchObject({ tier: 'high', samples: 6 })
+  it('NaN and infinite values are left out; negative ones (a difference of two timings scattering around a tiny cost) are kept', () => {
+    expect(decide([...steady(0.1, 6), Number.NaN, Infinity])).toMatchObject({ tier: 'high', samples: 6 })
+    expect(decide([-0.02, 0.01, 0.0, 0.03, -0.01, 0.02, 0.01])).toMatchObject({ tier: 'high', samples: 7, reason: 'measured' })
   })
 
   it('fewer samples than the minimum: one tier lower than they say (uncertain), never below Low', () => {
-    expect(decideTier({ samplesMs: [high!.maxMs * 0.5] })).toMatchObject({ tier: 'medium', medianMs: high!.maxMs * 0.5, samples: 1, reason: 'few-samples' })
-    expect(decideTier({ samplesMs: [medium!.maxMs * 0.9] }).tier).toBe('low')
-    expect(decideTier({ samplesMs: [medium!.maxMs * 5] }).tier).toBe('low')
-    expect(decideTier({ samplesMs: steady(high!.maxMs * 0.5, BENCHMARK.minSamples) }).reason).toBe('measured')
+    expect(decide([0.1])).toMatchObject({ tier: 'medium', medianMs: 0.1, samples: 1, reason: 'few-samples' })
+    expect(decide([limit('medium', IPAD_11) * 0.9]).tier).toBe('low')
+    expect(decide([50]).tier).toBe('low')
+    expect(decide(steady(0.1, BENCHMARK.minSamples)).reason).toBe('measured')
   })
 
   it('wildly bimodal timings decide from the slow mode (the upper quartile), not from the median', () => {
-    const fast = high!.maxMs * 0.3
-    const slow = medium!.maxMs * 2
-    const bimodal = [...steady(fast, 11), ...steady(slow, 9)]
-    // The median alone says High.
-    const d = decideTier({ samplesMs: bimodal })
-    expect(d.medianMs).toBe(fast)
+    const bimodal = [...steady(0.1, 11), ...steady(5, 9)]
+    const d = decide(bimodal)
+    expect(d.medianMs).toBe(0.1)
     expect(d).toMatchObject({ tier: 'low', reason: 'unstable' })
     // A spread within a factor of two is ordinary jitter.
-    const jitter = [...steady(high!.maxMs * 0.5, 10), ...steady(high!.maxMs * 0.9, 10)]
-    expect(decideTier({ samplesMs: jitter })).toMatchObject({ tier: 'high', reason: 'measured' })
+    expect(decide([...steady(0.15, 10), ...steady(0.25, 10)])).toMatchObject({ tier: 'high', reason: 'measured' })
   })
 
   it(`a device that reports at most ${LOW_MEMORY_GB} GB of memory is never given High, whatever its timing`, () => {
-    const fast = steady(high!.maxMs * 0.2)
-    expect(decideTier({ samplesMs: fast, deviceMemoryGb: 4 })).toMatchObject({ tier: 'medium', memoryCapped: true })
-    expect(decideTier({ samplesMs: fast, deviceMemoryGb: 2 })).toMatchObject({ tier: 'medium', memoryCapped: true })
-    expect(decideTier({ samplesMs: fast, deviceMemoryGb: 8 })).toMatchObject({ tier: 'high', memoryCapped: false })
-    expect(decideTier({ samplesMs: fast })).toMatchObject({ tier: 'high', memoryCapped: false })
-    expect(decideTier({ samplesMs: fast, deviceMemoryGb: Number.NaN })).toMatchObject({ tier: 'high', memoryCapped: false })
-    // Below High it changes nothing.
-    expect(decideTier({ samplesMs: steady(medium!.maxMs * 2), deviceMemoryGb: 2 })).toMatchObject({ tier: 'low', memoryCapped: false })
+    const fast = steady(0.05)
+    expect(decide(fast, IPAD_11, 4)).toMatchObject({ tier: 'medium', memoryCapped: true })
+    expect(decide(fast, IPAD_11, 2)).toMatchObject({ tier: 'medium', memoryCapped: true })
+    expect(decide(fast, IPAD_11, 8)).toMatchObject({ tier: 'high', memoryCapped: false })
+    expect(decide(fast, IPAD_11)).toMatchObject({ tier: 'high', memoryCapped: false })
+    expect(decide(fast, IPAD_11, Number.NaN)).toMatchObject({ tier: 'high', memoryCapped: false })
+    expect(decide(steady(5), IPAD_11, 2)).toMatchObject({ tier: 'low', memoryCapped: false })
   })
 })
 

@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { BENCHMARK, BENCHMARK_THRESHOLDS, type QualityTestResult } from '../core/view/quality'
-import { QUALITY_CHOICE_KEY, QUALITY_TEST_KEY, initQualitySettings, setQualityTestRunner } from '../engine/qualitySettings'
+import { BENCHMARK, type QualityTestResult } from '../core/view/quality'
+import { QUALITY_CHOICE_KEY, QUALITY_TEST_KEY, readQualitySettings as initQualitySettings, setQualityTestRunner } from '../engine/qualitySettings'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { QualityControl, testReading } from './QualityControl'
 
-const tested = (tier: 'high' | 'medium' | 'low', medianMs: number | null = 12.4): QualityTestResult => ({ version: BENCHMARK.version, tier, medianMs, date: '2026-11-13T10:00:00.000Z', reason: medianMs === null ? 'no-samples' : 'measured', memoryCapped: false })
+const tested = (tier: 'high' | 'medium' | 'low', medianMs: number | null = 0.42): QualityTestResult => ({ version: BENCHMARK.version, tier, medianMs, date: '2026-11-13T10:00:00.000Z', reason: medianMs === null ? 'no-samples' : 'measured', memoryCapped: false })
 
 beforeEach(() => {
   localStorage.clear()
@@ -25,6 +25,8 @@ it('shows the tier in use in its accessible name: Automatic with the test\'s tie
   expect(control()).toHaveAccessibleName('Quality: Auto (Medium)')
   expect(control().className).toContain('min-h-11')
   expect(control().className).toContain('min-w-11')
+  // It opens a dialog (a radio group, a reading and a button), not a menu.
+  expect(control()).toHaveAttribute('aria-haspopup', 'dialog')
   act(() => useEditorStore.setState({ qualityChoice: 'low', qualityTier: 'low' }))
   expect(control()).toHaveAccessibleName('Quality: Low')
 })
@@ -34,11 +36,12 @@ it('offers Automatic (tested: Medium), High, Medium and Low as radios, the test\
   initQualitySettings()
   render(<QualityControl />)
   await open()
+  expect(screen.getByRole('dialog', { name: 'Quality settings' })).toBeTruthy()
   const radios = screen.getAllByRole('radio')
   expect(radios.map((r) => r.textContent)).toEqual(['Automatic (tested: Medium)', 'High', 'Medium', 'Low'])
   expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false', 'false'])
   for (const r of radios) expect(r.className).toContain('min-h-11')
-  expect(screen.getByText('Tested: 12.4 ms per frame → Medium')).toBeTruthy()
+  expect(screen.getByText('Tested: 0.42 ms per test pass → Medium')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Re-test' }).className).toContain('min-h-11')
 })
 
@@ -71,24 +74,24 @@ it('closes on Escape and on a tap outside, choosing nothing', async () => {
 
 it('Re-test runs the timing test, stores its result, and Automatic follows it', async () => {
   initQualitySettings()
-  const [high] = BENCHMARK_THRESHOLDS
-  let finish: (v: { samplesMs: number[]; discarded: number; warmUpMs: number }) => void = () => {}
+  let finish: (v: { samplesMs: number[]; lightMs: number[]; heavyMs: number[]; gathers: number; discarded: number; warmUpMs: number }) => void = () => {}
   setQualityTestRunner(() => new Promise((r) => (finish = r)))
   render(<QualityControl />)
   await open()
   await userEvent.click(screen.getByRole('button', { name: 'Re-test' }))
   expect(screen.getByRole('radio', { name: 'Automatic (testing…)' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Testing…' })).toBeDisabled()
-  await act(async () => finish({ samplesMs: Array.from({ length: 20 }, () => high!.maxMs / 2), discarded: 0, warmUpMs: 50 }))
+  // Fast enough for High on any screen.
+  await act(async () => finish({ samplesMs: Array.from({ length: 20 }, () => 0.01), lightMs: [], heavyMs: [], gathers: 16, discarded: 0, warmUpMs: 50 }))
   expect(useEditorStore.getState()).toMatchObject({ qualityTier: 'high', qualityTesting: false })
   expect(screen.getByRole('radio', { name: 'Automatic (tested: High)' })).toBeTruthy()
-  expect(JSON.parse(localStorage.getItem(QUALITY_TEST_KEY)!)).toMatchObject({ version: BENCHMARK.version, tier: 'high', medianMs: high!.maxMs / 2 })
+  expect(JSON.parse(localStorage.getItem(QUALITY_TEST_KEY)!)).toMatchObject({ version: BENCHMARK.version, tier: 'high', medianMs: 0.01 })
 })
 
 it('the reading names the median and the tier, or why the test could not decide by speed alone', () => {
   expect(testReading(null, false)).toBe('Not tested on this device yet')
-  expect(testReading(tested('high', 3.04), false)).toBe('Tested: 3.0 ms per frame → High')
+  expect(testReading(tested('high', 0.304), false)).toBe('Tested: 0.30 ms per test pass → High')
   expect(testReading(tested('medium', null), false)).toBe('Tested: no measurement → Medium')
-  expect(testReading({ ...tested('medium', 2), memoryCapped: true }, false)).toBe('Tested: 2.0 ms per frame → Medium (the device reports 4 GB of memory or less)')
+  expect(testReading({ ...tested('medium', 0.2), memoryCapped: true }, false)).toBe('Tested: 0.20 ms per test pass → Medium (the device reports 4 GB of memory or less)')
   expect(testReading({ ...tested('medium'), medianMs: null, reason: 'interrupted' }, false)).toBe('The test was interrupted → Medium until the next start')
 })

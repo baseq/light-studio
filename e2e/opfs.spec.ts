@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
+import { type Page } from '@playwright/test'
+import { expect, test } from './helpers.js'
 
 /** What the self-test may leave behind: the OPFS root's entries, the scene files and the IndexedDB databases. */
 const leftovers = (page: Page) =>

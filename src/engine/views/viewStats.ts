@@ -108,6 +108,8 @@ export type CameraImageProbe = {
   bands(signals: readonly number[]): number[]
   /** Forgets depth of field's last run, so the next frame recomputes every pass as when the picture changes (for timing such frames). */
   forgetDepthOfField(): void
+  /** Depth of field's held targets by name, and whether each has its GPU texture yet. */
+  dofAllocation(): { name: string; allocated: boolean }[]
 }
 
 let cameraImageProbe: CameraImageProbe | null = null

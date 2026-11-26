@@ -1,5 +1,4 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
-import { initQualitySettings } from '../engine/qualitySettings'
 import { Button } from './components/ui/button'
 import { CameraViewOverlay } from './CameraViewOverlay'
 import { FalseColourLegend, FrameGuides } from './FrameGuides'
@@ -46,8 +45,6 @@ export function AppShell(props: {
   dialog?: ReactNode
 }) {
   const { viewport } = props
-  // The device's quality setting, read before the viewport's first frame (its pixel ratio depends on it).
-  useState(initQualitySettings)
   useShortcuts()
   const narrow = useNarrow()
   const [drawer, setDrawer] = useState<Drawer>(null)

@@ -7,6 +7,8 @@ import { falseColourLegendSize, viewRects, type Rect, type ViewRects } from '../
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore, type QualityTier } from '../../store/editorStore'
 import { cameraViewBudget, type CameraBudget } from '../../core/view/cameraBudget'
+import { cameraBudgets, type DeviceClass } from '../../core/view/quality'
+import { deviceClass } from '../deviceClass'
 import { createDepthOfField, planDepthOfField, type DepthOfField, type DofLayers, type DofPlan, type DofPlanInput, type DofRun } from '../effects/dof'
 import { nearestContentM } from '../effects/nearestContent'
 import { markCameraViewDirty, takeFrameCause } from '../frames'
@@ -267,23 +269,25 @@ export const DOF_RELEASE_DELAY_MS = 2000
 const TIER_CODE: Record<QualityTier, number> = { high: 0, medium: 1, low: 2 }
 
 /**
- * The image's and depth of field's sizes for a gate, within the quality tier's budgets: recomputed only when the gate, the setting or the
- * tier changes (no allocation per frame).
+ * The image's and depth of field's sizes for a gate, within the budgets of the quality tier on this device class (a touch device never
+ * goes beyond Medium's): recomputed only when the gate, the setting, the tier or the class changes (no allocation per frame).
  */
-function budgetFor(ctx: FrameContext, gate: Rect, dofOn: boolean, tier: QualityTier, floatTargets: boolean): CameraBudget {
+function budgetFor(ctx: FrameContext, gate: Rect, dofOn: boolean, tier: QualityTier, floatTargets: boolean, device: DeviceClass): CameraBudget {
   const k = ctx.budgetKey
   const forced = forcedImageScale()
   const forcedDof = forcedDofWorkingScale()
-  if (ctx.budget && k[0] === gate.width && k[1] === gate.height && k[2] === (dofOn ? 1 : 0) && k[3] === TIER_CODE[tier] && k[4] === (forced ?? 0) && k[5] === (forcedDof ?? 0)) return ctx.budget
+  const deviceCode = device === 'touch' ? 1 : 0
+  if (ctx.budget && k[0] === gate.width && k[1] === gate.height && k[2] === (dofOn ? 1 : 0) && k[3] === TIER_CODE[tier] && k[4] === (forced ?? 0) && k[5] === (forcedDof ?? 0) && k[6] === deviceCode) return ctx.budget
   k[0] = gate.width
   k[1] = gate.height
   k[2] = dofOn ? 1 : 0
   k[3] = TIER_CODE[tier]
   k[4] = forced ?? 0
   k[5] = forcedDof ?? 0
+  k[6] = deviceCode
   const maxSamples = ctx.view.format.kind === 'half-float' ? ctx.view.format.samples : 0
-  const { dof, imageBudgetBytes, dofBudgetBytes } = tierSettings(tier)
-  const half = dof.halfResolution
+  const half = tierSettings(tier).dof.halfResolution
+  const { imageBudgetBytes, dofBudgetBytes } = cameraBudgets(tier, device)
   let b = cameraViewBudget({ gateWidth: gate.width, gateHeight: gate.height, depthOfField: dofOn, dofHalfResolution: half, maxSamples, floatTargets, imageBudgetBytes, dofBudgetBytes })
   if (forced !== null) {
     // Test only: a forced image scale (the budget's choice for a huge gate, on a small screen).
@@ -310,7 +314,7 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
   const node = activeCameraNode()
   const editor = useEditorStore.getState()
   const dofOn = editor.depthOfField && ctx.view.format.kind === 'half-float'
-  const budget = budgetFor(ctx, gate, dofOn, editor.qualityTier, gl.extensions.has('EXT_color_buffer_float'))
+  const budget = budgetFor(ctx, gate, dofOn, editor.qualityTier, gl.extensions.has('EXT_color_buffer_float'), deviceClass())
   // The editor view is drawn after this one, with the viewer's exposure: whatever is changed here is put back before returning.
   const editorExposure = gl.toneMappingExposure
   const image = ctx.view.image(budget.imageWidth, budget.imageHeight, budget.samples)
@@ -488,6 +492,7 @@ function cameraImageProbe(get: () => RootState, ctx: FrameContext) {
     displayRow: (texels: readonly (readonly number[])[], exposure: number, output: 'display' | 'false-colour' | 'signal') => ctx.view.probeRow(get().gl, texels, exposure, output),
     bands: (signals: readonly number[]) => ctx.view.probeBands(get().gl, signals),
     forgetDepthOfField: () => ctx.dof?.invalidate(),
+    dofAllocation: () => ctx.dof?.allocation() ?? [],
   }
 }
 

@@ -1,6 +1,9 @@
-import { expect, test, type Page } from '@playwright/test'
-import { activate, deselect, distinctPixelColours, dragFromNode, fill, gizmoHandleAt, holdDrag, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, storedNodes, type StoredNode, tapNode, uncheck, requireFloatTargets, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
+import { type Page } from '@playwright/test'
+import { test, expect, activate, deselect, distinctPixelColours, dragFromNode, fill, gizmoHandleAt, holdDrag, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, storedNodes, type StoredNode, tapNode, uncheck, requireFloatTargets, runAtTier, tierTitle } from './helpers.js'
 
+
+/** The tiers the light calibration and shadow checks run at (the brief asks for Low; Medium lies between). */
+const LIGHT_TIERS = ['high', 'low'] as const
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
@@ -221,8 +224,8 @@ async function luminanceUnder(page: Page, kind: 'sun' | 'point' | 'spot' | 'soft
   return measure(page, plane)
 }
 
-for (const tier of ALL_TIERS) test(`the same illuminance from a sun, a point light and a spot gives the same luminance${tierTitle(tier)}`, async ({ page }) => {
-  await runAtTier(page, tier, ['high', 'low'] as const)
+for (const tier of LIGHT_TIERS) test(`the same illuminance from a sun, a point light and a spot gives the same luminance${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier, LIGHT_TIERS)
   const lum = {} as Record<string, number>
   for (const kind of ['sun', 'point', 'spot'] as const) lum[kind] = await luminanceUnder(page, kind)
   console.log('cross-type luminance', JSON.stringify(lum))
@@ -234,8 +237,8 @@ for (const tier of ALL_TIERS) test(`the same illuminance from a sun, a point lig
 // So on a dielectric surface (F0 0.04) a soft box reads about 4% (0.06 stop) brighter than a point, spot or sun of the same
 // illuminance. Accepted (docs/known-limitations.md): `softboxNits` stays the physically right conversion. The bounds fail if the
 // offset grows, disappears unexpectedly or reverses. On a black plane only the specular term is left, and there the two agree.
-for (const tier of ALL_TIERS) test(`a soft box agrees with a point light within the renderer's diffuse model${tierTitle(tier)}`, async ({ page }) => {
-  await runAtTier(page, tier, ['high', 'low'] as const)
+for (const tier of LIGHT_TIERS) test(`a soft box agrees with a point light within the renderer's diffuse model${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier, LIGHT_TIERS)
   const point = await luminanceUnder(page, 'point')
   const softbox = await luminanceUnder(page, 'softbox')
   console.log('soft box vs point (white)', softbox, point, softbox / point)
@@ -247,8 +250,8 @@ for (const tier of ALL_TIERS) test(`a soft box agrees with a point light within 
   expect(Math.abs(blackSoftbox / blackPoint - 1)).toBeLessThan(0.03)
 })
 
-for (const tier of ALL_TIERS) test(`colour temperature does not change the output${tierTitle(tier)}`, async ({ page }) => {
-  await runAtTier(page, tier, ['high', 'low'] as const)
+for (const tier of LIGHT_TIERS) test(`colour temperature does not change the output${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier, LIGHT_TIERS)
   const { plane } = await stage(page, 'Practical bulb', D)
   await fill(page, 'Output (lumens) value', String(LUX * 4 * Math.PI * D * D))
   const lum: number[] = []
@@ -260,15 +263,15 @@ for (const tier of ALL_TIERS) test(`colour temperature does not change the outpu
   expect(Math.max(...lum) / Math.min(...lum)).toBeLessThan(1.02)
 })
 
-for (const tier of ALL_TIERS) test(`a sun of 1000 lux gives 1000 / pi nits on a white surface${tierTitle(tier)}`, async ({ page }) => {
-  await runAtTier(page, tier, ['high', 'low'] as const)
+for (const tier of LIGHT_TIERS) test(`a sun of 1000 lux gives 1000 / pi nits on a white surface${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier, LIGHT_TIERS)
   const l = await luminanceUnder(page, 'sun')
   console.log('sun luminance', l, 'ratio', l / (LUX / Math.PI))
   expect(Math.abs(l / (LUX / Math.PI) - 1)).toBeLessThan(0.1)
 })
 
-for (const tier of ALL_TIERS) test(`a softer spot edge raises the centre luminance by the ratio of the effective solid angles${tierTitle(tier)}`, async ({ page }) => {
-  await runAtTier(page, tier, ['high', 'low'] as const)
+for (const tier of LIGHT_TIERS) test(`a softer spot edge raises the centre luminance by the ratio of the effective solid angles${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier, LIGHT_TIERS)
   const { plane } = await stage(page, 'Fresnel spot', D)
   await fill(page, 'Cone angle value', '40')
   await fill(page, 'Output (lumens) value', '5000')
@@ -307,8 +310,8 @@ async function boxAndSun(page: Page) {
   return { inShadow: { x: 1, y: 0, z: 0 }, inLight: { x: 1, y: 0, z: 3 } }
 }
 
-for (const tier of ALL_TIERS) test(`a box casts a shadow on the ground${tierTitle(tier)}`, async ({ page }) => {
-  await runAtTier(page, tier, ['high', 'low'] as const)
+for (const tier of LIGHT_TIERS) test(`a box casts a shadow on the ground${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier, LIGHT_TIERS)
   const { inShadow, inLight } = await boxAndSun(page)
   if (tier === 'low') {
     // The sun's shadow at Very high (4096) is drawn with Low's cap, 1024; the inspector says so.
@@ -385,8 +388,8 @@ const groundReading = async (page: Page, p: { x: number; y: number; z: number })
   return l as number
 }
 
-for (const tier of ALL_TIERS) test(`a sun shines from where it is placed toward the centre of the grid${tierTitle(tier)}`, async ({ page }) => {
-  await runAtTier(page, tier, ['high', 'low'] as const)
+for (const tier of LIGHT_TIERS) test(`a sun shines from where it is placed toward the centre of the grid${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier, LIGHT_TIERS)
   await boxAndSunAt(page, 5, 5)
   // Seen from the sun at (5, 5, 0), the box hides the floor on its -X side: its shadow falls on x from -0.5 to -1.5.
   const west = { x: -1.2, y: 0, z: 0 }
@@ -513,8 +516,8 @@ test('a soft box lights the ground, like a white prop at the same place', async 
   expect(Math.abs((ground as number) / (0.18 * (white as number)) - 1)).toBeLessThan(0.1)
 })
 
-for (const tier of ALL_TIERS) test(`a spot lights the whole shadow of a box standing to one side of it${tierTitle(tier)}`, async ({ page }) => {
-  await runAtTier(page, tier, ['high', 'low'] as const)
+for (const tier of LIGHT_TIERS) test(`a spot lights the whole shadow of a box standing to one side of it${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier, LIGHT_TIERS)
   await page.goto('/?e2e')
   await page.evaluate(async () => {
     localStorage.clear()
@@ -544,8 +547,8 @@ for (const tier of ALL_TIERS) test(`a spot lights the whole shadow of a box stan
   expect(shadowed as number).toBeLessThan(lit * 0.1)
 })
 
-for (const tier of ALL_TIERS) test(`a spot level with the tops of the objects shadows the floor far behind them${tierTitle(tier)}`, async ({ page }) => {
-  await runAtTier(page, tier, ['high', 'low'] as const)
+for (const tier of LIGHT_TIERS) test(`a spot level with the tops of the objects shadows the floor far behind them${tierTitle(tier)}`, async ({ page }) => {
+  await runAtTier(page, tier, LIGHT_TIERS)
   await page.goto('/?e2e')
   await page.evaluate(async () => {
     localStorage.clear()

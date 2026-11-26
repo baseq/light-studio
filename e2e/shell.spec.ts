@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { sceneMenuButton, canvasRectsSeen, corruptStoredScene, displayFrames, dragEmptyArea, fill, lastOpenedSceneId, nodeIdOf, press, screenPointOf, storedSceneFiles, tapAt, watchCanvasRect } from './helpers.js'
+import { type Page } from '@playwright/test'
+import { test, expect, sceneMenuButton, canvasRectsSeen, corruptStoredScene, displayFrames, dragEmptyArea, fill, lastOpenedSceneId, nodeIdOf, press, screenPointOf, storedSceneFiles, tapAt, watchCanvasRect } from './helpers.js'
 
 const status = (page: Page, text: string) => page.getByText(text, { exact: true })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })

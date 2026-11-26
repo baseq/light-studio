@@ -66,24 +66,55 @@ export function cappedShadowMapSize(tier: QualityTier, selected: number): number
   return cap === null ? selected : Math.min(selected, cap)
 }
 
+// ---- Budgets by device class ----
+
+/**
+ * The device's class, for the camera view's memory: 'touch' when its primary pointer is coarse and it has no fine pointer at all
+ * (`(pointer: coarse)` and not `(any-pointer: fine)`: a tablet or phone without a mouse or trackpad), else 'pointer' (a desktop or laptop).
+ */
+export type DeviceClass = 'touch' | 'pointer'
+
+export function deviceClassOf(primaryCoarse: boolean, anyFine: boolean): DeviceClass {
+  return primaryCoarse && !anyFine ? 'touch' : 'pointer'
+}
+
+/**
+ * On a touch device the camera view's image and depth of field never take more than this, at any tier: mobile browsers (Safari in
+ * particular) reload a page whose tab uses too much memory, and `navigator.deviceMemory`, the only memory hint, is Chrome's alone and only
+ * in a secure context, so it says nothing on an iPad or over the plain-HTTP LAN address. A desktop or laptop may use its tier's budgets.
+ */
+export const TOUCH_BUDGET_CAP = { imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB } as const
+
+/** The camera view's memory budgets at a tier on a device class. */
+export function cameraBudgets(tier: QualityTier, device: DeviceClass): { imageBudgetBytes: number; dofBudgetBytes: number } {
+  const t = QUALITY_TIERS[tier]
+  if (device === 'pointer') return { imageBudgetBytes: t.imageBudgetBytes, dofBudgetBytes: t.dofBudgetBytes }
+  return { imageBudgetBytes: Math.min(t.imageBudgetBytes, TOUCH_BUDGET_CAP.imageBudgetBytes), dofBudgetBytes: Math.min(t.dofBudgetBytes, TOUCH_BUDGET_CAP.dofBudgetBytes) }
+}
+
 // ---- The start-up timing test ----
 
 /**
  * The timing test (src/engine/qualityBenchmark.ts). It draws a fixed scene of its own into targets of its own, `width` by `height`, whatever
- * the canvas: a full-screen "scene" pass with some shading arithmetic into a half-float image (alpha: a blur radius varying over the
- * frame), then a full-screen gather of `gatherSamples` taps over a disc of that radius (up to `maxRadiusPx`) from it, like depth of field's
- * far gather, the camera view's dominant cost (every cost measured so far is fill-rate bound: the gathers and full-screen passes). A
- * one-pixel read of the result after each frame makes the clock wait for the GPU. The first `warmUpFrames` (shader compilation) are not
- * counted; at most `maxFrames` are, within `budgetMs` of measured time; the whole test gives up after `capMs` (compilation included).
- * `version` changes whenever any of this does, so results measured by an older test are measured again.
+ * the canvas: a full-screen "scene" pass with some shading arithmetic into an image whose alpha is a blur radius varying over the frame (up
+ * to `maxRadiusPx`), then full-screen gathers of `gatherSamples` taps over a disc of that radius, like depth of field's far gather, the
+ * camera view's dominant cost (every cost measured so far is fill-rate bound: the gathers and full-screen passes). Each measured frame times
+ * two loads, each followed by its own one-pixel read: one gather, and `gathers` chained gathers; the per-gather time is their difference
+ * over `gathers - 1`, which cancels the read's synchronisation and the scene pass. `gathers` starts at `startGathers` and doubles (up to
+ * `maxGathers`) until the difference is at least `minDifferenceMs`. The first `warmUpFrames` are not counted; at most `maxFrames` are,
+ * within `budgetMs` of measured time (but at least `minSamples` if the `capMs` cap on the whole test allows). `version` changes whenever any
+ * of this does, so results measured by an older test are measured again.
  */
 export const BENCHMARK = {
-  version: 1,
+  version: 2,
   width: 1024,
   height: 576,
   gatherSamples: 32,
   maxRadiusPx: 48,
   warmUpFrames: 2,
+  startGathers: 4,
+  maxGathers: 64,
+  minDifferenceMs: 8,
   maxFrames: 30,
   budgetMs: 600,
   capMs: 4000,
@@ -93,33 +124,48 @@ export const BENCHMARK = {
   unstableSpread: 2,
 } as const
 
-/**
- * The tier for a frame time of the timing test: the first whose `maxMs` the time is within; slower than the last, Low.
- *
- * A first estimate, to be checked on the owner's iPad and Android tablet (docs/manual-checks/m2-quality-notes.md). Measured on the software
- * renderer (Task 8 report), a camera-view frame in which the picture changes (a drag, a focus pull: depth of field recomputes every pass)
- * costs about 12.8 test frames at High in the 11-inch iPad's split view (a 1106 px gate), 2.3 at Medium (its gate at a pixel ratio of 1.5)
- * and 0.9 at Low; per megapixel of gate about 17, 5 and 4 test frames. So a test frame of 3 ms predicts such a frame at about 38 ms at High
- * in that split view (and Medium about 7 ms), and one of 15 ms about 35 ms at Medium (Low about 13 ms). Frames in which only the editor
- * view changes (orbiting) present the kept camera image and cost far less at every tier.
- */
-export const BENCHMARK_THRESHOLDS: readonly { tier: QualityTier; maxMs: number }[] = [
-  { tier: 'high', maxMs: 3 },
-  { tier: 'medium', maxMs: 15 },
-]
+/** A picture-changing camera-view frame (a drag, a focus pull: depth of field recomputes every pass) should take at most this (ms). */
+export const TARGET_FRAME_MS = 40
 
-/** A device that reports this much memory or less (`navigator.deviceMemory`, GB) is never given High by Automatic. */
+/**
+ * How long a picture-changing camera-view frame takes per millisecond of the test's per-gather time and per megapixel of gate, at each tier
+ * (ms per (ms × Mpx)). Measured (Task 8 report, fix round 1) as such a frame's time over the test's per-gather time times the gate's
+ * megapixels, in the camera layout and split on the three device projects: on the GPU (a Radeon through ANGLE on Vulkan) High 17 to 23,
+ * Medium 16 to 28, Low 18 to 53 (the GPU's frames carry a fixed 4 to 5 ms that does not scale with the gate, which inflates the small
+ * gates' ratios); on the software renderer High 13 to 33 (growing with the gate), Medium about 9, Low about 8. Each tier takes the larger of
+ * the two renderers' upper-middle values, so the prediction errs slow. A ratio, not an absolute: a tablet GPU may weigh the camera view's
+ * passes against the test's gather differently (docs/manual-checks/m2-quality-notes.md).
+ */
+export const FRAME_PER_GATHER_MPX: Readonly<Record<QualityTier, number>> = { high: 31, medium: 22, low: 31 }
+
+/** The screen, for the largest camera gate it can show: CSS pixels and the device's pixel ratio. */
+export type ScreenSize = { width: number; height: number; devicePixelRatio: number }
+
+/** The largest camera gate this screen can show at a tier, in megapixels: the whole screen at the tier's pixel ratio. */
+export function largestGateMpx(tier: QualityTier, screen: ScreenSize): number {
+  const r = pixelRatioFor(tier, screen.devicePixelRatio)
+  const w = Number.isFinite(screen.width) && screen.width > 0 ? screen.width : 0
+  const h = Number.isFinite(screen.height) && screen.height > 0 ? screen.height : 0
+  return (w * h * r * r) / 1e6
+}
+
+/** The predicted picture-changing frame at a tier (ms), from the test's per-gather time, on the largest gate of this screen. */
+export function predictedFrameMs(tier: QualityTier, perGatherMs: number, screen: ScreenSize): number {
+  return Math.max(0, perGatherMs) * FRAME_PER_GATHER_MPX[tier] * largestGateMpx(tier, screen)
+}
+
+/** A device that reports this much memory or less (`navigator.deviceMemory`, GB; Chrome only, and only over HTTPS) is never given High. */
 export const LOW_MEMORY_GB = 4
 
 export type TierDecision = {
   tier: QualityTier
-  /** The median of the usable frame times (ms), or null without any. */
+  /** The median of the usable per-gather times (ms), or null without any. */
   medianMs: number | null
-  /** How many frame times were usable. */
+  /** How many per-gather times were usable. */
   samples: number
   /**
    * measured: the median decided; unstable: the timings spread too far, the upper quartile decided; few-samples: too few frames, one
-   * tier lower than they say; no-samples: nothing usable, Medium.
+   * tier lower than they say; no-samples: nothing usable, Medium. Only 'measured' results are stored.
    */
   reason: 'measured' | 'unstable' | 'few-samples' | 'no-samples'
   /** High was measured but the device reports little memory: Medium. */
@@ -131,31 +177,36 @@ function quantile(sorted: readonly number[], q: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!
 }
 
-function tierForMs(ms: number): QualityTier {
-  for (const t of BENCHMARK_THRESHOLDS) if (ms <= t.maxMs) return t.tier
+/** The highest tier whose predicted picture-changing frame on this screen is within TARGET_FRAME_MS; Low when none is. */
+function tierFor(perGatherMs: number, screen: ScreenSize): QualityTier {
+  for (const t of QUALITY_TIER_ORDER) if (predictedFrameMs(t, perGatherMs, screen) <= TARGET_FRAME_MS) return t
   return 'low'
 }
 
 const lower = (t: QualityTier): QualityTier => QUALITY_TIER_ORDER[Math.min(QUALITY_TIER_ORDER.length - 1, QUALITY_TIER_ORDER.indexOf(t) + 1)]!
 
+/** The smallest lower quartile the spread test divides by (ms): per-gather differences of a fast device scatter around zero. */
+const SPREAD_FLOOR_MS = 0.02
+
 /**
- * The tier for the timing test's frame times (ms). Unusable values (NaN, infinite, negative) are left out. When uncertain it chooses lower:
- * with no usable frame, Medium; with fewer than the minimum, one tier lower; with unstable timings, from the upper quartile. A device
- * reporting at most LOW_MEMORY_GB is not given High.
+ * The tier for the timing test's per-gather times (ms) on this screen: the highest whose predicted picture-changing frame, on the largest
+ * gate the screen can show at that tier, is within TARGET_FRAME_MS. NaN and infinite values are left out (negative ones are kept: a
+ * difference of two timings scatters around a tiny cost). When uncertain it chooses lower: with no usable value, Medium; with fewer than
+ * the minimum, one tier lower; with unstable timings, from the upper quartile. A device reporting at most LOW_MEMORY_GB is not given High.
  */
-export function decideTier(input: { samplesMs: readonly number[]; deviceMemoryGb?: number | undefined }): TierDecision {
-  const usable = input.samplesMs.filter((v) => Number.isFinite(v) && v >= 0).sort((a, b) => a - b)
+export function decideTier(input: { samplesMs: readonly number[]; screen: ScreenSize; deviceMemoryGb?: number | undefined }): TierDecision {
+  const usable = input.samplesMs.filter((v) => Number.isFinite(v)).sort((a, b) => a - b)
   if (usable.length === 0) return { tier: 'medium', medianMs: null, samples: 0, reason: 'no-samples', memoryCapped: false }
   const median = quantile(usable, 0.5)
   let reason: TierDecision['reason'] = 'measured'
   let ms = median
   const q1 = quantile(usable, 0.25)
   const q3 = quantile(usable, 0.75)
-  if (usable.length >= 4 && q3 > BENCHMARK.unstableSpread * Math.max(q1, 1e-3)) {
+  if (usable.length >= 4 && q3 > BENCHMARK.unstableSpread * Math.max(q1, SPREAD_FLOOR_MS)) {
     reason = 'unstable'
     ms = q3
   }
-  let tier = tierForMs(ms)
+  let tier = tierFor(ms, input.screen)
   if (usable.length < BENCHMARK.minSamples) {
     reason = 'few-samples'
     tier = lower(tier)

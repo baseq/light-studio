@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers.js'
 
 test('page loads with a WebGL2 canvas', async ({ page }) => {
   await page.goto('/')

@@ -106,6 +106,8 @@ export type DepthOfField = {
   readonly passes: number
   /** Render targets currently held. */
   targets(): number
+  /** For the browser tests: each held target by name, and whether the renderer has given it its GPU texture yet (it does on first draw). */
+  allocation(): { name: string; allocated: boolean }[]
   /** Frees every target (they are made again on the next run). */
   release(): void
   /** Forgets the last run (the next run recomputes every pass): its targets' contents are gone, as after a lost WebGL context. */
@@ -481,6 +483,24 @@ export function createDepthOfField(gl: THREE.WebGLRenderer): DepthOfField {
     },
     targets() {
       return t ? all(t).length : 0
+    },
+    allocation() {
+      if (!t) return []
+      const named: [string, THREE.WebGLRenderTarget][] = [
+        ['hash-0', t.hashes[0]],
+        ['hash-1', t.hashes[1]],
+        ['rows', t.rows],
+        ['gate', t.gate],
+        ['colour', t.colour],
+        ['coc', t.coc],
+        ['tiles', t.tiles],
+        ['dilated', t.dilated],
+        ['near', t.near],
+        ['far', t.far],
+        ...(t.mask ? [['mask', t.mask] as [string, THREE.WebGLRenderTarget]] : []),
+        ...t.levels.flatMap((l, i): [string, THREE.WebGLRenderTarget][] => [[`level-${i + 1}-colour`, l.colour], [`level-${i + 1}-share`, l.share]]),
+      ]
+      return named.map(([name, rt]) => ({ name, allocated: (gl.properties.get(rt.texture) as { __webglTexture?: unknown }).__webglTexture !== undefined }))
     },
     release,
     invalidate() {

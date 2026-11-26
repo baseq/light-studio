@@ -4,6 +4,7 @@ import { updateNode } from '../core/scene/edit'
 import type { LightNode } from '../core/schema/types'
 import { cappedShadowMapSize } from '../core/view/quality'
 import { otherShadowCasterCount, useShadowCasterIds } from '../engine/shadowCasters'
+import { pointShadowMapSize } from '../engine/shadows'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { activeShot } from '../store/resolvedNode'
@@ -32,9 +33,13 @@ function ShadowControls({ node, readOnly }: { node: LightNode; readOnly: boolean
   const counted = node.enabled && node.visible
   const on = node.castShadow && (casting.includes(node.id) || !counted)
   const refused = !on && refusedFifth
-  // The quality tier may draw the map smaller than chosen (src/core/view/quality.ts).
+  // The quality tier may draw the map smaller than chosen (src/core/view/quality.ts); a point light halves it on top, per cube face, at
+  // every tier (so 4096 chosen is 1024 per face at High and at Medium alike). Said only while the light casts.
   const tier = useEditorStore((s) => s.qualityTier)
-  const capped = cappedShadowMapSize(tier, node.shadowMapSize)
+  const point = node.lightType === 'point'
+  const drawn = (size: number) => (point ? pointShadowMapSize(size) : size)
+  const capped = drawn(cappedShadowMapSize(tier, node.shadowMapSize))
+  const cappedNote = on && capped < drawn(node.shadowMapSize)
   return (
     <div className="flex flex-col gap-1">
       <label className="flex items-center gap-2 text-sm">
@@ -61,9 +66,9 @@ function ShadowControls({ node, readOnly }: { node: LightNode; readOnly: boolean
             </Button>
           ))}
         </div>
-        {capped < node.shadowMapSize && (
+        {cappedNote && (
           <p className="text-xs text-muted-foreground">
-            Drawn at {capped} px at {tier === 'medium' ? 'Medium' : 'Low'} quality
+            Drawn at {capped} px{point ? ' per face' : ''} at {tier === 'medium' ? 'Medium' : 'Low'} quality
           </p>
         )}
         {node.lightType === 'point' && <p className="text-xs text-muted-foreground">Point lights use smaller shadow maps: they render six directions.</p>}

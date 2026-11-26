@@ -14,6 +14,7 @@ import { luminanceOf } from '../core/light/luminance'
 import { useEditorStore, type QualityTier } from '../store/editorStore'
 import { cameraPipeline } from './views/cameraView'
 import { lastQualityTestRun, runQualityTest } from './qualitySettings'
+import { deviceClass } from './deviceClass'
 
 type Point = { x: number; y: number }
 type PageRect = { x: number; y: number; width: number; height: number }
@@ -317,7 +318,7 @@ export function E2EHook() {
       /** The quality setting: the tier in use, the choice, the timing test's result and whether it is running, and the pixel ratios. */
       quality() {
         const { qualityTier, qualityChoice, qualityTest, qualityTesting } = useEditorStore.getState()
-        return { tier: qualityTier, choice: qualityChoice, test: qualityTest, testing: qualityTesting, pixelRatio: gl.getPixelRatio(), devicePixelRatio: window.devicePixelRatio }
+        return { tier: qualityTier, choice: qualityChoice, test: qualityTest, testing: qualityTesting, pixelRatio: gl.getPixelRatio(), devicePixelRatio: window.devicePixelRatio, deviceClass: deviceClass() }
       },
       /** Runs the timing test now (as "Re-test" does); resolves with its result and frame times. */
       async runQualityTest() {
@@ -448,6 +449,10 @@ export function E2EHook() {
       screenPointAt(world: { x: number; y: number; z: number }): Point {
         camera.updateMatrixWorld()
         return toScreen(new THREE.Vector3(world.x, world.y, world.z))
+      },
+      /** Depth of field's held targets by name, and whether the renderer has given each its GPU texture yet (it does when first drawn into). */
+      dofAllocation(): { name: string; allocated: boolean }[] {
+        return cameraImage()?.dofAllocation() ?? []
       },
       /** Every shadow-casting light's map: the size asked for and the size of the map the renderer holds (null before it draws one). */
       shadowMaps(): { type: string; mapSize: number; allocated: number | null }[] {

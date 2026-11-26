@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { sceneMenuButton, activate, corruptStoredScene, failedWrites, failStorageWrites, fill, press, readStoredScene, storedNodes } from './helpers.js'
+import { type Page } from '@playwright/test'
+import { test, expect, sceneMenuButton, activate, corruptStoredScene, failedWrites, failStorageWrites, fill, press, readStoredScene, storedNodes } from './helpers.js'
 
 const status = (page: Page, text: string) => page.getByText(text, { exact: true })
 

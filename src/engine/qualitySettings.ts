@@ -1,4 +1,4 @@
-import { decideTier, effectiveTier, parseQualityChoice, parseQualityTest, BENCHMARK, type QualityChoice, type QualityTestResult, type QualityTier } from '../core/view/quality'
+import { decideTier, effectiveTier, parseQualityChoice, parseQualityTest, BENCHMARK, type QualityChoice, type QualityTestResult, type QualityTier, type ScreenSize } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
 import type { BenchmarkRun } from './qualityBenchmark'
 
@@ -9,11 +9,11 @@ import type { BenchmarkRun } from './qualityBenchmark'
  *   - `light-studio:quality-test`: the test's result (tier, median frame time, date, benchmark version: a result of another version is
  *     measured again).
  * The test runs once, at the first start with no stored result, once the viewport is idle (src/engine/QualityTest.tsx), and again only on
- * "Re-test". Where `localStorage` cannot be written the result lives for the session and the test runs at each start; until it has run,
- * Automatic is Medium.
+ * "Re-test". Only a result the test could decide by its measurement ('measured') is stored; an uncertain one (too few frames, unsteady
+ * timings, none) and an interrupted one apply for the session, and the next start tests again. Where `localStorage` cannot be written the
+ * result lives for the session and the test runs at each start. Until the test has a result, Automatic is Medium.
  *
- * Under browser automation (`navigator.webdriver`: the e2e suite) the test does not run by itself, and Automatic is High, the tier every
- * existing browser test was written at, unless the page's URL has `quality-test` (a test that wants the start-up test).
+ * The browser tests keep their tier by storing a result before the page loads (`e2e/helpers.ts`).
  */
 
 export const QUALITY_CHOICE_KEY = 'light-studio:quality'
@@ -36,25 +36,31 @@ function write(key: string, value: string): boolean {
   }
 }
 
-/** Driven by browser automation without asking for the timing test (see above). */
-export function automatedWithoutTest(): boolean {
-  if (typeof navigator === 'undefined' || navigator.webdriver !== true) return false
-  return typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('quality-test')
-}
-
 /** Automatic's tier before the test has a result. */
-export function fallbackTier(): QualityTier {
-  return automatedWithoutTest() ? 'high' : 'medium'
-}
+export const FALLBACK_TIER: QualityTier = 'medium'
 
 function apply(choice: QualityChoice, test: QualityTestResult | null): void {
-  useEditorStore.setState({ qualityChoice: choice, qualityTest: test, qualityTier: effectiveTier(choice, test, fallbackTier()) })
+  useEditorStore.setState({ qualityChoice: choice, qualityTest: test, qualityTier: effectiveTier(choice, test, FALLBACK_TIER) })
 }
 
-/** Reads the stored choice and test result into the editor store (once, before the viewport's first frame). */
-export function initQualitySettings(): void {
+/** Reads the stored choice and test result into the editor store (replacing what is there: the tests call it to simulate a start). */
+export function readQualitySettings(): void {
   apply(parseQualityChoice(read(QUALITY_CHOICE_KEY)), parseQualityTest(read(QUALITY_TEST_KEY)))
 }
+
+let initialised = false
+
+/**
+ * Reads the settings once per page, before anything renders (it runs when this module is first imported, in a browser). Guarded, so a
+ * remounted component cannot replace a session-only result (an interrupted or uncertain test) with what is stored.
+ */
+export function initQualitySettings(): void {
+  if (initialised) return
+  initialised = true
+  readQualitySettings()
+}
+
+if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') initQualitySettings()
 
 /** The user's choice in the Quality control: stored, and applied at once. */
 export function chooseQuality(choice: QualityChoice): void {
@@ -65,7 +71,7 @@ export function chooseQuality(choice: QualityChoice): void {
 /** Whether the timing test should run now that the app has started: no result yet (stored or from this session), and not automated. */
 export function startUpTestWanted(): boolean {
   const s = useEditorStore.getState()
-  return s.qualityTest === null && !s.qualityTesting && !automatedWithoutTest()
+  return s.qualityTest === null && !s.qualityTesting
 }
 
 /** The renderer-side test, registered by the component inside the canvas (null without a canvas). */
@@ -80,6 +86,12 @@ export function setQualityTestRunner(next: Runner | null): void {
 function deviceMemoryGb(): number | undefined {
   const m = typeof navigator === 'undefined' ? undefined : (navigator as { deviceMemory?: unknown }).deviceMemory
   return typeof m === 'number' ? m : undefined
+}
+
+/** The screen the camera gate can at most fill: CSS pixels and the device's pixel ratio. */
+function screenSize(): ScreenSize {
+  if (typeof window === 'undefined') return { width: 0, height: 0, devicePixelRatio: 1 }
+  return { width: window.screen?.width ?? window.innerWidth, height: window.screen?.height ?? window.innerHeight, devicePixelRatio: window.devicePixelRatio || 1 }
 }
 
 let lastRun: BenchmarkRun | null = null
@@ -107,9 +119,10 @@ export async function runQualityTest(): Promise<QualityTestResult | null> {
     if (measured === null) {
       result = { version: BENCHMARK.version, tier: 'medium', medianMs: null, date, reason: 'interrupted', memoryCapped: false }
     } else {
-      const d = decideTier({ samplesMs: measured.samplesMs, deviceMemoryGb: deviceMemoryGb() })
+      const d = decideTier({ samplesMs: measured.samplesMs, screen: screenSize(), deviceMemoryGb: deviceMemoryGb() })
       result = { version: BENCHMARK.version, tier: d.tier, medianMs: d.medianMs, date, reason: d.reason, memoryCapped: d.memoryCapped }
-      write(QUALITY_TEST_KEY, JSON.stringify(result))
+      // Only a result the measurement decided is kept for later starts; an uncertain one is for this session.
+      if (d.reason === 'measured') write(QUALITY_TEST_KEY, JSON.stringify(result))
     }
   } finally {
     useEditorStore.setState({ qualityTesting: false })

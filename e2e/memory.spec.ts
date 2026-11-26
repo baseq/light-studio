@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-import { activate, cacheStats, environmentStats, importModel, press, rendererMemory } from './helpers.js'
+import { test, expect, activate, cacheStats, environmentStats, importModel, press, rendererMemory } from './helpers.js'
 
 const CUBE = 'e2e/fixtures/cube.glb'
 const SIZE = '1.00 x 1.00 x 1.00 m'
@@ -143,45 +142,84 @@ test('toggling clay 20 times with a model in the scene returns GPU memory to bas
   await expect.poll(() => cacheStats(page)).toEqual({ models: 0, references: 0 })
 })
 
-test('switching the quality tier 10 times returns GPU memory, programs and the camera view\'s allocations to each tier\'s baseline', async ({ page }) => {
-  test.setTimeout(300_000)
-  // A sunlit, strongly blurred scene in split view with a shadow-casting sun at 4096 (capped to 2048 at Medium and 1024 at Low): shadow
-  // maps, the camera image and depth of field all depend on the tier.
-  const { dofScene } = await import('./dofScenes.js')
-  const { chooseLayout, openSceneDocument, settled } = await import('./helpers.js')
-  const s = dofScene({ x: 0, y: 1.6, z: 4.5 }, { x: 0, y: 0.4, z: 0 }, { focalLength: 50, fNumber: 1.4, focusDistance: 4.6 })
-  s.prop('box', { x: -0.6, y: 0.4, z: 0 }, { x: 0.8, y: 0.8, z: 0.8 }, '#ffffff')
-  s.prop('sphere', { x: 0.8, y: 0.4, z: -4 }, { x: 0.8, y: 0.8, z: 0.8 }, '#808080')
-  for (const n of Object.values(s.doc.nodes) as { kind: string; shadowMapSize?: number }[]) if (n.kind === 'light') n.shadowMapSize = 4096
-  await openSceneDocument(page, s.doc)
-  await chooseLayout(page, 'Split view', 60_000)
-  await settled(page, 60_000)
-  type Snapshot = { memory: { geometries: number; textures: number }; programs: number; image: { imageWidth: number; imageSamples: number; dofWorkingWidth: number; dofTargets: number } }
-  const snapshot = () =>
-    page.evaluate(() => {
-      const h = (window as unknown as { __lightStudioE2E: { rendererMemory(): Snapshot['memory']; programs(): number; cameraViewMemory(): Snapshot['image'] } }).__lightStudioE2E
-      const m = h.cameraViewMemory()
-      return { memory: h.rendererMemory(), programs: h.programs(), image: { imageWidth: m.imageWidth, imageSamples: m.imageSamples, dofWorkingWidth: m.dofWorkingWidth, dofTargets: m.dofTargets } }
-    })
-  const setTier = async (tier: string) => {
-    await page.evaluate((t) => (window as unknown as { __lightStudioE2E: { setQualityTier(t: string): void } }).__lightStudioE2E.setQualityTier(t), tier)
+test.describe('at a device pixel ratio of 2 (a tablet\'s: each tier then has its own canvas, camera image and depth-of-field sizes)', () => {
+  test.use({ deviceScaleFactor: 2 })
+
+  test('switching the quality tier Medium ↔ Low and High ↔ Low ten times each never holds more GPU textures, geometries or programs than the first round did at that tier', async ({ page }) => {
+    test.setTimeout(300_000)
+    // A sunlit, strongly blurred scene in split view with a shadow-casting sun at 4096 (capped to 2048 at Medium and 1024 at Low): shadow
+    // maps, the canvas, the camera image and depth of field all depend on the tier.
+    const { dofScene } = await import('./dofScenes.js')
+    const { chooseLayout, openSceneDocument, settled } = await import('./helpers.js')
+    const s = dofScene({ x: 0, y: 1.6, z: 4.5 }, { x: 0, y: 0.4, z: 0 }, { focalLength: 50, fNumber: 1.4, focusDistance: 4.6 })
+    s.prop('box', { x: -0.6, y: 0.4, z: 0 }, { x: 0.8, y: 0.8, z: 0.8 }, '#ffffff')
+    s.prop('sphere', { x: 0.8, y: 0.4, z: -4 }, { x: 0.8, y: 0.8, z: 0.8 }, '#808080')
+    for (const n of Object.values(s.doc.nodes) as { kind: string; shadowMapSize?: number }[]) if (n.kind === 'light') n.shadowMapSize = 4096
+    await openSceneDocument(page, s.doc)
+    await chooseLayout(page, 'Split view', 60_000)
     await settled(page, 60_000)
-  }
-  // One round first: each tier's programs and shadow maps are made the first time it is used. The rounds always go Medium, Low, High: the
-  // renderer gives a target its GPU texture when it is first drawn into, and Medium and Low keep depth of field's targets (the same
-  // half-resolution sizes), so which of them hold a texture at Low depends on the tier before it (one texture, the same at every visit
-  // from the same tier: seen in this test's first version, which varied the order).
-  const cycle = ['medium', 'low', 'high'] as const
-  const baseline: Record<string, Snapshot> = {}
-  for (const tier of cycle) {
-    await setTier(tier)
-    baseline[tier] = await snapshot()
-  }
-  for (let i = 0; i < 10; i++) {
-    const tier = cycle[i % 3]!
-    await setTier(tier)
-    expect(await snapshot(), `switch ${i + 1} to ${tier}`).toEqual(baseline[tier])
-  }
-  await setTier('high')
-  expect(await snapshot()).toEqual(baseline.high)
+    type Counts = { geometries: number; textures: number; programs: number }
+    type Snapshot = Counts & { ratio: number; imageWidth: number; dofAllocated: string[] }
+    const snapshot = (): Promise<Snapshot> =>
+      page.evaluate(() => {
+        const h = (window as unknown as {
+          __lightStudioE2E: {
+            rendererMemory(): { geometries: number; textures: number }
+            programs(): number
+            cameraViewMemory(): { imageWidth: number }
+            canvasBuffer(): { pixelRatio: number }
+            dofAllocation(): { name: string; allocated: boolean }[]
+          }
+        }).__lightStudioE2E
+        return { ...h.rendererMemory(), programs: h.programs(), ratio: h.canvasBuffer().pixelRatio, imageWidth: h.cameraViewMemory().imageWidth, dofAllocated: h.dofAllocation().filter((t) => t.allocated).map((t) => t.name) }
+      })
+    const setTier = async (tier: string) => {
+      await page.evaluate((t) => (window as unknown as { __lightStudioE2E: { setQualityTier(t: string): void } }).__lightStudioE2E.setQualityTier(t), tier)
+      await settled(page, 60_000)
+    }
+    const RATIO: Record<string, number> = { high: 2, medium: 1.5, low: 1 }
+    // Every visit, with the tier it came from: what depth of field holds a texture for, for the report.
+    const visits: { tier: string; from: string; snapshot: Snapshot }[] = []
+    let current = 'high'
+    const visit = async (tier: string) => {
+      await setTier(tier)
+      const snap = await snapshot()
+      expect(snap.ratio, `${tier}: the canvas at the tier's pixel ratio`).toBe(RATIO[tier])
+      visits.push({ tier, from: current, snapshot: snap })
+      current = tier
+      return snap
+    }
+    // The first round: each tier entered once from each neighbour the switches below use; the highest count at each tier is its ceiling.
+    const ceiling: Record<string, Counts> = {}
+    const raise = (tier: string, c: Counts) => {
+      const m = ceiling[tier] ?? { geometries: 0, textures: 0, programs: 0 }
+      ceiling[tier] = { geometries: Math.max(m.geometries, c.geometries), textures: Math.max(m.textures, c.textures), programs: Math.max(m.programs, c.programs) }
+    }
+    for (const tier of ['medium', 'low', 'medium', 'low', 'high', 'low', 'high']) raise(tier, await visit(tier))
+    const within = (tier: string, snap: Snapshot, label: string) => {
+      const c = ceiling[tier]!
+      expect(snap.geometries, `${label}: geometries`).toBeLessThanOrEqual(c.geometries)
+      expect(snap.textures, `${label}: textures`).toBeLessThanOrEqual(c.textures)
+      expect(snap.programs, `${label}: programs`).toBeLessThanOrEqual(c.programs)
+    }
+    for (let i = 0; i < 10; i++) {
+      const tier = i % 2 === 0 ? 'medium' : 'low'
+      within(tier, await visit(tier), `Medium ↔ Low, switch ${i + 1} to ${tier}`)
+    }
+    for (let i = 0; i < 10; i++) {
+      const tier = i % 2 === 0 ? 'high' : 'low'
+      within(tier, await visit(tier), `High ↔ Low, switch ${i + 1} to ${tier}`)
+    }
+    // For the report: at each tier, by the tier it came from, the textures and which depth-of-field targets hold a GPU texture.
+    const seen = new Map<string, string>()
+    for (const v of visits) {
+      const key = `${v.tier} from ${v.from}`
+      const line = `${v.snapshot.textures} textures; depth of field allocated: ${v.snapshot.dofAllocated.join(' ')}`
+      const before = seen.get(key)
+      if (before === undefined) seen.set(key, line)
+      else if (before !== line) seen.set(key, `${before} | then ${line}`)
+    }
+    for (const [key, line] of seen) test.info().annotations.push({ type: key, description: line })
+    console.log(JSON.stringify([...seen], null, 1))
+  })
 })

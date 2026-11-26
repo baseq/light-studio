@@ -1,4 +1,29 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test as base, type Locator, type Page } from '@playwright/test'
+import { BENCHMARK } from '../src/core/view/quality.js'
+
+/**
+ * The suite's `test`: every page starts with a stored start-up timing test result of the current benchmark version that chose High (the
+ * tier the browser tests were written at), written into `localStorage` before every load of every page of the test's context unless one
+ * is already stored (so a test's own `localStorage.clear()` and reload keep it, and a result a test stores itself is kept). A test that
+ * wants the real start-up path (no stored result: Medium until the test has run, then its decision) sets `test.use({ qualityStartUp: 'real' })`.
+ */
+export const test = base.extend<{ qualityStartUp: 'stored-high' | 'real' }>({
+  qualityStartUp: ['stored-high', { option: true }],
+  context: async ({ context, qualityStartUp }, provide) => {
+    if (qualityStartUp === 'stored-high') {
+      await context.addInitScript((version) => {
+        try {
+          if (localStorage.getItem('light-studio:quality-test') === null)
+            localStorage.setItem('light-studio:quality-test', JSON.stringify({ version, tier: 'high', medianMs: 0.1, date: '2026-11-24T00:00:00.000Z', reason: 'measured', memoryCapped: false }))
+        } catch {
+          // A page without storage (an opaque origin): nothing to store.
+        }
+      }, BENCHMARK.version)
+    }
+    await provide(context)
+  },
+})
+export { expect }
 
 /** Screenshots the element and counts distinct RGB values (decoded in the page, so no image dependency). */
 export async function distinctPixelColours(page: Page, element: Locator): Promise<number> {
@@ -841,6 +866,6 @@ export function tierTitle(tier: QualityTier): string {
 /** The start of a tier-parameterised test: skipped where the tier does not run (`tiersFor`), otherwise the page is put at the tier. */
 export async function runAtTier(page: Page, tier: QualityTier, tiers: readonly QualityTier[] = ALL_TIERS): Promise<void> {
   const project = test.info().project.name
-  test.skip(!tiersFor(project, tiers).includes(tier), `${tier} quality runs on ${tiersFor('desktop', tiers).join(', ')} on desktop and the iPad only`)
+  test.skip(!tiersFor(project, tiers).includes(tier), `${tier === 'medium' ? 'Medium' : 'Low'} quality runs on the desktop and iPad projects only (High runs on every project)`)
   await atQualityTier(page, tier)
 }

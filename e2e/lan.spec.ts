@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-import { activate, luminanceAtWorld, press, requireFloatTargets } from './helpers.js'
+import { test, expect, activate, luminanceAtWorld, press, requireFloatTargets } from './helpers.js'
 
 // The tablets load the app over http://<machine-ip>, which is not a secure context: no crypto.randomUUID,
 // no navigator.storage (so no OPFS) and no navigator.locks. The app must still boot editable on IndexedDB.

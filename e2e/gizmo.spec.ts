@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { activate, deselect, dragGizmoHandle, dragWithoutHover, fill, gizmoHandleAlong, nodeIdOf, press, screenAxisOf, screenPointAtWorld, settled } from './helpers.js'
+import { type Page } from '@playwright/test'
+import { test, expect, activate, deselect, dragGizmoHandle, dragWithoutHover, fill, gizmoHandleAlong, nodeIdOf, press, screenAxisOf, screenPointAtWorld, settled } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const num = async (page: Page, label: string) => Number(await field(page, label).inputValue())

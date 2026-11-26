@@ -1,5 +1,4 @@
-import { expect, test } from '@playwright/test'
-import { activate, pixelColour, deselect, displayFrames, tapAt, dragEmptyArea, dragFromNode, fill, nodeIdOf, press, screenPointOf, tapNode } from './helpers.js'
+import { test, expect, activate, pixelColour, deselect, displayFrames, tapAt, dragEmptyArea, dragFromNode, fill, nodeIdOf, press, screenPointOf, tapNode } from './helpers.js'
 
 async function addBox(page: import('@playwright/test').Page) {
   await page.goto('/?e2e')

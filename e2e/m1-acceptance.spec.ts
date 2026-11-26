@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { activate, dragGizmoHandle, fill, frameBrightness, importModel, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointOf, settled, noteMissingFloatTargets } from './helpers.js'
+import { type Page } from '@playwright/test'
+import { test, expect, activate, dragGizmoHandle, fill, frameBrightness, importModel, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointOf, settled, noteMissingFloatTargets } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const item = (page: Page, name: string) => page.getByRole('treeitem', { name, exact: true })

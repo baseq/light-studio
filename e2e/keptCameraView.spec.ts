@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { chooseLayout, fill, openSceneDocument, pagePixels, settled, viewRects } from './helpers.js'
+import { type Page } from '@playwright/test'
+import { test, expect, chooseLayout, fill, openSceneDocument, pagePixels, settled, viewRects } from './helpers.js'
 import { dofScene } from './dofScenes.js'
 
 // An editor-only frame (the editor view's orbit) presents the camera view's kept image instead of rendering its scene again.

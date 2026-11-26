@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test'
-import { activate, dragFromNode, fill, nodeIdOf, press, storedNodes } from './helpers.js'
+import { type Page } from '@playwright/test'
+import { test, expect, activate, dragFromNode, fill, nodeIdOf, press, storedNodes } from './helpers.js'
 
 const item = (page: Page, name: string) => page.getByRole('treeitem', { name, exact: true })
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })

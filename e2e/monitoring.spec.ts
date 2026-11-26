@@ -1,8 +1,8 @@
-import { expect, test, type Page } from '@playwright/test'
+import { type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, evForAverageLuminance, shutterSeconds } from '../src/core/optics/exposure.js'
 import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, bandPercentText, bandStopsText, falseColourOf, stopsFromGrey, videoSignalPercent } from '../src/core/optics/falseColour.js'
 import { ACTION_SAFE, TITLE_SAFE, deliveryFrame } from '../src/core/optics/frame.js'
-import { activate, chooseLayout, deselect, fill, framesRenderedDuring, frameCount, importModel, nodeIdOf, openSceneDocument, pagePixels, press, rendererMemory, settled, storedNodes, viewRects, type PageRect, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
+import { test, expect, activate, chooseLayout, deselect, fill, framesRenderedDuring, frameCount, importModel, nodeIdOf, openSceneDocument, pagePixels, press, rendererMemory, settled, storedNodes, viewRects, type PageRect, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
 import { dofScene, type SceneBuilder } from './dofScenes.js'
 
 // The camera view's display pass (exposure, ACES Filmic, false colour from the Rec. 709 video signal) and its frame guides (Task 6). Display

@@ -17,7 +17,7 @@ export function automaticLabel(test: QualityTestResult | null, testing: boolean)
   return `Automatic (tested: ${TIER_LABELS[test.tier]})`
 }
 
-/** The test's reading, for the owner to compare devices: "Tested: 12.4 ms per frame → High". */
+/** The test's reading, for the owner to compare devices: "Tested: 0.42 ms per test pass → High" (the per-gather time it decided by). */
 export function testReading(test: QualityTestResult | null, testing: boolean): string {
   if (testing) return 'Testing…'
   if (!test) return 'Not tested on this device yet'
@@ -25,7 +25,7 @@ export function testReading(test: QualityTestResult | null, testing: boolean): s
   if (test.reason === 'interrupted') return `The test was interrupted → ${tier} until the next start`
   if (test.medianMs === null) return `Tested: no measurement → ${tier}`
   const why = test.memoryCapped ? ' (the device reports 4 GB of memory or less)' : test.reason === 'few-samples' ? ' (few frames measured)' : test.reason === 'unstable' ? ' (unsteady timings)' : ''
-  return `Tested: ${test.medianMs.toFixed(1)} ms per frame → ${tier}${why}`
+  return `Tested: ${test.medianMs.toFixed(2)} ms per test pass → ${tier}${why}`
 }
 
 const CHOICES: QualityChoice[] = ['auto', 'high', 'medium', 'low']
@@ -51,11 +51,12 @@ export function QualityControl() {
   return (
     <div className={open ? 'relative z-20' : 'relative'}>
       {open && <MenuBackdrop onClose={close} />}
-      <Button ref={anchor} aria-expanded={open} aria-haspopup="true" variant={open ? 'active' : 'default'} className="whitespace-nowrap" onClick={() => setOpen((o) => !o)}>
+      <Button ref={anchor} aria-expanded={open} aria-haspopup="dialog" variant={open ? 'active' : 'default'} className="whitespace-nowrap" onClick={() => setOpen((o) => !o)}>
         {label}
       </Button>
       {open && (
-        <Popup anchor={anchor} className="flex w-[min(20rem,92vw)] flex-col gap-1 p-2">
+        <Popup anchor={anchor} className="w-[min(20rem,92vw)]">
+          <div role="dialog" aria-label="Quality settings" className="flex flex-col gap-1 p-2">
           <div role="radiogroup" aria-label="Quality" className="flex flex-col gap-1">
             {CHOICES.map((c) => {
               const on = choice === c
@@ -83,6 +84,7 @@ export function QualityControl() {
             {testing ? 'Testing…' : 'Re-test'}
           </Button>
           <p className="px-1 text-xs text-muted-foreground">Lower tiers draw fewer pixels, softer shadows and grainier blur. Sizes, brightness and framing are the same at every tier.</p>
+          </div>
         </Popup>
       )}
     </div>

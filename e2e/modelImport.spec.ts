@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { type Page } from '@playwright/test'
 import { cameraEv100, shutterSeconds } from '../src/core/optics/exposure.js'
-import { cameraScreenPointAtWorld, chooseLayout, deselect, fill, importModel, nodeIdOf, pixelColour, press, screenPointOf, settled, storedNodes } from './helpers.js'
+import { test, expect, cameraScreenPointAtWorld, chooseLayout, deselect, fill, importModel, nodeIdOf, pixelColour, press, screenPointOf, settled, storedNodes } from './helpers.js'
 
 // Imported models keep their textures however soon after the page loads they are imported (KTX2 textures need the renderer before they can
 // be transcoded: src/engine/assets/loaders.ts), and the console stays clean.
