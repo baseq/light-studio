@@ -1,7 +1,7 @@
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import { useThree } from '@react-three/fiber'
 import ReactThreeTestRenderer from '@react-three/test-renderer'
-import { useEffect } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { cameraEv100, cameraExposureScale } from '../../core/optics/exposure'
 import { addNode } from '../../core/scene/edit'
@@ -73,13 +73,14 @@ function stubRenderTargets(renderer: THREE.WebGLRenderer) {
   renderer.getRenderTarget = () => current
 }
 
-async function mount(withRequester = false) {
+async function mount(withRequester = false, extra: ReactNode = null) {
   const r = await ReactThreeTestRenderer.create(
     <>
       <ViewLayout />
       <CameraNodeObject id="C" />
       <Capture />
       {withRequester && <FrameRequester />}
+      {extra}
     </>,
     {
       width: 800,
@@ -660,10 +661,10 @@ describe('depth of field', () => {
 describe('editor-only frames: the camera view presents the image it kept', () => {
   const blurred = () => S().apply((d) => void Object.assign(d.nodes.C!, { focalLength: 135, fNumber: 1.4, focusDistance: 2 }))
   /** Split, depth of field run and presented, nothing pending. */
-  const started = async (withRequester = false) => {
+  const started = async (withRequester = false, extra: ReactNode = null) => {
     useEditorStore.setState({ viewLayout: 'split', dofPending: false })
     blurred()
-    const r = await mount(withRequester)
+    const r = await mount(withRequester, extra)
     // The first frame presents the plain image and asks for the next once painted; that one runs depth of field.
     await r.advanceFrames(1, 16)
     await new Promise((done) => setTimeout(done, 40))
@@ -747,6 +748,52 @@ describe('editor-only frames: the camera view presents the image it kept', () =>
     expect(renders.map((x) => x.material).filter((m) => m.startsWith('camera-view-present'))).toEqual([])
     expect(viewStats.cameraRendersLastFrame).toBe(0)
     await r.unmount()
+  })
+
+  // THE LIMIT (documented in src/engine/frames.ts): react-three-fiber asks for a frame after applying a prop only when none is pending
+  // (`invalidateInstance` checks `internal.frames === 0`), so a prop driven by a component's own state, committed while an orbit's frame is
+  // pending, never reaches the wrapped invalidate. Every scene prop in the app comes from a store (FrameRequester asks for those) or asks
+  // with requestFrame() itself; a component that changes a scene prop from its own state must call requestFrame() too.
+  describe('a scene prop changed from a component\'s own state while an orbit frame is pending', () => {
+    let setShown: ((v: boolean) => void) | null = null
+    const pendingFrame = () => void ((storeGet!() as unknown as { internal: { frames: number } }).internal.frames = 1)
+    function LocalProp({ ask }: { ask: boolean }) {
+      const [shown, setter] = useState(true)
+      setShown = (v) => {
+        setter(v)
+        if (ask) requestFrame()
+      }
+      return (
+        <mesh visible={shown} position={[0, 1.5, 0]}>
+          <boxGeometry />
+          <meshBasicMaterial />
+        </mesh>
+      )
+    }
+
+    it('without requestFrame: the camera view keeps its image (the documented limit)', async () => {
+      const r = await started(true, <LocalProp ask={false} />)
+      requestEditorFrame()
+      // The orbit's frame is pending, as react-three-fiber's invalidate records it with frameloop="demand" (the test renderer's 'never' does not).
+      pendingFrame()
+      const before = invalidations
+      await ReactThreeTestRenderer.act(async () => setShown!(false))
+      // React applied the prop, but react-three-fiber did not call the (wrapped) invalidate: a frame was already pending.
+      expect(invalidations).toBe(before)
+      await r.advanceFrames(1, 16)
+      expect(viewStats.cameraRendersLastFrame).toBe(0)
+      await r.unmount()
+    })
+
+    it('with requestFrame, as the rule asks: drawn again', async () => {
+      const r = await started(true, <LocalProp ask />)
+      requestEditorFrame()
+      pendingFrame()
+      await ReactThreeTestRenderer.act(async () => setShown!(false))
+      await r.advanceFrames(1, 16)
+      expect(viewStats.cameraRendersLastFrame).toBe(1)
+      await r.unmount()
+    })
   })
 
   it('a legend re-measure while false colour is off (a font swap, a resize) neither asks for a frame nor redraws the camera view', async () => {

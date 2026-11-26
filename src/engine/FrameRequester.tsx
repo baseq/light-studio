@@ -33,9 +33,10 @@ export function FrameRequester() {
   const height = useThree((s) => s.size.height)
   const set = useThree((s) => s.set)
   const get = useThree((s) => s.get)
-  // react-three-fiber's invalidate, as every component reads it from the store (its own prop updates, drei's controls, imperative
-  // requests), also marks the camera view to be drawn again: a frame from an unknown origin may change what the camera sees. Only
-  // `requestEditorFrame` asks without marking it (src/engine/frames.ts), through the invalidate as it was.
+  // react-three-fiber's invalidate, as every component reads it from the store (its own prop updates when no frame is pending, drei's
+  // controls, imperative requests), also marks the camera view to be drawn again: a frame from an unknown origin may change what the
+  // camera sees. Only `requestEditorFrame` asks without marking it, through the invalidate as it was. A prop applied while a frame is
+  // already pending does not come through here at all: see the gap described in src/engine/frames.ts.
   useLayoutEffect(() => {
     const raw = get().invalidate
     const wrapped = (frames?: number) => {

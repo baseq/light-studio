@@ -3,10 +3,19 @@
  * transform controls ask while they move. Anything else that changes what is drawn (an imperative mutation, a store change the scene
  * reads, a shadow redraw) has to ask too, through `requestFrame`.
  *
- * Why a frame was asked for decides whether the camera view is drawn again. It fails safe: a frame is taken as possibly changing what the
- * camera sees unless every request for it came from an editor-only source (`requestEditorFrame`: the editor view's orbit controls). Every
- * other request (`requestFrame`, react-three-fiber's `invalidate`, which FrameRequester routes through `markCameraViewDirty`, or a frame
- * nobody recorded asking for) marks the camera view to be drawn again.
+ * Why a frame was asked for decides whether the camera view is drawn again: a frame is taken as possibly changing what the camera sees
+ * unless every request for it came from an editor-only source (`requestEditorFrame`: the editor view's orbit controls, the viewer's
+ * exposure). Every other request (`requestFrame`, react-three-fiber's `invalidate`, which FrameRequester routes through
+ * `markCameraViewDirty`, or a frame nobody recorded asking for) marks the camera view to be drawn again.
+ *
+ * One gap, by design of react-three-fiber: after applying a prop it calls `invalidate` only when no frame is pending
+ * (`invalidateInstance` checks `internal.frames === 0`). A prop committed while an editor-only frame is pending therefore marks nothing,
+ * and that frame presents the kept camera image. Nothing in the app hits this: every scene prop comes from a store that FrameRequester
+ * watches (the document, the editor state, the object registry), and everything else that changes the scene (assets and models finishing,
+ * clay, the environment, shadow refits) calls `requestFrame` itself. The rule that keeps it so: **a component that changes a scene prop
+ * from its own state must call `requestFrame()`**. No generic guard is cheap enough to be worth it: react-three-fiber offers no hook on its
+ * prop commits, and comparing object matrices or material versions on every orbit frame would still miss colour and intensity props.
+ * Pinned by a test in ViewLayout.test.tsx.
  */
 let invalidator: (() => void) | null = null
 let cameraDirty = true
