@@ -164,3 +164,14 @@
 - **Workaround:** lift the dragging finger, then tap.
 - **Status:** accepted on 2026-11-26 (browser behaviour); Safari on a real iPad is not checked.
 
+## A drag or orbit whose release the browser never delivers
+
+- **What:** the editor's gizmo and orbit follow only the pointers of their own gesture, and end a gesture on its release or cancel. If the browser delivers neither (a release lost while the system takes the touch, for example a notification, Slide Over or a four-finger swipe mid-drag on an iPad), the gizmo stays in its drag: the move is not committed and the orbit stays off until the next finger press on the viewport, which commits the move once (at the last position seen) and re-enables the orbit; a pen or mouse press does not end it. A mouse whose release is lost keeps dragging the object, or rotating the view, on hover until the next click, as three-stdlib's controls always did.
+- **Workaround:** touch the viewport once with a finger (or click once with the mouse).
+- **Status:** accepted on 2026-11-26 (final review of the M2 fix wave); whether iPad Safari sends a cancel in those cases is part of `docs/manual-checks/m2-tablet.md` (part D). A cheap hardening for M3: treat a mouse move with no button held as a release, and end gestures when the page is hidden.
+
+## Scenes kept in IndexedDB after the move to OPFS: rare cases
+
+- **What:** after scenes move from IndexedDB to OPFS, a marker in OPFS records when the last copy finished; only IndexedDB scenes changed after it are copied again (which happens only if the browser's local storage is cleared and OPFS fails to open, so the app falls back to IndexedDB for a session). Two rarer combinations remain: if the device clock was set backwards between such sessions, a scene made in the fallback session can be dated before the marker and stay hidden (it is still in IndexedDB, not lost); and if a catch-up copy itself fails, that session runs on IndexedDB and shows the older copies there, and an edit made to such a copy replaces the newer OPFS scene at the next boot.
+- **Status:** accepted on 2026-11-26; each needs cleared local storage, an OPFS failure and a second fault at once.
+

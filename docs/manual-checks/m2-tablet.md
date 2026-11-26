@@ -80,12 +80,17 @@ The test in part A aims for the camera view to keep up at about 25 frames a seco
    - Expected: the page never reloads by itself. On a touch device the camera view keeps to at most 192 MiB (128 for the picture, 64 for depth of field) at every tier. Any reload by itself means that budget is too large for this tablet: write down when it happened.
 7. Set Quality back to **Automatic**.
 
-## D. The two touch bugs fixed in M2
+## D. The touch bugs fixed in M2, and two interruptions
 
 1. **A tap right after a flick.** Select the Box. Drag its X arrow quickly and lift your finger while it is still moving (a flick), then tap **Undo** at once. Do it five times; then flick again and tap an object in the object list at once.
    - Expected: every Undo puts the box back where it was before that flick, and the list tap selects the object, every time. (Before M2 Chrome dropped such taps; the iPad was never checked.) Write down how many of the five worked on each tablet.
 2. **The first drag after selecting lands under the finger.** Select the cube in the object list (not the 3D view), then at once drag its X arrow by a few centimetres with one finger. Repeat with the Box, with the ball, and with the Z arrow.
    - Expected: the arrow stays under your finger from the first moment and the object moves by as much as the finger did. Before M2 the first drag after selecting jumped by 20 cm to 90 cm. Mark Fail if the object jumps at the start of a drag.
+
+3. **A drag the system interrupts.** Start dragging the Box's X arrow and, with the finger still on the screen, pull down a notification (or open Slide Over, or do a four-finger swipe on the iPad); come back and lift the finger. Then drag the arrow again, and orbit with one finger.
+   - Expected: the box stops where the finger was, one Undo puts it back, and the next drag and orbit behave normally. If the box seems stuck, touch the 3D view once with a finger: that must end the stuck drag (once, at the last position) and the next touch must orbit normally. Write down which happened.
+4. **Pencil or trackpad with a resting palm (iPad).** Rest your palm on the 3D view and drag a gizmo arrow with the Apple Pencil (or the trackpad); then the other way round.
+   - Expected: the drag works in both cases.
 
 ## E. A KTX2-textured model survives reopening the scene
 
