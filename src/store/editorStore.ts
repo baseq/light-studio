@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { DEFAULT_ROTATE_STEP_DEG, DEFAULT_TRANSLATE_STEP } from '../core/math/snap';
+import { resolveNode } from '../core/scene/resolve';
 import { onlyViewerExposureChanged } from '../core/scene/viewerExposure';
 import type { SceneDocument, Vec3 } from '../core/schema/types';
 import type { QualityChoice, QualityTestResult, QualityTier } from '../core/view/quality';
@@ -176,7 +177,11 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setTranslateStep: (s) => set({ translateStep: s }),
   setRotateStepDeg: (s) => set({ rotateStepDeg: s }),
   setTypedRotation: (id, deg) => set((s) => ({ typedRotations: { ...s.typedRotations, [id]: deg } })),
-  setViewMode: (m) => set({ viewMode: m }),
+  setViewMode: (m) => {
+    // A view chosen (by the user, or by adding a light) replaces any fall-back to Layout: an undo no longer turns Lit back on.
+    fellBackToLayout = false;
+    set({ viewMode: m });
+  },
   setClay: (on) => set({ clay: on }),
   setViewLayout: (l) => set({ viewLayout: l }),
   setDepthOfField: (on) => set({ depthOfField: on }),
@@ -200,9 +205,41 @@ export const useEditorStore = create<EditorState>()((set) => ({
  */
 export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'projectionByStage'] as const satisfies readonly (keyof EditorState)[];
 
-/** The view a scene opens in: Lit when it has any light or an environment source other than none, otherwise Layout. */
+/**
+ * Whether the scene has a light source in a shot (null: the base scene): an environment source other than none (a bundled sky or an
+ * imported HDRI, whatever its brightness: as when a scene opens), or a light that is shown there (it and every parent visible in the shot).
+ * A light switched off still counts: its dark picture is what is being judged.
+ */
+export function hasLightSource(doc: SceneDocument, shotId: string | null): boolean {
+  if (doc.environment.source.kind !== 'none') return true;
+  const shown = (id: string | null): boolean => id === null || (Object.hasOwn(doc.nodes, id) && resolveNode(doc, shotId, id).visible && shown(resolveNode(doc, shotId, id).parentId));
+  return Object.values(doc.nodes).some((n) => n.kind === 'light' && shown(n.id));
+}
+
+/** The view a scene opens in: Lit when it has a light source (see `hasLightSource`), otherwise Layout. */
 export function viewModeFor(doc: SceneDocument): ViewMode {
-  return doc.environment.source.kind !== 'none' || Object.values(doc.nodes).some((n) => n.kind === 'light') ? 'lit' : 'layout';
+  return hasLightSource(doc, null) ? 'lit' : 'layout';
+}
+
+/**
+ * Lit view with nothing to light the scene shows nothing, so the view follows the scene's light the other way too, beside the switch to Lit
+ * that adding the first light makes (`addLight`): a change that leaves the scene without a light source (the last light deleted or
+ * hidden, the environment set to none) turns Lit view into Layout view, and a change that brings light back (an undo, showing the light
+ * again) turns it back into Lit, unless the user chose a view meanwhile. A load is neither: the session sets the view it opens in.
+ */
+let fellBackToLayout = false;
+function followLight(prev: SceneDocument, next: SceneDocument): void {
+  const { viewMode, activeShotId } = useEditorStore.getState();
+  const shot = activeShotId !== null && Object.hasOwn(next.shots, activeShotId) ? activeShotId : null;
+  const before = hasLightSource(prev, shot);
+  const after = hasLightSource(next, shot);
+  if (before && !after && viewMode === 'lit') {
+    useEditorStore.setState({ viewMode: 'layout' });
+    fellBackToLayout = true;
+  } else if (!before && after && fellBackToLayout && viewMode === 'layout') {
+    useEditorStore.setState({ viewMode: 'lit' });
+    fellBackToLayout = false;
+  }
 }
 
 let ringLoads = useDocumentStore.getState().loadGeneration();
@@ -213,6 +250,10 @@ useDocumentStore.subscribe((state, prev) => {
   }
   // A ring offers actions on the scene it was opened in, and on its node.
   const loads = state.loadGeneration();
+  if (state.doc !== prev.doc) {
+    if (loads === ringLoads) followLight(prev.doc, state.doc);
+    else fellBackToLayout = false;
+  }
   if (ring && (loads !== ringLoads || (ring.nodeId !== null && !Object.hasOwn(state.doc.nodes, ring.nodeId)))) useEditorStore.setState({ ring: null });
   ringLoads = loads;
   // A camera's last reading describes the scene and the settings it was taken with: any other change makes it stale.

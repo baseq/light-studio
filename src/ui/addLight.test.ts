@@ -54,7 +54,17 @@ it('is one undo step that adds the light and nothing else', () => {
   S().undo()
   expect(S().doc).toEqual(before)
   expect(S().canUndo).toBe(false)
-  // Editor state is not undone.
+  // The view is editor state, not undone as such; but the undo leaves the scene without light, so Lit view falls back to Layout
+  // (editorStore's light rule), and a redo brings both back.
+  expect(useEditorStore.getState().viewMode).toBe('layout')
+  S().redo()
+  expect(useEditorStore.getState().viewMode).toBe('lit')
+})
+
+it('in a scene lit by a sky, undoing the add leaves Lit view as it is', () => {
+  S().apply((d) => setEnvironment(d, { source: { kind: 'builtin', name: 'sunny' } }))
+  addLight('fresnel')
+  S().undo()
   expect(useEditorStore.getState().viewMode).toBe('lit')
 })
 

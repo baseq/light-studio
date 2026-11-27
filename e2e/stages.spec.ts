@@ -426,3 +426,23 @@ for (const orientation of ['landscape', 'portrait'] as const) {
     await check('split view')
   })
 }
+
+test('deleting the only light falls back to Layout view (the scene stays visible); undoing the delete brings Lit back', async ({ page }) => {
+  await freshNewLayout(page)
+  await addFromAddButton(page, 'Box')
+  await activate(page, stageRadio(page, 'Light'))
+  await addFromAddButton(page, 'Fresnel spot')
+  const viewItem = async (name: string) => {
+    await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+    const checked = await ring(page, 'Add').getByRole('menuitemcheckbox', { name, exact: true }).getAttribute('aria-checked')
+    await closeRing(page)
+    return checked
+  }
+  expect(await viewItem('Lit view')).toBe('true')
+  await activate(page, drawer(page).getByRole('button', { name: 'Delete', exact: true }))
+  await expect.poll(async () => (await sceneNodes(page)).map((n) => n.name)).toEqual(['Box 1'])
+  expect(await viewItem('Layout view')).toBe('true')
+  await press(page, 'Undo')
+  await expect.poll(async () => (await sceneNodes(page)).length).toBe(2)
+  expect(await viewItem('Lit view')).toBe('true')
+})

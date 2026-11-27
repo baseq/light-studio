@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addAsset, addNode, setEnvironment } from '../core/scene/edit';
+import { addAsset, addNode, addShot, removeNode, setEnvironment, setVisible, updateNode } from '../core/scene/edit';
 import { createEmptyScene, createLight, createProp } from '../core/schema/factory';
 import { useDocumentStore } from './documentStore';
 import { EDITOR_DEFAULTS, OVERLAY_ONLY_KEYS, useEditorStore, viewModeFor } from './editorStore';
@@ -202,5 +202,83 @@ describe('stages, the drawer and the editor projection (M3)', () => {
     E().select('b');
     S().undo();
     expect(E()).toMatchObject({ selectedId: null, drawer: 'closed' });
+  });
+});
+
+describe('a scene left without light falls back to Layout view', () => {
+  const light = () => ({ ...createLight('spot', 'Key'), id: 'l' });
+  /** A scene with a box and one light, in Lit view (as adding the light leaves it), history clean. */
+  function litScene() {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box'), id: 'b' }));
+    S().apply((d) => addNode(d, light()));
+    S().load(S().doc);
+    E().setViewMode('lit');
+  }
+  it('deleting the last light switches Lit to Layout; undoing the delete brings Lit back', () => {
+    litScene();
+    S().apply((d) => removeNode(d, 'l'));
+    expect(E().viewMode).toBe('layout');
+    S().undo();
+    expect(E().viewMode).toBe('lit');
+    S().redo();
+    expect(E().viewMode).toBe('layout');
+  });
+  it('hiding the last light does too; showing it again brings Lit back', () => {
+    litScene();
+    S().apply((d) => setVisible(d, null, 'l', false));
+    expect(E().viewMode).toBe('layout');
+    S().apply((d) => setVisible(d, null, 'l', true));
+    expect(E().viewMode).toBe('lit');
+  });
+  it('a light hidden in the active shot counts as gone in that shot', () => {
+    litScene();
+    S().apply((d) => addShot(d, { id: 's', name: 'Shot 1', notes: '', cameraId: null, overrides: {} }, null));
+    useEditorStore.setState({ activeShotId: 's' });
+    S().apply((d) => setVisible(d, 's', 'l', false));
+    expect(E().viewMode).toBe('layout');
+  });
+  it('an environment source is light: deleting the last light then leaves Lit view alone', () => {
+    litScene();
+    S().apply((d) => setEnvironment(d, { source: { kind: 'builtin', name: 'sunny' } }));
+    S().apply((d) => removeNode(d, 'l'));
+    expect(E().viewMode).toBe('lit');
+    // Taking the environment away too leaves nothing: Layout.
+    S().apply((d) => setEnvironment(d, { source: { kind: 'none' } }));
+    expect(E().viewMode).toBe('layout');
+  });
+  it('a light switched off (not deleted or hidden) leaves Lit view alone: the dark picture is what is being judged', () => {
+    litScene();
+    S().apply((d) => updateNode(d, null, 'l', { enabled: false }));
+    expect(E().viewMode).toBe('lit');
+  });
+  it('a view chosen by the user stays: Layout stays Layout, and after a fall-back a choice of view is not undone by an undo', () => {
+    litScene();
+    E().setViewMode('layout');
+    S().apply((d) => removeNode(d, 'l'));
+    expect(E().viewMode).toBe('layout');
+    S().undo();
+    expect(E().viewMode).toBe('layout');
+    // Fall back, then the user picks Lit and Layout again by hand: undo then leaves the view as chosen.
+    E().setViewMode('lit');
+    S().apply((d) => removeNode(d, 'l'));
+    expect(E().viewMode).toBe('layout');
+    E().setViewMode('layout');
+    S().undo();
+    expect(E().viewMode).toBe('layout');
+  });
+  it('Lit view chosen by hand in a scene without light stays (nothing was taken away)', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box'), id: 'b' }));
+    E().setViewMode('lit');
+    S().apply((d) => updateNode(d, null, 'b', { name: 'Table' }));
+    expect(E().viewMode).toBe('lit');
+  });
+  it('a load is not a fall-back: the scene opens in the view its session chooses', () => {
+    litScene();
+    S().load(createEmptyScene('U', 0));
+    expect(E().viewMode).toBe('lit');
+  });
+  it('a scene opens in Layout view when its only lights are hidden (viewModeFor follows the same rule)', () => {
+    S().apply((d) => addNode(d, { ...light(), visible: false }));
+    expect(viewModeFor(S().doc)).toBe('layout');
   });
 });
