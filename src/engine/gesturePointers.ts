@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react'
+import { debugNote } from './debugNote'
 
 /**
  * Keeps each editor control (the gizmo's TransformControls, the orbit's OrbitControls) to the pointers of its own gesture, and keeps the
@@ -41,6 +42,8 @@ export type GestureOptions = {
   tookUp: () => boolean
   /** Called with a pointer of the gesture that `dropGesturePointer` drops, before the control is given its release. */
   onDrop?: (pointerId: number) => void
+  /** What the on-device event log calls the gesture (`?debug`, see debugNote.ts). */
+  name?: string
 }
 
 export type GestureStandIn = {
@@ -70,6 +73,7 @@ function syntheticRelease(id: number, p: Pointer): PointerEvent {
 
 export function gestureElement(element: HTMLElement, options: GestureOptions): GestureStandIn {
   const doc = element.ownerDocument
+  const name = options.name ?? 'gesture'
   /** The pointers of the gesture, with their type and last position. */
   const owned = new Map<number, Pointer>()
   /** The control's own listeners, by target and type, as it registered them; and the wrapped ones on the real targets. */
@@ -81,6 +85,7 @@ export function gestureElement(element: HTMLElement, options: GestureOptions): G
     const p = owned.get(id)
     if (!p) return
     owned.delete(id)
+    debugNote(name, e ? `released (${e.type})` : 'released (dropped or stale)', () => ({ pointerId: id }))
     const fns = registered.document.get('pointerup')?.size ? registered.document.get('pointerup')! : (registered.element.get('pointercancel') ?? new Set<Listener>())
     const event = e ?? syntheticRelease(id, p)
     for (const fn of [...fns]) call(fn, event)
@@ -89,9 +94,11 @@ export function gestureElement(element: HTMLElement, options: GestureOptions): G
   const onPress = (fn: Listener) => (e: Event) => {
     const pe = e as PointerEvent
     if (pe.isPrimary) for (const [id, p] of [...owned]) if (p.type === pe.pointerType) release(id, null)
-    if (!options.shared && owned.size > 0) return
+    if (!options.shared && owned.size > 0) return debugNote(name, 'press not passed on (another pointer owns the gesture)', () => ({ pointerId: pe.pointerId, owned: [...owned.keys()] }))
     call(fn, e)
-    if (options.tookUp()) owned.set(pe.pointerId, { type: pe.pointerType, x: pe.clientX, y: pe.clientY })
+    const took = options.tookUp()
+    debugNote(name, took ? 'press taken up' : 'press not taken up', () => ({ pointerId: pe.pointerId, type: pe.pointerType, x: pe.clientX, y: pe.clientY }))
+    if (took) owned.set(pe.pointerId, { type: pe.pointerType, x: pe.clientX, y: pe.clientY })
   }
   const onMove = (fn: Listener) => (e: Event) => {
     const pe = e as PointerEvent
@@ -162,6 +169,7 @@ export function gestureElement(element: HTMLElement, options: GestureOptions): G
       const ended = (e: Event) => release((e as PointerEvent).pointerId, e as PointerEvent)
       const drop = (id: number) => {
         if (!owned.has(id)) return
+        debugNote(name, 'dropped by a hold', () => ({ pointerId: id }))
         options.onDrop?.(id)
         release(id, null)
       }
@@ -181,8 +189,8 @@ export function gestureElement(element: HTMLElement, options: GestureOptions): G
  * The stand-in for `element`, made once per element (and `shared`, `tookUp`, `onDrop`: pass stable functions), with its document listeners added and
  * removed in one effect (StrictMode mounts twice in development: exactly one set stays).
  */
-export function useGestureElement(element: HTMLElement, shared: boolean, tookUp: () => boolean, onDrop?: (pointerId: number) => void): HTMLElement {
-  const gesture = useMemo(() => gestureElement(element, { shared, tookUp, onDrop }), [element, shared, tookUp, onDrop])
+export function useGestureElement(element: HTMLElement, shared: boolean, tookUp: () => boolean, onDrop?: (pointerId: number) => void, name?: string): HTMLElement {
+  const gesture = useMemo(() => gestureElement(element, { shared, tookUp, onDrop, name }), [element, shared, tookUp, onDrop, name])
   useEffect(() => gesture.attach(), [gesture])
   return gesture.element
 }

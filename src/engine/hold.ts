@@ -1,4 +1,5 @@
 import type { Vec3 } from '../core/schema/types'
+import { debugNote } from './debugNote'
 
 /** How long a pointer must stay down, roughly still, to be a press-and-hold (ms). */
 export const HOLD_MS = 400
@@ -66,29 +67,31 @@ export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: 
     if (swallowTimer !== null) clearTimeout(swallowTimer)
     swallowTimer = null
   }
-  const cancel = () => {
+  const cancel = (why: string) => {
+    if (pending) debugNote('hold', `wait ended: ${why}`, () => ({ pointerId: pending?.id }))
     if (pending?.timer !== undefined) clearTimeout(pending.timer)
     pending = null
   }
   const fire = (pointerId: number, x: number, y: number, button: HoldEvent['button']) => {
+    debugNote('hold', 'fired', () => ({ pointerId, x, y, button }))
     release(pointerId)
     const hit = pick(x, y)
     onHold({ pointerId, client: { x, y }, nodeId: hit.nodeId, floorPoint: hit.floorPoint, button })
   }
 
   const onDown = (e: PointerEvent) => {
-    if (!accepts(e.clientX, e.clientY)) return
+    if (!accepts(e.clientX, e.clientY)) return debugNote('hold', 'press not accepted (outside the editor view)', () => ({ pointerId: e.pointerId }))
     // A primary press means no other pointer of its kind is down: any still recorded lost its release (as in gesturePointers.ts).
     if (e.isPrimary) {
       for (const [id, p] of [...down]) {
         if (p.type !== e.pointerType) continue
         down.delete(id)
         held.delete(id)
-        if (pending?.id === id) cancel()
+        if (pending?.id === id) cancel('a stale pointer was forgotten')
       }
     }
     down.set(e.pointerId, { type: e.pointerType, button: e.button })
-    if (down.size > 1) return cancel()
+    if (down.size > 1) return cancel('a second pointer went down')
     if (e.pointerType === 'mouse' && e.button !== 0) return
     const p: Pending = { id: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY }
     p.timer = setTimeout(() => {
@@ -99,16 +102,17 @@ export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: 
       fire(p.id, p.x, p.y, p.type === 'mouse' ? 'hold-mouse' : 'touch')
     }, HOLD_MS)
     pending = p
+    debugNote('hold', 'waiting', () => ({ pointerId: p.id, type: p.type }))
   }
   const onMove = (e: PointerEvent) => {
     if (!pending || pending.id !== e.pointerId) return
     pending.x = e.clientX
     pending.y = e.clientY
-    if (Math.hypot(e.clientX - pending.x0, e.clientY - pending.y0) > HOLD_SLOP_PX) cancel()
+    if (Math.hypot(e.clientX - pending.x0, e.clientY - pending.y0) > HOLD_SLOP_PX) cancel('moved past the allowance')
   }
   const onEnd = (e: PointerEvent) => {
     down.delete(e.pointerId)
-    if (pending?.id === e.pointerId) cancel()
+    if (pending?.id === e.pointerId) cancel(e.type)
     if (held.delete(e.pointerId) && swallowClick) {
       if (swallowTimer !== null) clearTimeout(swallowTimer)
       swallowTimer = setTimeout(stopSwallowing, CLICK_AFTER_HOLD_MS)
@@ -121,6 +125,7 @@ export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: 
   }
   const onClick = (e: MouseEvent) => {
     if (!swallowClick) return
+    debugNote('hold', 'swallowed the hold\'s click')
     stopSwallowing()
     e.preventDefault()
     e.stopPropagation()
@@ -150,7 +155,7 @@ export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: 
   win.addEventListener('pointercancel', onEnd, true)
   win.addEventListener('click', onClick, true)
   return () => {
-    cancel()
+    cancel('uninstalled')
     stopSwallowing()
     el.removeEventListener('pointerdown', onDown, true)
     el.removeEventListener('contextmenu', onContextMenu, true)

@@ -14,6 +14,7 @@ import { FrameRequester } from './FrameRequester'
 import { E2EHook } from './E2EHook'
 import { Gizmo } from './Gizmo'
 import { GroundPlane } from './GroundPlane'
+import { debugNote } from './debugNote'
 import { dropGesturePointer } from './gesturePointers'
 import { createHoldDetector, noteHold, type HoldPick } from './hold'
 import { createIgnoredPointers } from './ignoredPointers'
@@ -113,6 +114,7 @@ export function Viewport({ holdGestures = false }: { holdGestures?: boolean } = 
     // with the shared 4 px rule (`isTap`, which node clicks use too). The decision waits a task so node and gizmo handlers run first.
     const onDown = (e: PointerEvent) => {
       if (ignored.down(e.pointerId, outsideEditor(e))) {
+        debugNote('viewport', 'press ignored (in the camera view)', () => ({ pointerId: e.pointerId, x: e.clientX, y: e.clientY }))
         e.stopPropagation()
         if (e.isPrimary) ignoredClick = true
         return

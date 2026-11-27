@@ -45,7 +45,7 @@ export function EditorOrbitControls({ target, maxPolarAngle }: { target: [number
   const dropped = useCallback(() => {
     if (pressedAt.current) restoreOrbitPose(controls, pressedAt.current)
   }, [controls])
-  const standIn = useGestureElement(element, true, tookUp, dropped)
+  const standIn = useGestureElement(element, true, tookUp, dropped, 'orbit')
   useEffect(() => {
     controls.connect(standIn)
     return () => controls.dispose()

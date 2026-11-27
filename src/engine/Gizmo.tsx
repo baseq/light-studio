@@ -6,6 +6,7 @@ import { degToRad, SCALE_STEP } from '../core/math/snap'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { commitTransform, restoreTransform } from './commitTransform'
+import { debugNote } from './debugNote'
 import { requestFrame } from './frames'
 import { useGestureElement } from './gesturePointers'
 import { getObject, subscribeRegistry } from './objectRegistry'
@@ -31,8 +32,11 @@ export function Gizmo() {
   // A drag follows only the pointer (finger, pen or mouse) whose press started it; a press that hits no handle takes nothing (see
   // gesturePointers.ts). Given to drei in place of the element it would pick itself (the events' element, else the canvas).
   const listenOn = (events.connected as HTMLElement | undefined) ?? canvas
-  const current = useRef<{ dragging?: boolean } | null>(null)
-  const tookUp = useCallback(() => current.current?.dragging === true, [])
+  const current = useRef<{ dragging?: boolean; axis?: string | null } | null>(null)
+  const tookUp = useCallback(() => {
+    debugNote('gizmo', 'after a press', () => ({ dragging: current.current?.dragging === true, axis: current.current?.axis ?? null }))
+    return current.current?.dragging === true
+  }, [])
   // A drag dropped by a press-and-hold (hold.ts) leaves no trace: the object goes back where it was, so its commit adds no undo step.
   const dragged = useRef<{ id: string; object: THREE.Object3D } | null>(null)
   const dropped = useCallback(() => {
@@ -42,12 +46,12 @@ export function Gizmo() {
     invalidateShadows()
     requestFrame()
   }, [])
-  const standIn = useGestureElement(listenOn, false, tookUp, dropped)
+  const standIn = useGestureElement(listenOn, false, tookUp, dropped, 'gizmo')
   // The gizmo is an editor aid: a metered render and the camera view leave it out. It is grabbed in the editor view's coordinates, not the
   // whole canvas's (three-stdlib calls its own `getPointer` for every press, hover and move).
   const setEditorControls = useCallback(
     (c: ComponentRef<typeof TransformControls> | null) => {
-      current.current = c as unknown as { dragging?: boolean } | null
+      current.current = c as unknown as { dragging?: boolean; axis?: string | null } | null
       if (c) {
         c.userData[EDITOR_ONLY] = true
         ;(c as unknown as { getPointer: (e: PointerEvent) => { x: number; y: number; button: number } }).getPointer = editorGizmoPointer(canvas)
