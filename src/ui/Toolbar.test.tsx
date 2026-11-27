@@ -149,3 +149,11 @@ it.each(['Add', 'Environment'])('the %s menu gives focus back to its button when
   expect(button).toHaveAttribute('aria-expanded', 'false')
   expect(button).toHaveFocus()
 })
+
+it('with four cameras the Add menu’s Camera is disabled, with the reason shown', async () => {
+  for (let i = 0; i < 4; i++) S().apply((d) => addNode(d, { ...createCamera(`Camera ${i + 1}`), id: `c${i}` }))
+  render(<Toolbar />)
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+  expect(screen.getByRole('button', { name: 'Camera' })).toBeDisabled()
+  expect(screen.getByText('At most 4 cameras')).toBeVisible()
+})

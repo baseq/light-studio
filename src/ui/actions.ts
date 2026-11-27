@@ -5,6 +5,7 @@ import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/optics/exposure'
 import { createCamera, createLight, createProp, newId } from '../core/schema/factory'
 import { resolveNode } from '../core/scene/resolve'
+import { canAddCamera, canDuplicate } from '../core/scene/cameraLimit'
 import type { PropShape, Transform, Vec3 } from '../core/schema/types'
 import { getCameraPose } from '../engine/cameraPose'
 import { getObstacleBoxes } from '../engine/obstacleBoxes'
@@ -175,10 +176,10 @@ function newCameraTransform(existing: readonly Vec3[], base: Transform, at?: Vec
 /**
  * Adds a camera named "Camera 1", "Camera 2" ... in view of the editor camera, not on top of another (see `newCameraTransform`), and selects it.
  * `at` (a point on the floor, from a ring) stands in for the floor point in view: the camera goes above it by the same rules.
- * The scene's first camera also becomes the active camera, in the same undo step.
+ * The scene's first camera also becomes the active camera, in the same undo step. Refused (nothing added) at the camera limit.
  */
 export function addCamera(at?: Vec3): void {
-  if (doc().readOnly) return
+  if (doc().readOnly || !canAddCamera(doc().doc)) return
   let created = ''
   doc().apply((draft) => {
     const camera = createCamera(nextName(draft.nodes, 'Camera'))
@@ -238,9 +239,10 @@ export function setCameraFromView(id: string, current: Transform): void {
   doc().apply((draft) => setTransform(draft, activeShot(), id, next))
 }
 
+/** Duplicates the selected node (and everything under it) and selects the copy; refused when the copy would pass the camera limit. */
 export function duplicateSelected(): void {
   const id = editor().selectedId
-  if (id === null || doc().readOnly) return
+  if (id === null || doc().readOnly || !canDuplicate(doc().doc, id)) return
   let copy = ''
   doc().apply((draft) => {
     copy = duplicateNode(draft, id, newId)

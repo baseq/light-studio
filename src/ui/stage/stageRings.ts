@@ -1,5 +1,6 @@
 import { LIGHT_PRESETS } from '../../core/light/presets'
 import { resolveNode } from '../../core/scene/resolve'
+import { CAMERA_LIMIT_REASON, canAddCamera, canDuplicate } from '../../core/scene/cameraLimit'
 import { setVisible } from '../../core/scene/edit'
 import type { PropShape, SceneNode, Vec3 } from '../../core/schema/types'
 import { useDocumentStore } from '../../store/documentStore'
@@ -56,7 +57,7 @@ export function addRingItems(stage: Stage, { canImport = false }: { canImport?: 
   // The camera view's settings do nothing without a camera view (as in the toolbar), or on a device that cannot do them.
   const noCameraView = e.viewLayout === 'editor'
   return [
-    item('Camera', { disabled: readOnly }),
+    item('Camera', canAddCamera(doc().doc) ? { disabled: readOnly } : { disabled: true, reason: CAMERA_LIMIT_REASON }),
     ...VIEW_LAYOUTS.map(([l, label]) => item(label, { on: e.viewLayout === l })),
     item('Depth of field', { on: e.depthOfField, disabled: noCameraView || e.depthOfFieldUnavailable }),
     item('False colour', { on: e.falseColour, disabled: noCameraView || e.falseColourUnavailable }),
@@ -78,7 +79,7 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingI
     item('Move'),
     item('Rotate', { disabled: sun }),
     ...(sized ? [item('Scale')] : []),
-    item('Duplicate', { disabled: readOnly }),
+    item('Duplicate', canDuplicate(doc().doc, node.id) ? { disabled: readOnly } : { disabled: true, reason: CAMERA_LIMIT_REASON }),
     item('Delete', { disabled: readOnly }),
     ...(node.kind === 'prop' || node.kind === 'model' ? [item('Drop to floor', { disabled: readOnly })] : []),
     item('Hide', { disabled: readOnly || !node.visible }),

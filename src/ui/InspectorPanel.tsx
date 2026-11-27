@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { updateNode, setTransform, setVisible } from '../core/scene/edit'
+import { CAMERA_LIMIT_REASON, canDuplicate } from '../core/scene/cameraLimit'
 import type { Quat, SceneNode, Transform, Vec3 } from '../core/schema/types'
 import { parseFiniteNumber, parseScale } from '../core/validate'
 import { useDocumentStore } from '../store/documentStore'
@@ -139,6 +140,8 @@ function NodeInspector({ node, kindFirst = false }: { node: SceneNode; kindFirst
   const t = node.transform
   const id = node.id
   const shownDeg = useShownRotation(id, t.rotation)
+  // A copy may not take the scene past the camera limit.
+  const duplicable = useDocumentStore((s) => canDuplicate(s.doc, id))
 
   const setPosition = (i: number, v: number) => {
     const next = { ...t.position, [AXES[i] as 'x']: v }
@@ -196,9 +199,16 @@ function NodeInspector({ node, kindFirst = false }: { node: SceneNode; kindFirst
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button disabled={readOnly} onClick={duplicateSelected}>Duplicate</Button>
+        <Button disabled={readOnly || !duplicable} aria-describedby={duplicable ? undefined : `duplicate-limit-${id}`} onClick={duplicateSelected}>
+          Duplicate
+        </Button>
         {(node.kind === 'prop' || node.kind === 'model') && <Button disabled={readOnly} onClick={() => dropSelectedToFloor(t)}>Drop to floor</Button>}
         <Button variant="destructive" disabled={readOnly} onClick={deleteSelected}>Delete</Button>
+        {!duplicable && (
+          <span id={`duplicate-limit-${id}`} className="self-center text-xs text-muted-foreground">
+            {CAMERA_LIMIT_REASON}
+          </span>
+        )}
       </div>
     </div>
   )

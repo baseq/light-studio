@@ -149,3 +149,11 @@ it('1, 2 and 3 choose the stages in the new layout only', async () => {
   await userEvent.keyboard('1')
   expect(useEditorStore.getState().stage).toBe('set')
 })
+
+it('Ctrl+D on a camera does nothing when the scene holds four cameras', async () => {
+  for (let i = 0; i < 4; i++) S().apply((d) => addNode(d, { ...createCamera(`Camera ${i + 1}`), id: `c${i}` }))
+  useEditorStore.getState().select('c0')
+  render(<Harness modal={false} />)
+  await userEvent.keyboard('{Control>}d{/Control}')
+  expect(Object.values(S().doc.nodes).filter((n) => n.kind === 'camera')).toHaveLength(4)
+})

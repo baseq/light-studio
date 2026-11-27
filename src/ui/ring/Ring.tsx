@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Rect } from '../../core/view/viewRects'
 import { HOLD_SLOP_PX } from '../../engine/hold'
@@ -39,6 +39,8 @@ export function Ring({ label, items, at, area, onPick, onClose, activePointerId 
   // The ring's top left on the page: the items are placed inside it.
   const origin = { x: centre.x - reach, y: centre.y - reach }
   const [active, setActive] = useState<number | null>(null)
+  const reasonId = useId()
+  const reasons = [...new Set(items.flatMap((i) => (i.disabled && i.reason ? [i.reason] : [])))]
   const picked = useRef(false)
   const pick = (item: RingItem | undefined) => {
     if (!item || item.disabled || picked.current) return
@@ -128,9 +130,17 @@ export function Ring({ label, items, at, area, onPick, onClose, activePointerId 
           className="pointer-events-none fixed z-40 select-none rounded-full bg-popover/85 ring-1 ring-border shadow-lg backdrop-blur-sm"
           style={{ left: origin.x, top: origin.y, width: 2 * reach, height: 2 * reach, touchAction: 'none', WebkitTouchCallout: 'none' }}
         >
-          <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-sm font-semibold text-muted-foreground">
-            {label}
-          </span>
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-center">
+            <span aria-hidden="true" className="text-sm font-semibold text-muted-foreground">
+              {label}
+            </span>
+            {/* Why an item is not offered ("At most 4 cameras"), in the middle where every item is near; each such item is described by it. */}
+            {reasons.map((r, i) => (
+              <span key={r} id={`${reasonId}-${i}`} className="max-w-28 text-[11px] leading-tight font-medium text-foreground">
+                {r}
+              </span>
+            ))}
+          </div>
           {items.map((item, i) => {
             const p = positions[i]!
             return (
@@ -139,6 +149,7 @@ export function Ring({ label, items, at, area, onPick, onClose, activePointerId 
                 type="button"
                 role={item.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
                 aria-checked={item.on}
+                aria-describedby={item.reason ? `${reasonId}-${reasons.indexOf(item.reason)}` : undefined}
                 disabled={item.disabled}
                 data-active={active === i ? 'true' : undefined}
                 data-on={item.on ? 'true' : undefined}

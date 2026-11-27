@@ -255,3 +255,37 @@ describe('setCameraFromView', () => {
     expect((S().doc.nodes[c.id] as CameraNode).transform.position).toEqual({ x: 0, y: 1.6, z: 4 })
   })
 })
+
+describe('at most four cameras per scene', () => {
+  const fill = (n: number) => {
+    for (let i = 0; i < n; i++) S().apply((d) => addNode(d, { ...createCamera(`Camera ${i + 1}`), id: `c${i}` }))
+    S().load(S().doc)
+  }
+  it('addCamera adds a fourth camera but refuses a fifth: nothing added, no undo step', () => {
+    fill(3)
+    addCamera()
+    expect(cameras()).toHaveLength(4)
+    S().load(S().doc)
+    addCamera()
+    expect(cameras()).toHaveLength(4)
+    expect(S().canUndo).toBe(false)
+  })
+  it('duplicating a selected camera at the limit does nothing; a prop still duplicates', () => {
+    fill(4)
+    useEditorStore.getState().select('c0')
+    duplicateSelected()
+    expect(cameras()).toHaveLength(4)
+    expect(S().canUndo).toBe(false)
+    expect(useEditorStore.getState().selectedId).toBe('c0')
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box'), id: 'b' }))
+    useEditorStore.getState().select('b')
+    duplicateSelected()
+    expect(Object.values(S().doc.nodes).filter((n) => n.kind === 'prop')).toHaveLength(2)
+  })
+  it('a scene that already holds more opens unchanged', () => {
+    fill(6)
+    expect(cameras()).toHaveLength(6)
+    addCamera()
+    expect(cameras()).toHaveLength(6)
+  })
+})

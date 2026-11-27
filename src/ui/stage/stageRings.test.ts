@@ -278,3 +278,29 @@ describe('runRingItem: on an object', () => {
     expect(S().canUndo).toBe(false)
   })
 })
+
+describe('at most four cameras', () => {
+  const four = () => {
+    for (let i = 0; i < 4; i++) S().apply((d) => addNode(d, { ...createCamera(`Camera ${i + 1}`), id: `c${i}` }))
+  }
+  it('with four cameras the Camera stage’s "Camera" item is disabled, with the reason', () => {
+    for (let i = 0; i < 3; i++) S().apply((d) => addNode(d, { ...createCamera(`Camera ${i + 1}`), id: `c${i}` }))
+    expect(item(addRingItems('camera'), 'Camera').disabled).toBeFalsy()
+    S().apply((d) => addNode(d, { ...createCamera('Camera 4'), id: 'c3' }))
+    expect(addRingItems('camera')[0]).toMatchObject({ label: 'Camera', disabled: true, reason: 'At most 4 cameras' })
+  })
+  it('a camera’s object ring offers no Duplicate then; a prop’s still does', () => {
+    four()
+    const box = add({ ...createProp('box', 'B'), id: 'b' })
+    expect(objectRingItems(S().doc.nodes.c0!, false).find((i) => i.label === 'Duplicate')).toMatchObject({ disabled: true, reason: 'At most 4 cameras' })
+    expect(objectRingItems(box, false).find((i) => i.label === 'Duplicate')!.disabled).toBeFalsy()
+  })
+  it('the ring items do nothing at the limit (the actions refuse)', () => {
+    four()
+    S().load(S().doc)
+    runRingItem('Camera', none)
+    runRingItem('Duplicate', { floorPoint: null, nodeId: 'c0' })
+    expect(nodes().filter((n) => n.kind === 'camera')).toHaveLength(4)
+    expect(S().canUndo).toBe(false)
+  })
+})

@@ -5,6 +5,7 @@ import { useDocumentStore } from '../store/documentStore'
 import type { GizmoMode } from '../store/editorStore'
 import { useEditorStore } from '../store/editorStore'
 import { LIGHT_PRESETS } from '../core/light/presets'
+import { CAMERA_LIMIT_REASON, canAddCamera } from '../core/scene/cameraLimit'
 import { addCamera, addLight, addProp, addReferenceSphere, REFERENCE_LABELS, SHAPE_LABELS } from './actions'
 import { Button } from './components/ui/button'
 import { EnvironmentPanel, type BundledHdri } from './EnvironmentPanel'
@@ -62,6 +63,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
   const canUndo = useDocumentStore((s) => s.canUndo)
   const canRedo = useDocumentStore((s) => s.canRedo)
   const readOnly = useDocumentStore((s) => s.readOnly)
+  const camerasFull = useDocumentStore((s) => !canAddCamera(s.doc))
   const selectedId = useEditorStore((s) => s.selectedId)
   // A light or a camera has no size to scale.
   const unscalable = useDocumentStore((s) => {
@@ -146,6 +148,8 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
             <span className="px-2 pt-1 text-xs font-medium text-muted-foreground">Cameras</span>
             <Button
               aria-label="Camera"
+              aria-describedby={camerasFull ? 'camera-limit-reason' : undefined}
+              disabled={camerasFull}
               onClick={() => {
                 addCamera()
                 setAddOpen(false)
@@ -153,6 +157,11 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
             >
               Camera
             </Button>
+            {camerasFull && (
+              <span id="camera-limit-reason" className="px-2 text-xs text-muted-foreground">
+                {CAMERA_LIMIT_REASON}
+              </span>
+            )}
           </Popup>
         )}
       </div>

@@ -175,3 +175,13 @@ it('does not pick an item the edge shift put under a finger that never moved; sl
   send(pointer('pointerup', 5, sphere.x, sphere.y))
   expect(onPick).toHaveBeenCalledWith('sphere')
 })
+
+it('shows the reason a disabled item is not offered, visibly, and ties it to the item', () => {
+  const withReason: RingItem[] = [{ id: 'cam', label: 'Camera', disabled: true, reason: 'At most 4 cameras' }, { id: 'q', label: 'Quality' }]
+  render(<Ring label="Add" items={withReason} at={at} area={area} onPick={() => {}} onClose={() => {}} />)
+  const reason = screen.getByText('At most 4 cameras')
+  expect(reason).toBeVisible()
+  const item = screen.getByRole('menuitem', { name: 'Camera' })
+  expect(item).toBeDisabled()
+  expect(item).toHaveAccessibleDescription('At most 4 cameras')
+})

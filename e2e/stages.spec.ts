@@ -480,3 +480,23 @@ test('Look through from a camera’s ring shows the camera view; its close butto
   await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
   await expect(ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Editor view', exact: true })).toHaveAttribute('aria-checked', 'true')
 })
+
+test('at most four cameras: after four, the Camera item is disabled with its reason, and the drawer’s Duplicate too', async ({ page }) => {
+  await freshNewLayout(page)
+  await activate(page, stageRadio(page, 'Camera'))
+  for (let i = 1; i <= 4; i++) {
+    await addFromAddButton(page, 'Camera')
+    await nodeNamed(page, `Camera ${i}`)
+  }
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  const item = ring(page, 'Add').getByRole('menuitem', { name: 'Camera', exact: true })
+  await expect(item).toBeDisabled()
+  await expect(ring(page, 'Add').getByText('At most 4 cameras', { exact: true })).toBeVisible()
+  await expect(item).toHaveAccessibleDescription('At most 4 cameras')
+  await closeRing(page)
+  // The fourth camera is selected: its Duplicate in the drawer is not offered either, and Ctrl+D adds nothing.
+  await expect(drawer(page).getByRole('button', { name: 'Duplicate', exact: true })).toBeDisabled()
+  await expect(drawer(page).getByText('At most 4 cameras', { exact: true })).toBeVisible()
+  await page.keyboard.press('Control+d')
+  expect((await sceneNodes(page)).filter((n) => n.kind === 'camera')).toHaveLength(4)
+})

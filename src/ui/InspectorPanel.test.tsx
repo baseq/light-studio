@@ -243,3 +243,15 @@ it('a camera shows only the common fields: Name, Position, Rotation, Visible, Du
   expect(screen.queryByRole('button', { name: 'Drop to floor' })).toBeNull()
   expect(screen.queryByText('Output (lumens)')).toBeNull()
 })
+
+it('with four cameras, a camera’s Duplicate is disabled with the reason shown; a prop’s is not', () => {
+  for (let i = 0; i < 4; i++) S().apply((d) => addNode(d, { ...createCamera(`Camera ${i + 1}`), id: `c${i}` }))
+  useEditorStore.getState().select('c0')
+  const { unmount } = render(<InspectorPanel />)
+  expect(screen.getByRole('button', { name: 'Duplicate' })).toBeDisabled()
+  expect(screen.getByText('At most 4 cameras')).toBeVisible()
+  unmount()
+  useEditorStore.getState().select('p')
+  render(<InspectorPanel />)
+  expect(screen.getByRole('button', { name: 'Duplicate' })).toBeEnabled()
+})
