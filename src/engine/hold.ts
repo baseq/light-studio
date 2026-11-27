@@ -45,8 +45,8 @@ export type HoldOptions = {
  *
  * On a hold it first calls `release(pointerId)` (the orbit and the gizmo drop the pointer, so the rest of its life moves and ends nothing),
  * then `pick` at the pointer's latest position and `onHold`. The click the held pointer's release may still produce is swallowed (at the
- * window, in the capture phase, before anything on the page sees it), up to the next press anywhere or `CLICK_AFTER_HOLD_MS` after the
- * release. Every context menu on `el` is prevented, a touch long-press's included (the hold has already happened, or will not). While
+ * window, in the capture phase, before anything on the page sees it), up to the next press of any other pointer (anywhere, even with the
+ * held one still down) or `CLICK_AFTER_HOLD_MS` after the release. Every context menu on `el` is prevented, a touch long-press's included (the hold has already happened, or will not). While
  * installed, `el` has the long-press callout and text selection turned off. Returns the function that uninstalls it all.
  */
 export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: HoldEvent) => void, release: (pointerId: number) => void, options: HoldOptions = {}): () => void {
@@ -84,6 +84,7 @@ export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: 
         if (p.type !== e.pointerType) continue
         down.delete(id)
         held.delete(id)
+        if (pending?.id === id) cancel()
       }
     }
     down.set(e.pointerId, { type: e.pointerType, button: e.button })
@@ -113,9 +114,10 @@ export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: 
       swallowTimer = setTimeout(stopSwallowing, CLICK_AFTER_HOLD_MS)
     }
   }
-  // Any new press (a tap on a ring item, say) comes after the hold's own click, if there was one: its click is its own.
-  const onAnyDown = () => {
-    if (held.size === 0) stopSwallowing()
+  // A press by any pointer but a held one (a tap on a ring item, say, with the holding finger still down or already lifted) comes after the
+  // hold's own click, if there was one: its click is its own.
+  const onAnyDown = (e: PointerEvent) => {
+    if (!held.has(e.pointerId)) stopSwallowing()
   }
   const onClick = (e: MouseEvent) => {
     if (!swallowClick) return

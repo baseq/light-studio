@@ -206,3 +206,42 @@ it('turns off the long-press callout and text selection on the element while ins
   el.dispatchEvent(menu)
   expect(menu.defaultPrevented).toBe(false)
 })
+
+it("lets a second finger's tap through while the holding finger is still down (a tap on a ring item or outside it)", () => {
+  const { el, elsewhere, onHold } = detector()
+  el.dispatchEvent(pointer('pointerdown', 1, 200, 300))
+  vi.advanceTimersByTime(HOLD_MS)
+  expect(onHold).toHaveBeenCalledTimes(1)
+  const clicked = vi.fn()
+  elsewhere.addEventListener('click', clicked)
+  elsewhere.dispatchEvent(pointer('pointerdown', 2, 10, 10, { primary: false }))
+  elsewhere.dispatchEvent(pointer('pointerup', 2, 10, 10, { primary: false }))
+  const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+  elsewhere.dispatchEvent(click)
+  expect(click.defaultPrevented).toBe(false)
+  expect(clicked).toHaveBeenCalledTimes(1)
+})
+
+it('a new primary press drops the wait of a pointer whose release was lost: only the new press can become a hold', () => {
+  const { el, onHold } = detector()
+  el.dispatchEvent(pointer('pointerdown', 1, 200, 300)) // its release is lost
+  vi.advanceTimersByTime(HOLD_MS / 2)
+  el.dispatchEvent(pointer('pointerdown', 2, 400, 300, { primary: true }))
+  vi.advanceTimersByTime(HOLD_MS / 2)
+  expect(onHold).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(HOLD_MS / 2)
+  expect(onHold).toHaveBeenCalledTimes(1)
+  expect(onHold.mock.calls[0]![0].pointerId).toBe(2)
+})
+
+it('a new primary press after a hold whose release was lost is a tap like any other: its click goes through', () => {
+  const { el, onHold } = detector()
+  el.dispatchEvent(pointer('pointerdown', 1, 200, 300)) // held, then its release is lost
+  vi.advanceTimersByTime(HOLD_MS)
+  expect(onHold).toHaveBeenCalledTimes(1)
+  el.dispatchEvent(pointer('pointerdown', 2, 250, 300, { primary: true }))
+  el.dispatchEvent(pointer('pointerup', 2, 250, 300, { primary: true }))
+  const click = new MouseEvent('click', { bubbles: true, cancelable: true })
+  el.dispatchEvent(click)
+  expect(click.defaultPrevented).toBe(false)
+})
