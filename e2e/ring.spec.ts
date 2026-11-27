@@ -203,6 +203,35 @@ test('desktop: a right-click opens the ring and never the browser menu; touch: a
   expect(dialogs).toEqual([])
 })
 
+test('a hold starts no text selection: a finger held long past the hold and lifted, or a mouse dragged across the open ring\'s backdrop', async ({ page }) => {
+  // iPad (owner, checkpoint 1): after a hold the whole screen showed as selected. The ring opens over a backdrop (a page-level layer
+  // outside the viewport, whose text selection is off): the selection began there, under the still-held finger.
+  await freshNewLayout(page)
+  await page.evaluate(() => {
+    const w = window as unknown as { selectStarts: string[] }
+    w.selectStarts = []
+    document.addEventListener('selectstart', (e) => w.selectStarts.push((e.target as Element).outerHTML?.slice(0, 60) ?? (e.target as Node).nodeName), true)
+  })
+  const p = await emptyFloor(page)
+  if (test.info().project.name === 'desktop') {
+    await page.mouse.click(p.x, p.y, { button: 'right' })
+    await expect(ring(page, 'Add')).toBeVisible()
+    const b = await canvasBox(page)
+    await page.mouse.move(b.x + 30, b.y + b.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(b.x + 200, b.y + b.height / 2 + 40, { steps: 8 })
+    await page.mouse.up()
+  } else {
+    const finger = await holdDrag(page, p)
+    await expect(ring(page, 'Add')).toBeVisible()
+    // Held on well past the system's own long press (Chromium's is about 500 ms, the iPad's longer).
+    await page.waitForTimeout(1500)
+    await finger.release()
+  }
+  expect(await page.evaluate(() => (window as unknown as { selectStarts: string[] }).selectStarts)).toEqual([])
+  expect(await page.evaluate(() => window.getSelection()?.type ?? 'None')).toBe('None')
+})
+
 test('the classic layout: a hold is an ordinary press (no ring, no hold taken), and right-click shows no browser menu as before', async ({ page }) => {
   await page.goto('/?e2e')
   await page.evaluate(async () => {
