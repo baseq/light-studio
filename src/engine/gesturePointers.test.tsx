@@ -90,7 +90,7 @@ describe('the gizmo (TransformControls) follows only the pointer whose press sta
     if (!at) throw new Error('no X handle')
     const ups: number[] = []
     ;(controls as unknown as THREE.EventDispatcher<{ mouseUp: object }>).addEventListener('mouseUp', () => ups.push(box.position.x))
-    return { canvas, button, controls, internals, box, at, ups, orbit, orbitCamera, frame: () => scene.updateMatrixWorld() }
+    return { canvas, button, controls, internals, box, at, ups, orbit, orbitCamera, camera, gesture, frame: () => scene.updateMatrixWorld() }
   }
 
   it('a release of another pointer (a finger on the toolbar) neither ends nor commits the drag; the first finger\'s release does', () => {
@@ -114,6 +114,25 @@ describe('the gizmo (TransformControls) follows only the pointer whose press sta
     expect(internals.dragging).toBe(false)
     expect(ups).toEqual([end])
     expect(orbit.enabled).toBe(true)
+  })
+
+  it('a control connected to the same element after the gizmo (StrictMode\'s second, discarded instance in development) does not end the drag', () => {
+    // The iPad, on the development server: every press on a handle started the drag, then ended it in the same press ("released (dropped
+    // or stale)"), and the finger orbited the view instead. React StrictMode runs drei's useMemo twice and keeps the first TransformControls;
+    // the second is connected to the same stand-in, after the first, and never disposed. Its press listener took the gizmo's new pointer for
+    // a stale one (a primary press with a pointer of its kind still recorded) and released it.
+    const { canvas, internals, box, at, ups, frame, camera, gesture } = setup()
+    const discarded = new TransformControls(camera, gesture.element)
+    cleanups.push(() => discarded.dispose())
+    canvas.dispatchEvent(pointer('pointerdown', 1, at.x, at.y))
+    expect(internals.dragging).toBe(true)
+    expect(ups).toEqual([])
+    canvas.dispatchEvent(pointer('pointermove', 1, at.x + 40, at.y))
+    frame()
+    expect(box.position.x).toBeGreaterThan(0)
+    canvas.dispatchEvent(pointer('pointerup', 1, at.x + 40, at.y))
+    expect(internals.dragging).toBe(false)
+    expect(ups).toEqual([box.position.x])
   })
 
   it('a move of another pointer does not move the object', () => {

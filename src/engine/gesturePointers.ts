@@ -21,7 +21,10 @@ import { debugNote } from './debugNote'
  *   cancelled gizmo drag now ends as a release would (committed up to there, one undo step, the orbit back on).
  * - **A release that never comes.** A primary press (no other pointer of its kind is down) ends the gesture's part of every pointer of that
  *   kind still recorded, through the control's release listener as if it had been released: the gizmo commits the stale drag, the orbit
- *   forgets the pointer (it would otherwise go on treating the next finger as the second of a pinch).
+ *   forgets the pointer (it would otherwise go on treating the next finger as the second of a pinch). This is done once per press, before
+ *   the first of the control's press listeners: with more than one (React StrictMode makes a second, discarded TransformControls in
+ *   development, connected after the kept one), a later listener would otherwise take the pointer the first had just taken up for a stale
+ *   one, and end the gizmo drag its own press started.
  * - **The window losing focus ends nothing.** On a tablet a notification, Slide Over or Split View can take the focus while the finger stays
  *   down and goes on moving, and its release then still arrives (pointer events are not tied to focus); when the system really takes the
  *   touch the browser sends pointercancel, which ends the gesture as above. A release lost for good is covered by the primary-press rule.
@@ -79,6 +82,8 @@ export function gestureElement(element: HTMLElement, options: GestureOptions): G
   /** The control's own listeners, by target and type, as it registered them; and the wrapped ones on the real targets. */
   const registered = { element: new Map<string, Set<Listener>>(), document: new Map<string, Set<Listener>>() }
   const wrappers = new WeakMap<Listener, Map<string, EventListener>>()
+  /** The presses whose stale pointers have been ended already (a press reaches every press listener of the control). */
+  const pressesSeen = new WeakSet<Event>()
 
   /** Gives the control the release of pointer `id` (its document pointerup listener, else its element pointercancel listener). */
   const release = (id: number, e: PointerEvent | null) => {
@@ -93,7 +98,8 @@ export function gestureElement(element: HTMLElement, options: GestureOptions): G
 
   const onPress = (fn: Listener) => (e: Event) => {
     const pe = e as PointerEvent
-    if (pe.isPrimary) for (const [id, p] of [...owned]) if (p.type === pe.pointerType) release(id, null)
+    if (pe.isPrimary && !pressesSeen.has(e)) for (const [id, p] of [...owned]) if (p.type === pe.pointerType) release(id, null)
+    pressesSeen.add(e)
     if (!options.shared && owned.size > 0) return debugNote(name, 'press not passed on (another pointer owns the gesture)', () => ({ pointerId: pe.pointerId, owned: [...owned.keys()] }))
     call(fn, e)
     const took = options.tookUp()
