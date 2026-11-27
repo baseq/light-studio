@@ -31,7 +31,8 @@ const GIZMO: Record<string, GizmoMode> = { Move: 'translate', Rotate: 'rotate', 
 
 /**
  * The add ring of a stage (press and hold on empty space, or the Add button), in the order of the spec's table (7.2). Items that add to
- * the scene are disabled in a read-only scene; "Import model" also without `canImport` (no storage yet). Settings show whether they are on.
+ * the scene are disabled in a read-only scene; "Import model" also without `canImport` (no storage yet). Settings show whether they are on;
+ * "Snap" (Set and Light) opens the snap settings and shows whether snapping is on.
  */
 export function addRingItems(stage: Stage, { canImport = false }: { canImport?: boolean } = {}): RingItem[] {
   const readOnly = doc().readOnly
@@ -41,10 +42,12 @@ export function addRingItems(stage: Stage, { canImport = false }: { canImport?: 
       ...SHAPES.map(([, label]) => item(label, { disabled: readOnly })),
       item('Import model', { disabled: readOnly || !canImport }),
       ...BALLS.map(([, label]) => item(label, { disabled: readOnly })),
+      item('Snap', { on: e.snapEnabled }),
     ]
   if (stage === 'light')
     return [
       ...LIGHTS.map((p) => item(p.label, { disabled: readOnly })),
+      item('Snap', { on: e.snapEnabled }),
       item('Environment'),
       item('Layout view', { on: e.viewMode === 'layout' }),
       item('Lit view', { on: e.viewMode === 'lit' && !e.clay }),
@@ -94,6 +97,8 @@ export type RingContext = {
   importModel?: (at: Vec3 | null) => void
   /** Shows the rendering quality settings. */
   showQuality?: () => void
+  /** Shows the snap settings (Snap, Move step, Rotate step). */
+  showSnap?: () => void
 }
 
 /** Selects the node without opening the drawer (or closing it): for the tools, which want the scene in view. */
@@ -139,6 +144,8 @@ export function runRingItem(id: string, ctx: RingContext): void {
       return e.setDrawer('open')
     case 'Quality':
       return ctx.showQuality?.()
+    case 'Snap':
+      return ctx.showSnap?.()
   }
   const nodeId = ctx.nodeId
   if (nodeId === null || !Object.hasOwn(doc().doc.nodes, nodeId)) return

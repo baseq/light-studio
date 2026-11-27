@@ -945,3 +945,15 @@ export async function tapEmptyScene(page: Page): Promise<void> {
   const b = (await page.locator('canvas').boundingBox())!
   await tapAt(page, { x: b.x + 40, y: b.y + b.height - 40 })
 }
+
+/** Turns snapping on or off through the Set or Light add ring's Snap settings (the Add button, "Snap", the Snap toggle), then closes them. */
+export async function setSnap(page: Page, on: boolean): Promise<void> {
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  await activate(page, page.getByRole('menu', { name: 'Add', exact: true }).getByRole('menuitemcheckbox', { name: 'Snap', exact: true }))
+  const sheet = page.getByRole('region', { name: 'Snap settings', exact: true })
+  const toggle = sheet.getByRole('button', { name: 'Snap', exact: true })
+  if ((await toggle.getAttribute('aria-pressed')) !== String(on)) await activate(page, toggle)
+  await expect(toggle).toHaveAttribute('aria-pressed', String(on))
+  await activate(page, sheet.getByRole('button', { name: 'Close snap settings', exact: true }))
+  await expect(sheet).toHaveCount(0)
+}

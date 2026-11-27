@@ -74,6 +74,26 @@ describe('switchLayout', () => {
     expect(s.getItem(LAYOUT_KEY)).toBe('classic')
     expect(calls).toEqual(['replace /?e2e#x', 'reload'])
   })
+  it('without storage (or when it refuses), "Use the new layout" puts ?layout=new in the address instead, so the reload still shows it', () => {
+    for (const storage of [null, throwingStorage()]) {
+      const calls: string[] = []
+      const win = { location: { href: 'http://host/?e2e#x', reload: () => calls.push('reload') }, history: { state: null, replaceState: (_: unknown, __: string, url: string) => calls.push(`replace ${url}`) } }
+      switchLayout('stages', storage, win)
+      expect(calls).toEqual(['replace /?e2e&layout=new#x', 'reload'])
+    }
+  })
+  it('a write that does not stick counts as refused', () => {
+    const calls: string[] = []
+    const deaf = { ...memoryStorage(), setItem: () => {}, getItem: () => null } as Storage
+    const win = { location: { href: 'http://host/', reload: () => calls.push('reload') }, history: { state: null, replaceState: (_: unknown, __: string, url: string) => calls.push(`replace ${url}`) } }
+    switchLayout('stages', deaf, win)
+    expect(calls).toEqual(['replace /?layout=new', 'reload'])
+  })
+  it('writeLayoutChoice says whether the choice was stored', () => {
+    expect(writeLayoutChoice('stages', memoryStorage())).toBe(true)
+    expect(writeLayoutChoice('stages', null)).toBe(false)
+    expect(writeLayoutChoice('stages', throwingStorage())).toBe(false)
+  })
   it('leaves an address without `layout` as it is', () => {
     const calls: string[] = []
     const win = { location: { href: 'http://host/', reload: () => calls.push('reload') }, history: { state: null, replaceState: () => calls.push('replace') } }

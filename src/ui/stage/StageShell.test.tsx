@@ -143,12 +143,69 @@ describe('the drawer', () => {
   })
 })
 
+describe('the drawer state follows what there is to show', () => {
+  it('an Environment drawer left open on switching to Set closes; a tool picked on an object ring later does not pop it open', () => {
+    shell()
+    fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Environment' }))
+    expect(E()).toMatchObject({ selectedId: null, drawer: 'open' })
+    fireEvent.click(screen.getByRole('radio', { name: 'Set' }))
+    expect(drawer()).toBeNull()
+    expect(E().drawer).toBe('closed')
+    for (const tool of ['Move', 'Rotate', 'Scale']) {
+      openRing('b')
+      fireEvent.click(within(screen.getByRole('menu', { name: 'Box 1' })).getByRole('menuitem', { name: tool }))
+      expect(E().selectedId).toBe('b')
+      expect(drawer()).toBeNull()
+      expect(E().drawer).toBe('closed')
+    }
+  })
+  it('a Camera-stage drawer on the active camera closes when that camera is deleted', () => {
+    act(() => {
+      S().apply((d) => addNode(d, { ...createCamera('Camera 1'), id: 'c' }))
+      S().apply((d) => setActiveCamera(d, 'c'))
+    })
+    shell()
+    fireEvent.click(screen.getByRole('radio', { name: 'Camera' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Camera settings' }))
+    expect(drawer()).not.toBeNull()
+    act(() => S().undo())
+    act(() => S().undo())
+    expect(drawer()).toBeNull()
+    expect(E().drawer).toBe('closed')
+  })
+})
+
+describe('snap settings', () => {
+  it('the Set ring’s Snap opens them: the Snap toggle and the Move step and Rotate step choices, as in the toolbar', () => {
+    shell()
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    const item = within(screen.getByRole('menu', { name: 'Add' })).getByRole('menuitemcheckbox', { name: 'Snap' })
+    expect(item).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(item)
+    const sheet = screen.getByRole('region', { name: 'Snap settings' })
+    const snap = within(sheet).getByRole('button', { name: 'Snap' })
+    expect(snap).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(snap)
+    expect(E().snapEnabled).toBe(false)
+    expect(snap).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.change(within(sheet).getByLabelText('Move step'), { target: { value: '0.5' } })
+    expect(E().translateStep).toBe(0.5)
+    fireEvent.change(within(sheet).getByLabelText('Rotate step'), { target: { value: '45' } })
+    expect(E().rotateStepDeg).toBe(45)
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close snap settings' }))
+    expect(screen.queryByRole('region', { name: 'Snap settings' })).toBeNull()
+    expect(E().selectedId).toBeNull()
+  })
+})
+
 describe('rings', () => {
   it('the Add button opens the stage’s add ring; an item runs its action and closes the ring', () => {
     shell()
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     const ring = screen.getByRole('menu', { name: 'Add' })
     expect(within(ring).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball'])
+    expect(within(ring).getByRole('menuitemcheckbox', { name: 'Snap' })).toBeInTheDocument()
     fireEvent.click(within(ring).getByRole('menuitem', { name: 'Sphere' }))
     expect(screen.queryByRole('menu')).toBeNull()
     expect(Object.values(S().doc.nodes).some((n) => n.name === 'Sphere 1')).toBe(true)

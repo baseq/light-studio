@@ -30,10 +30,10 @@ beforeEach(() => {
 
 describe('add rings: each stage’s items in the order of the spec’s table (7.2)', () => {
   it('Set', () => {
-    expect(labels(addRingItems('set'))).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball'])
+    expect(labels(addRingItems('set'))).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'])
   })
   it('Light', () => {
-    expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Environment', 'Layout view', 'Lit view', 'Clay view'])
+    expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'])
   })
   it('Camera', () => {
     expect(labels(addRingItems('camera'))).toEqual(['Camera', 'Editor view', 'Camera view', 'Split view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'])
@@ -46,7 +46,8 @@ describe('add rings: each stage’s items in the order of the spec’s table (7.
   })
   it('in a read-only scene the adding items are disabled; view items are not', () => {
     S().setReadOnly(true)
-    expect(addRingItems('set').every((i) => i.disabled)).toBe(true)
+    expect(addRingItems('set').filter((i) => i.label !== 'Snap').every((i) => i.disabled)).toBe(true)
+    expect(item(addRingItems('set'), 'Snap').disabled).toBeFalsy()
     const light = addRingItems('light')
     expect(item(light, 'Fresnel spot').disabled).toBe(true)
     expect(item(light, 'Lit view').disabled).toBeFalsy()
@@ -67,6 +68,15 @@ describe('add rings: each stage’s items in the order of the spec’s table (7.
     const cam = addRingItems('camera')
     expect([item(cam, 'Editor view').on, item(cam, 'Camera view').on, item(cam, 'Split view').on]).toEqual([false, false, true])
     expect([item(cam, 'Depth of field').on, item(cam, 'False colour').on]).toEqual([true, false])
+  })
+  it('Snap (Set and Light) shows whether snapping is on', () => {
+    for (const stage of ['set', 'light'] as const) {
+      expect(item(addRingItems(stage), 'Snap').on).toBe(true)
+      useEditorStore.setState({ snapEnabled: false })
+      expect(item(addRingItems(stage), 'Snap').on).toBe(false)
+      useEditorStore.setState({ snapEnabled: true })
+    }
+    expect(labels(addRingItems('camera'))).not.toContain('Snap')
   })
   it('Depth of field and False colour are disabled without a camera view, or when the device cannot do them (as in the toolbar)', () => {
     expect(item(addRingItems('camera'), 'Depth of field').disabled).toBe(true)
@@ -201,6 +211,12 @@ describe('runRingItem: views and settings (editor state, no undo step)', () => {
     E().select('b')
     runRingItem('Frame guides', none)
     expect(E()).toMatchObject({ selectedId: null, drawer: 'open' })
+  })
+  it('Snap asks for the snap settings (it does not toggle snapping itself)', () => {
+    const showSnap = vi.fn()
+    runRingItem('Snap', { ...none, showSnap })
+    expect(showSnap).toHaveBeenCalledOnce()
+    expect(E().snapEnabled).toBe(true)
   })
   it('Quality asks for the quality settings', () => {
     const showQuality = vi.fn()

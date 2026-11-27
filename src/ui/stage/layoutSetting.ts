@@ -26,12 +26,13 @@ export function readLayoutChoice(search: string, storage: Storage | null): Layou
   }
 }
 
-/** Stores the choice on the device; without storage (or when it refuses) nothing is stored. */
-export function writeLayoutChoice(c: LayoutChoice, storage: Storage | null): void {
+/** Stores the choice on the device and says whether it is stored (read back); without storage, or when it refuses, nothing is stored. */
+export function writeLayoutChoice(c: LayoutChoice, storage: Storage | null): boolean {
   try {
     storage?.setItem(LAYOUT_KEY, c)
+    return storage?.getItem(LAYOUT_KEY) === c
   } catch {
-    // Storage refused the write: the choice lasts for nothing more than this switch.
+    return false
   }
 }
 
@@ -42,13 +43,17 @@ type Navigation = {
 
 /**
  * The scene menu's layout toggle: stores the choice, takes `layout` out of the address (an address with `?layout=new` would otherwise
- * win over the stored choice and "Use the classic layout" would do nothing) and reloads, since the layout is read once at start.
+ * win over the stored choice and "Use the classic layout" would do nothing) and reloads, since the layout is read once at start. When the
+ * device does not keep the choice (no storage, or it refuses), "Use the new layout" puts `?layout=new` in the address instead, so the
+ * reload still shows it.
  */
 export function switchLayout(c: LayoutChoice, storage: Storage | null = deviceStorage(), win: Navigation = window): void {
-  writeLayoutChoice(c, storage)
+  const stored = writeLayoutChoice(c, storage)
   const url = new URL(win.location.href)
-  if (url.searchParams.has('layout')) {
-    url.searchParams.delete('layout')
+  const want = c === 'stages' && !stored ? 'new' : null
+  if (url.searchParams.get('layout') !== want) {
+    if (want) url.searchParams.set('layout', want)
+    else url.searchParams.delete('layout')
     // `?e2e` is a bare flag: keep it bare rather than "e2e=".
     const search = url.searchParams.toString().replace(/=(?=&|$)/g, '')
     win.history.replaceState(win.history.state, '', `${url.pathname}${search ? `?${search}` : ''}${url.hash}`)

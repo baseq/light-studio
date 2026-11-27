@@ -1,6 +1,5 @@
 import { Redo2, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ROTATE_STEPS_DEG, TRANSLATE_STEPS } from '../core/math/snap'
 import type { PropShape } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import type { GizmoMode } from '../store/editorStore'
@@ -15,6 +14,7 @@ import type { ImportResult } from './importModel'
 import { MenuBackdrop } from './MenuBackdrop'
 import { Popup } from './Popup'
 import { QualityControl } from './QualityControl'
+import { SnapControls } from './SnapControls'
 import { useDismiss } from './useDismiss'
 import { ViewControls } from './ViewControls'
 import { ViewLayoutControls } from './ViewLayoutControls'
@@ -50,8 +50,6 @@ function EnvironmentPopover({ bundled, onImportHdri }: { bundled: BundledHdri[];
   )
 }
 
-const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text-sm'
-
 export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: React.ReactNode; onImportModel?: ((file: File) => Promise<ImportResult>) | null; bundledHdris?: BundledHdri[]; onImportHdri?: ((file: File) => Promise<ImportHdriResult>) | null }) {
   const [addOpen, setAddOpen] = useState(false)
   const addAnchor = useRef<HTMLButtonElement>(null)
@@ -61,9 +59,6 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
   }, [])
   useDismiss(addOpen, closeAdd)
   const mode = useEditorStore((s) => s.gizmoMode)
-  const snap = useEditorStore((s) => s.snapEnabled)
-  const translateStep = useEditorStore((s) => s.translateStep)
-  const rotateStepDeg = useEditorStore((s) => s.rotateStepDeg)
   const canUndo = useDocumentStore((s) => s.canUndo)
   const canRedo = useDocumentStore((s) => s.canRedo)
   const readOnly = useDocumentStore((s) => s.readOnly)
@@ -168,23 +163,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
           {label}
         </Button>
       ))}
-      <Button aria-label="Snap" aria-pressed={snap} variant={snap ? 'active' : 'default'} onClick={() => editor().setSnapEnabled(!snap)}>
-        Snap
-      </Button>
-      <select aria-label="Move step" className={selectClass} value={translateStep} onChange={(e) => editor().setTranslateStep(Number(e.target.value))}>
-        {TRANSLATE_STEPS.map((s) => (
-          <option key={s} value={s}>
-            {s} m
-          </option>
-        ))}
-      </select>
-      <select aria-label="Rotate step" className={selectClass} value={rotateStepDeg} onChange={(e) => editor().setRotateStepDeg(Number(e.target.value))}>
-        {ROTATE_STEPS_DEG.map((s) => (
-          <option key={s} value={s}>
-            {s}°
-          </option>
-        ))}
-      </select>
+      <SnapControls layout="row" />
       <ViewControls />
       <ViewLayoutControls />
       <Button aria-label="Undo" disabled={readOnly || !canUndo} onClick={() => useDocumentStore.getState().undo()}>

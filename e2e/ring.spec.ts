@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, addFromAddButton, editorState, framesRenderedDuring, freshNewLayout, gizmoHandleAt, holdAt, holdCount, holdDrag, press, sceneNodes, screenPointOf, settled, tapAt, tapEmptyScene } from './helpers.js'
+import { test, expect, activate, addFromAddButton, editorState, setSnap, framesRenderedDuring, freshNewLayout, gizmoHandleAt, holdAt, holdCount, holdDrag, press, sceneNodes, screenPointOf, settled, tapAt, tapEmptyScene } from './helpers.js'
 
 // M3 Task 1: press-and-hold and the ring, in the new layout (`?layout=new`, the stage screen since Task 2). The plan's review focus: a held
 // finger versus an orbit, a ring near an edge, and the desktop right-click.
@@ -105,9 +105,9 @@ test('a hold near the left edge opens a ring wholly inside the editor view, whic
   await expect(menu).toBeVisible()
   const inside = (r: { x: number; y: number; width: number; height: number }) => r.x >= b.x - 0.5 && r.y >= b.y - 0.5 && r.x + r.width <= b.x + b.width + 0.5 && r.y + r.height <= b.y + b.height + 0.5
   expect(inside((await menu.boundingBox())!)).toBe(true)
-  const items = menu.getByRole('menuitem')
-  await expect(items).toHaveCount(7)
-  for (let i = 0; i < 7; i++) {
+  const items = menu.locator('[role^="menuitem"]')
+  await expect(items).toHaveCount(8)
+  for (let i = 0; i < 8; i++) {
     const r = (await items.nth(i).boundingBox())!
     expect(inside(r), `item ${i} at ${JSON.stringify(r)}`).toBe(true)
     expect(r.width).toBeGreaterThanOrEqual(44)
@@ -153,8 +153,8 @@ test('a held finger on a gizmo handle opens a ring, and its wobble neither moves
   await freshNewLayout(page)
   await addFromAddButton(page, 'Box')
   const id = (await editorState(page)).selectedId!
-  // Without snapping, any wobble that reached the object would show (the new layout has no Snap control yet: through the test hook).
-  await page.evaluate(() => (window as unknown as { __lightStudioE2E: { setSnapEnabled(on: boolean): void } }).__lightStudioE2E.setSnapEnabled(false))
+  // Without snapping, any wobble that reached the object would show: Snap off in the Set ring's snap settings.
+  await setSnap(page, false)
   await settled(page)
   const position = async () => Promise.all(['X', 'Y', 'Z'].map((a) => page.getByLabel(`Position ${a}`, { exact: true }).inputValue()))
   const before = await position()

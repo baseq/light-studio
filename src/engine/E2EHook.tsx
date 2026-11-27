@@ -355,10 +355,6 @@ export function E2EHook() {
         const { selectedId, stage, drawer } = useEditorStore.getState()
         return { selectedId, stage, drawer }
       },
-      /** Test only: snapping on or off (the new layout has no Snap control yet). */
-      setSnapEnabled(on: boolean): void {
-        useEditorStore.getState().setSnapEnabled(on)
-      },
       /** 'linear' (offscreen image) or 'direct' (no half-float targets). */
       cameraPipeline(): string {
         return cameraPipeline()

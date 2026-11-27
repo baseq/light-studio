@@ -121,10 +121,11 @@ export function Ring({ label, items, at, area, onPick, onClose, activePointerId 
     <>
       <MenuBackdrop onClose={onClose} />
       {createPortal(
+        // The disc's edge is a ring (a shadow), not a border: a border would shift the absolutely placed items by its width.
         <div
           role="menu"
           aria-label={label}
-          className="pointer-events-none fixed z-40 select-none rounded-full border border-border bg-popover/85 shadow-lg backdrop-blur-sm"
+          className="pointer-events-none fixed z-40 select-none rounded-full bg-popover/85 ring-1 ring-border shadow-lg backdrop-blur-sm"
           style={{ left: origin.x, top: origin.y, width: 2 * reach, height: 2 * reach, touchAction: 'none', WebkitTouchCallout: 'none' }}
         >
           <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center text-sm font-semibold text-muted-foreground">

@@ -209,8 +209,8 @@ test('a hold on the box: Duplicate, then Delete, each one undo step', async ({ p
 test('each stage’s rings: the add rings in the spec’s order, and the object rings of a light and a camera', async ({ page }) => {
   await freshNewLayout(page)
   const want = {
-    Set: ['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball'],
-    Light: ['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Environment', 'Layout view', 'Lit view', 'Clay view'],
+    Set: ['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'],
+    Light: ['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'],
     Camera: ['Camera', 'Editor view', 'Camera view', 'Split view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'],
   }
   for (const [stage, items] of Object.entries(want)) {
@@ -284,6 +284,57 @@ test('every interactive control on the page is at least 44 by 44 px, in every st
   await activate(page, ring(page, 'Add').getByRole('menuitem', { name: 'Quality', exact: true }))
   await expect(page.getByRole('dialog', { name: 'Quality settings' })).toBeVisible()
   await check('the quality settings')
+  await activate(page, page.getByRole('button', { name: 'Close quality', exact: true }))
+  await activate(page, stageRadio(page, 'Set'))
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  await activate(page, ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Snap', exact: true }))
+  await expect(page.getByRole('region', { name: 'Snap settings' })).toBeVisible()
+  await check('the snap settings')
+})
+
+test('the Snap settings: snapping off and on, and the move and rotate steps, from the Set ring; the ring shows the state', async ({ page }) => {
+  await freshNewLayout(page)
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  const item = ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Snap', exact: true })
+  await expect(item).toHaveAttribute('aria-checked', 'true')
+  await activate(page, item)
+  const sheet = page.getByRole('region', { name: 'Snap settings', exact: true })
+  await activate(page, sheet.getByRole('button', { name: 'Snap', exact: true }))
+  await expect(sheet.getByRole('button', { name: 'Snap', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await sheet.getByLabel('Move step', { exact: true }).selectOption('0.5')
+  await sheet.getByLabel('Rotate step', { exact: true }).selectOption('45')
+  // A tap outside closes them, and the choices stay.
+  await tapAt(page, await at(page, 0.04, 0.5))
+  await expect(sheet).toHaveCount(0)
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  await expect(ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Snap', exact: true })).toHaveAttribute('aria-checked', 'false')
+  await activate(page, ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Snap', exact: true }))
+  await expect(sheet.getByLabel('Move step', { exact: true })).toHaveValue('0.5')
+  await expect(sheet.getByLabel('Rotate step', { exact: true })).toHaveValue('45')
+  // And on again from there.
+  await activate(page, sheet.getByRole('button', { name: 'Snap', exact: true }))
+  await expect(sheet.getByRole('button', { name: 'Snap', exact: true })).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('a ring held next to the open drawer lies wholly left of it (the review focus)', async ({ page }) => {
+  await freshNewLayout(page)
+  await addFromAddButton(page, 'Box')
+  await drawerAtRest(page)
+  const d = (await drawer(page).boundingBox())!
+  const b = await canvasBox(page)
+  await holdAt(page, { x: d.x - 12, y: b.y + b.height * 0.8 })
+  const menu = page.getByRole('menu')
+  await expect(menu).toBeVisible()
+  const r = (await menu.boundingBox())!
+  expect(r.x + r.width).toBeLessThanOrEqual(d.x + 0.5)
+  expect(r.x).toBeGreaterThanOrEqual(b.x - 0.5)
+  expect(r.y + r.height).toBeLessThanOrEqual(b.y + b.height + 0.5)
+  for (const item of await menu.locator('[role^="menuitem"]').all()) {
+    const i = (await item.boundingBox())!
+    expect(i.x + i.width, await item.textContent() ?? '').toBeLessThanOrEqual(d.x + 0.5)
+  }
+  // The drawer is still open beside it.
+  await expect(drawer(page)).toBeVisible()
 })
 
 test('the scene menu switches layouts, and "Use the classic layout" works even when the address asks for the new one', async ({ page }) => {
