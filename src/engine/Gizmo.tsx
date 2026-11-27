@@ -1,10 +1,12 @@
 import { TransformControls } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
-import { useCallback, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react'
+import type * as THREE from 'three'
 import { degToRad, SCALE_STEP } from '../core/math/snap'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
-import { commitTransform } from './commitTransform'
+import { commitTransform, restoreTransform } from './commitTransform'
+import { requestFrame } from './frames'
 import { useGestureElement } from './gesturePointers'
 import { getObject, subscribeRegistry } from './objectRegistry'
 import { orientPlaneBeforePress } from './gizmoPress'
@@ -31,7 +33,16 @@ export function Gizmo() {
   const listenOn = (events.connected as HTMLElement | undefined) ?? canvas
   const current = useRef<{ dragging?: boolean } | null>(null)
   const tookUp = useCallback(() => current.current?.dragging === true, [])
-  const standIn = useGestureElement(listenOn, false, tookUp)
+  // A drag dropped by a press-and-hold (hold.ts) leaves no trace: the object goes back where it was, so its commit adds no undo step.
+  const dragged = useRef<{ id: string; object: THREE.Object3D } | null>(null)
+  const dropped = useCallback(() => {
+    const d = dragged.current
+    if (!d) return
+    restoreTransform(d.id, d.object)
+    invalidateShadows()
+    requestFrame()
+  }, [])
+  const standIn = useGestureElement(listenOn, false, tookUp, dropped)
   // The gizmo is an editor aid: a metered render and the camera view leave it out. It is grabbed in the editor view's coordinates, not the
   // whole canvas's (three-stdlib calls its own `getPointer` for every press, hover and move).
   const setEditorControls = useCallback(
@@ -59,6 +70,9 @@ export function Gizmo() {
     return n?.kind === 'light' ? n.lightType : null
   })
   const isCamera = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'camera')
+  useLayoutEffect(() => {
+    dragged.current = selectedId !== null && object ? { id: selectedId, object } : null
+  }, [selectedId, object])
   if (readOnly || selectedId === null || !object) return null
   return (
     <TransformControls

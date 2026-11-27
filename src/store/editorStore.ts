@@ -15,6 +15,18 @@ export type { QualityChoice, QualityTestResult, QualityTier };
 
 export type { ViewLayout };
 
+/**
+ * An open ring: an add ring (on empty space) or an object ring (on a node), opened at a page point. `floorPoint` is where the press met the
+ * floor (y = 0), when it did; `pointerId` the pointer whose hold opened it, still down for slide-to-pick (null when no pointer opened it).
+ */
+export type RingState = {
+  kind: 'add' | 'object';
+  at: { x: number; y: number };
+  nodeId: string | null;
+  floorPoint: Vec3 | null;
+  pointerId: number | null;
+};
+
 export type EditorState = {
   selectedId: string | null;
   gizmoMode: GizmoMode;
@@ -78,6 +90,10 @@ export type EditorState = {
   cameraReading: { cameraId: string; stops: number } | null;
   /** The note Auto or Copy to viewer left for a camera (clamped, or nothing to meter); cleared as `cameraReading` is. */
   cameraNote: { cameraId: string; text: string } | null;
+  /** The open ring, or null. Not saved, not undoable; closed when its node leaves the scene and on a load. */
+  ring: RingState | null;
+  openRing(ring: RingState): void;
+  closeRing(): void;
   select(id: string | null): void;
   setGizmoMode(m: GizmoMode): void;
   setSnapEnabled(on: boolean): void;
@@ -122,6 +138,7 @@ export const EDITOR_DEFAULTS = {
   meterLights: false,
   cameraReading: null,
   cameraNote: null,
+  ring: null,
 } as const satisfies Partial<EditorState>;
 
 export const useEditorStore = create<EditorState>()((set) => ({
@@ -141,25 +158,32 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setActionSafe: (on) => set({ actionSafe: on }),
   setTitleSafe: (on) => set({ titleSafe: on }),
   setCentreCross: (on) => set({ centreCross: on }),
+  openRing: (ring) => set({ ring }),
+  closeRing: () => set({ ring: null }),
 }));
 
 /**
  * Editor state that only the DOM reads: changing it needs no new frame of the viewport. The frame-guide overlays, what the camera view
  * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame, a camera's
- * last Auto reading and note, and the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only).
+ * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), and the open ring.
  */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting'] as const satisfies readonly (keyof EditorState)[];
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring'] as const satisfies readonly (keyof EditorState)[];
 
 /** The view a scene opens in: Lit when it has any light or an environment source other than none, otherwise Layout. */
 export function viewModeFor(doc: SceneDocument): ViewMode {
   return doc.environment.source.kind !== 'none' || Object.values(doc.nodes).some((n) => n.kind === 'light') ? 'lit' : 'layout';
 }
 
+let ringLoads = useDocumentStore.getState().loadGeneration();
 useDocumentStore.subscribe((state, prev) => {
-  const { selectedId, cameraReading, cameraNote } = useEditorStore.getState();
+  const { selectedId, cameraReading, cameraNote, ring } = useEditorStore.getState();
   if (selectedId !== null && !Object.hasOwn(state.doc.nodes, selectedId)) {
     useEditorStore.setState({ selectedId: null });
   }
+  // A ring offers actions on the scene it was opened in, and on its node.
+  const loads = state.loadGeneration();
+  if (ring && (loads !== ringLoads || (ring.nodeId !== null && !Object.hasOwn(state.doc.nodes, ring.nodeId)))) useEditorStore.setState({ ring: null });
+  ringLoads = loads;
   // A camera's last reading describes the scene and the settings it was taken with: any other change makes it stale.
   if ((cameraReading || cameraNote) && state.doc !== prev.doc && !onlyViewerExposureChanged(prev.doc, state.doc)) {
     useEditorStore.setState({ cameraReading: null, cameraNote: null });

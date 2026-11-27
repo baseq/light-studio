@@ -133,3 +133,28 @@ describe("a camera's last Auto reading and note", () => {
     expect(E().cameraNote).toBeNull();
   });
 });
+
+describe('the ring', () => {
+  const ring = { kind: 'add' as const, at: { x: 10, y: 20 }, nodeId: null, floorPoint: { x: 1, y: 0, z: 2 }, pointerId: 3 };
+  it('starts closed, opens and closes, and is DOM-only: it never asks for a frame', () => {
+    expect(E().ring).toBeNull();
+    E().openRing(ring);
+    expect(E().ring).toEqual(ring);
+    E().closeRing();
+    expect(E().ring).toBeNull();
+    expect(OVERLAY_ONLY_KEYS).toContain('ring');
+  });
+  it("closes when the node it was opened on leaves the scene, and on a load, but not on another change", () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'B'), id: 'b' }));
+    E().openRing({ ...ring, kind: 'object', nodeId: 'b' });
+    S().apply((d) => setEnvironment(d, { exposureEv: 2 }));
+    expect(E().ring?.nodeId).toBe('b');
+    S().undo();
+    expect(E().ring?.nodeId).toBe('b');
+    S().undo();
+    expect(E().ring).toBeNull();
+    E().openRing(ring);
+    S().load(createEmptyScene('U', 0));
+    expect(E().ring).toBeNull();
+  });
+});

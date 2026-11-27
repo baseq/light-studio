@@ -1,14 +1,16 @@
 import { useFrame, useThree } from '@react-three/fiber'
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { requestEditorFrame } from './frames'
 import { useGestureElement } from './gesturePointers'
+import { orbitPose, restoreOrbitPose, type OrbitPose } from './orbitPose'
 
 /**
  * The editor view's orbit controls (three-stdlib's, as drei's OrbitControls sets them up: updated before every frame, the renderer's
  * default controls). Unlike drei's, a move asks for an editor-only frame (`requestEditorFrame`): the editor camera is all it changes, and
  * the editor camera is in no view but the editor's, so the camera view presents the image it kept. Damping frames ask the same way. A
- * pointer that is not part of the orbit (a finger on the toolbar, say) can neither move nor end it (`useGestureElement`).
+ * pointer that is not part of the orbit (a finger on the toolbar, say) can neither move nor end it (`useGestureElement`). A pointer dropped
+ * by a press-and-hold (hold.ts) leaves the view where its press found it: a held finger's wobble, and its damping, are undone.
  */
 export function EditorOrbitControls({ target, maxPolarAngle }: { target: [number, number, number]; maxPolarAngle: number }) {
   const camera = useThree((s) => s.camera)
@@ -31,7 +33,19 @@ export function EditorOrbitControls({ target, maxPolarAngle }: { target: [number
   }, -1)
   // The orbit follows only the pointers it took up (every press while enabled, its own pinch included): see gesturePointers.ts.
   const tookUp = useCallback(() => controls.enabled, [controls])
-  const standIn = useGestureElement(element, true, tookUp)
+  // Where the latest press that started orbiting found the view (a hold needs its pointer to have gone down alone, so this is its press).
+  const pressedAt = useRef<OrbitPose | null>(null)
+  useEffect(() => {
+    const started = () => {
+      pressedAt.current = orbitPose(controls)
+    }
+    controls.addEventListener('start', started)
+    return () => controls.removeEventListener('start', started)
+  }, [controls])
+  const dropped = useCallback(() => {
+    if (pressedAt.current) restoreOrbitPose(controls, pressedAt.current)
+  }, [controls])
+  const standIn = useGestureElement(element, true, tookUp, dropped)
   useEffect(() => {
     controls.connect(standIn)
     return () => controls.dispose()

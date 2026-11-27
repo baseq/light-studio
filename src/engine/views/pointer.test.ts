@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { RootState, RootStore } from '@react-three/fiber'
 import { createEditorEvents, editorGizmoPointer } from './pointer'
-import { editorPointer, inEditorView, liveViewsOf, setLiveViews } from './viewState'
+import { editorPointer, editorRectOnPage, inEditorView, liveViewsOf, setLiveViews } from './viewState'
 
 /** A canvas of 800 by 600 CSS px at (100, 50) on the page, split stacked at pixel ratio 2: camera view on top, editor view below. */
 const canvasRect = { left: 100, top: 50, width: 800, height: 600 }
@@ -65,4 +65,14 @@ it("the gizmo's pointer is measured across the editor view", () => {
   const canvas = { getBoundingClientRect: () => canvasRect } as unknown as HTMLCanvasElement
   expect(editorGizmoPointer(canvas)({ clientX: 500, clientY: 500, button: 0 } as PointerEvent)).toEqual({ x: 0, y: 0, button: 0 })
   expect(editorGizmoPointer(canvas)({ clientX: 900, clientY: 350, button: 2 } as PointerEvent)).toEqual({ x: 1, y: 1, button: 2 })
+})
+
+describe("the editor view's rectangle on the page (where a ring may lie)", () => {
+  it('is the whole canvas before the views are measured, the editor rectangle in split, and null with no editor view', () => {
+    expect(editorRectOnPage(canvasRect)).toEqual({ x: 100, y: 50, width: 800, height: 600 })
+    setLiveViews(stacked())
+    expect(editorRectOnPage(canvasRect)).toEqual({ x: 100, y: 350, width: 800, height: 300 })
+    setLiveViews(liveViewsOf({ arrangement: 'single', editor: null, camera: { x: 0, y: 0, width: 1600, height: 1200 }, gate: null }, 2))
+    expect(editorRectOnPage(canvasRect)).toBeNull()
+  })
 })

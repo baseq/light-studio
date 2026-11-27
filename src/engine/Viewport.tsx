@@ -1,5 +1,5 @@
-import { Canvas } from '@react-three/fiber'
-import { useEffect, useRef } from 'react'
+import { Canvas, useThree } from '@react-three/fiber'
+import { useEffect, useRef, type RefObject } from 'react'
 import { PCFShadowMap } from 'three'
 import { QUALITY_TIERS } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
@@ -14,7 +14,10 @@ import { FrameRequester } from './FrameRequester'
 import { E2EHook } from './E2EHook'
 import { Gizmo } from './Gizmo'
 import { GroundPlane } from './GroundPlane'
+import { dropGesturePointer } from './gesturePointers'
+import { createHoldDetector, noteHold, type HoldPick } from './hold'
 import { createIgnoredPointers } from './ignoredPointers'
+import { pickScene } from './scenePick'
 import { consumeTouchMoves } from './touchMoves'
 import { GridFloor } from './GridFloor'
 import { useGraphicsPaused } from './graphicsPaused'
@@ -24,7 +27,7 @@ import { ShadowFitter } from './ShadowFitter'
 import { isTap, notePointerDown, notePointerUp, resetTapClaim, tapClaimed } from './tap'
 import { createEditorEvents } from './views/pointer'
 import { ViewLayout } from './views/ViewLayout'
-import { inEditorView } from './views/viewState'
+import { editorPointer, inEditorView } from './views/viewState'
 import { LitSceneMarker, useLitSomewhere } from './views/litSomewhere'
 import { WorkLight } from './WorkLight'
 
@@ -41,15 +44,56 @@ function EditorViewObjects() {
   return layout ? <WorkLight /> : null
 }
 
+/** Inside the canvas: lets the hold detector (outside it) pick with the editor camera, in the editor view's coordinates. */
+function HoldPicker({ pickerRef }: { pickerRef: RefObject<HoldPick | null> }) {
+  const camera = useThree((s) => s.camera)
+  const canvas = useThree((s) => s.gl.domElement)
+  useEffect(() => {
+    pickerRef.current = (x, y) => {
+      const ndc = editorPointer(x, y, canvas.getBoundingClientRect())
+      return ndc ? pickScene(camera, ndc) : { nodeId: null, floorPoint: null }
+    }
+    return () => {
+      pickerRef.current = null
+    }
+  }, [camera, canvas, pickerRef])
+  return null
+}
+
 /** Where the editor camera orbits around at start. */
 const ORBIT_TARGET: [number, number, number] = [0, 0, 0]
 
-export function Viewport() {
+/**
+ * The canvas and its input. `holdGestures` (the new layout) turns on press-and-hold and right-click in the editor view: they open a ring
+ * (the editor store's `ring`), and the pointer held is dropped by the orbit and the gizmo (see hold.ts). Without it (the classic layout) a
+ * long press is an ordinary press, as before.
+ */
+export function Viewport({ holdGestures = false }: { holdGestures?: boolean } = {}) {
   const litSomewhere = useLitSomewhere()
   // The pixel ratio is the device's, held to the quality tier's maximum: react-three-fiber resizes the drawing buffer at once when it changes.
   const maxPixelRatio = useEditorStore((s) => QUALITY_TIERS[s.qualityTier].maxPixelRatio)
   const root = useRef<HTMLDivElement>(null)
   const paused = useGraphicsPaused(root)
+  const picker = useRef<HoldPick | null>(null)
+  useEffect(() => {
+    const el = root.current
+    if (!el || !holdGestures) return
+    // Holds and right-clicks in the editor view only, as all input (the camera view's are ignored; their browser menu is still prevented).
+    const inEditor = (x: number, y: number) => {
+      const canvas = el.querySelector('canvas')
+      return canvas !== null && inEditorView(x, y, canvas.getBoundingClientRect())
+    }
+    return createHoldDetector(
+      el,
+      (x, y) => picker.current?.(x, y) ?? { nodeId: null, floorPoint: null },
+      (e) => {
+        noteHold(e)
+        useEditorStore.getState().openRing({ kind: e.nodeId === null ? 'add' : 'object', at: e.client, nodeId: e.nodeId, floorPoint: e.floorPoint, pointerId: e.pointerId })
+      },
+      dropGesturePointer,
+      { accepts: inEditor },
+    )
+  }, [holdGestures])
   useEffect(() => {
     const el = root.current
     if (!el) return
@@ -155,6 +199,7 @@ export function Viewport() {
         <SceneNodes />
         <Gizmo />
         <E2EHook />
+        <HoldPicker pickerRef={picker} />
         <QualityTest />
         <EditorOrbitControls target={ORBIT_TARGET} maxPolarAngle={Math.PI / 2 - 0.02} />
       </Canvas>

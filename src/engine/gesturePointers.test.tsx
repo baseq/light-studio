@@ -4,7 +4,7 @@ import { render } from '@testing-library/react'
 import { StrictMode } from 'react'
 import * as THREE from 'three'
 import { OrbitControls, TransformControls } from 'three-stdlib'
-import { gestureElement, useGestureElement } from './gesturePointers'
+import { dropGesturePointer, gestureElement, useGestureElement } from './gesturePointers'
 import { orientPlaneBeforePress } from './gizmoPress'
 
 /** A pointer event as the browser sends it (a move has button -1; jsdom's PointerEvent leaves the page coordinates at 0). */
@@ -153,6 +153,23 @@ describe('the gizmo (TransformControls) follows only the pointer whose press sta
     expect(internals.dragging).toBe(false)
     expect(ups).toHaveLength(2)
     expect(orbit.enabled).toBe(true)
+  })
+
+  it('a dropped pointer ends the drag (committed once, the orbit back on); its later moves and release do nothing', () => {
+    const { canvas, internals, box, at, ups, frame, orbit } = setup()
+    canvas.dispatchEvent(pointer('pointerdown', 1, at.x, at.y))
+    canvas.dispatchEvent(pointer('pointermove', 1, at.x + 40, at.y))
+    frame()
+    const x = box.position.x
+    dropGesturePointer(1)
+    expect(internals.dragging).toBe(false)
+    expect(ups).toEqual([x])
+    expect(orbit.enabled).toBe(true)
+    canvas.dispatchEvent(pointer('pointermove', 1, at.x + 120, at.y))
+    frame()
+    expect(box.position.x).toBe(x)
+    canvas.dispatchEvent(pointer('pointerup', 1, at.x + 120, at.y))
+    expect(ups).toEqual([x])
   })
 
   it('a mouse drag still works, and the mouse hovering (no press) still highlights handles', () => {
@@ -332,6 +349,76 @@ describe('the orbit (OrbitControls) follows only the pointers it is tracking', (
     controls.update()
     canvas.dispatchEvent(pointer('pointerup', 2, 460, 300, { primary: true }))
     expect(pose().distanceTo(expected)).toBeLessThan(1e-9)
+  })
+})
+
+describe('dropping a held pointer (press-and-hold): `dropGesturePointer`', () => {
+  it('ends the orbit the pointer was making: its later moves and release do nothing, and the next finger orbits as usual', () => {
+    const reference = (() => {
+      const { canvas } = page()
+      const camera = new THREE.PerspectiveCamera(50, 800 / 600, 0.1, 100)
+      camera.position.set(0, 2, 6)
+      const controls = orbitOn(canvas, camera)
+      canvas.dispatchEvent(pointer('pointerdown', 1, 400, 300))
+      canvas.dispatchEvent(pointer('pointermove', 1, 460, 300))
+      controls.update()
+      canvas.dispatchEvent(pointer('pointerup', 1, 460, 300))
+      return camera.position.clone()
+    })()
+    const expected = reference
+    const { canvas } = page()
+    const camera = new THREE.PerspectiveCamera(50, 800 / 600, 0.1, 100)
+    camera.position.set(0, 2, 6)
+    const controls = orbitOn(canvas, camera)
+    canvas.dispatchEvent(pointer('pointerdown', 1, 400, 300))
+    canvas.dispatchEvent(pointer('pointermove', 1, 406, 300))
+    controls.update()
+    const held = camera.position.clone()
+    dropGesturePointer(1)
+    canvas.dispatchEvent(pointer('pointermove', 1, 500, 400))
+    controls.update()
+    // update() re-derives the position from its angles: equal to rounding.
+    expect(camera.position.distanceTo(held)).toBeLessThan(1e-12)
+    canvas.dispatchEvent(pointer('pointerup', 1, 500, 400))
+    // A fresh orbit from where the camera now is turns by the expected amount (the dropped finger is not counted as a pinch's first).
+    camera.position.set(0, 2, 6)
+    controls.update()
+    canvas.dispatchEvent(pointer('pointerdown', 2, 400, 300, { primary: true }))
+    canvas.dispatchEvent(pointer('pointermove', 2, 460, 300, { primary: true }))
+    controls.update()
+    canvas.dispatchEvent(pointer('pointerup', 2, 460, 300, { primary: true }))
+    expect(camera.position.distanceTo(expected)).toBeLessThan(1e-9)
+  })
+
+  it("calls the gesture's onDrop with the pointer before its release, and only for a pointer the gesture owns", () => {
+    const { canvas } = page()
+    const calls: string[] = []
+    const controls = new OrbitControls(new THREE.PerspectiveCamera(50, 800 / 600, 0.1, 100))
+    const gesture = gestureElement(canvas, { shared: true, tookUp: () => controls.enabled, onDrop: (id) => calls.push(`drop ${id}`) })
+    cleanups.push(gesture.attach())
+    controls.connect(gesture.element)
+    controls.addEventListener('end', () => calls.push('end'))
+    dropGesturePointer(1)
+    expect(calls).toEqual([])
+    canvas.dispatchEvent(pointer('pointerdown', 1, 400, 300))
+    dropGesturePointer(1)
+    expect(calls).toEqual(['drop 1', 'end'])
+    dropGesturePointer(1)
+    canvas.dispatchEvent(pointer('pointerup', 1, 400, 300))
+    expect(calls).toEqual(['drop 1', 'end'])
+  })
+
+  it('does nothing once the stand-in is detached', () => {
+    const { canvas } = page()
+    const onDrop = vi.fn()
+    const controls = new OrbitControls(new THREE.PerspectiveCamera(50, 800 / 600, 0.1, 100))
+    const gesture = gestureElement(canvas, { shared: true, tookUp: () => controls.enabled, onDrop })
+    const detach = gesture.attach()
+    controls.connect(gesture.element)
+    canvas.dispatchEvent(pointer('pointerdown', 1, 400, 300))
+    detach()
+    dropGesturePointer(1)
+    expect(onDrop).not.toHaveBeenCalled()
   })
 })
 

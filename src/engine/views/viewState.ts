@@ -77,3 +77,10 @@ export function inEditorView(clientX: number, clientY: number, canvas: { left: n
   const p = editorPointer(clientX, clientY, canvas)
   return p !== null && p.x >= -1 && p.x <= 1 && p.y >= -1 && p.y <= 1
 }
+
+/** The editor view's rectangle on the page (CSS px), given the canvas's page rectangle: the whole canvas before the views are measured; null with no editor view. */
+export function editorRectOnPage(canvas: { left: number; top: number; width: number; height: number }): Rect | null {
+  const views = current
+  const editor = views ? views.css.editor : { x: 0, y: 0, width: canvas.width, height: canvas.height }
+  return editor ? { x: canvas.left + editor.x, y: canvas.top + editor.y, width: editor.width, height: editor.height } : null
+}

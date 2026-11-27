@@ -1,9 +1,9 @@
 import * as THREE from 'three'
-import { addNode } from '../core/scene/edit'
+import { addNode, setTransform } from '../core/scene/edit'
 import { createEmptyScene, createProp } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { commitTransform, readTransform } from './commitTransform'
+import { commitTransform, readTransform, restoreTransform } from './commitTransform'
 
 const S = () => useDocumentStore.getState()
 const p = createProp('box', 'P')
@@ -41,4 +41,26 @@ it('adds no history entry when the transform is unchanged', () => {
   S().load(S().doc) // clear history
   commitTransform(p.id, o)
   expect(S().canUndo).toBe(false)
+})
+
+it('puts an object back at its stored transform (a held gizmo drag dropped), so committing then adds no history entry', () => {
+  S().apply((d) => setTransform(d, null, p.id, { ...p.transform, position: { x: 1, y: 0.5, z: -2 } }))
+  S().load(S().doc) // clear history
+  const o = new THREE.Object3D()
+  o.position.set(1.04, 0.5, -1.97)
+  o.scale.set(1.2, 1, 1)
+  o.quaternion.setFromEuler(new THREE.Euler(0, 0.1, 0))
+  restoreTransform(p.id, o)
+  expect(o.position.toArray()).toEqual([1, 0.5, -2])
+  expect(o.scale.toArray()).toEqual([p.transform.scale.x, p.transform.scale.y, p.transform.scale.z])
+  expect(o.quaternion.toArray()).toEqual([p.transform.rotation.x, p.transform.rotation.y, p.transform.rotation.z, p.transform.rotation.w])
+  commitTransform(p.id, o)
+  expect(S().canUndo).toBe(false)
+})
+
+it('leaves the object of a node that is gone alone', () => {
+  const o = new THREE.Object3D()
+  o.position.set(9, 9, 9)
+  restoreTransform('missing', o)
+  expect(o.position.toArray()).toEqual([9, 9, 9])
 })

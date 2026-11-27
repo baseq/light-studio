@@ -10,16 +10,12 @@ import { CameraObject } from './CameraObject'
 import { LightObject } from './LightObject'
 import { ModelMesh } from './ModelMesh'
 import { PropMesh } from './PropMesh'
+import { effectivelyVisible } from './scenePick'
 import { claimTap, isTap } from './tap'
 import type * as THREE from 'three'
 
 function useChildIds(parentId: string | null): string[] {
   return useDocumentStore(useShallow((s) => childrenOf(s.doc, parentId)))
-}
-
-function effectivelyVisible(object: THREE.Object3D): boolean {
-  for (let o: THREE.Object3D | null = object; o; o = o.parent) if (!o.visible) return false
-  return true
 }
 
 const NodeView = memo(function NodeView({ id }: { id: string }) {

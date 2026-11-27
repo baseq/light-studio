@@ -33,3 +33,13 @@ export function commitTransform(id: string, object: THREE.Object3D): void {
     setTransform(draft, shot, id, next)
   })
 }
+
+/** Puts the object back at the node's stored transform (in the active shot, if any): a gizmo drag dropped by a press-and-hold leaves no trace. */
+export function restoreTransform(id: string, object: THREE.Object3D): void {
+  const doc = useDocumentStore.getState().doc
+  if (!Object.hasOwn(doc.nodes, id)) return
+  const { position: p, rotation: q, scale: s } = resolveNode(doc, activeShot(), id).transform
+  object.position.set(p.x, p.y, p.z)
+  object.quaternion.set(q.x, q.y, q.z, q.w)
+  object.scale.set(s.x, s.y, s.z)
+}

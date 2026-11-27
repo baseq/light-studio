@@ -4,6 +4,8 @@ import * as THREE from 'three'
 import { useAssetCache } from './assets/AssetCacheProvider'
 import { requestFrame } from './frames'
 import { createMeter, floatTargetsSupported, meterAverageLuminance, type Meter } from './metering'
+import { getCameraPose, type CameraPose } from './cameraPose'
+import { lastHold, type HoldEvent } from './hold'
 import { getObject } from './objectRegistry'
 import { shadowFitCount } from './ShadowFitter'
 import { prepareCineCamera } from './views/activeCamera'
@@ -334,6 +336,14 @@ export function E2EHook() {
         const p = camera.getWorldPosition(new THREE.Vector3())
         const t = (get().controls as { target?: THREE.Vector3 } | null)?.target ?? new THREE.Vector3()
         return { position: { x: p.x, y: p.y, z: p.z }, target: { x: t.x, y: t.y, z: t.z } }
+      },
+      /** The editor camera's pose (position, direction, orientation, orbit target), as `getCameraPose` gives it to the UI. */
+      cameraPose(): CameraPose | null {
+        return getCameraPose()
+      },
+      /** How many press-and-holds (or right-clicks) the editor view has acted on, and the last one. */
+      lastHold(): { count: number; event: HoldEvent | null } {
+        return lastHold()
       },
       /** 'linear' (offscreen image) or 'direct' (no half-float targets). */
       cameraPipeline(): string {

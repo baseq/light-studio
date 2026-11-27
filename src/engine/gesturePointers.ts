@@ -25,6 +25,11 @@ import { useEffect, useMemo } from 'react'
  *   down and goes on moving, and its release then still arrives (pointer events are not tied to focus); when the system really takes the
  *   touch the browser sends pointercancel, which ends the gesture as above. A release lost for good is covered by the primary-press rule.
  *
+ * - **Dropping a pointer.** `dropGesturePointer(id)` (a press-and-hold, see hold.ts) ends the part every attached gesture has in pointer
+ *   `id` now, as a release that never came is ended (the control's release listener, with a synthetic cancel), after the gesture's own
+ *   `onDrop` (the orbit puts the view back where the press found it, the gizmo the object): the rest of that pointer's life moves and ends
+ *   nothing. A gesture that does not own the pointer is untouched.
+ *
  * Everything else (the mouse hovering the gizmo's handles, the wheel, the context menu, sizes, style) goes to the real element unchanged.
  * The document listeners are added by `attach` and removed by the function it returns (`useGestureElement` does both in one effect).
  * Viewport stops pointers that went down outside the editor view before any of this sees them.
@@ -34,6 +39,8 @@ export type GestureOptions = {
   shared: boolean
   /** Asked right after a press reached the control: whether the control took it up (the pointer then belongs to the gesture). */
   tookUp: () => boolean
+  /** Called with a pointer of the gesture that `dropGesturePointer` drops, before the control is given its release. */
+  onDrop?: (pointerId: number) => void
 }
 
 export type GestureStandIn = {
@@ -45,6 +52,14 @@ export type GestureStandIn = {
 
 type Listener = EventListenerOrEventListenerObject
 type Pointer = { type: string; x: number; y: number }
+
+/** The drop functions of the attached stand-ins. */
+const attached = new Set<(pointerId: number) => void>()
+
+/** Ends every attached gesture's part in pointer `pointerId` now, as if it had been released (see above). */
+export function dropGesturePointer(pointerId: number): void {
+  for (const drop of [...attached]) drop(pointerId)
+}
 
 const call = (fn: Listener, e: Event) => (typeof fn === 'function' ? fn(e) : fn.handleEvent(e))
 
@@ -145,9 +160,16 @@ export function gestureElement(element: HTMLElement, options: GestureOptions): G
     element: standIn as unknown as HTMLElement,
     attach() {
       const ended = (e: Event) => release((e as PointerEvent).pointerId, e as PointerEvent)
+      const drop = (id: number) => {
+        if (!owned.has(id)) return
+        options.onDrop?.(id)
+        release(id, null)
+      }
       doc.addEventListener('pointerup', ended, true)
       doc.addEventListener('pointercancel', ended, true)
+      attached.add(drop)
       return () => {
+        attached.delete(drop)
         doc.removeEventListener('pointerup', ended, true)
         doc.removeEventListener('pointercancel', ended, true)
       }
@@ -156,11 +178,11 @@ export function gestureElement(element: HTMLElement, options: GestureOptions): G
 }
 
 /**
- * The stand-in for `element`, made once per element (and `shared`, `tookUp`: pass a stable function), with its document listeners added and
+ * The stand-in for `element`, made once per element (and `shared`, `tookUp`, `onDrop`: pass stable functions), with its document listeners added and
  * removed in one effect (StrictMode mounts twice in development: exactly one set stays).
  */
-export function useGestureElement(element: HTMLElement, shared: boolean, tookUp: () => boolean): HTMLElement {
-  const gesture = useMemo(() => gestureElement(element, { shared, tookUp }), [element, shared, tookUp])
+export function useGestureElement(element: HTMLElement, shared: boolean, tookUp: () => boolean, onDrop?: (pointerId: number) => void): HTMLElement {
+  const gesture = useMemo(() => gestureElement(element, { shared, tookUp, onDrop }), [element, shared, tookUp, onDrop])
   useEffect(() => gesture.attach(), [gesture])
   return gesture.element
 }

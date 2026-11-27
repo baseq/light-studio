@@ -13,6 +13,7 @@ import { AppShell } from '../ui/AppShell'
 import { Button } from '../ui/components/ui/button'
 import { RecoveryDialog } from '../ui/RecoveryDialog'
 import { SaveIndicator } from '../ui/SaveIndicator'
+import { NewLayoutStub } from '../ui/ring/NewLayoutStub'
 import { SceneMenu } from '../ui/SceneMenu'
 import { StorageSelfTest } from './StorageSelfTest'
 import { READ_ONLY_BANNER } from './sceneSession'
@@ -46,6 +47,9 @@ const parseHdri = async (data: ArrayBuffer) => {
   return { ext: isExr(data) ? ('exr' as const) : ('hdr' as const) }
 }
 
+/** `?layout=new`: the new layout's press-and-hold and rings, over the classic screen until the stage screen arrives (M3 Task 2). Read once. */
+const NEW_LAYOUT = new URLSearchParams(window.location.search).get('layout') === 'new'
+
 function SceneApp() {
   const session = useSceneSession()
   const { assets } = session
@@ -63,7 +67,7 @@ function SceneApp() {
   return (
     <AssetCacheProvider cache={cache}>
       <AppShell
-        viewport={<Viewport />}
+        viewport={<Viewport holdGestures={NEW_LAYOUT} />}
         onImportModel={onImportModel}
         bundledHdris={bundledHdris}
         onImportHdri={onImportHdri}
@@ -81,6 +85,7 @@ function SceneApp() {
         }
         dialog={session.recovery && <RecoveryDialog recovery={session.recovery} onStartNew={session.startNewFromRecovery} onDelete={session.deleteRecovered} />}
       />
+      {NEW_LAYOUT && <NewLayoutStub />}
     </AssetCacheProvider>
   )
 }

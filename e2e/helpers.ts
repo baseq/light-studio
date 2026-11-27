@@ -517,6 +517,30 @@ export async function holdDrag(page: Page, from: Point): Promise<HeldDrag> {
   return { moveTo: (p) => page.mouse.move(p.x, p.y, { steps: 6 }), release: () => page.mouse.up() }
 }
 
+/** How many press-and-holds the editor view has acted on (`lastHold`, needs `/?e2e`). */
+export function holdCount(page: Page): Promise<number> {
+  return page.evaluate(() => (window as unknown as { __lightStudioE2E: { lastHold(): { count: number } } }).__lightStudioE2E.lastHold().count)
+}
+
+/**
+ * A press-and-hold at `p`: on touch projects a finger pressed and held still for `ms` (through the DevTools protocol), and lifted once the
+ * app has taken the hold (so a busy page cannot turn it into a slow tap); on desktop a right-click, which stands for it there.
+ */
+export async function holdAt(page: Page, p: Point, ms = 600): Promise<void> {
+  if (!(await isTouch(page))) {
+    await page.mouse.click(p.x, p.y, { button: 'right' })
+    return
+  }
+  const before = await holdCount(page)
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] })
+  const start = Date.now()
+  // Held for `ms` and until the app has taken the hold: the time the finger stays down is the gesture itself.
+  await expect.poll(async () => Date.now() - start >= ms && (await holdCount(page)) > before, { intervals: [50] }).toBe(true)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await cdp.detach()
+}
+
 /** The page position of a gizmo handle of a node in the gizmo's current mode. */
 export async function gizmoHandleAt(page: Page, nodeId: string, handle: string): Promise<Point> {
   return (await (
