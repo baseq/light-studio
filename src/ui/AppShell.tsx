@@ -1,12 +1,11 @@
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { Button } from './components/ui/button'
 import { CameraViewOverlay } from './CameraViewOverlay'
 import { FalseColourLegend, FrameGuides } from './FrameGuides'
 import { HierarchyPanel } from './HierarchyPanel'
 import { InspectorPanel } from './InspectorPanel'
-import type { BundledHdri } from './EnvironmentPanel'
-import type { ImportHdriResult } from './importHdri'
-import type { ImportResult } from './importModel'
+import type { LayoutChoice } from './stage/layoutSetting'
+import { StageShell, type ShellProps } from './stage/StageShell'
 import { Toolbar } from './Toolbar'
 import { useShortcuts } from './useShortcuts'
 
@@ -26,24 +25,16 @@ function useNarrow(): boolean {
 
 type Drawer = 'hierarchy' | 'inspector' | null
 
+/**
+ * The app's screen: the classic one (toolbar, side panels) or, with `layout` 'stages', the M3 stage screen (see StageShell). The choice is
+ * read once at start (src/ui/stage/layoutSetting.ts).
+ */
+export function AppShell({ layout = 'classic', ...props }: ShellProps & { layout?: LayoutChoice }) {
+  return layout === 'stages' ? <StageShell {...props} /> : <ClassicShell {...props} />
+}
+
 /** Toolbar on top, hierarchy left, viewport centre, inspector right. Below 1024 px the panels slide over. */
-export function AppShell(props: {
-  viewport: ReactNode
-  sceneMenu?: ReactNode
-  saveIndicator?: ReactNode
-  /** Text for a notice shown under the toolbar. */
-  banner?: string | null
-  /** A control shown with the banner, such as Retry. */
-  bannerAction?: ReactNode
-  /** Imports a model file; null while no storage is available, which disables the control. */
-  onImportModel?: ((file: File) => Promise<ImportResult>) | null
-  /** The bundled HDRIs the environment panel offers. */
-  bundledHdris?: BundledHdri[]
-  /** Imports an HDRI file; null while no storage is available, which disables the control. */
-  onImportHdri?: ((file: File) => Promise<ImportHdriResult>) | null
-  /** Modal dialogs, rendered last. */
-  dialog?: ReactNode
-}) {
+function ClassicShell(props: ShellProps) {
   const { viewport } = props
   useShortcuts()
   const narrow = useNarrow()

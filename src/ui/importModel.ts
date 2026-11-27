@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { readGltfJson } from '../core/assets/gltfJson'
 import { addAsset, addNode } from '../core/scene/edit'
 import { createModel } from '../core/schema/factory'
+import type { Vec3 } from '../core/schema/types'
 import { disposeObject3D } from '../engine/assets/assetCache'
 import { getObject, SCENE_ROOT_ID } from '../engine/objectRegistry'
 import { dropHeight } from '../engine/placement'
@@ -50,9 +51,10 @@ const stripExtension = (name: string) => name.replace(/\.[^./\\]*$/, '').trim()
 
 /**
  * Parses the file first (so an unreadable one leaves nothing behind), then stores it and adds it to the scene in one
- * history entry, resting on the floor or the surface below. Nothing that can fail sits between the store and the edit.
+ * history entry, resting on the floor or the surface below, at the origin or over `at` (a point on the floor, from a ring) when given.
+ * Nothing that can fail sits between the store and the edit.
  */
-export async function importModelFile(file: File, deps: ImportDeps): Promise<ImportResult> {
+export async function importModelFile(file: File, deps: ImportDeps, at?: Vec3): Promise<ImportResult> {
   const docs = useDocumentStore.getState()
   if (docs.readOnly) return fail(MESSAGES.readOnly)
   // The scene this import is for. If another one is loaded meanwhile, nothing is added to it (the stored blob, if any, is collected later).
@@ -78,15 +80,16 @@ export async function importModelFile(file: File, deps: ImportDeps): Promise<Imp
     return fail(MESSAGES.unreadable)
   }
 
-  // The model rests where it will be added: at the origin, so its box is already in place.
+  // The model rests where it will be added (the origin, or over `at`): its box is put in place first.
   let dy = 0
   if (isObject3D(parsed)) {
+    if (at) parsed.position.set(at.x, 0, at.z)
     dy = dropHeight(parsed, getObject(SCENE_ROOT_ID) ?? new THREE.Group())
     disposeObject3D(parsed)
   }
 
   const node = createModel(id, stripExtension(file.name) || 'Model')
-  node.transform.position.y = dy
+  node.transform.position = { x: at?.x ?? 0, y: dy, z: at?.z ?? 0 }
   try {
     await deps.assets.put(id, new Blob([data]))
   } catch (e) {

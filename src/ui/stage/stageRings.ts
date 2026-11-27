@@ -1,0 +1,168 @@
+import { LIGHT_PRESETS } from '../../core/light/presets'
+import { resolveNode } from '../../core/scene/resolve'
+import { setVisible } from '../../core/scene/edit'
+import type { PropShape, SceneNode, Vec3 } from '../../core/schema/types'
+import { useDocumentStore } from '../../store/documentStore'
+import { useEditorStore, type GizmoMode, type Stage, type ViewLayout } from '../../store/editorStore'
+import { activeShot } from '../../store/resolvedNode'
+import { addCamera, addLight, addProp, addReferenceSphere, deleteSelected, dropSelectedToFloor, duplicateSelected, lookThrough, REFERENCE_LABELS, SHAPE_LABELS } from '../actions'
+import type { RingItem } from '../ring/ringLayout'
+
+const doc = () => useDocumentStore.getState()
+const editor = () => useEditorStore.getState()
+
+/** An item whose id is its label: the labels are today's control names, unique within a ring. */
+const item = (label: string, extra: Omit<RingItem, 'id' | 'label'> = {}): RingItem => ({ id: label, label, ...extra })
+
+const SHAPES = Object.entries(SHAPE_LABELS) as [PropShape, string][]
+const BALLS = [
+  ['grey18', REFERENCE_LABELS.grey18],
+  ['chrome', REFERENCE_LABELS.chrome],
+] as const
+/** The Light ring's lights in the order of the spec's table (7.2): sun, moon, Fresnel, soft box, LED panel, practical. */
+const LIGHT_ORDER = ['sun', 'moon', 'fresnel', 'softbox', 'led-panel', 'practical']
+const LIGHTS = LIGHT_ORDER.map((id) => LIGHT_PRESETS.find((p) => p.id === id)!)
+const VIEW_LAYOUTS: [ViewLayout, string][] = [
+  ['editor', 'Editor view'],
+  ['camera', 'Camera view'],
+  ['split', 'Split view'],
+]
+const GIZMO: Record<string, GizmoMode> = { Move: 'translate', Rotate: 'rotate', Scale: 'scale' }
+
+/**
+ * The add ring of a stage (press and hold on empty space, or the Add button), in the order of the spec's table (7.2). Items that add to
+ * the scene are disabled in a read-only scene; "Import model" also without `canImport` (no storage yet). Settings show whether they are on.
+ */
+export function addRingItems(stage: Stage, { canImport = false }: { canImport?: boolean } = {}): RingItem[] {
+  const readOnly = doc().readOnly
+  const e = editor()
+  if (stage === 'set')
+    return [
+      ...SHAPES.map(([, label]) => item(label, { disabled: readOnly })),
+      item('Import model', { disabled: readOnly || !canImport }),
+      ...BALLS.map(([, label]) => item(label, { disabled: readOnly })),
+    ]
+  if (stage === 'light')
+    return [
+      ...LIGHTS.map((p) => item(p.label, { disabled: readOnly })),
+      item('Environment'),
+      item('Layout view', { on: e.viewMode === 'layout' }),
+      item('Lit view', { on: e.viewMode === 'lit' && !e.clay }),
+      item('Clay view', { on: e.viewMode === 'lit' && e.clay }),
+    ]
+  // The camera view's settings do nothing without a camera view (as in the toolbar), or on a device that cannot do them.
+  const noCameraView = e.viewLayout === 'editor'
+  return [
+    item('Camera', { disabled: readOnly }),
+    ...VIEW_LAYOUTS.map(([l, label]) => item(label, { on: e.viewLayout === l })),
+    item('Depth of field', { on: e.depthOfField, disabled: noCameraView || e.depthOfFieldUnavailable }),
+    item('False colour', { on: e.falseColour, disabled: noCameraView || e.falseColourUnavailable }),
+    item('Frame guides', { disabled: doc().doc.activeCameraId === null }),
+    item('Quality'),
+  ]
+}
+
+/**
+ * The object ring of a node (press and hold on it): Move, Rotate, Scale, Duplicate, Delete, Drop to floor, Hide, Settings, as the toolbar
+ * and inspector offer them: no Scale for lights and cameras, no Rotate for a sun (disabled), Drop to floor for props and models only, and
+ * Look through for cameras (marked on the active camera). Editing items are disabled in a read-only scene.
+ */
+export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingItem[] {
+  const readOnly = doc().readOnly
+  const sized = node.kind !== 'light' && node.kind !== 'camera'
+  const sun = node.kind === 'light' && node.lightType === 'sun'
+  return [
+    item('Move'),
+    item('Rotate', { disabled: sun }),
+    ...(sized ? [item('Scale')] : []),
+    item('Duplicate', { disabled: readOnly }),
+    item('Delete', { disabled: readOnly }),
+    ...(node.kind === 'prop' || node.kind === 'model' ? [item('Drop to floor', { disabled: readOnly })] : []),
+    item('Hide', { disabled: readOnly || !node.visible }),
+    item('Settings'),
+    ...(node.kind === 'camera' ? [item('Look through', { on: isActiveCamera })] : []),
+  ]
+}
+
+/** What a ring item acts on, and the screen's part of the actions that need it (a file picker, a settings sheet). */
+export type RingContext = {
+  /** Where the press met the floor, when a hold opened the ring there (null from the Add button: then today's placement). */
+  floorPoint: Vec3 | null
+  /** The node an object ring was opened on. */
+  nodeId: string | null
+  /** Opens the model file picker; the model goes to the floor point when there is one. */
+  importModel?: (at: Vec3 | null) => void
+  /** Shows the rendering quality settings. */
+  showQuality?: () => void
+}
+
+/** Selects the node without opening the drawer (or closing it): for the tools, which want the scene in view. */
+const selectOnly = (id: string) => useEditorStore.setState({ selectedId: id })
+
+/**
+ * Runs the ring item `id` (its label): today's actions, with an add placed at `ctx.floorPoint` when known, and each change to the scene
+ * one undo step. Object items act on `ctx.nodeId` (selecting it where the action works on the selection) and do nothing once it is gone.
+ */
+export function runRingItem(id: string, ctx: RingContext): void {
+  const at = ctx.floorPoint ?? undefined
+  const shape = SHAPES.find(([, label]) => label === id)
+  if (shape) return addProp(shape[0], at)
+  const ball = BALLS.find(([, label]) => label === id)
+  if (ball) return addReferenceSphere(ball[0], at)
+  const light = LIGHTS.find((p) => p.label === id)
+  if (light) return addLight(light.id, at)
+  const layout = VIEW_LAYOUTS.find(([, label]) => label === id)
+  if (layout) return editor().setViewLayout(layout[0])
+  const e = editor()
+  switch (id) {
+    case 'Import model':
+      return ctx.importModel?.(ctx.floorPoint)
+    case 'Camera':
+      return addCamera(at)
+    case 'Layout view':
+      e.setViewMode('layout')
+      return e.setClay(false)
+    case 'Lit view':
+      e.setViewMode('lit')
+      return e.setClay(false)
+    case 'Clay view':
+      e.setViewMode('lit')
+      return e.setClay(true)
+    case 'Depth of field':
+      return e.setDepthOfField(!e.depthOfField)
+    case 'False colour':
+      return e.setFalseColour(!e.falseColour)
+    // With nothing selected the drawer shows the environment in the Light stage and the active camera in the Camera stage.
+    case 'Environment':
+    case 'Frame guides':
+      e.select(null)
+      return e.setDrawer('open')
+    case 'Quality':
+      return ctx.showQuality?.()
+  }
+  const nodeId = ctx.nodeId
+  if (nodeId === null || !Object.hasOwn(doc().doc.nodes, nodeId)) return
+  const mode = GIZMO[id]
+  if (mode) {
+    selectOnly(nodeId)
+    return e.setGizmoMode(mode)
+  }
+  switch (id) {
+    case 'Duplicate':
+      selectOnly(nodeId)
+      return duplicateSelected()
+    case 'Delete':
+      selectOnly(nodeId)
+      return deleteSelected()
+    case 'Drop to floor':
+      selectOnly(nodeId)
+      return dropSelectedToFloor(resolveNode(doc().doc, activeShot(), nodeId).transform)
+    case 'Hide':
+      if (doc().readOnly) return
+      return doc().apply((d) => setVisible(d, activeShot(), nodeId, false))
+    case 'Settings':
+      return e.select(nodeId)
+    case 'Look through':
+      return lookThrough(nodeId)
+  }
+}

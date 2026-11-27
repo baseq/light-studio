@@ -1,0 +1,300 @@
+import { Plus } from 'lucide-react'
+import { useCallback, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import type { Vec3 } from '../../core/schema/types'
+import { editorRectOnPage } from '../../engine/views/viewState'
+import { useDocumentStore } from '../../store/documentStore'
+import { useEditorStore } from '../../store/editorStore'
+import { useResolvedNode } from '../../store/resolvedNode'
+import { CameraViewOverlay } from '../CameraViewOverlay'
+import { Button } from '../components/ui/button'
+import { EnvironmentPanel, type BundledHdri } from '../EnvironmentPanel'
+import { FalseColourLegend, FrameGuides } from '../FrameGuides'
+import { HierarchyPanel } from '../HierarchyPanel'
+import type { ImportHdriResult } from '../importHdri'
+import type { ImportResult } from '../importModel'
+import { NodeSettings } from '../InspectorPanel'
+import { QualitySettings } from '../QualityControl'
+import { Ring } from '../ring/Ring'
+import { useShortcuts } from '../useShortcuts'
+import { Drawer, DrawerHandle } from './Drawer'
+import { ringArea, stageGeometry, type StageGeometry } from './geometry'
+import { ScenePill } from './ScenePill'
+import { Sheet } from './Sheet'
+import { addRingItems, objectRingItems, runRingItem } from './stageRings'
+import { FLOATING, PlanReason, StageSwitch, ViewSwitch } from './StageSwitch'
+
+/** What either screen gets from the app (see AppShell). */
+export type ShellProps = {
+  viewport: ReactNode
+  sceneMenu?: ReactNode
+  saveIndicator?: ReactNode
+  /** Text for a notice shown over the top of the scene. */
+  banner?: string | null
+  /** A control shown with the banner, such as Retry. */
+  bannerAction?: ReactNode
+  /** Imports a model file (placed over `at`, a point on the floor, when given); null while no storage is available, which disables it. */
+  onImportModel?: ((file: File, at?: Vec3) => Promise<ImportResult>) | null
+  /** The bundled HDRIs the environment panel offers. */
+  bundledHdris?: BundledHdri[]
+  /** Imports an HDRI file; null while no storage is available, which disables the control. */
+  onImportHdri?: ((file: File) => Promise<ImportHdriResult>) | null
+  /** Modal dialogs, rendered last. */
+  dialog?: ReactNode
+}
+
+type Size = { width: number; height: number }
+let size: Size = { width: 0, height: 0 }
+const readSize = (): Size => {
+  if (size.width !== window.innerWidth || size.height !== window.innerHeight) size = { width: window.innerWidth, height: window.innerHeight }
+  return size
+}
+const onResize = (cb: () => void) => {
+  window.addEventListener('resize', cb)
+  return () => window.removeEventListener('resize', cb)
+}
+/** The window's size, followed as it changes (rotating a tablet). */
+const useWindowSize = (): Size => useSyncExternalStore(onResize, readSize)
+
+/** What the drawer shows: the selection; with nothing selected, the environment in the Light stage or the active camera in the Camera stage. */
+type Entry = { kind: 'node'; id: string } | { kind: 'environment' } | { kind: 'camera'; id: string }
+
+function useDrawerEntry(): Entry | null {
+  const selectedId = useEditorStore((s) => s.selectedId)
+  const stage = useEditorStore((s) => s.stage)
+  const activeCameraId = useDocumentStore((s) => (s.doc.activeCameraId !== null && Object.hasOwn(s.doc.nodes, s.doc.activeCameraId) ? s.doc.activeCameraId : null))
+  if (selectedId !== null) return { kind: 'node', id: selectedId }
+  if (stage === 'light') return { kind: 'environment' }
+  if (stage === 'camera' && activeCameraId !== null) return { kind: 'camera', id: activeCameraId }
+  return null
+}
+
+const ENTRY_LABEL: Record<Entry['kind'], string> = { node: 'Settings', environment: 'Environment', camera: 'Camera settings' }
+
+/** The open ring with the current stage's items (or its node's), wired to the actions; keyed by its identity so a new ring starts afresh. */
+function StageRing({ area, canImport, importModel, showQuality }: { area: StageArea; canImport: boolean; importModel(at: Vec3 | null): void; showQuality(): void }) {
+  const ring = useEditorStore((s) => s.ring)
+  const stage = useEditorStore((s) => s.stage)
+  // What the items show (on, disabled) is read when they are built: follow it here so an open ring stays current.
+  useEditorStore(useShallow((s) => [s.viewMode, s.clay, s.viewLayout, s.depthOfField, s.falseColour, s.depthOfFieldUnavailable, s.falseColourUnavailable]))
+  useDocumentStore(useShallow((s) => [s.readOnly, s.doc.activeCameraId]))
+  const node = useResolvedNode(ring?.nodeId ?? '')
+  const activeCameraId = useDocumentStore((s) => s.doc.activeCameraId)
+  if (!ring) return null
+  if (ring.kind === 'object' && !node) return null
+  const items = node ? objectRingItems(node, node.id === activeCameraId) : addRingItems(stage, { canImport })
+  const close = () => useEditorStore.getState().closeRing()
+  return (
+    <Ring
+      key={`${ring.kind}:${ring.nodeId}:${ring.at.x},${ring.at.y}:${ring.pointerId}`}
+      label={node ? node.name : 'Add'}
+      items={items}
+      at={ring.at}
+      area={area()}
+      onPick={(id) => {
+        close()
+        runRingItem(id, { floorPoint: ring.floorPoint, nodeId: ring.nodeId, importModel, showQuality })
+      }}
+      onClose={close}
+      activePointerId={ring.pointerId ?? undefined}
+    />
+  )
+}
+
+/** The ring area, worked out when a ring is drawn (the editor view's rectangle can change with the view layout). */
+type StageArea = () => { x: number; y: number; width: number; height: number }
+
+function ringAreaFor(win: Size, g: StageGeometry, drawerOpen: boolean) {
+  // The viewport fills the window: its canvas is the window's rectangle.
+  const editor = editorRectOnPage({ left: 0, top: 0, width: win.width, height: win.height }) ?? { x: 0, y: 0, width: win.width, height: win.height }
+  return ringArea(editor, g, drawerOpen)
+}
+
+/** The drawer's title: the node's name, or what it shows. */
+function useEntryTitle(entry: Entry | null): string {
+  const id = entry && entry.kind !== 'environment' ? entry.id : null
+  const name = useDocumentStore((s) => (id !== null && Object.hasOwn(s.doc.nodes, id) ? s.doc.nodes[id]!.name : null))
+  if (!entry) return ''
+  if (entry.kind === 'environment') return 'Environment'
+  return name ?? ''
+}
+
+/**
+ * The new layout's screen (M3, behind the layout setting): the scene fills the window; fixed over it only the scene pill (top left), the
+ * stage switch (top centre), the Plan/3D switch and the object list (top right), and a round Add button (bottom right) that opens the
+ * stage's add ring; press and hold opens the rings on the scene itself. The settings drawer slides in from the right on selection (a bottom
+ * sheet in narrow portrait), with today's inspector sections in one column. Banners and modal dialogs work as in the classic screen.
+ */
+export function StageShell(props: ShellProps) {
+  useShortcuts({ stages: true })
+  const win = useWindowSize()
+  const g = stageGeometry(win.width, win.height)
+  const twoRows = g.twoRows
+  const stage = useEditorStore((s) => s.stage)
+  const drawerState = useEditorStore((s) => s.drawer)
+  const readOnly = useDocumentStore((s) => s.readOnly)
+  const entry = useDrawerEntry()
+  const title = useEntryTitle(entry)
+  const open = drawerState === 'open' && entry !== null
+  const [sheet, setSheet] = useState<null | 'objects' | 'quality'>(null)
+  const closeSheet = useCallback(() => setSheet(null), [])
+  const reasonId = useId()
+
+  // The model file picker for the ring's "Import model": opened from the pick (a user gesture), the model placed where the ring was held.
+  const picker = useRef<HTMLInputElement>(null)
+  const importAt = useRef<Vec3 | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [importMessage, setImportMessage] = useState<string | null>(null)
+  const onImport = props.onImportModel ?? null
+  const canImport = onImport !== null && !readOnly && !importing
+  const importModel = useCallback((at: Vec3 | null) => {
+    importAt.current = at
+    picker.current?.click()
+  }, [])
+  const showQuality = useCallback(() => setSheet('quality'), [])
+
+  const area = () => ringAreaFor(win, g, open)
+  const addRight = 16 + (open && g.mode === 'side' ? g.drawer.width : 0)
+  const addBottom = 16 + (open && g.mode === 'sheet' ? g.drawer.height : 0)
+
+  return (
+    <div className="relative h-dvh w-full overflow-hidden bg-background" data-layout="stages">
+      <main className="absolute inset-0">
+        {props.viewport}
+        <FrameGuides />
+        <FalseColourLegend />
+        <CameraViewOverlay />
+      </main>
+
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-20 p-2" style={{ height: g.bar }}>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div className="flex min-w-0 justify-start">
+            <ScenePill sceneMenu={props.sceneMenu} saveIndicator={props.saveIndicator} />
+          </div>
+          {twoRows ? <span /> : <StageSwitch />}
+          <div className="flex min-w-0 items-center justify-end gap-2">
+            {!twoRows && <PlanReason id={reasonId} />}
+            <ViewSwitch reasonId={reasonId} />
+            <div className={FLOATING}>
+              <Button variant="ghost" className="rounded-full px-4" aria-expanded={sheet === 'objects'} onClick={() => setSheet(sheet === 'objects' ? null : 'objects')}>
+                Objects
+              </Button>
+            </div>
+          </div>
+        </div>
+        {twoRows && (
+          <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <span />
+            <StageSwitch />
+            <div className="flex justify-end">
+              <PlanReason id={reasonId} />
+            </div>
+          </div>
+        )}
+      </header>
+
+      {props.banner && (
+        <div className="absolute inset-x-0 z-10 flex flex-wrap items-center gap-x-3 border-y border-border bg-accent px-3 py-2 text-sm shadow-md" style={{ top: g.bar }}>
+          <span role="status">{props.banner}</span>
+          {props.bannerAction}
+        </div>
+      )}
+
+      {open ? (
+        <Drawer mode={g.mode} rect={g.drawer} title={title} onTuck={() => useEditorStore.getState().setDrawer('closed')}>
+          {entry.kind === 'environment' ? (
+            <EnvironmentPanel bundled={props.bundledHdris ?? []} onImportHdri={props.onImportHdri ?? null} />
+          ) : (
+            <NodeSettings key={entry.id} id={entry.id} kindFirst={stage !== 'set'} />
+          )}
+        </Drawer>
+      ) : (
+        entry && <DrawerHandle mode={g.mode} top={g.bar + (win.height - g.bar) / 2} label={ENTRY_LABEL[entry.kind]} onOpen={() => useEditorStore.getState().setDrawer('open')} />
+      )}
+
+      <button
+        type="button"
+        aria-label="Add"
+        className="fixed z-20 flex size-14 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-lg ring-4 ring-black/20 transition-[right,bottom] duration-200 hover:bg-accent focus-visible:ring-ring focus-visible:outline-none"
+        style={{ right: addRight, bottom: addBottom }}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect()
+          useEditorStore.getState().openRing({ kind: 'add', at: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, nodeId: null, floorPoint: null, pointerId: null })
+        }}
+      >
+        <Plus size={28} strokeWidth={2.5} />
+      </button>
+
+      <StageRing area={area} canImport={canImport} importModel={importModel} showQuality={showQuality} />
+
+      {/* The ring's "Import model" opens this picker; it is never shown (the e2e tests set files on it, as on the toolbar's). */}
+      <input
+        ref={picker}
+        type="file"
+        accept=".glb,.gltf"
+        aria-label="Import model"
+        disabled={!canImport}
+        className="hidden"
+        onChange={(e) => {
+          const input = e.currentTarget
+          const file = input.files?.[0]
+          input.value = '' // so picking the same file again still fires
+          const at = importAt.current ?? undefined
+          importAt.current = null
+          if (!file || !onImport) return
+          setImporting(true)
+          setImportMessage(null)
+          onImport(file, at)
+            .then((r) => setImportMessage(r.ok ? null : r.message))
+            .catch((err: unknown) => {
+              console.error(err)
+              setImportMessage('That file could not be read as a 3D model.')
+            })
+            .finally(() => setImporting(false))
+        }}
+      />
+      {(importing || importMessage) && (
+        <div className="fixed bottom-4 left-4 z-20 flex max-w-[min(28rem,70vw)] items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-md">
+          {importing ? (
+            <span role="status">Importing model…</span>
+          ) : (
+            <>
+              <span role="alert" className="text-destructive">
+                {importMessage}
+              </span>
+              <Button variant="ghost" onClick={() => setImportMessage(null)}>
+                OK
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+
+      {sheet === 'objects' && (
+        <ObjectsSheet top={g.bar} onClose={closeSheet} />
+      )}
+      {sheet === 'quality' && (
+        <Sheet label="Quality" place="centre" top={g.bar + 8} onClose={closeSheet}>
+          <QualitySettings onChosen={closeSheet} />
+        </Sheet>
+      )}
+      {props.dialog}
+    </div>
+  )
+}
+
+/** Today's hierarchy in a sheet; choosing an object there selects it (which opens the drawer) and closes the sheet. */
+function ObjectsSheet({ top, onClose }: { top: number; onClose(): void }) {
+  return (
+    <Sheet label="Objects" place="side" top={top} onClose={onClose}>
+      <div
+        onClick={(e) => {
+          const t = e.target as Element
+          if (t.closest('[role="treeitem"]') && !t.closest('button')) onClose()
+        }}
+      >
+        <HierarchyPanel />
+      </div>
+    </Sheet>
+  )
+}

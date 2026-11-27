@@ -132,3 +132,20 @@ describe('mode keys follow the tools a node offers', () => {
     expect(mode()).toBe('translate')
   })
 })
+
+it('1, 2 and 3 choose the stages in the new layout only', async () => {
+  function Stages({ on }: { on: boolean }) {
+    useShortcuts({ stages: on })
+    return null
+  }
+  const { rerender } = render(<Stages on={false} />)
+  await userEvent.keyboard('2')
+  expect(useEditorStore.getState().stage).toBe('set')
+  rerender(<Stages on />)
+  await userEvent.keyboard('2')
+  expect(useEditorStore.getState().stage).toBe('light')
+  await userEvent.keyboard('3')
+  expect(useEditorStore.getState().stage).toBe('camera')
+  await userEvent.keyboard('1')
+  expect(useEditorStore.getState().stage).toBe('set')
+})

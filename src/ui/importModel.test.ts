@@ -149,6 +149,19 @@ it('rests the model on the floor using its bounding box', async () => {
   expect(S().doc.nodes[r.nodeId]!.transform.position.y).toBeCloseTo(0.5, 5)
 })
 
+it('with a floor point (from a ring), stands the model over it, resting on the floor', async () => {
+  const { deps } = setup()
+  const parsed = new THREE.Group()
+  parsed.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)))
+  deps.parseModel = async () => parsed
+  const r = await importModelFile(good(), deps, { x: 1, y: 0, z: -2 })
+  if (!r.ok) throw new Error(r.message)
+  const p = S().doc.nodes[r.nodeId]!.transform.position
+  expect(p.x).toBe(1)
+  expect(p.y).toBeCloseTo(0.5, 5)
+  expect(p.z).toBe(-2)
+})
+
 it('importing the same file twice stores one blob and makes two nodes', async () => {
   const { deps, assets } = setup()
   const a = await importModelFile(good(), deps)

@@ -13,6 +13,7 @@ import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewL
 import { liveViews } from './views/viewState'
 import { cameraImage, probePresent, renderFrameNow, setForcedDofScale, setForcedImageScale, viewStats } from './views/viewStats'
 import { luminanceOf } from '../core/light/luminance'
+import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore, type QualityTier } from '../store/editorStore'
 import { cameraPipeline } from './views/cameraView'
 import { lastQualityTestRun, runQualityTest } from './qualitySettings'
@@ -344,6 +345,19 @@ export function E2EHook() {
       /** How many press-and-holds (or right-clicks) the editor view has acted on, and the last one. */
       lastHold(): { count: number; event: HoldEvent | null } {
         return lastHold()
+      },
+      /** The scene's nodes as the document holds them (the new layout has no hierarchy on screen to read them from). */
+      sceneNodes(): { id: string; name: string; kind: string; visible: boolean; position: { x: number; y: number; z: number }; color: string | null }[] {
+        return Object.values(useDocumentStore.getState().doc.nodes).map((n) => ({ id: n.id, name: n.name, kind: n.kind, visible: n.visible, position: { ...n.transform.position }, color: n.kind === 'prop' ? n.color : null }))
+      },
+      /** The selection, stage and drawer of the editor (the new layout's state). */
+      editorState(): { selectedId: string | null; stage: string; drawer: string } {
+        const { selectedId, stage, drawer } = useEditorStore.getState()
+        return { selectedId, stage, drawer }
+      },
+      /** Test only: snapping on or off (the new layout has no Snap control yet). */
+      setSnapEnabled(on: boolean): void {
+        useEditorStore.getState().setSnapEnabled(on)
       },
       /** 'linear' (offscreen image) or 'direct' (no half-float targets). */
       cameraPipeline(): string {

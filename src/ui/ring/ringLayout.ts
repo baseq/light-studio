@@ -1,5 +1,8 @@
-/** One action on a ring. `icon` is a name for later use; the label is the item's accessible name. */
-export type RingItem = { id: string; label: string; icon?: string; disabled?: boolean }
+/**
+ * One action on a ring. `icon` is a name for later use; the label is the item's accessible name. `on`, when given, makes the item a
+ * setting that shows whether it is on (a view that is showing, a toggle that is set).
+ */
+export type RingItem = { id: string; label: string; icon?: string; disabled?: boolean; on?: boolean }
 
 type Point = { x: number; y: number }
 type Area = { x: number; y: number; width: number; height: number }

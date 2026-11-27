@@ -1,8 +1,8 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, deselect, framesRenderedDuring, gizmoHandleAt, holdAt, holdCount, holdDrag, nodeIdOf, press, screenPointOf, settled, tapAt } from './helpers.js'
+import { test, expect, activate, addFromAddButton, editorState, framesRenderedDuring, freshNewLayout, gizmoHandleAt, holdAt, holdCount, holdDrag, press, sceneNodes, screenPointOf, settled, tapAt, tapEmptyScene } from './helpers.js'
 
-// M3 Task 1: press-and-hold and the ring, in the new layout (`?layout=new`; until the stage screen arrives a stand-in shows the ring over the
-// classic screen). The plan's review focus: a held finger versus an orbit, a ring near an edge, and the desktop right-click.
+// M3 Task 1: press-and-hold and the ring, in the new layout (`?layout=new`, the stage screen since Task 2). The plan's review focus: a held
+// finger versus an orbit, a ring near an edge, and the desktop right-click.
 
 type Point = { x: number; y: number }
 type Vec = { x: number; y: number; z: number }
@@ -20,19 +20,6 @@ function expectSamePose(a: Pose, b: Pose) {
   for (const c of ['x', 'y', 'z', 'w'] as const) expect(b.rotation[c], `rotation.${c}`).toBeCloseTo(a.rotation[c], 6)
 }
 const moved = (a: Pose, b: Pose) => Math.hypot(a.position.x - b.position.x, a.position.y - b.position.y, a.position.z - b.position.z)
-
-/** An empty scene in the new layout, its first frames drawn and settled. */
-async function freshNewLayout(page: Page) {
-  await page.goto('/?e2e&layout=new')
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
-  await page.goto('/?e2e&layout=new')
-  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await settled(page)
-}
 
 async function canvasBox(page: Page) {
   return (await page.locator('canvas').boundingBox())!
@@ -70,10 +57,11 @@ test('a hold on empty floor opens the Add ring where the finger was, and the edi
   expectSamePose(before, await cameraPose(page))
   // The open ring is the page's alone: the idle scene draws no frame for it.
   expect(await framesRenderedDuring(page)).toBe(0)
-  // Released away from every item, the ring stays open for a tap; the tap picks (the stand-in then closes it).
-  await expect(ring(page, 'Add').getByRole('menuitem')).toHaveText(['Box', 'Sphere', 'Cylinder', 'Plane'])
+  // Released away from every item, the ring stays open for a tap; the tap picks (the Set stage's add ring: it adds the sphere) and closes it.
+  await expect(ring(page, 'Add').getByRole('menuitem')).toHaveText(['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball'])
   await activate(page, page.getByRole('menuitem', { name: 'Sphere', exact: true }))
   await expect(ring(page, 'Add')).toHaveCount(0)
+  expect((await sceneNodes(page)).map((n) => n.name)).toEqual(['Sphere 1'])
   expectSamePose(before, await cameraPose(page))
 })
 
@@ -118,8 +106,8 @@ test('a hold near the left edge opens a ring wholly inside the editor view, whic
   const inside = (r: { x: number; y: number; width: number; height: number }) => r.x >= b.x - 0.5 && r.y >= b.y - 0.5 && r.x + r.width <= b.x + b.width + 0.5 && r.y + r.height <= b.y + b.height + 0.5
   expect(inside((await menu.boundingBox())!)).toBe(true)
   const items = menu.getByRole('menuitem')
-  await expect(items).toHaveCount(4)
-  for (let i = 0; i < 4; i++) {
+  await expect(items).toHaveCount(7)
+  for (let i = 0; i < 7; i++) {
     const r = (await items.nth(i).boundingBox())!
     expect(inside(r), `item ${i} at ${JSON.stringify(r)}`).toBe(true)
     expect(r.width).toBeGreaterThanOrEqual(44)
@@ -141,11 +129,10 @@ test('slide to pick: the held finger moved onto an item and lifted there picks i
 
 test('a hold on an object opens its object ring, named after it', async ({ page }) => {
   await freshNewLayout(page)
-  await press(page, 'Add')
-  await press(page, 'Box')
+  await addFromAddButton(page, 'Box')
   const name = await page.getByLabel('Name', { exact: true }).inputValue()
-  const id = await nodeIdOf(page, name)
-  await deselect(page)
+  const id = (await editorState(page)).selectedId!
+  await tapEmptyScene(page)
   await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0)
   await settled(page)
   const before = await cameraPose(page)
@@ -164,12 +151,10 @@ test('a hold on an object opens its object ring, named after it', async ({ page 
 
 test('a held finger on a gizmo handle opens a ring, and its wobble neither moves the object nor adds an undo step', async ({ page }) => {
   await freshNewLayout(page)
-  await press(page, 'Add')
-  await press(page, 'Box')
-  const id = await nodeIdOf(page, await page.getByLabel('Name', { exact: true }).inputValue())
-  // Without snapping, any wobble that reached the object would show.
-  await press(page, 'Snap')
-  await expect(page.getByRole('button', { name: 'Snap', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await addFromAddButton(page, 'Box')
+  const id = (await editorState(page)).selectedId!
+  // Without snapping, any wobble that reached the object would show (the new layout has no Snap control yet: through the test hook).
+  await page.evaluate(() => (window as unknown as { __lightStudioE2E: { setSnapEnabled(on: boolean): void } }).__lightStudioE2E.setSnapEnabled(false))
   await settled(page)
   const position = async () => Promise.all(['X', 'Y', 'Z'].map((a) => page.getByLabel(`Position ${a}`, { exact: true }).inputValue()))
   const before = await position()
@@ -184,7 +169,7 @@ test('a held finger on a gizmo handle opens a ring, and its wobble neither moves
   expect(await position()).toEqual(before)
   // The only undo step is the add: undoing it removes the box.
   await press(page, 'Undo')
-  await expect(page.getByRole('treeitem')).toHaveCount(0)
+  await expect.poll(async () => (await sceneNodes(page)).length).toBe(0)
 })
 
 test('desktop: a right-click opens the ring and never the browser menu; touch: a long press brings no menu and selects no text', async ({ page }) => {

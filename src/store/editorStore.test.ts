@@ -158,3 +158,49 @@ describe('the ring', () => {
     expect(E().ring).toBeNull();
   });
 });
+
+describe('stages, the drawer and the editor projection (M3)', () => {
+  it('starts in the Set stage with the drawer closed, the 3D editor view, and each stage remembering its own projection', () => {
+    expect(E()).toMatchObject({ stage: 'set', drawer: 'closed', editorProjection: 'perspective', projectionByStage: { set: 'plan', light: 'perspective', camera: 'perspective' } });
+  });
+  it('setStage applies the stage’s remembered projection; changing the projection updates the current stage’s entry only', () => {
+    E().setStage('light');
+    expect(E()).toMatchObject({ stage: 'light', editorProjection: 'perspective' });
+    E().setEditorProjection('plan');
+    expect(E().projectionByStage).toEqual({ set: 'plan', light: 'plan', camera: 'perspective' });
+    E().setStage('camera');
+    expect(E().editorProjection).toBe('perspective');
+    E().setStage('set');
+    expect(E().editorProjection).toBe('plan');
+    E().setEditorProjection('perspective');
+    E().setStage('light');
+    E().setStage('set');
+    expect(E().editorProjection).toBe('perspective');
+  });
+  it('stage and drawer are editor state only: no document change, no undo step, and they ask for no frame', () => {
+    const doc = S().doc;
+    E().setStage('camera');
+    E().setDrawer('open');
+    expect(S().doc).toBe(doc);
+    expect(S().canUndo).toBe(false);
+    expect(OVERLAY_ONLY_KEYS).toContain('stage');
+    expect(OVERLAY_ONLY_KEYS).toContain('drawer');
+  });
+  it('selecting a node opens the drawer; clearing the selection closes it; tucking it away leaves the selection', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'B'), id: 'b' }));
+    E().select('b');
+    expect(E().drawer).toBe('open');
+    E().setDrawer('closed');
+    expect(E().selectedId).toBe('b');
+    E().select('b');
+    expect(E().drawer).toBe('open');
+    E().select(null);
+    expect(E().drawer).toBe('closed');
+  });
+  it('closes the drawer when the selected node leaves the scene', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'B'), id: 'b' }));
+    E().select('b');
+    S().undo();
+    expect(E()).toMatchObject({ selectedId: null, drawer: 'closed' });
+  });
+});

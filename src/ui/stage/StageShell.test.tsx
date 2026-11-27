@@ -1,0 +1,212 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { addNode, setActiveCamera } from '../../core/scene/edit'
+import { createCamera, createEmptyScene, createProp } from '../../core/schema/factory'
+import { useDocumentStore } from '../../store/documentStore'
+import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
+import { ringArea, stageGeometry } from './geometry'
+import { StageShell } from './StageShell'
+
+const S = () => useDocumentStore.getState()
+const E = () => useEditorStore.getState()
+
+function setWindow(width: number, height: number) {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: height })
+  window.dispatchEvent(new Event('resize'))
+}
+
+beforeEach(() => {
+  setWindow(1024, 768)
+  useEditorStore.setState({ ...EDITOR_DEFAULTS })
+  S().setReadOnly(false)
+  S().load(createEmptyScene('t', 0))
+  S().apply((d) => addNode(d, { ...createProp('box', 'Box 1'), id: 'b' }))
+  S().load(S().doc)
+})
+
+const shell = () => render(<StageShell viewport={<div data-testid="viewport" />} />)
+const drawer = () => screen.queryByRole('complementary', { name: 'Settings' })
+const openRing = (nodeId: string | null, at = { x: 300, y: 300 }) =>
+  act(() => E().openRing({ kind: nodeId === null ? 'add' : 'object', at, nodeId, floorPoint: null, pointerId: null }))
+
+describe('the stage switch', () => {
+  it('is a radio group named Stage whose radios switch the stage', () => {
+    shell()
+    const group = screen.getByRole('radiogroup', { name: 'Stage' })
+    const radios = within(group).getAllByRole('radio')
+    expect(radios.map((r) => r.textContent)).toEqual(['Set', 'Light', 'Camera'])
+    expect(within(group).getByRole('radio', { name: 'Set' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(group).getByRole('radio', { name: 'Light' }))
+    expect(E().stage).toBe('light')
+    expect(within(group).getByRole('radio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(group).getByRole('radio', { name: 'Camera' }))
+    expect(E().stage).toBe('camera')
+  })
+  it('the keys 1, 2 and 3 choose the stages', () => {
+    shell()
+    fireEvent.keyDown(window, { key: '2' })
+    expect(E().stage).toBe('light')
+    fireEvent.keyDown(window, { key: '3' })
+    expect(E().stage).toBe('camera')
+    fireEvent.keyDown(window, { key: '1' })
+    expect(E().stage).toBe('set')
+  })
+  it('switching stage changes neither the scene nor the selection', () => {
+    shell()
+    act(() => E().select('b'))
+    const doc = S().doc
+    fireEvent.click(screen.getByRole('radio', { name: 'Camera' }))
+    expect(E().selectedId).toBe('b')
+    expect(S().doc).toBe(doc)
+  })
+})
+
+describe('the top right', () => {
+  it('a View switch with 3D on and Plan disabled, with its reason shown', () => {
+    shell()
+    const view = screen.getByRole('radiogroup', { name: 'View' })
+    expect(within(view).getByRole('radio', { name: '3D' })).toHaveAttribute('aria-checked', 'true')
+    const plan = within(view).getByRole('radio', { name: 'Plan' })
+    expect(plan).toBeDisabled()
+    expect(screen.getByText('Coming in this milestone')).toBeVisible()
+  })
+  it('Objects opens the hierarchy in a sheet; choosing an object there selects it and closes the sheet', () => {
+    shell()
+    expect(screen.queryByRole('tree', { name: 'Hierarchy' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Objects' }))
+    const tree = screen.getByRole('tree', { name: 'Hierarchy' })
+    fireEvent.click(within(tree).getByRole('treeitem', { name: 'Box 1' }))
+    expect(E().selectedId).toBe('b')
+    expect(screen.queryByRole('tree', { name: 'Hierarchy' })).toBeNull()
+  })
+})
+
+describe('the drawer', () => {
+  it('selecting a node opens it with the node’s Name field', () => {
+    shell()
+    expect(drawer()).toBeNull()
+    act(() => E().select('b'))
+    expect(within(drawer()!).getByLabelText('Name')).toHaveValue('Box 1')
+  })
+  it('tucking it away leaves the selection; its handle brings it back', () => {
+    shell()
+    act(() => E().select('b'))
+    fireEvent.click(screen.getByRole('button', { name: 'Tuck settings away' }))
+    expect(drawer()).toBeNull()
+    expect(E().selectedId).toBe('b')
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(within(drawer()!).getByLabelText('Name')).toHaveValue('Box 1')
+  })
+  it('a swipe to the right on it tucks it away', () => {
+    shell()
+    act(() => E().select('b'))
+    const header = within(drawer()!).getByTestId('drawer-header')
+    fireEvent.pointerDown(header, { pointerId: 1, clientX: 700, clientY: 100, isPrimary: true })
+    fireEvent.pointerMove(header, { pointerId: 1, clientX: 760, clientY: 105 })
+    fireEvent.pointerMove(header, { pointerId: 1, clientX: 820, clientY: 108 })
+    fireEvent.pointerUp(header, { pointerId: 1, clientX: 820, clientY: 108 })
+    expect(drawer()).toBeNull()
+    expect(E().selectedId).toBe('b')
+  })
+  it('with nothing selected in the Set stage there is no drawer and no handle', () => {
+    shell()
+    expect(drawer()).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull()
+  })
+  it('with nothing selected in the Light stage there is an Environment entry, which shows the environment', () => {
+    shell()
+    fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Environment' }))
+    expect(within(drawer()!).getByRole('region', { name: 'Environment panel' })).toBeInTheDocument()
+  })
+  it('with nothing selected in the Camera stage it shows the active camera, when there is one', () => {
+    shell()
+    fireEvent.click(screen.getByRole('radio', { name: 'Camera' }))
+    expect(screen.queryByRole('button', { name: 'Camera settings' })).toBeNull()
+    act(() => {
+      S().apply((d) => addNode(d, { ...createCamera('Camera 1'), id: 'c' }))
+      S().apply((d) => setActiveCamera(d, 'c'))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Camera settings' }))
+    expect(within(drawer()!).getByRole('group', { name: 'Camera' })).toBeInTheDocument()
+    expect(within(drawer()!).getByLabelText('Name')).toHaveValue('Camera 1')
+  })
+  it('is a side drawer on a wide window and a bottom sheet on a portrait window narrower than 700 px', () => {
+    shell()
+    act(() => E().select('b'))
+    expect(drawer()).toHaveAttribute('data-mode', 'side')
+    act(() => setWindow(600, 900))
+    expect(drawer()).toHaveAttribute('data-mode', 'sheet')
+    act(() => setWindow(900, 600))
+    expect(drawer()).toHaveAttribute('data-mode', 'side')
+  })
+})
+
+describe('rings', () => {
+  it('the Add button opens the stage’s add ring; an item runs its action and closes the ring', () => {
+    shell()
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    const ring = screen.getByRole('menu', { name: 'Add' })
+    expect(within(ring).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball'])
+    fireEvent.click(within(ring).getByRole('menuitem', { name: 'Sphere' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(Object.values(S().doc.nodes).some((n) => n.name === 'Sphere 1')).toBe(true)
+  })
+  it('the Light stage’s add ring', () => {
+    shell()
+    fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(within(screen.getByRole('menu', { name: 'Add' })).getByRole('menuitem', { name: 'Fresnel spot' })).toBeInTheDocument()
+  })
+  it('an object ring is named after its node and acts on it', () => {
+    shell()
+    openRing('b')
+    const ring = screen.getByRole('menu', { name: 'Box 1' })
+    fireEvent.click(within(ring).getByRole('menuitem', { name: 'Delete' }))
+    expect(S().doc.nodes.b).toBeUndefined()
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+  it('a ring that replaces another starts afresh: its items can be picked', () => {
+    shell()
+    openRing(null, { x: 300, y: 300 })
+    act(() => {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Box' }))
+      E().openRing({ kind: 'add', at: { x: 500, y: 400 }, nodeId: null, floorPoint: null, pointerId: null })
+    })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Cylinder' }))
+    expect(Object.values(S().doc.nodes).map((n) => n.name)).toContain('Cylinder 1')
+  })
+  it('a ring opened under the open drawer lies wholly left of it, and below the top bar', () => {
+    shell()
+    act(() => E().select('b'))
+    openRing(null, { x: 1010, y: 10 })
+    const menu = screen.getByRole('menu', { name: 'Add' })
+    const g = stageGeometry(1024, 768)
+    const left = parseFloat(menu.style.left)
+    const top = parseFloat(menu.style.top)
+    expect(left + parseFloat(menu.style.width)).toBeLessThanOrEqual(g.drawer.x + 0.5)
+    expect(top).toBeGreaterThanOrEqual(g.bar - 0.5)
+  })
+})
+
+describe('geometry', () => {
+  it('a side drawer on the right below the top bar; a bottom sheet in narrow portrait', () => {
+    const wide = stageGeometry(1194, 834)
+    expect(wide.mode).toBe('side')
+    expect(wide.drawer).toEqual({ x: 1194 - 380, y: wide.bar, width: 380, height: 834 - wide.bar })
+    const narrow = stageGeometry(600, 900)
+    expect(narrow.mode).toBe('sheet')
+    expect(narrow.drawer.x).toBe(0)
+    expect(narrow.drawer.width).toBe(600)
+    expect(narrow.drawer.y + narrow.drawer.height).toBe(900)
+  })
+  it('the ring area: the editor rectangle below the bar, minus the open drawer', () => {
+    const g = stageGeometry(1194, 834)
+    const editor = { x: 0, y: 0, width: 1194, height: 834 }
+    expect(ringArea(editor, g, false)).toEqual({ x: 0, y: g.bar, width: 1194, height: 834 - g.bar })
+    expect(ringArea(editor, g, true)).toEqual({ x: 0, y: g.bar, width: 1194 - 380, height: 834 - g.bar })
+    const s = stageGeometry(600, 900)
+    expect(ringArea({ x: 0, y: 0, width: 600, height: 900 }, s, true)).toEqual({ x: 0, y: s.bar, width: 600, height: s.drawer.y - s.bar })
+  })
+})

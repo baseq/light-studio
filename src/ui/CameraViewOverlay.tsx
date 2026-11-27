@@ -40,7 +40,7 @@ export function CameraViewOverlay() {
           style={{ left: camera.x, top: camera.y, width: camera.width, height: camera.height }}
         >
           <p>No camera</p>
-          <Button disabled={readOnly} onClick={addCamera}>
+          <Button disabled={readOnly} onClick={() => addCamera()}>
             Add camera
           </Button>
         </div>

@@ -32,13 +32,17 @@ function nextName(nodes: Record<string, { name: string }>, label: string): strin
   return `${prefix}${max + 1}`
 }
 
-/** Adds a prop named by shape with the next free counter ("Box 1", "Box 2") and selects it. */
-export function addProp(shape: PropShape): void {
+/**
+ * Adds a prop named by shape with the next free counter ("Box 1", "Box 2") and selects it. `at` (a point on the floor, from a ring) puts
+ * it there, standing on the floor as at the origin; without it, it stands at the origin.
+ */
+export function addProp(shape: PropShape, at?: Vec3): void {
   if (doc().readOnly) return
   const label = SHAPE_LABELS[shape]
   let created = ''
   doc().apply((draft) => {
     const prop = createProp(shape, nextName(draft.nodes, label))
+    if (at) prop.transform.position = { ...prop.transform.position, x: at.x, z: at.z }
     addNode(draft, prop)
     created = prop.id
   })
@@ -52,15 +56,15 @@ const NEW_SUN = { elevationDeg: 45, azimuthDeg: 135, distance: 5 }
 const FIRST_LIGHT_METER_TIMEOUT_MS = 2000
 
 /**
- * Adds a light from a preset, named by its label with the next free counter, 2 m above the floor at the origin (a sun or moon: see
- * `NEW_SUN`), selects it
+ * Adds a light from a preset, named by its label with the next free counter, 2 m above the floor at the origin, or above `at` (a point on
+ * the floor, from a ring) when given (a sun or moon keeps its place in the sky: see `NEW_SUN`), selects it
  * and switches to Lit view. The document changes in one undo step; the view switch is editor state.
  *
  * The scene's first light source (no light nodes and no environment before the add) also sets the exposure: the gesture stays open until the frame that shows the new light has been rendered, the
  * view is metered, and the exposure committed inside the same gesture, so undo removes the light and the exposure together. When the view
  * cannot be metered (no canvas, no float render targets, nothing lit) the exposure is left alone.
  */
-export function addLight(presetId: string): void {
+export function addLight(presetId: string, at?: Vec3): void {
   if (doc().readOnly) return
   const preset = LIGHT_PRESETS.find((p) => p.id === presetId)
   if (!preset) throw new Error(`Unknown light preset: ${presetId}`)
@@ -83,6 +87,7 @@ export function addLight(presetId: string): void {
     doc().apply((draft) => {
       const light = { ...createLight(preset.lightType, nextName(draft.nodes, preset.label)), ...preset.patch }
       if (preset.lightType === 'sun') light.transform = { ...light.transform, position: sunPositionFor(NEW_SUN.elevationDeg, NEW_SUN.azimuthDeg, NEW_SUN.distance) }
+      else if (at) light.transform = { ...light.transform, position: { ...light.transform.position, x: at.x, z: at.z } }
       addNode(draft, light)
       created = light.id
     })
@@ -150,10 +155,10 @@ const NEW_CAMERA_RADIUS = 0.3
  * camera faces, when it is within 0.5 m of it horizontally), once its place is known. With no canvas the factory default place is kept, stepped
  * along +X the same way.
  */
-function newCameraTransform(existing: readonly Vec3[], base: Transform): Transform {
+function newCameraTransform(existing: readonly Vec3[], base: Transform, at?: Vec3): Transform {
   const pose = getCameraPose()
-  if (!pose) return { ...base, position: freeCameraPosition(base.position, { x: 1, z: 0 }, existing) }
-  const onFloor = floorPointInView(pose.position, pose.direction, NEW_CAMERA_RADIUS)
+  if (!pose) return { ...base, position: freeCameraPosition(at ? { x: at.x, y: NEW_CAMERA_HEIGHT, z: at.z } : base.position, { x: 1, z: 0 }, existing) }
+  const onFloor = at ? { x: at.x, y: NEW_CAMERA_RADIUS, z: at.z } : floorPointInView(pose.position, pose.direction, NEW_CAMERA_RADIUS)
   const toCamera = { x: pose.position.x - onFloor.x, y: 0, z: pose.position.z - onFloor.z }
   const boxes = getObstacleBoxes() ?? []
   const clear = clearOfBoxes(onFloor, toCamera, NEW_CAMERA_RADIUS, boxes)
@@ -169,9 +174,10 @@ function newCameraTransform(existing: readonly Vec3[], base: Transform): Transfo
 
 /**
  * Adds a camera named "Camera 1", "Camera 2" ... in view of the editor camera, not on top of another (see `newCameraTransform`), and selects it.
+ * `at` (a point on the floor, from a ring) stands in for the floor point in view: the camera goes above it by the same rules.
  * The scene's first camera also becomes the active camera, in the same undo step.
  */
-export function addCamera(): void {
+export function addCamera(at?: Vec3): void {
   if (doc().readOnly) return
   let created = ''
   doc().apply((draft) => {
@@ -180,7 +186,7 @@ export function addCamera(): void {
     const existing = Object.values(draft.nodes)
       .filter((n) => n.kind === 'camera')
       .map((n) => resolveNode(draft, shot, n.id).transform.position)
-    camera.transform = newCameraTransform(existing, camera.transform)
+    camera.transform = newCameraTransform(existing, camera.transform, at)
     addNode(draft, camera)
     if (draft.activeCameraId === null) setActiveCamera(draft, camera.id)
     created = camera.id
@@ -270,24 +276,25 @@ export const REFERENCE_LABELS = { chrome: 'Chrome ball', grey18: 'Grey ball' } a
 const BALL_RADIUS = 0.125
 
 /**
- * Adds a 25 cm chrome or 18% grey ball resting on the floor where the editor camera looks (see `floorPointInView`), moved toward the
- * camera until it is clear of every visible prop and model (see `clearOfBoxes`), and selects it. One undo step.
+ * Adds a 25 cm chrome or 18% grey ball resting on the floor where the editor camera looks (see `floorPointInView`), or at `at` (a point on
+ * the floor, from a ring) when given, moved toward the camera until it is clear of every visible prop and model (see `clearOfBoxes`), and
+ * selects it. One undo step.
  */
-export function addReferenceSphere(surface: 'chrome' | 'grey18'): void {
+export function addReferenceSphere(surface: 'chrome' | 'grey18', at?: Vec3): void {
   if (doc().readOnly) return
   const label = REFERENCE_LABELS[surface]
   const pose = getCameraPose()
-  const onFloor = pose ? floorPointInView(pose.position, pose.direction, BALL_RADIUS) : { x: 0, y: BALL_RADIUS, z: 0 }
+  const onFloor = at ? { x: at.x, y: BALL_RADIUS, z: at.z } : pose ? floorPointInView(pose.position, pose.direction, BALL_RADIUS) : { x: 0, y: BALL_RADIUS, z: 0 }
   // Not hidden inside an object standing there: moved toward the camera until it is clear of every visible prop and model.
   const toCamera = pose ? { x: pose.position.x - onFloor.x, y: 0, z: pose.position.z - onFloor.z } : { x: 0, y: 0, z: 0 }
-  const at = clearOfBoxes(onFloor, toCamera, BALL_RADIUS, getObstacleBoxes() ?? [])
+  const place = clearOfBoxes(onFloor, toCamera, BALL_RADIUS, getObstacleBoxes() ?? [])
   let created = ''
   doc().apply((draft) => {
     const base = createProp('sphere', nextName(draft.nodes, label))
     const ball = {
       ...base,
       surface,
-      transform: { ...base.transform, position: at, scale: { x: 0.25, y: 0.25, z: 0.25 } },
+      transform: { ...base.transform, position: place, scale: { x: 0.25, y: 0.25, z: 0.25 } },
     }
     addNode(draft, ball)
     created = ball.id

@@ -1,0 +1,264 @@
+import { addNode, setActiveCamera } from '../../core/scene/edit'
+import { createCamera, createEmptyScene, createLight, createModel, createProp } from '../../core/schema/factory'
+import type { CameraPose } from '../../engine/cameraPose'
+import type { SceneNode } from '../../core/schema/types'
+import { useDocumentStore } from '../../store/documentStore'
+import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
+import { addRingItems, objectRingItems, runRingItem } from './stageRings'
+
+const camera = vi.hoisted(() => ({ pose: null as CameraPose | null }))
+vi.mock('../../engine/cameraPose', () => ({ getCameraPose: () => camera.pose }))
+
+const S = () => useDocumentStore.getState()
+const E = () => useEditorStore.getState()
+const labels = (items: { label: string }[]) => items.map((i) => i.label)
+const item = (items: { label: string; disabled?: boolean; on?: boolean }[], label: string) => items.find((i) => i.label === label)!
+const nodes = () => Object.values(S().doc.nodes)
+const add = (n: SceneNode) => {
+  S().apply((d) => addNode(d, n))
+  S().load(S().doc) // a clean history: what a ring item does is then the only undo step
+  return n
+}
+const none = { floorPoint: null, nodeId: null }
+
+beforeEach(() => {
+  S().setReadOnly(false)
+  S().load(createEmptyScene('t', 0))
+  useEditorStore.setState({ ...EDITOR_DEFAULTS })
+  camera.pose = null
+})
+
+describe('add rings: each stage’s items in the order of the spec’s table (7.2)', () => {
+  it('Set', () => {
+    expect(labels(addRingItems('set'))).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball'])
+  })
+  it('Light', () => {
+    expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Environment', 'Layout view', 'Lit view', 'Clay view'])
+  })
+  it('Camera', () => {
+    expect(labels(addRingItems('camera'))).toEqual(['Camera', 'Editor view', 'Camera view', 'Split view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'])
+  })
+  it('item ids are the labels, unique within a ring', () => {
+    for (const stage of ['set', 'light', 'camera'] as const) {
+      const items = addRingItems(stage)
+      expect(items.map((i) => i.id)).toEqual(labels(items))
+    }
+  })
+  it('in a read-only scene the adding items are disabled; view items are not', () => {
+    S().setReadOnly(true)
+    expect(addRingItems('set').every((i) => i.disabled)).toBe(true)
+    const light = addRingItems('light')
+    expect(item(light, 'Fresnel spot').disabled).toBe(true)
+    expect(item(light, 'Lit view').disabled).toBeFalsy()
+    expect(item(addRingItems('camera'), 'Camera').disabled).toBe(true)
+    expect(item(addRingItems('camera'), 'Split view').disabled).toBeFalsy()
+  })
+  it('Import model is disabled without an import (no storage yet)', () => {
+    expect(item(addRingItems('set'), 'Import model').disabled).toBe(true)
+    expect(item(addRingItems('set', { canImport: true }), 'Import model').disabled).toBeFalsy()
+  })
+  it('the view items show which is on', () => {
+    useEditorStore.setState({ viewMode: 'lit', clay: false, viewLayout: 'split', depthOfField: true, falseColour: false })
+    const light = addRingItems('light')
+    expect([item(light, 'Layout view').on, item(light, 'Lit view').on, item(light, 'Clay view').on]).toEqual([false, true, false])
+    useEditorStore.setState({ clay: true })
+    expect(item(addRingItems('light'), 'Clay view').on).toBe(true)
+    expect(item(addRingItems('light'), 'Lit view').on).toBe(false)
+    const cam = addRingItems('camera')
+    expect([item(cam, 'Editor view').on, item(cam, 'Camera view').on, item(cam, 'Split view').on]).toEqual([false, false, true])
+    expect([item(cam, 'Depth of field').on, item(cam, 'False colour').on]).toEqual([true, false])
+  })
+  it('Depth of field and False colour are disabled without a camera view, or when the device cannot do them (as in the toolbar)', () => {
+    expect(item(addRingItems('camera'), 'Depth of field').disabled).toBe(true)
+    useEditorStore.setState({ viewLayout: 'split' })
+    expect(item(addRingItems('camera'), 'Depth of field').disabled).toBe(false)
+    useEditorStore.setState({ depthOfFieldUnavailable: true, falseColourUnavailable: true })
+    expect(item(addRingItems('camera'), 'Depth of field').disabled).toBe(true)
+    expect(item(addRingItems('camera'), 'False colour').disabled).toBe(true)
+  })
+  it('Frame guides is disabled without an active camera', () => {
+    expect(item(addRingItems('camera'), 'Frame guides').disabled).toBe(true)
+    const c = add(createCamera('Camera 1'))
+    S().apply((d) => setActiveCamera(d, c.id))
+    expect(item(addRingItems('camera'), 'Frame guides').disabled).toBe(false)
+  })
+})
+
+describe('object rings', () => {
+  it('a prop and a model: Move, Rotate, Scale, Duplicate, Delete, Drop to floor, Hide, Settings', () => {
+    const want = ['Move', 'Rotate', 'Scale', 'Duplicate', 'Delete', 'Drop to floor', 'Hide', 'Settings']
+    expect(labels(objectRingItems(createProp('box', 'B'), false))).toEqual(want)
+    expect(labels(objectRingItems(createModel('a', 'M'), false))).toEqual(want)
+  })
+  it('a light: no Scale, no Drop to floor and no Look through', () => {
+    const items = objectRingItems(createLight('spot', 'L'), false)
+    expect(labels(items)).toEqual(['Move', 'Rotate', 'Duplicate', 'Delete', 'Hide', 'Settings'])
+    expect(labels(items)).not.toContain('Look through')
+  })
+  it('a camera: no Scale, and Look through (marked on the active camera)', () => {
+    expect(labels(objectRingItems(createCamera('C'), false))).toEqual(['Move', 'Rotate', 'Duplicate', 'Delete', 'Hide', 'Settings', 'Look through'])
+    expect(item(objectRingItems(createCamera('C'), true), 'Look through').on).toBe(true)
+    expect(item(objectRingItems(createCamera('C'), false), 'Look through').on).toBe(false)
+  })
+  it('a sun has no Rotate tool (disabled, as in the toolbar)', () => {
+    expect(item(objectRingItems(createLight('sun', 'S'), false), 'Rotate').disabled).toBe(true)
+    expect(item(objectRingItems(createLight('spot', 'L'), false), 'Rotate').disabled).toBeFalsy()
+  })
+  it('in a read-only scene the editing items are disabled', () => {
+    S().setReadOnly(true)
+    const items = objectRingItems(createProp('box', 'B'), false)
+    for (const l of ['Duplicate', 'Delete', 'Drop to floor', 'Hide']) expect(item(items, l).disabled, l).toBe(true)
+    for (const l of ['Move', 'Settings']) expect(item(items, l).disabled, l).toBeFalsy()
+  })
+})
+
+describe('runRingItem: adding', () => {
+  it('Box at a floor point: a box standing on the floor at x 1, z 2, selected, in one undo step', () => {
+    runRingItem('Box', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
+    const [box] = nodes()
+    expect(nodes()).toHaveLength(1)
+    expect(box).toMatchObject({ kind: 'prop', shape: 'box', name: 'Box 1' })
+    expect(box!.transform.position).toEqual({ x: 1, y: 0.5, z: 2 })
+    expect(E().selectedId).toBe(box!.id)
+    S().undo()
+    expect(nodes()).toHaveLength(0)
+    expect(S().canUndo).toBe(false)
+  })
+  it('without a floor point (the Add button), where the toolbar puts it', () => {
+    runRingItem('Cylinder', none)
+    expect(nodes()[0]!.transform.position).toEqual({ x: 0, y: 0.5, z: 0 })
+  })
+  it('a light at a floor point stands 2 m above it; a sun or moon keeps its place in the sky', () => {
+    runRingItem('Fresnel spot', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
+    expect(nodes()[0]).toMatchObject({ kind: 'light', name: 'Fresnel spot 1' })
+    expect(nodes()[0]!.transform.position).toEqual({ x: 1, y: 2, z: 2 })
+    S().load(createEmptyScene('t', 0))
+    runRingItem('Sun', none)
+    const sky = nodes()[0]!.transform.position
+    S().load(createEmptyScene('t', 0))
+    runRingItem('Sun', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
+    expect(nodes()[0]!.transform.position).toEqual(sky)
+  })
+  it('a reference ball rests on the floor at the point', () => {
+    runRingItem('Grey ball', { floorPoint: { x: -1, y: 0, z: 3 }, nodeId: null })
+    expect(nodes()[0]).toMatchObject({ surface: 'grey18', name: 'Grey ball 1' })
+    expect(nodes()[0]!.transform.position).toEqual({ x: -1, y: 0.125, z: 3 })
+    runRingItem('Chrome ball', none)
+    expect(nodes()[1]).toMatchObject({ surface: 'chrome' })
+  })
+  it('a camera stands at eye height over the point, looking at what the view orbits around', () => {
+    camera.pose = { position: { x: 4, y: 3, z: 6 }, direction: { x: -0.5, y: -0.4, z: -0.77 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, target: { x: 0, y: 0, z: 0 } }
+    runRingItem('Camera', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
+    const c = nodes()[0]!
+    expect(c.kind).toBe('camera')
+    expect(c.transform.position).toEqual({ x: 1, y: 1.6, z: 2 })
+    // Looking toward the origin: its forward (-Z turned by the rotation) points from (1, 1.6, 2) toward (0, 0, 0).
+    const { x, y, z, w } = c.transform.rotation
+    const fwd = { x: -2 * (x * z + w * y), y: -2 * (y * z - w * x), z: -(1 - 2 * (x * x + y * y)) }
+    const to = { x: -1, y: -1.6, z: -2 }
+    const len = Math.hypot(to.x, to.y, to.z)
+    expect(fwd.x).toBeCloseTo(to.x / len, 5)
+    expect(fwd.y).toBeCloseTo(to.y / len, 5)
+    expect(fwd.z).toBeCloseTo(to.z / len, 5)
+    expect(S().doc.activeCameraId).toBe(c.id)
+  })
+  it('Import model hands the floor point to the import (which opens the file picker)', () => {
+    const importModel = vi.fn()
+    runRingItem('Import model', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null, importModel })
+    expect(importModel).toHaveBeenCalledWith({ x: 1, y: 0, z: 2 })
+  })
+})
+
+describe('runRingItem: views and settings (editor state, no undo step)', () => {
+  it('Layout, Lit and Clay view', () => {
+    runRingItem('Clay view', none)
+    expect(E()).toMatchObject({ viewMode: 'lit', clay: true })
+    runRingItem('Layout view', none)
+    expect(E()).toMatchObject({ viewMode: 'layout', clay: false })
+    runRingItem('Lit view', none)
+    expect(E()).toMatchObject({ viewMode: 'lit', clay: false })
+    expect(S().canUndo).toBe(false)
+  })
+  it('Editor, Camera and Split view; Depth of field and False colour toggle', () => {
+    runRingItem('Split view', none)
+    expect(E().viewLayout).toBe('split')
+    runRingItem('Camera view', none)
+    expect(E().viewLayout).toBe('camera')
+    runRingItem('Editor view', none)
+    expect(E().viewLayout).toBe('editor')
+    runRingItem('Depth of field', none)
+    expect(E().depthOfField).toBe(false)
+    runRingItem('False colour', none)
+    expect(E().falseColour).toBe(true)
+    expect(S().canUndo).toBe(false)
+  })
+  it('Environment and Frame guides open the drawer with nothing selected (it then shows the environment, or the active camera)', () => {
+    add({ ...createProp('box', 'B'), id: 'b' })
+    E().select('b')
+    E().setDrawer('closed')
+    runRingItem('Environment', none)
+    expect(E()).toMatchObject({ selectedId: null, drawer: 'open' })
+    E().select('b')
+    runRingItem('Frame guides', none)
+    expect(E()).toMatchObject({ selectedId: null, drawer: 'open' })
+  })
+  it('Quality asks for the quality settings', () => {
+    const showQuality = vi.fn()
+    runRingItem('Quality', { ...none, showQuality })
+    expect(showQuality).toHaveBeenCalledOnce()
+  })
+})
+
+describe('runRingItem: on an object', () => {
+  const on = (nodeId: string) => ({ floorPoint: null, nodeId })
+  it('Move, Rotate and Scale select the object and choose the tool, leaving the drawer as it was', () => {
+    add({ ...createProp('box', 'B'), id: 'b' })
+    runRingItem('Rotate', on('b'))
+    expect(E()).toMatchObject({ selectedId: 'b', gizmoMode: 'rotate', drawer: 'closed' })
+    runRingItem('Scale', on('b'))
+    expect(E().gizmoMode).toBe('scale')
+    runRingItem('Move', on('b'))
+    expect(E().gizmoMode).toBe('translate')
+  })
+  it('Duplicate adds a copy and selects it, in one undo step', () => {
+    add({ ...createProp('box', 'B'), id: 'b' })
+    runRingItem('Duplicate', on('b'))
+    expect(nodes()).toHaveLength(2)
+    expect(E().selectedId).not.toBe('b')
+    expect(Object.hasOwn(S().doc.nodes, E().selectedId!)).toBe(true)
+    S().undo()
+    expect(nodes()).toHaveLength(1)
+    expect(S().canUndo).toBe(false)
+  })
+  it('Delete removes it, in one undo step', () => {
+    add({ ...createProp('box', 'B'), id: 'b' })
+    runRingItem('Delete', on('b'))
+    expect(nodes()).toHaveLength(0)
+    S().undo()
+    expect(nodes()).toHaveLength(1)
+    expect(S().canUndo).toBe(false)
+  })
+  it('Hide hides it, in one undo step', () => {
+    add({ ...createProp('box', 'B'), id: 'b' })
+    runRingItem('Hide', on('b'))
+    expect(S().doc.nodes.b!.visible).toBe(false)
+    S().undo()
+    expect(S().doc.nodes.b!.visible).toBe(true)
+    expect(S().canUndo).toBe(false)
+  })
+  it('Settings selects it and opens the drawer', () => {
+    add({ ...createProp('box', 'B'), id: 'b' })
+    runRingItem('Settings', on('b'))
+    expect(E()).toMatchObject({ selectedId: 'b', drawer: 'open' })
+  })
+  it('Look through makes the camera active and shows the camera view', () => {
+    add({ ...createCamera('C'), id: 'c' })
+    runRingItem('Look through', on('c'))
+    expect(S().doc.activeCameraId).toBe('c')
+    expect(E().viewLayout).toBe('split')
+  })
+  it('does nothing for a node that is gone', () => {
+    expect(() => runRingItem('Delete', on('nope'))).not.toThrow()
+    expect(S().canUndo).toBe(false)
+  })
+})

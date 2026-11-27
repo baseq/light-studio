@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useDocumentStore } from '../store/documentStore'
-import { useEditorStore } from '../store/editorStore'
+import { useEditorStore, type Stage } from '../store/editorStore'
 import { deleteSelected, duplicateSelected } from './actions'
 import { isModalOpen } from './Modal'
 
@@ -15,8 +15,14 @@ function typingInField(target: EventTarget | null): boolean {
   return target.isContentEditable || target.closest('[contenteditable]:not([contenteditable="false"])') !== null
 }
 
-/** Keyboard shortcuts. Ignored while a text field has focus or a modal dialog is open. */
-export function useShortcuts(): void {
+/** The new layout's stage keys. */
+const STAGE_KEYS: Record<string, Stage> = { '1': 'set', '2': 'light', '3': 'camera' }
+
+/**
+ * Keyboard shortcuts. Ignored while a text field has focus or a modal dialog is open. With `stages` (the new layout) the keys 1, 2 and 3
+ * also choose the Set, Light and Camera stages.
+ */
+export function useShortcuts({ stages = false }: { stages?: boolean } = {}): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (typingInField(e.target) || isModalOpen()) return
@@ -48,10 +54,11 @@ export function useShortcuts(): void {
       }
       else if (key === 'delete' || key === 'backspace') deleteSelected()
       else if (key === 'escape') editor.select(null)
+      else if (stages && Object.hasOwn(STAGE_KEYS, key)) editor.setStage(STAGE_KEYS[key]!)
       else return
       e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [stages])
 }

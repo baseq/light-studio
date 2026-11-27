@@ -40,7 +40,6 @@ export function QualityControl() {
   const anchor = useRef<HTMLButtonElement>(null)
   const tier = useEditorStore((s) => s.qualityTier)
   const choice = useEditorStore((s) => s.qualityChoice)
-  const test = useEditorStore((s) => s.qualityTest)
   const testing = useEditorStore((s) => s.qualityTesting)
   const close = useCallback(() => {
     setOpen(false)
@@ -56,37 +55,50 @@ export function QualityControl() {
       </Button>
       {open && (
         <Popup anchor={anchor} className="w-[min(20rem,92vw)]">
-          <div role="dialog" aria-label="Quality settings" className="flex flex-col gap-1 p-2">
-          <div role="radiogroup" aria-label="Quality" className="flex flex-col gap-1">
-            {CHOICES.map((c) => {
-              const on = choice === c
-              return (
-                <Button
-                  key={c}
-                  role="radio"
-                  aria-checked={on}
-                  variant={on ? 'active' : 'default'}
-                  className="justify-start"
-                  onClick={() => {
-                    chooseQuality(c)
-                    close()
-                  }}
-                >
-                  {c === 'auto' ? automaticLabel(test, testing) : TIER_LABELS[c]}
-                </Button>
-              )
-            })}
-          </div>
-          <p className="px-1 pt-1 text-xs text-muted-foreground" role="status">
-            {testReading(test, testing)}
-          </p>
-          <Button disabled={testing} onClick={() => void runQualityTest()}>
-            {testing ? 'Testing…' : 'Re-test'}
-          </Button>
-          <p className="px-1 text-xs text-muted-foreground">Lower tiers draw fewer pixels, softer shadows and grainier blur. Sizes, brightness and framing are the same at every tier.</p>
-          </div>
+          <QualitySettings onChosen={close} />
         </Popup>
       )}
+    </div>
+  )
+}
+
+/**
+ * The quality settings: Automatic (with the timing test's tier), High, Medium and Low, the test's reading and "Re-test". `onChosen` is
+ * called after a choice (the toolbar's menu closes then). The new layout's Camera ring shows them in a sheet.
+ */
+export function QualitySettings({ onChosen }: { onChosen(): void }) {
+  const choice = useEditorStore((s) => s.qualityChoice)
+  const test = useEditorStore((s) => s.qualityTest)
+  const testing = useEditorStore((s) => s.qualityTesting)
+  return (
+    <div role="dialog" aria-label="Quality settings" className="flex flex-col gap-1 p-2">
+      <div role="radiogroup" aria-label="Quality" className="flex flex-col gap-1">
+        {CHOICES.map((c) => {
+          const on = choice === c
+          return (
+            <Button
+              key={c}
+              role="radio"
+              aria-checked={on}
+              variant={on ? 'active' : 'default'}
+              className="justify-start"
+              onClick={() => {
+                chooseQuality(c)
+                onChosen()
+              }}
+            >
+              {c === 'auto' ? automaticLabel(test, testing) : TIER_LABELS[c]}
+            </Button>
+          )
+        })}
+      </div>
+      <p className="px-1 pt-1 text-xs text-muted-foreground" role="status">
+        {testReading(test, testing)}
+      </p>
+      <Button disabled={testing} onClick={() => void runQualityTest()}>
+        {testing ? 'Testing…' : 'Re-test'}
+      </Button>
+      <p className="px-1 text-xs text-muted-foreground">Lower tiers draw fewer pixels, softer shadows and grainier blur. Sizes, brightness and framing are the same at every tier.</p>
     </div>
   )
 }

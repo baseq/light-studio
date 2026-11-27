@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { AssetCacheProvider } from '../engine/assets/AssetCacheProvider'
 import { createAssetCache } from '../engine/assets/assetCache'
 import { equirectUpIrradiance } from '../core/light/equirect'
+import type { Vec3 } from '../core/schema/types'
 import { decodeHdri, HdriError, isExr } from '../engine/assets/hdri'
 import { parseModel } from '../engine/assets/loaders'
 import { Viewport } from '../engine/Viewport'
@@ -13,8 +14,8 @@ import { AppShell } from '../ui/AppShell'
 import { Button } from '../ui/components/ui/button'
 import { RecoveryDialog } from '../ui/RecoveryDialog'
 import { SaveIndicator } from '../ui/SaveIndicator'
-import { NewLayoutStub } from '../ui/ring/NewLayoutStub'
 import { SceneMenu } from '../ui/SceneMenu'
+import { deviceStorage, readLayoutChoice } from '../ui/stage/layoutSetting'
 import { StorageSelfTest } from './StorageSelfTest'
 import { READ_ONLY_BANNER } from './sceneSession'
 import { useSceneSession } from './useSceneSession'
@@ -47,8 +48,11 @@ const parseHdri = async (data: ArrayBuffer) => {
   return { ext: isExr(data) ? ('exr' as const) : ('hdr' as const) }
 }
 
-/** `?layout=new`: the new layout's press-and-hold and rings, over the classic screen until the stage screen arrives (M3 Task 2). Read once. */
-const NEW_LAYOUT = new URLSearchParams(window.location.search).get('layout') === 'new'
+/**
+ * The screen, read once at start: the classic layout, or the M3 stage screen (`?layout=new` or the scene menu's choice stored on the
+ * device), which also turns on press-and-hold and the rings in the viewport.
+ */
+const LAYOUT = readLayoutChoice(window.location.search, deviceStorage())
 
 function SceneApp() {
   const session = useSceneSession()
@@ -61,18 +65,19 @@ function SceneApp() {
   useLayoutEffect(() => {
     cache.setBlobSource(assets ? (id) => assets.get(id) : null)
   }, [cache, assets])
-  const onImportModel = useMemo(() => (assets ? (file: File) => importModelFile(file, { assets, parseModel, hash: sha256Hex }) : null), [assets])
+  const onImportModel = useMemo(() => (assets ? (file: File, at?: Vec3) => importModelFile(file, { assets, parseModel, hash: sha256Hex }, at) : null), [assets])
   const onImportHdri = useMemo(() => (assets ? (file: File) => importHdriFile(file, { assets, parseHdri, hash: sha256Hex }) : null), [assets])
   const bundledHdris = useBundledHdris()
   return (
     <AssetCacheProvider cache={cache}>
       <AppShell
-        viewport={<Viewport holdGestures={NEW_LAYOUT} />}
+        layout={LAYOUT}
+        viewport={<Viewport holdGestures={LAYOUT === 'stages'} />}
         onImportModel={onImportModel}
         bundledHdris={bundledHdris}
         onImportHdri={onImportHdri}
         sceneMenu={
-          <SceneMenu storage={session.storage} sceneId={session.sceneId} onNew={session.newScene} onOpen={session.openById} onDelete={session.deleteCurrent} />
+          <SceneMenu storage={session.storage} sceneId={session.sceneId} onNew={session.newScene} onOpen={session.openById} onDelete={session.deleteCurrent} layout={LAYOUT} />
         }
         saveIndicator={session.autosave ? <SaveIndicator autosave={session.autosave} /> : session.booting ? <span role="status" className="text-sm text-muted-foreground">Opening your scene…</span> : null}
         banner={session.banner}
@@ -85,7 +90,6 @@ function SceneApp() {
         }
         dialog={session.recovery && <RecoveryDialog recovery={session.recovery} onStartNew={session.startNewFromRecovery} onDelete={session.deleteRecovered} />}
       />
-      {NEW_LAYOUT && <NewLayoutStub />}
     </AssetCacheProvider>
   )
 }

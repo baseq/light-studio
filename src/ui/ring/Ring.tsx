@@ -136,13 +136,17 @@ export function Ring({ label, items, at, area, onPick, onClose, activePointerId 
               <button
                 key={item.id}
                 type="button"
-                role="menuitem"
+                role={item.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                aria-checked={item.on}
                 disabled={item.disabled}
                 data-active={active === i ? 'true' : undefined}
+                data-on={item.on ? 'true' : undefined}
                 onClick={() => pick(item)}
                 className={cn(
-                  'pointer-events-auto absolute flex items-center justify-center rounded-full border border-border bg-secondary p-1 text-center text-[11px] leading-tight font-medium text-secondary-foreground shadow-sm',
-                  'hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50 data-[active=true]:bg-primary data-[active=true]:text-primary-foreground',
+                  'pointer-events-auto absolute flex items-center justify-center rounded-full border border-border bg-secondary p-0.5 text-center leading-tight font-medium text-secondary-foreground shadow-sm',
+                  // A long single word ("Environment") is set a little smaller and tighter so it fits inside the round item.
+                  item.label.split(' ').some((w) => w.length > 9) ? 'text-[10px] tracking-tighter' : 'text-[11px]',
+                  'hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50 data-[on=true]:border-2 data-[on=true]:border-primary data-[on=true]:bg-accent data-[active=true]:bg-primary data-[active=true]:text-primary-foreground',
                 )}
                 style={{ left: p.x - origin.x - ITEM_PX / 2, top: p.y - origin.y - ITEM_PX / 2, width: ITEM_PX, height: ITEM_PX }}
               >

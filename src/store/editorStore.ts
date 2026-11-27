@@ -27,6 +27,12 @@ export type RingState = {
   pointerId: number | null;
 };
 
+/** The stages of the new layout (M3): what the add ring offers, what the drawer shows first and the default editor view. */
+export type Stage = 'set' | 'light' | 'camera';
+
+/** How the editor view looks at the scene: the 3D perspective view or the overhead plan (M3 Task 3). */
+export type EditorProjection = 'perspective' | 'plan';
+
 export type EditorState = {
   selectedId: string | null;
   gizmoMode: GizmoMode;
@@ -94,6 +100,21 @@ export type EditorState = {
   ring: RingState | null;
   openRing(ring: RingState): void;
   closeRing(): void;
+  /** The new layout's stage (M3). Not saved, not undoable. */
+  stage: Stage;
+  /**
+   * The new layout's settings drawer. Selecting a node opens it and clearing the selection closes it (the classic layout ignores it);
+   * tucking it away leaves the selection. Not saved, not undoable.
+   */
+  drawer: 'closed' | 'open';
+  /** How the editor view projects the scene (the plan arrives in M3 Task 3). Not saved, not undoable. */
+  editorProjection: EditorProjection;
+  /** The projection each stage last used this session: `setStage` applies it, `setEditorProjection` updates the current stage's. */
+  projectionByStage: Record<Stage, EditorProjection>;
+  setStage(s: Stage): void;
+  setDrawer(d: 'closed' | 'open'): void;
+  setEditorProjection(p: EditorProjection): void;
+  /** Selects a node (null: nothing) and opens the drawer on it; clearing the selection closes the drawer. */
   select(id: string | null): void;
   setGizmoMode(m: GizmoMode): void;
   setSnapEnabled(on: boolean): void;
@@ -139,11 +160,15 @@ export const EDITOR_DEFAULTS = {
   cameraReading: null,
   cameraNote: null,
   ring: null,
+  stage: 'set',
+  drawer: 'closed',
+  editorProjection: 'perspective',
+  projectionByStage: { set: 'plan', light: 'perspective', camera: 'perspective' },
 } as const satisfies Partial<EditorState>;
 
 export const useEditorStore = create<EditorState>()((set) => ({
   ...EDITOR_DEFAULTS,
-  select: (id) => set({ selectedId: id }),
+  select: (id) => set(id === null ? { selectedId: null, drawer: 'closed' } : { selectedId: id, drawer: 'open' }),
   setGizmoMode: (m) => set({ gizmoMode: m }),
   setSnapEnabled: (on) => set({ snapEnabled: on }),
   setTranslateStep: (s) => set({ translateStep: s }),
@@ -160,14 +185,18 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setCentreCross: (on) => set({ centreCross: on }),
   openRing: (ring) => set({ ring }),
   closeRing: () => set({ ring: null }),
+  setStage: (stage) => set((s) => ({ stage, editorProjection: s.projectionByStage[stage] })),
+  setDrawer: (drawer) => set({ drawer }),
+  setEditorProjection: (p) => set((s) => ({ editorProjection: p, projectionByStage: { ...s.projectionByStage, [s.stage]: p } })),
 }));
 
 /**
  * Editor state that only the DOM reads: changing it needs no new frame of the viewport. The frame-guide overlays, what the camera view
  * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame, a camera's
- * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), and the open ring.
+ * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), the open ring, and the new layout's
+ * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only).
  */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring'] as const satisfies readonly (keyof EditorState)[];
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'projectionByStage'] as const satisfies readonly (keyof EditorState)[];
 
 /** The view a scene opens in: Lit when it has any light or an environment source other than none, otherwise Layout. */
 export function viewModeFor(doc: SceneDocument): ViewMode {
@@ -178,7 +207,7 @@ let ringLoads = useDocumentStore.getState().loadGeneration();
 useDocumentStore.subscribe((state, prev) => {
   const { selectedId, cameraReading, cameraNote, ring } = useEditorStore.getState();
   if (selectedId !== null && !Object.hasOwn(state.doc.nodes, selectedId)) {
-    useEditorStore.setState({ selectedId: null });
+    useEditorStore.setState({ selectedId: null, drawer: 'closed' });
   }
   // A ring offers actions on the scene it was opened in, and on its node.
   const loads = state.loadGeneration();

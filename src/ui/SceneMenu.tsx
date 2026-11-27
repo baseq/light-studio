@@ -6,6 +6,7 @@ import { Modal } from './Modal'
 import { MenuBackdrop } from './MenuBackdrop'
 import { Popup } from './Popup'
 import { useDismiss } from './useDismiss'
+import { switchLayout, type LayoutChoice } from './stage/layoutSetting'
 
 type SceneSummary = { id: string; title: string; modified: number }
 type SceneListing = { list(): Promise<SceneSummary[]> }
@@ -18,6 +19,10 @@ type Props = {
   onOpen: (id: string) => void
   /** Called after the user confirmed; the caller removes the scene and opens another. */
   onDelete: () => void
+  /** The layout in use: the menu then offers the other one ("Use the new layout" / "Use the classic layout"). */
+  layout?: LayoutChoice
+  /** Switches to a layout: by default stores the choice and reloads (see `switchLayout`). */
+  onSwitchLayout?: (c: LayoutChoice) => void
 }
 
 type View = 'closed' | 'menu' | 'list'
@@ -25,7 +30,7 @@ type Dialog = null | 'rename' | 'delete'
 
 const formatDate = (ms: number) => new Date(ms).toLocaleString()
 
-export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) {
+export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete, layout, onSwitchLayout = switchLayout }: Props) {
   const title = useDocumentStore((s) => s.doc.metadata.title)
   const readOnly = useDocumentStore((s) => s.readOnly)
   const [view, setView] = useState<View>('closed')
@@ -100,6 +105,16 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
               >
                 Delete scene
               </Button>
+              {layout && (
+                <Button
+                  onClick={() => {
+                    close()
+                    onSwitchLayout(layout === 'stages' ? 'classic' : 'stages')
+                  }}
+                >
+                  {layout === 'stages' ? 'Use the classic layout' : 'Use the new layout'}
+                </Button>
+              )}
             </>
           ) : (
             <>

@@ -134,7 +134,7 @@ function ModelSize({ id, scale }: { id: string; scale: Vec3 }) {
   )
 }
 
-function NodeInspector({ node }: { node: SceneNode }) {
+function NodeInspector({ node, kindFirst = false }: { node: SceneNode; kindFirst?: boolean }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
   const t = node.transform
   const id = node.id
@@ -150,19 +150,20 @@ function NodeInspector({ node }: { node: SceneNode }) {
     useEditorStore.getState().setTypedRotation(id, typed)
   }
   const setScale = (i: number, v: number) => commitNodeTransform(id, { ...t, scale: { ...t.scale, [AXES[i] as 'x']: v } })
+  const kindSection = node.kind === 'light' ? <LightSection node={node} /> : node.kind === 'camera' ? <CameraSection node={node} /> : null
 
   return (
     <div className="flex flex-col gap-3 p-3">
       <Row title="Name">
         <TextField label="Name" value={node.name} disabled={readOnly} onCommit={(name) => useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, { name }))} />
       </Row>
+      {kindFirst && kindSection}
       <Vec3Row title="Position" unit="m" prefix="Position" values={[t.position.x, t.position.y, t.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} />
       {/* A sun is aimed by where it is (its Elevation and Azimuth), not by its rotation. */}
       {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />}
       {/* Lights and cameras have no size to scale. */}
       {node.kind !== 'light' && node.kind !== 'camera' && <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />}
-      {node.kind === 'light' && <LightSection node={node} />}
-      {node.kind === 'camera' && <CameraSection node={node} />}
+      {!kindFirst && kindSection}
       {node.kind === 'model' && <ModelSize id={id} scale={t.scale} />}
       <div className="flex flex-wrap items-center gap-4">
         {node.kind === 'prop' && node.surface !== 'paint' && (
@@ -206,6 +207,15 @@ function NodeInspector({ node }: { node: SceneNode }) {
 export function InspectorPanel() {
   const selectedId = useEditorStore((s) => s.selectedId)
   return selectedId === null ? <p className="p-3 text-sm text-muted-foreground">Nothing selected</p> : <Selected id={selectedId} />
+}
+
+/**
+ * The inspector's sections for a node without the panel around them, for the new layout's drawer. `kindFirst` puts a light's or camera's
+ * own section (output and beam, or lens, focus and exposure) right after its name, before position and rotation.
+ */
+export function NodeSettings({ id, kindFirst = false }: { id: string; kindFirst?: boolean }) {
+  const node = useResolvedNode(id)
+  return node ? <NodeInspector node={node} kindFirst={kindFirst} /> : null
 }
 
 function Selected({ id }: { id: string }) {

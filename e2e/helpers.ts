@@ -893,3 +893,55 @@ export async function runAtTier(page: Page, tier: QualityTier, tiers: readonly Q
   test.skip(!tiersFor(project, tiers).includes(tier), `${tier === 'medium' ? 'Medium' : 'Low'} quality runs on the desktop and iPad projects only (High runs on every project)`)
   await atQualityTier(page, tier)
 }
+
+// ---- The new layout (M3 stage screen, `?layout=new`) ----
+
+export type SceneNodeInfo = { id: string; name: string; kind: string; visible: boolean; position: World; color: string | null }
+
+/** An empty scene in the new layout (`/?e2e&layout=new`), storage cleared, its first frames drawn and settled. */
+export async function freshNewLayout(page: Page): Promise<void> {
+  await page.goto('/?e2e&layout=new')
+  await page.evaluate(async () => {
+    localStorage.clear()
+    const root = await navigator.storage.getDirectory()
+    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
+  })
+  await page.goto('/?e2e&layout=new')
+  // The ring's model picker (hidden) is enabled once storage has opened.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+  await settled(page)
+}
+
+/** The scene's nodes as the document holds them (needs `/?e2e`). */
+export async function sceneNodes(page: Page): Promise<SceneNodeInfo[]> {
+  await page.waitForFunction(() => '__lightStudioE2E' in window)
+  return page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneNodes(): SceneNodeInfo[] } }).__lightStudioE2E.sceneNodes())
+}
+
+/** The selection, stage and drawer state (needs `/?e2e`). */
+export async function editorState(page: Page): Promise<{ selectedId: string | null; stage: string; drawer: string }> {
+  await page.waitForFunction(() => '__lightStudioE2E' in window)
+  return page.evaluate(() => (window as unknown as { __lightStudioE2E: { editorState(): { selectedId: string | null; stage: string; drawer: string } } }).__lightStudioE2E.editorState())
+}
+
+/** The id of the node named `name` (from the document: the new layout shows no hierarchy unless asked). */
+export async function nodeIdNamed(page: Page, name: string): Promise<string> {
+  const n = (await sceneNodes(page)).find((x) => x.name === name)
+  if (!n) throw new Error(`No node named ${name}`)
+  return n.id
+}
+
+/** Opens the add ring with the round Add button and picks `item` on it. */
+export async function addFromAddButton(page: Page, item: string): Promise<void> {
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  const ring = page.getByRole('menu', { name: 'Add', exact: true })
+  await expect(ring).toBeVisible()
+  await activate(page, ring.getByRole('menuitem', { name: item, exact: true }))
+  await expect(ring).toHaveCount(0)
+}
+
+/** Taps empty scene near the bottom left of the canvas (clear of the top bar, the drawer and the Add button): deselects. */
+export async function tapEmptyScene(page: Page): Promise<void> {
+  const b = (await page.locator('canvas').boundingBox())!
+  await tapAt(page, { x: b.x + 40, y: b.y + b.height - 40 })
+}
