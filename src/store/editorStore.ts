@@ -25,6 +25,8 @@ export type RingState = {
   nodeId: string | null;
   floorPoint: Vec3 | null;
   pointerId: number | null;
+  /** Opened by a button (the new layout's "+"): placed beside it, anywhere in the visible scene, rather than in the editor view. */
+  fromButton?: boolean;
 };
 
 /** The stages of the new layout (M3): what the add ring offers, what the drawer shows first and the default editor view. */

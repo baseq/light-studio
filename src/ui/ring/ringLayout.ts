@@ -30,3 +30,40 @@ export function ringLayout(count: number, centre: Point, area: Area, radius: num
   }
   return { centre: c, positions }
 }
+
+/** How far the "+" button's ring keeps from the button: its edge, and so every item, at least this far from the button. */
+export const BUTTON_RING_CLEARANCE_PX = 16
+
+/** The shortest distance from a point to a rectangle (0 inside it). */
+function distanceToRect(p: Point, r: Area): number {
+  return Math.hypot(Math.max(r.x - p.x, 0, p.x - (r.x + r.width)), Math.max(r.y - p.y, 0, p.y - (r.y + r.height)))
+}
+
+/** Where the ring tries to go from the button, in order: up and to the left, straight up, straight left (unit directions). */
+const BESIDE = [
+  { x: -Math.SQRT1_2, y: -Math.SQRT1_2 },
+  { x: 0, y: -1 },
+  { x: -1, y: 0 },
+]
+
+/**
+ * The centre of the ring a button opens (the "+" button), beside the button rather than on it: the nearest point, going up and to the
+ * left from the button's centre (else straight up, else straight left), at which the ring, moved inside `area` as `ringLayout` moves it,
+ * keeps its whole circle (`radius + RING_MARGIN_PX`, so every item too) `BUTTON_RING_CLEARANCE_PX` clear of the button. Where no direction
+ * allows that, the placement that keeps furthest from the button. The result is a centre `ringLayout` leaves where it is.
+ */
+export function ringBesideButton(count: number, radius: number, button: Area, area: Area): Point {
+  const want = radius + RING_MARGIN_PX + BUTTON_RING_CLEARANCE_PX
+  const from = { x: button.x + button.width / 2, y: button.y + button.height / 2 }
+  const reachLimit = want + Math.hypot(button.width, button.height) + Math.hypot(area.width, area.height)
+  let best: { centre: Point; clear: number } | null = null
+  for (const dir of BESIDE) {
+    for (let d = 0; d <= reachLimit; d += 2) {
+      const centre = ringLayout(count, { x: from.x + dir.x * d, y: from.y + dir.y * d }, area, radius).centre
+      const clear = distanceToRect(centre, button)
+      if (clear >= want) return centre
+      if (!best || clear > best.clear) best = { centre, clear }
+    }
+  }
+  return best!.centre
+}

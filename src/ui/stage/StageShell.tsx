@@ -15,7 +15,8 @@ import type { ImportHdriResult } from '../importHdri'
 import type { ImportResult } from '../importModel'
 import { NodeSettings } from '../InspectorPanel'
 import { QualitySettings } from '../QualityControl'
-import { Ring } from '../ring/Ring'
+import { Ring, ringRadius } from '../ring/Ring'
+import { ringBesideButton } from '../ring/ringLayout'
 import { SnapControls } from '../SnapControls'
 import { useShortcuts } from '../useShortcuts'
 import { Drawer, DrawerHandle } from './Drawer'
@@ -91,7 +92,7 @@ function StageRing({ area, canImport, importModel, showQuality, showSnap }: { ar
       label={node ? node.name : 'Add'}
       items={items}
       at={ring.at}
-      area={area()}
+      area={area(ring.fromButton === true)}
       onPick={(id) => {
         close()
         runRingItem(id, { floorPoint: ring.floorPoint, nodeId: ring.nodeId, importModel, showQuality, showSnap })
@@ -102,12 +103,17 @@ function StageRing({ area, canImport, importModel, showQuality, showSnap }: { ar
   )
 }
 
-/** The ring area, worked out when a ring is drawn (the editor view's rectangle can change with the view layout). */
-type StageArea = () => { x: number; y: number; width: number; height: number }
+/** The ring area for a hold's ring or a button's, worked out when a ring is drawn (the editor view's rectangle can change with the view layout). */
+type StageArea = (fromButton: boolean) => { x: number; y: number; width: number; height: number }
 
-function ringAreaFor(win: Size, g: StageGeometry, drawerOpen: boolean) {
+/**
+ * Where a ring may lie: a hold's ring in the editor view (it places objects there), a button's ring anywhere in the visible scene (the
+ * canvas, whichever views it shows), in both cases below the top bar and clear of the open drawer.
+ */
+function ringAreaFor(win: Size, g: StageGeometry, drawerOpen: boolean, fromButton: boolean) {
   // The viewport fills the window: its canvas is the window's rectangle.
-  const editor = editorRectOnPage({ left: 0, top: 0, width: win.width, height: win.height }) ?? { x: 0, y: 0, width: win.width, height: win.height }
+  const canvas = { x: 0, y: 0, width: win.width, height: win.height }
+  const editor = fromButton ? canvas : (editorRectOnPage({ left: 0, top: 0, width: win.width, height: win.height }) ?? canvas)
   return ringArea(editor, g, drawerOpen)
 }
 
@@ -161,7 +167,7 @@ export function StageShell(props: ShellProps) {
     if (nothingToShow && useEditorStore.getState().drawer === 'open') useEditorStore.getState().setDrawer('closed')
   }, [nothingToShow, drawerState])
 
-  const area = () => ringAreaFor(win, g, open)
+  const area = (fromButton: boolean) => ringAreaFor(win, g, open, fromButton)
   const addRight = 16 + (open && g.mode === 'side' ? g.drawer.width : 0)
   const addBottom = 16 + (open && g.mode === 'sheet' ? g.drawer.height : 0)
 
@@ -226,8 +232,11 @@ export function StageShell(props: ShellProps) {
         className="fixed z-20 flex size-14 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-lg ring-4 ring-black/20 transition-[right,bottom] duration-200 hover:bg-accent focus-visible:ring-ring focus-visible:outline-none"
         style={{ right: addRight, bottom: addBottom }}
         onClick={(e) => {
+          // Beside the button, not on it: up and to the left of it, clear of it, wherever the views are.
           const r = e.currentTarget.getBoundingClientRect()
-          useEditorStore.getState().openRing({ kind: 'add', at: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, nodeId: null, floorPoint: null, pointerId: null })
+          const count = addRingItems(stage, { canImport }).length
+          const at = ringBesideButton(count, ringRadius(count), { x: r.left, y: r.top, width: r.width, height: r.height }, area(true))
+          useEditorStore.getState().openRing({ kind: 'add', at, nodeId: null, floorPoint: null, pointerId: null, fromButton: true })
         }}
       >
         <Plus size={28} strokeWidth={2.5} />

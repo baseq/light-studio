@@ -387,3 +387,42 @@ for (const orientation of ['landscape', 'portrait'] as const) {
       }
   })
 }
+
+for (const orientation of ['landscape', 'portrait'] as const) {
+  test(`${orientation}: the "+" ring opens beside its button, in the editor view and in split view, inside the visible scene`, async ({ page }) => {
+    const v = page.viewportSize()!
+    if (orientation === 'portrait') await page.setViewportSize({ width: Math.min(v.width, v.height), height: Math.max(v.width, v.height) })
+    await freshNewLayout(page)
+    const add = page.getByRole('button', { name: 'Add', exact: true })
+    const check = async (what: string) => {
+      await activate(page, add)
+      const menu = ring(page, 'Add')
+      await expect(menu).toBeVisible()
+      const b = (await add.boundingBox())!
+      const size = page.viewportSize()!
+      const top = (await page.getByRole('banner').boundingBox())!
+      const r = (await menu.boundingBox())!
+      expect(r.x >= -0.5 && r.x + r.width <= size.width + 0.5 && r.y + r.height <= size.height + 0.5, `${what}: ring on screen`).toBe(true)
+      expect(r.y, `${what}: ring below the top bar`).toBeGreaterThanOrEqual(top.y + top.height - 0.5)
+      // The ring as a whole (its disc) beside the button, not over it: 16 px clear.
+      const disc = Math.hypot(r.x + r.width / 2 - (b.x + b.width / 2), r.y + r.height / 2 - (b.y + b.height / 2)) - r.width / 2 - b.width / 2
+      expect(disc, `${what}: the ring clear of the button`).toBeGreaterThanOrEqual(16 - 0.5)
+      for (const item of await ringItems(menu).all()) {
+        const i = (await item.boundingBox())!
+        const label = `${what}: ${await item.textContent()}`
+        // Both are round: the gap between the item's circle and the button's. Never on the button (16 px clear), and near it: within
+        // 360 px (the ring is 304 px across).
+        const gap = Math.hypot(i.x + i.width / 2 - (b.x + b.width / 2), i.y + i.height / 2 - (b.y + b.height / 2)) - i.width / 2 - b.width / 2
+        expect(gap, `${label} clear of the button`).toBeGreaterThanOrEqual(16 - 0.5)
+        expect(gap, `${label} near the button`).toBeLessThanOrEqual(360)
+      }
+      await closeRing(page)
+    }
+    await check('editor view')
+    await activate(page, stageRadio(page, 'Camera'))
+    await activate(page, add)
+    await activate(page, ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Split view', exact: true }))
+    await expect(ring(page, 'Add')).toHaveCount(0)
+    await check('split view')
+  })
+}

@@ -4,6 +4,7 @@ import { addNode, setActiveCamera } from '../../core/scene/edit'
 import { createCamera, createEmptyScene, createProp } from '../../core/schema/factory'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
+import { setLiveViews } from '../../engine/views/viewState'
 import { ringArea, stageGeometry } from './geometry'
 import { StageShell } from './StageShell'
 
@@ -244,6 +245,51 @@ describe('rings', () => {
     const top = parseFloat(menu.style.top)
     expect(left + parseFloat(menu.style.width)).toBeLessThanOrEqual(g.drawer.x + 0.5)
     expect(top).toBeGreaterThanOrEqual(g.bar - 0.5)
+  })
+})
+
+describe('the "+" ring', () => {
+  /** Puts the Add button where it is on a 1024 x 768 window: 56 px round, 16 px from the bottom right corner. */
+  function placeAddButton() {
+    const button = screen.getByRole('button', { name: 'Add' })
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(DOMRect.fromRect({ x: 1024 - 16 - 56, y: 768 - 16 - 56, width: 56, height: 56 }))
+    return button
+  }
+  const ringBox = () => {
+    const m = screen.getByRole('menu', { name: 'Add' })
+    return { x: parseFloat(m.style.left), y: parseFloat(m.style.top), width: parseFloat(m.style.width), height: parseFloat(m.style.height) }
+  }
+  afterEach(() => setLiveViews(null))
+
+  it('opens beside the button, not on it: the whole ring at least 16 px clear of the button, inside the window below the bar', () => {
+    shell()
+    fireEvent.click(placeAddButton())
+    const r = ringBox()
+    const g = stageGeometry(1024, 768)
+    const centre = { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    const button = { x: 952, y: 696, width: 56, height: 56 }
+    const gap = Math.hypot(Math.max(button.x - centre.x, 0), Math.max(button.y - centre.y, 0)) - r.width / 2
+    expect(gap).toBeGreaterThanOrEqual(16 - 1e-6)
+    expect(gap).toBeLessThanOrEqual(20)
+    expect(r.x).toBeGreaterThanOrEqual(0)
+    expect(r.y).toBeGreaterThanOrEqual(g.bar)
+    expect(r.x + r.width).toBeLessThanOrEqual(1024)
+    expect(r.y + r.height).toBeLessThanOrEqual(768)
+  })
+  it('in split view it goes beside the button over the camera view, not into the editor view', () => {
+    // Side by side: the editor view on the left half, the camera view on the right.
+    const editor = { x: 0, y: 0, width: 512, height: 768 }
+    const camera = { x: 512, y: 0, width: 512, height: 768 }
+    setLiveViews({ device: { editor, camera, gate: camera, legend: null, arrangement: 'side-by-side' } as never, css: { editor, camera, gate: camera, legend: null }, arrangement: 'side-by-side', pixelRatio: 1 })
+    shell()
+    fireEvent.click(placeAddButton())
+    const r = ringBox()
+    expect(r.x + r.width).toBeGreaterThan(editor.width)
+    expect(r.x + r.width).toBeLessThanOrEqual(1024)
+    // A hold's ring still stays in the editor view.
+    act(() => E().closeRing())
+    openRing(null, { x: 1000, y: 400 })
+    expect(ringBox().x + ringBox().width).toBeLessThanOrEqual(editor.width + 0.5)
   })
 })
 
