@@ -446,3 +446,37 @@ test('deleting the only light falls back to Layout view (the scene stays visible
   await expect.poll(async () => (await sceneNodes(page)).length).toBe(2)
   expect(await viewItem('Lit view')).toBe('true')
 })
+
+test('Look through from a camera’s ring shows the camera view; its close button returns to the editor view alone', async ({ page }) => {
+  await freshNewLayout(page)
+  await activate(page, stageRadio(page, 'Camera'))
+  await addFromAddButton(page, 'Camera')
+  const camera = await nodeIdNamed(page, 'Camera 1')
+  await tapEmptyScene(page)
+  await settled(page)
+  await holdAt(page, await screenPointOf(page, camera))
+  await activate(page, ring(page, 'Camera 1').getByRole('menuitemcheckbox', { name: 'Look through', exact: true }))
+  const close = page.getByRole('button', { name: 'Close camera view', exact: true })
+  await expect(close).toBeVisible()
+  const views = () => page.evaluate(() => (window as unknown as { __lightStudioE2E: { viewRects(): { editor: unknown; camera: { x: number; y: number; width: number; height: number } | null } } }).__lightStudioE2E.viewRects())
+  await expect.poll(async () => (await views()).camera !== null).toBe(true)
+  // On the camera view's top right corner, and 44 px.
+  const c = (await views()).camera!
+  const canvas = await canvasBox(page)
+  const b = (await close.boundingBox())!
+  expect(b.width).toBeGreaterThanOrEqual(44 - 0.5)
+  expect(b.height).toBeGreaterThanOrEqual(44 - 0.5)
+  expect(b.x).toBeGreaterThanOrEqual(canvas.x + c.x)
+  expect(b.x + b.width).toBeLessThanOrEqual(canvas.x + c.x + c.width + 0.5)
+  expect(b.x + b.width).toBeGreaterThan(canvas.x + c.x + c.width - 80)
+  // It is there in every stage.
+  for (const stage of ['Set', 'Light', 'Camera']) {
+    await activate(page, stageRadio(page, stage))
+    await expect(close).toBeVisible()
+  }
+  await activate(page, close)
+  await expect(close).toHaveCount(0)
+  await expect.poll(async () => (await views()).camera).toBeNull()
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  await expect(ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Editor view', exact: true })).toHaveAttribute('aria-checked', 'true')
+})

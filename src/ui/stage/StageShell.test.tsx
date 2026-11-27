@@ -293,6 +293,41 @@ describe('the "+" ring', () => {
   })
 })
 
+describe('closing the camera view', () => {
+  const editor = { x: 0, y: 0, width: 512, height: 768 }
+  const camera = { x: 512, y: 0, width: 512, height: 768 }
+  const split = () => setLiveViews({ device: {} as never, css: { editor, camera, gate: camera, legend: null }, arrangement: 'side-by-side', pixelRatio: 1 })
+  afterEach(() => setLiveViews(null))
+  const close = () => screen.queryByRole('button', { name: 'Close camera view' })
+
+  it('a 44 px button on the camera view’s visible top right corner (below the bar, clear of the drawer) returns to the editor view alone', () => {
+    split()
+    act(() => E().setViewLayout('split'))
+    shell()
+    const button = close()!
+    const g = stageGeometry(1024, 768)
+    expect(parseFloat(button.style.left)).toBe(1024 - 8 - 44)
+    expect(parseFloat(button.style.top)).toBe(g.bar + 8)
+    expect(button.className).toMatch(/size-11/)
+    // With the drawer open, it moves left of it.
+    act(() => E().select('b'))
+    expect(parseFloat(close()!.style.left)).toBe(g.drawer.x - 8 - 44)
+    fireEvent.click(close()!)
+    expect(E().viewLayout).toBe('editor')
+    expect(close()).toBeNull()
+  })
+  it('is there in every stage and in the camera layout, and not in the editor layout', () => {
+    split()
+    shell()
+    expect(close()).toBeNull()
+    act(() => E().setViewLayout('camera'))
+    for (const stage of ['Set', 'Light', 'Camera']) {
+      fireEvent.click(screen.getByRole('radio', { name: stage }))
+      expect(close()).not.toBeNull()
+    }
+  })
+})
+
 describe('geometry', () => {
   it('a side drawer on the right below the top bar; a bottom sheet in narrow portrait', () => {
     const wide = stageGeometry(1194, 834)

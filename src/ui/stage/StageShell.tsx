@@ -1,8 +1,8 @@
-import { Plus } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { Vec3 } from '../../core/schema/types'
-import { editorRectOnPage } from '../../engine/views/viewState'
+import { editorRectOnPage, liveViews, subscribeLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { useResolvedNode } from '../../store/resolvedNode'
@@ -117,6 +117,32 @@ function ringAreaFor(win: Size, g: StageGeometry, drawerOpen: boolean, fromButto
   return ringArea(editor, g, drawerOpen)
 }
 
+/**
+ * "Close camera view": a 44 px button on the top right corner of the camera view's visible part (below the top bar, left of the open drawer),
+ * shown whenever the camera view is (split or camera layout, in every stage). It is a page control over the camera rectangle, not part of
+ * the camera image, and takes no input from the canvas; it returns to the editor view alone.
+ */
+function CloseCameraView({ win, g, drawerOpen }: { win: Size; g: StageGeometry; drawerOpen: boolean }) {
+  const views = useSyncExternalStore(subscribeLiveViews, liveViews)
+  const layout = useEditorStore((s) => s.viewLayout)
+  const camera = views?.css.camera ?? null
+  if (layout === 'editor' || !camera || win.width === 0) return null
+  // The canvas fills the window: the camera rectangle is in page coordinates.
+  const shown = ringArea(camera, g, drawerOpen)
+  if (shown.width < 60 || shown.height < 60) return null
+  return (
+    <Button
+      aria-label="Close camera view"
+      title="Close camera view"
+      className="absolute z-10 size-11 rounded-full bg-card/90 p-0 shadow-md backdrop-blur-sm"
+      style={{ left: shown.x + shown.width - 8 - 44, top: shown.y + 8 }}
+      onClick={() => useEditorStore.getState().setViewLayout('editor')}
+    >
+      <X size={20} />
+    </Button>
+  )
+}
+
 /** The drawer's title: the node's name, or what it shows. */
 function useEntryTitle(entry: Entry | null): string {
   const id = entry && entry.kind !== 'environment' ? entry.id : null
@@ -178,6 +204,7 @@ export function StageShell(props: ShellProps) {
         <FrameGuides />
         <FalseColourLegend />
         <CameraViewOverlay />
+        <CloseCameraView win={win} g={g} drawerOpen={open} />
       </main>
 
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 p-2" style={{ height: g.bar }}>
