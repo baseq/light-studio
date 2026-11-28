@@ -174,6 +174,16 @@ describe('stages, the drawer and the editor projection (M3)', () => {
     E().setStage('set');
     expect(E().editorProjection).toBe('perspective');
   });
+  // Owner checkpoint 2: a tap on the floor, then Add, adds there.
+  it('remembers the floor point of a tap on empty space for the next add, until something is selected', () => {
+    expect(E().addPoint).toBeNull();
+    E().setAddPoint({ x: 1, y: 0, z: 2 });
+    expect(E().addPoint).toEqual({ x: 1, y: 0, z: 2 });
+    E().select(null);
+    expect(E().addPoint).toEqual({ x: 1, y: 0, z: 2 });
+    E().select('n');
+    expect(E().addPoint).toBeNull();
+  });
   it('stage and drawer are editor state only: no document change, no undo step, and they ask for no frame', () => {
     const doc = S().doc;
     E().setStage('camera');

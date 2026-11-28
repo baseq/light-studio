@@ -266,7 +266,8 @@ export function StageShell(props: ShellProps) {
           const r = e.currentTarget.getBoundingClientRect()
           const count = addRingItems(stage, { canImport }).length
           const at = ringBesideButton(count, ringRadius(count), { x: r.left, y: r.top, width: r.width, height: r.height }, area(true))
-          useEditorStore.getState().openRing({ kind: 'add', at, nodeId: null, floorPoint: null, pointerId: null, fromButton: true })
+          // A tap on the floor just before marks where the add goes (null: the usual placement).
+          useEditorStore.getState().openRing({ kind: 'add', at, nodeId: null, floorPoint: useEditorStore.getState().addPoint, pointerId: null, fromButton: true })
         }}
       >
         <Plus size={28} strokeWidth={2.5} />

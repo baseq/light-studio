@@ -157,6 +157,15 @@ describe('PlanOverlay', () => {
     expect(Number(label.getAttribute('x'))).toBeGreaterThan(planToScreen(VIEW, RECT, { x: 1, z: 2 }).x)
   })
 
+  it('marks where the next add goes (a tapped floor point) with a cross there, and nothing without one', () => {
+    const { rerender } = render(<PlanOverlay />)
+    expect(screen.queryByTestId('add-point')).toBeNull()
+    act(() => useEditorStore.getState().setAddPoint({ x: 1, y: 0, z: 2 }))
+    rerender(<PlanOverlay />)
+    const at = planToScreen(VIEW, RECT, { x: 1, z: 2 })
+    expect(screen.getByTestId('add-point').getAttribute('transform')).toBe(`translate(${at.x} ${at.y})`)
+  })
+
   it('draws nothing in 3D', () => {
     S().apply((d) => addNode(d, { ...createLight('spot', 'Key light'), id: 'l' }))
     place('l', [0, 2, 0])

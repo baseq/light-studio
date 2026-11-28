@@ -116,6 +116,12 @@ export type EditorState = {
   /** What the plan shows (its centre and zoom); set by pans and zooms, and fitted to the scene the first time the plan is entered for it. Not saved, not undoable. */
   planView: PlanView;
   setPlanView(v: PlanView): void;
+  /**
+   * Where the next add from the Add button goes: the floor point of the last tap on empty space in the plan (owner checkpoint 2), until something is
+   * selected (an add selects what it added) or another scene is loaded; null for the usual placement. Not saved, not undoable.
+   */
+  addPoint: Vec3 | null;
+  setAddPoint(p: Vec3 | null): void;
   setStage(s: Stage): void;
   setDrawer(d: 'closed' | 'open'): void;
   setEditorProjection(p: EditorProjection): void;
@@ -169,11 +175,12 @@ export const EDITOR_DEFAULTS = {
   drawer: 'closed',
   editorProjection: 'perspective',
   planView: DEFAULT_PLAN_VIEW,
+  addPoint: null,
 } as const satisfies Partial<EditorState>;
 
 export const useEditorStore = create<EditorState>()((set) => ({
   ...EDITOR_DEFAULTS,
-  select: (id) => set(id === null ? { selectedId: null, drawer: 'closed' } : { selectedId: id, drawer: 'open' }),
+  select: (id) => set(id === null ? { selectedId: null, drawer: 'closed' } : { selectedId: id, drawer: 'open', addPoint: null }),
   setGizmoMode: (m) => set({ gizmoMode: m }),
   setSnapEnabled: (on) => set({ snapEnabled: on }),
   setTranslateStep: (s) => set({ translateStep: s }),
@@ -197,6 +204,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setStage: (stage) => set({ stage }),
   setDrawer: (drawer) => set({ drawer }),
   setPlanView: (planView) => set({ planView }),
+  setAddPoint: (addPoint) => set({ addPoint }),
   setEditorProjection: (editorProjection) => set({ editorProjection }),
 }));
 
@@ -206,7 +214,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
  * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), the open ring, and the new layout's
  * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only).
  */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer'] as const satisfies readonly (keyof EditorState)[];
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint'] as const satisfies readonly (keyof EditorState)[];
 
 /**
  * Editor state that only the editor view shows: changing it needs a frame of the editor view alone, in which the camera view presents the
@@ -263,6 +271,7 @@ useDocumentStore.subscribe((state, prev) => {
     if (loads === ringLoads) followLight(prev.doc, state.doc);
     else fellBackToLayout = false;
   }
+  if (loads !== ringLoads && useEditorStore.getState().addPoint !== null) useEditorStore.setState({ addPoint: null });
   if (ring && (loads !== ringLoads || (ring.nodeId !== null && !Object.hasOwn(state.doc.nodes, ring.nodeId)))) useEditorStore.setState({ ring: null });
   ringLoads = loads;
   // A camera's last reading describes the scene and the settings it was taken with: any other change makes it stale.

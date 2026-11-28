@@ -148,8 +148,13 @@ export function Viewport({ holdGestures = false }: { holdGestures?: boolean } = 
         return
       }
       if (!isTap()) return
+      const { clientX, clientY } = e
       setTimeout(() => {
-        if (!tapClaimed()) useEditorStore.getState().select(null)
+        if (tapClaimed()) return
+        useEditorStore.getState().select(null)
+        // In the plan, the floor point tapped is where the Add button adds next, marked there (the tap met nothing, so only the floor). Not
+        // in 3D, where nothing would show it: a tap there only deselects, and a hold on the floor adds where it is held.
+        if (planShown()) useEditorStore.getState().setAddPoint(picker.current?.(clientX, clientY).floorPoint ?? null)
       }, 0)
     }
     const onWheel = (e: WheelEvent) => {

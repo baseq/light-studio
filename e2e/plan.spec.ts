@@ -380,3 +380,35 @@ test('in the plan, the Light and Camera stages stay in the plan, and their add r
   await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Light', exact: true }))
   await expect(viewRadio(page, '3D')).toHaveAttribute('aria-checked', 'true')
 })
+
+// Owner checkpoint 2: a tap on the floor, then the Add button, adds the object where the floor was tapped (marked in the plan meanwhile).
+test('a tap on empty floor, then Add, adds the object where the floor was tapped; a cross marks the spot until then', async ({ page }) => {
+  // An empty scene in the plan (1 m about 100 px), so the spots below are clear of what is added.
+  await freshNewLayout(page)
+  await activate(page, viewRadio(page, 'Plan'))
+  await setSnap(page, false)
+  await settled(page)
+  const r = await editorRect(page)
+  // Whole pixels: a touch lands on one.
+  const spot = { x: Math.round(r.x + r.width * 0.25), y: Math.round(r.y + r.height * 0.7) }
+  const floor = await floorAt(page, spot)
+  await tapAt(page, spot)
+  await expect(page.getByTestId('add-point')).toBeVisible()
+  await addFromAddButton(page, 'Sphere')
+  // Added there and selected, which clears the mark.
+  await expect(page.getByTestId('add-point')).toHaveCount(0)
+  const p = await positionOf(page, 'Sphere 1')
+  expect(p.x).toBeCloseTo(floor.x, 6)
+  expect(p.z).toBeCloseTo(floor.z, 6)
+  // And a light from the Light stage's ring goes to the next tapped spot (the tap also deselects the sphere).
+  await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Light', exact: true }))
+  const r2 = await editorRect(page)
+  const spot2 = { x: Math.round(r2.x + r2.width * 0.25), y: Math.round(r2.y + r2.height * 0.35) }
+  const floor2 = await floorAt(page, spot2)
+  await tapAt(page, spot2)
+  await expect.poll(async () => (await editorState(page)).selectedId).toBeNull()
+  await addFromAddButton(page, 'Fresnel spot')
+  const l = await positionOf(page, 'Fresnel spot 1')
+  expect(l.x).toBeCloseTo(floor2.x, 6)
+  expect(l.z).toBeCloseTo(floor2.z, 6)
+})

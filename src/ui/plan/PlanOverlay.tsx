@@ -83,6 +83,7 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
   useSyncExternalStore(subscribeLiveViews, liveViews)
   const view = useEditorStore((s) => s.planView)
   const selectedId = useEditorStore((s) => s.selectedId)
+  const addPoint = useEditorStore((s) => s.addPoint)
   const readOnly = useDocumentStore((s) => s.readOnly)
   // Names and settings are read from the document when drawn.
   useDocumentStore((s) => s.doc)
@@ -103,6 +104,7 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
         const q = local(b)
         return <line key={id} data-testid={`edge-on-${id}`} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={EDGE_ON} strokeWidth={3} strokeLinecap="square" />
       })}
+      {addPoint !== null && <AddPoint at={local({ x: addPoint.x, z: addPoint.z })} />}
       {selectedId !== null && <Selection id={selectedId} symbols={symbols} local={local} />}
       {symbols.map((s) => (s.kind === 'camera' ? <CameraSymbol key={s.id} s={s} view={view} local={local} /> : <LightSymbol key={s.id} s={s} view={view} local={local} />))}
       {dragging !== null && <DragDistance id={dragging} local={local} />}
@@ -237,6 +239,16 @@ function CameraSymbol({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'came
       </g>
       <AngleLabel testId={`fov-angle-${s.id}`} at={{ x: at.x + h.x * FOV_LABEL_PX, y: at.y + h.z * FOV_LABEL_PX }} deg={(s.fovRad * 180) / Math.PI} colour={colour} />
       <Label at={at} text={s.name} colour={INK} facing={h} />
+    </g>
+  )
+}
+
+/** Where the next add from the Add button goes (a tapped floor point): a cross in a ring. */
+function AddPoint({ at }: { at: Local }) {
+  return (
+    <g data-testid="add-point" transform={`translate(${at.x} ${at.y})`}>
+      <circle r={9} fill="none" stroke={SELECTION} strokeWidth={1.5} strokeDasharray="3 2" />
+      <path d="M -14 0 L 14 0 M 0 -14 L 0 14" stroke={SELECTION} strokeWidth={1.5} strokeLinecap="round" />
     </g>
   )
 }
