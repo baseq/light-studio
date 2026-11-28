@@ -10,6 +10,36 @@ test('the log is off without debug in the address; ?debug sends to the page host
   expect(debugCollectorUrl('?debug=http://10.0.0.2:9000/log', 'pc')).toBe('http://10.0.0.2:9000/log')
 })
 
+// Before publishing: a link must not be able to send someone's interactions to a server on the internet.
+test('?debug=<url> is accepted only for the page host, a private or Tailscale address, or this machine; anything else sends nothing', () => {
+  for (const url of [
+    'http://localhost:8787/log',
+    'http://127.0.0.1:8787/log',
+    'http://[::1]:8787/log',
+    'http://10.1.2.3:9000/log',
+    'http://172.16.0.5/log',
+    'http://172.31.255.1/log',
+    'http://192.168.1.20:8787/log',
+    'http://100.92.19.69:8787/log',
+    'http://100.127.0.1/log',
+    'http://studio-pc.local:8787/log',
+    'https://baseq.github.io/collector',
+  ])
+    expect(debugCollectorUrl(`?debug=${encodeURIComponent(url)}`, 'baseq.github.io'), url).toBe(url)
+  for (const url of [
+    'https://evil.example.com/log',
+    'http://8.8.8.8/log',
+    'http://172.32.0.1/log',
+    'http://100.128.0.1/log',
+    'http://192.169.1.1/log',
+    'http://10.0.0.1.evil.com/log',
+    'javascript:alert(1)',
+    'ftp://10.0.0.2/log',
+    'not a url',
+  ])
+    expect(debugCollectorUrl(`?debug=${encodeURIComponent(url)}`, 'baseq.github.io'), url).toBeNull()
+})
+
 test('installed, it sends events, notes and state changes in batches; uninstalled, it leaves nothing behind', async () => {
   vi.useFakeTimers()
   const bodies: { session: string; lines: Record<string, unknown>[] }[] = []

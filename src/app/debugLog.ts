@@ -9,16 +9,40 @@ import { useEditorStore } from '../store/editorStore'
  * (stage, selection, ring, drawer), and sends them in batches to a collector on the development computer
  * (`node scripts/debug-collector.mjs`). A small line at the bottom left of the page says how much has been sent.
  *
- * `?debug` sends to the page's own host on port `DEBUG_PORT`; `?debug=<url>` sends to that URL instead.
+ * `?debug` sends to the page's own host on port `DEBUG_PORT`; `?debug=<url>` sends to that URL instead, when it is on the page's host, this
+ * machine, a private network or Tailscale.
  */
 export const DEBUG_PORT = 8787
 
-/** Where the log goes, or null when the address has no `debug`. */
+/**
+ * Whether a host is one a developer's collector may be on: the page's own host, this machine, a private network (10/8, 172.16/12,
+ * 192.168/16, IPv6 unique-local and link-local), Tailscale (100.64/10) or a `.local` name. The log describes everything the user touches,
+ * so a link must not be able to send it to a server on the internet.
+ */
+function collectorHostAllowed(host: string, pageHost: string): boolean {
+  const h = host.replace(/^\[|\]$/g, '').toLowerCase()
+  if (h === pageHost.toLowerCase() || h === 'localhost' || h === '::1' || h.endsWith('.local')) return true
+  if (/^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h)) return true
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h)
+  if (!m) return false
+  const [a, b] = [Number(m[1]), Number(m[2])]
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)
+}
+
+/** Where the log goes, or null when the address has no `debug`, or names a collector that is not allowed (see `collectorHostAllowed`). */
 export function debugCollectorUrl(search: string, hostname: string): string | null {
   const params = new URLSearchParams(search)
   if (!params.has('debug')) return null
   const given = params.get('debug')
-  return given ? given : `http://${hostname}:${DEBUG_PORT}/log`
+  if (!given) return `http://${hostname}:${DEBUG_PORT}/log`
+  let url: URL
+  try {
+    url = new URL(given)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+  return collectorHostAllowed(url.hostname, hostname) ? given : null
 }
 
 type Line = Record<string, unknown>
