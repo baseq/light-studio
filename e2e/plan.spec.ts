@@ -5,6 +5,7 @@ import {
   activate,
   addFromAddButton,
   dragWithoutHover,
+  editorState,
   fill,
   fingers,
   framesRenderedDuring,
@@ -332,4 +333,50 @@ test('in the plan, the object ring’s Move and Rotate select the object (no giz
   await activate(page, menu.getByRole('menuitem', { name: 'Rotate', exact: true }))
   await expect(menu).toHaveCount(0)
   await expect(page.getByRole('slider', { name: 'Turn Box 1', exact: true })).toBeVisible()
+})
+
+// Owner checkpoint 2: a Plane stands upright (a backdrop), so from above it is a line with no area that a ray straight down never meets.
+test('a standing Plane, a line in the plan, is selected by a tap on its line and moved by dragging it', async ({ page }) => {
+  await freshNewLayout(page)
+  await addFromAddButton(page, 'Plane')
+  await fill(page, 'Position X', '1')
+  await fill(page, 'Position Z', '2')
+  await tapEmptyScene(page)
+  await activate(page, viewRadio(page, 'Plan'))
+  await setSnap(page, false)
+  await settled(page)
+  const id = await nodeIdNamed(page, 'Plane 1')
+  const p = await planPoint(page, { x: 1, y: 0, z: 2 })
+  // A finger is not exact: a little off the line still picks it.
+  await tapAt(page, { x: p.x + 4, y: p.y + 6 })
+  await expect.poll(async () => (await editorState(page)).selectedId).toBe(id)
+  await tapEmptyScene(page)
+  await expect.poll(async () => (await editorState(page)).selectedId).toBeNull()
+  const v = await planView(page)
+  await dragWithoutHover(page, p, { x: p.x + 100, y: p.y })
+  await expect.poll(async () => (await positionOf(page, 'Plane 1')).x).not.toBe(1)
+  expect((await positionOf(page, 'Plane 1')).x).toBeCloseTo(1 + 100 * v.metresPerPixel, 9)
+})
+
+// Owner checkpoint 2: lights and cameras are added in the plan too. The Plan / 3D choice stays as it is when the stage changes, so the Light
+// and Camera stages' add rings work in the plan.
+test('in the plan, the Light and Camera stages stay in the plan, and their add rings add a light and a camera there', async ({ page }) => {
+  await freshNewLayout(page)
+  await activate(page, viewRadio(page, 'Plan'))
+  await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Light', exact: true }))
+  await expect(viewRadio(page, 'Plan')).toHaveAttribute('aria-checked', 'true')
+  await addFromAddButton(page, 'Practical bulb')
+  await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Camera', exact: true }))
+  await expect(viewRadio(page, 'Plan')).toHaveAttribute('aria-checked', 'true')
+  await addFromAddButton(page, 'Camera')
+  await expect(viewRadio(page, 'Plan')).toHaveAttribute('aria-checked', 'true')
+  const kinds = (await sceneNodes(page)).map((n) => n.kind)
+  expect(kinds).toContain('light')
+  expect(kinds).toContain('camera')
+  // And back in Set, still the plan; 3D chosen there stays 3D in the other stages.
+  await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Set', exact: true }))
+  await expect(viewRadio(page, 'Plan')).toHaveAttribute('aria-checked', 'true')
+  await activate(page, viewRadio(page, '3D'))
+  await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Light', exact: true }))
+  await expect(viewRadio(page, '3D')).toHaveAttribute('aria-checked', 'true')
 })

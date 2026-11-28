@@ -160,20 +160,17 @@ describe('the ring', () => {
 });
 
 describe('stages, the drawer and the editor projection (M3)', () => {
-  it('starts in the Set stage with the drawer closed, the 3D editor view, and each stage remembering its own projection', () => {
-    expect(E()).toMatchObject({ stage: 'set', drawer: 'closed', editorProjection: 'perspective', projectionByStage: { set: 'plan', light: 'perspective', camera: 'perspective' } });
+  it('starts in the Set stage with the drawer closed and the 3D editor view', () => {
+    expect(E()).toMatchObject({ stage: 'set', drawer: 'closed', editorProjection: 'perspective' });
   });
-  it('setStage applies the stage’s remembered projection; changing the projection updates the current stage’s entry only', () => {
-    E().setStage('light');
-    expect(E()).toMatchObject({ stage: 'light', editorProjection: 'perspective' });
+  // Owner checkpoint 2: lights and cameras are added in the plan too, so the Plan / 3D choice no longer differs per stage.
+  it('changing the stage keeps the Plan / 3D choice', () => {
     E().setEditorProjection('plan');
-    expect(E().projectionByStage).toEqual({ set: 'plan', light: 'plan', camera: 'perspective' });
+    E().setStage('light');
+    expect(E()).toMatchObject({ stage: 'light', editorProjection: 'plan' });
     E().setStage('camera');
-    expect(E().editorProjection).toBe('perspective');
-    E().setStage('set');
     expect(E().editorProjection).toBe('plan');
     E().setEditorProjection('perspective');
-    E().setStage('light');
     E().setStage('set');
     expect(E().editorProjection).toBe('perspective');
   });

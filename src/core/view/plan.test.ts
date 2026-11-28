@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  segmentDistance,
   boxGap,
   clampPlanZoom,
   convexHull,
@@ -282,4 +283,15 @@ describe('movedOnPlan', () => {
   it('snaps to the move step when one is given', () => {
     expect(movedOnPlan({ x: 1, z: 2 }, { x: 0, y: 0 }, { x: 33, y: -12 }, 0.01, 0.25)).toEqual({ x: 1.25, z: 2 })
   })
+})
+
+describe('segmentDistance', () => {
+  const a = { x: 0, z: 0 }
+  const b = { x: 2, z: 0 }
+  it('is the perpendicular distance beside the segment', () => expect(segmentDistance({ x: 1, z: 0.3 }, a, b)).toBeCloseTo(0.3, 12))
+  it('is the distance to the nearer end past either end', () => {
+    expect(segmentDistance({ x: -0.3, z: 0.4 }, a, b)).toBeCloseTo(0.5, 12)
+    expect(segmentDistance({ x: 2.3, z: -0.4 }, a, b)).toBeCloseTo(0.5, 12)
+  })
+  it('is the distance to the point for a segment of no length', () => expect(segmentDistance({ x: 3, z: 4 }, a, a)).toBeCloseTo(5, 12))
 })

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { horizontalFovDeg } from '../../core/optics/lens'
 import { resolveNode } from '../../core/scene/resolve'
 import type { SceneNode, Vec3 } from '../../core/schema/types'
-import { boxOfPoints, convexHull, planToScreen, screenToPlan, yawFromHandle, type FloorBox, type PlanPoint } from '../../core/view/plan'
+import { boxOfPoints, convexHull, planToScreen, screenToPlan, segmentDistance, yawFromHandle, type FloorBox, type PlanPoint } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
@@ -239,7 +239,7 @@ export const SYMBOL_HIT_PX = 22
 
 /**
  * What a press at a page point of the plan picks, as a tap would select it: the light or camera whose symbol is nearest within
- * `SYMBOL_HIT_PX`, else the topmost shown object under it; and the floor point under it (exactly, at y = 0).
+ * `SYMBOL_HIT_PX`, else the topmost shown object under it, else the nearest edge-on object's line within `SYMBOL_HIT_PX`; and the floor point under it (exactly, at y = 0).
  */
 export function pickPlan(clientX: number, clientY: number): { nodeId: string | null; floorPoint: Vec3 | null } {
   const rect = planRect()
@@ -261,7 +261,19 @@ export function pickPlan(clientX: number, clientY: number): { nodeId: string | n
   const cam = camera
   if (!cam) return { nodeId: null, floorPoint }
   const ndc = { x: ((clientX - rect.x) / rect.width) * 2 - 1, y: -((clientY - rect.y) / rect.height) * 2 + 1 }
-  return { nodeId: pickScene(cam, ndc).nodeId, floorPoint }
+  const hit = pickScene(cam, ndc).nodeId
+  if (hit !== null) return { nodeId: hit, floorPoint }
+  // An object seen edge-on (a standing plane) is a line with no area that a ray straight down never meets: the nearest such line within
+  // the same 44 px target picks it.
+  let bestLine = SYMBOL_HIT_PX * view.metresPerPixel
+  for (const s of planEdgeOnSegments()) {
+    const d = segmentDistance(f, s.a, s.b)
+    if (d <= bestLine) {
+      best = s.id
+      bestLine = d
+    }
+  }
+  return { nodeId: best, floorPoint }
 }
 
 // ---- Moving and turning on the floor ----

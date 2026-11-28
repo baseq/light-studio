@@ -43,6 +43,15 @@ export function screenToPlan(v: PlanView, rect: Rect, s: { x: number; y: number 
   }
 }
 
+/** The distance from `p` to the segment from `a` to `b` (to the nearer end past either end). */
+export function segmentDistance(p: PlanPoint, a: PlanPoint, b: PlanPoint): number {
+  const dx = b.x - a.x
+  const dz = b.z - a.z
+  const len2 = dx * dx + dz * dz
+  const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / len2))
+  return Math.hypot(p.x - (a.x + t * dx), p.z - (a.z + t * dz))
+}
+
 /** Holds a zoom between `MIN_PLAN_MPP` and `MAX_PLAN_MPP`. */
 export function clampPlanZoom(mpp: number): number {
   if (Number.isNaN(mpp)) return MAX_PLAN_MPP

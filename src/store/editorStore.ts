@@ -111,10 +111,8 @@ export type EditorState = {
    * tucking it away leaves the selection. Not saved, not undoable.
    */
   drawer: 'closed' | 'open';
-  /** How the editor view projects the scene (the plan arrives in M3 Task 3). Not saved, not undoable. */
+  /** How the editor view projects the scene: the same in every stage (lights and cameras are added in the plan too). Not saved, not undoable. */
   editorProjection: EditorProjection;
-  /** The projection each stage last used this session: `setStage` applies it, `setEditorProjection` updates the current stage's. */
-  projectionByStage: Record<Stage, EditorProjection>;
   /** What the plan shows (its centre and zoom); set by pans and zooms, and fitted to the scene the first time the plan is entered for it. Not saved, not undoable. */
   planView: PlanView;
   setPlanView(v: PlanView): void;
@@ -170,7 +168,6 @@ export const EDITOR_DEFAULTS = {
   stage: 'set',
   drawer: 'closed',
   editorProjection: 'perspective',
-  projectionByStage: { set: 'plan', light: 'perspective', camera: 'perspective' },
   planView: DEFAULT_PLAN_VIEW,
 } as const satisfies Partial<EditorState>;
 
@@ -197,10 +194,10 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setCentreCross: (on) => set({ centreCross: on }),
   openRing: (ring) => set({ ring }),
   closeRing: () => set({ ring: null }),
-  setStage: (stage) => set((s) => ({ stage, editorProjection: s.projectionByStage[stage] })),
+  setStage: (stage) => set({ stage }),
   setDrawer: (drawer) => set({ drawer }),
   setPlanView: (planView) => set({ planView }),
-  setEditorProjection: (p) => set((s) => ({ editorProjection: p, projectionByStage: { ...s.projectionByStage, [s.stage]: p } })),
+  setEditorProjection: (editorProjection) => set({ editorProjection }),
 }));
 
 /**
@@ -209,7 +206,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
  * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), the open ring, and the new layout's
  * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only).
  */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'projectionByStage'] as const satisfies readonly (keyof EditorState)[];
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer'] as const satisfies readonly (keyof EditorState)[];
 
 /**
  * Editor state that only the editor view shows: changing it needs a frame of the editor view alone, in which the camera view presents the

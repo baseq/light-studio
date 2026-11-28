@@ -64,7 +64,7 @@ describe('the stage switch', () => {
 })
 
 describe('the top right', () => {
-  it('a View switch with 3D on; Plan (enabled since M3 Task 3) shows the plan and its overlay, remembered for the stage', () => {
+  it('a View switch with 3D on; Plan (enabled since M3 Task 3) shows the plan and its overlay, kept when the stage changes', () => {
     shell()
     const view = screen.getByRole('radiogroup', { name: 'View' })
     expect(within(view).getByRole('radio', { name: '3D' })).toHaveAttribute('aria-checked', 'true')
@@ -75,8 +75,9 @@ describe('the top right', () => {
     expect(E().editorProjection).toBe('plan')
     expect(plan).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByTestId('plan-overlay')).toBeInTheDocument()
+    // Owner checkpoint 2: lights and cameras are added in the plan too, so changing the stage keeps the plan.
     fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
-    expect(E().editorProjection).toBe('perspective')
+    expect(E().editorProjection).toBe('plan')
     fireEvent.click(screen.getByRole('radio', { name: 'Set' }))
     expect(E().editorProjection).toBe('plan')
   })
@@ -161,8 +162,8 @@ describe('the drawer state follows what there is to show', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Set' }))
     expect(drawer()).toBeNull()
     expect(E().drawer).toBe('closed')
-    // Set opens in the plan, where Move and Rotate only select (Scale opens the drawer on purpose: see stageRings.ts); the tools' 3D
-    // behaviour is checked in 3D.
+    // In the plan Move and Rotate only select (Scale opens the drawer on purpose: see stageRings.ts); the tools' 3D behaviour is checked in 3D.
+    fireEvent.click(screen.getByRole('radio', { name: 'Plan' }))
     expect(E().editorProjection).toBe('plan')
     for (const tool of ['Move', 'Rotate']) {
       openRing('b')

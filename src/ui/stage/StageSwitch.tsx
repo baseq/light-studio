@@ -59,7 +59,7 @@ export function StageSwitch() {
   return <RadioBar label="Stage" choices={STAGES.map(([value, label]) => ({ value, label }))} value={stage} onChange={(s) => useEditorStore.getState().setStage(s)} />
 }
 
-/** The Plan / 3D switch, top right: how the editor view shows the scene (each stage remembers its own choice for the session). */
+/** The Plan / 3D switch, top right: how the editor view shows the scene (the same in every stage). */
 export function ViewSwitch() {
   const projection = useEditorStore((s) => s.editorProjection)
   return (
