@@ -1,3 +1,4 @@
+import { GELS, gelSwatchHex, gelTransmission, type Gel, type GelId } from '../core/light/gels'
 import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
 import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import { updateNode } from '../core/scene/edit'
@@ -8,6 +9,7 @@ import { pointShadowMapSize } from '../engine/shadows'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { activeShot } from '../store/resolvedNode'
+import { ColourField } from './ColourField'
 import { Button } from './components/ui/button'
 import { SliderField } from './SliderField'
 
@@ -90,6 +92,61 @@ function commit(id: string, patch: Record<string, unknown>) {
   useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, patch))
 }
 
+/** Each light's last custom gel colour this session, so choosing "Custom colour…" again brings it back (white the first time). */
+const lastCustomGel = new Map<string, string>()
+const CUSTOM = 'custom'
+const NONE = 'none'
+const CORRECTION = GELS.filter((g) => 'mired' in g)
+const COLOURS = GELS.filter((g) => 'color' in g)
+
+/**
+ * The gel on a light: None, a gel from the catalogue, or a custom colour (picked with a colour input), with a swatch of its colour and how
+ * much of the light it lets through. Each choice, and each pick of a colour, is one edit through `commit`.
+ */
+function GelControls({ node, readOnly }: { node: LightNode; readOnly: boolean }) {
+  const { id, gel } = node
+  if (gel.kind === 'custom') lastCustomGel.set(id, gel.color)
+  const value = gel.kind === 'named' ? gel.id : gel.kind
+  const swatch = gelSwatchHex(node.colorKelvin, gel)
+  const choose = (v: string) => {
+    const next: Gel = v === NONE ? { kind: 'none' } : v === CUSTOM ? { kind: 'custom', color: lastCustomGel.get(id) ?? '#ffffff' } : { kind: 'named', id: v as GelId }
+    commit(id, { gel: next })
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-medium text-muted-foreground">Gel</span>
+      <div className="flex items-center gap-2">
+        <select aria-label="Gel" disabled={readOnly} className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm" value={value} onChange={(e) => choose(e.target.value)}>
+          <option value={NONE}>None</option>
+          <optgroup label="Colour correction">
+            {CORRECTION.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.label}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Colour">
+            {COLOURS.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.label}
+              </option>
+            ))}
+          </optgroup>
+          <option value={CUSTOM}>Custom colour…</option>
+        </select>
+        {swatch && <span data-testid="gel-swatch" aria-hidden className="size-11 shrink-0 rounded-md border border-input" style={{ backgroundColor: swatch }} />}
+      </div>
+      {gel.kind === 'custom' && (
+        <label className="flex items-center gap-2 text-sm">
+          <ColourField label="Gel colour" value={gel.color} disabled={readOnly} onCommit={(color) => commit(id, { gel: { kind: 'custom', color } })} />
+          Gel colour
+        </label>
+      )}
+      {gel.kind !== 'none' && <p className="text-xs text-muted-foreground">Lets through {Math.round(gelTransmission(gel) * 100)}% of the light</p>}
+    </div>
+  )
+}
+
 /** The inspector controls of a light, by type. `node` is resolved for the active shot. */
 export function LightSection({ node }: { node: LightNode }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
@@ -121,6 +178,7 @@ export function LightSection({ node }: { node: LightNode }) {
           ))}
         </div>
       </div>
+      <GelControls node={node} readOnly={readOnly} />
       <SliderField
         label={sun ? 'Illuminance (lux)' : 'Output (lumens)'}
         value={node.intensity}

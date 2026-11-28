@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import * as THREE from 'three'
 import { updateNode, setTransform, setVisible } from '../core/scene/edit'
 import { CAMERA_LIMIT_REASON, canDuplicate } from '../core/scene/cameraLimit'
@@ -10,8 +10,8 @@ import { useModelStatus } from '../engine/assets/modelStatus'
 import { activeShot, useResolvedNode } from '../store/resolvedNode'
 import { deleteSelected, dropSelectedToFloor, duplicateSelected } from './actions'
 import { Button } from './components/ui/button'
-import { bindGestureInput } from './gestureInput'
 import { CameraSection } from './CameraSection'
+import { ColourField } from './ColourField'
 import { LightSection } from './LightSection'
 import { NumberField } from './NumberField'
 
@@ -73,30 +73,6 @@ function TextField({ label, value, disabled, onCommit }: { label: string; value:
       className="h-11 w-full rounded-md border border-input bg-background px-2 text-sm disabled:opacity-40"
     />
   )
-}
-
-/**
- * Native colour picker. `input` fires on every drag inside the picker and `change` once when it
- * closes, so the colour previews live and the whole pick is one history entry (a store gesture).
- * The input element is never replaced (no `key`): the listeners below live on it for its lifetime.
- */
-function ColourField({ value, disabled, onCommit }: { value: string; disabled: boolean; onCommit: (v: string) => void }) {
-  const ref = useRef<HTMLInputElement>(null)
-  const commitRef = useRef(onCommit)
-  useEffect(() => {
-    commitRef.current = onCommit
-  })
-  // Show the document's colour (another node selected, undo, redo) without remounting the input.
-  useEffect(() => {
-    const el = ref.current
-    if (el && el.value !== value) el.value = value
-  }, [value])
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    return bindGestureInput(el, (v) => commitRef.current(v))
-  }, [])
-  return <input ref={ref} type="color" aria-label="Colour" disabled={disabled} defaultValue={value} className="h-11 w-16 rounded-md border border-input bg-background p-1 disabled:opacity-40" />
 }
 
 function Row({ title, children }: { title: string; children: React.ReactNode }) {

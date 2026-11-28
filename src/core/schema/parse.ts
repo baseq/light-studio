@@ -66,6 +66,13 @@ const MIGRATIONS: Migrations = {
         : env;
     return { ...doc, environment, activeCameraId: null };
   },
+  // 4 -> 5: gels. Every light gets no gel, so it looks as before; nothing else changes.
+  4: (old) => {
+    const doc = old as Record<string, unknown>;
+    if (!isRecord(doc.nodes)) return doc;
+    const nodes = Object.fromEntries(Object.entries(doc.nodes).map(([key, n]) => [key, isRecord(n) && n.kind === 'light' ? { ...n, gel: { kind: 'none' } } : n]));
+    return { ...doc, nodes };
+  },
 };
 
 /** Where a sun saved before version 3 is moved by the migration: see migration 2. A malformed transform is left for validation to reject. */

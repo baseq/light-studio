@@ -101,6 +101,7 @@ export function createLight(lightType: LightType, name: string): LightNode {
     penumbra: 0.2,
     width: 1,
     height: 1,
+    gel: { kind: 'none' },
     castShadow: lightType !== 'softbox',
     shadowMapSize: 1024,
   };

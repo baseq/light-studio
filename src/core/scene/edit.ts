@@ -71,7 +71,10 @@ function copyOverrides(overrides: Shot['overrides']): Shot['overrides'] {
 }
 
 function copyNode(node: SceneNode): SceneNode {
-  return { ...node, transform: copyTransform(node.transform) };
+  const copy = { ...node, transform: copyTransform(node.transform) };
+  // A light's gel is an object too: the copy gets its own.
+  if (copy.kind === 'light') copy.gel = copyPlain(copy.gel);
+  return copy;
 }
 
 export function addNode(doc: SceneDocument, node: SceneNode): void {

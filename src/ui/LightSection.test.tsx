@@ -16,6 +16,7 @@ const light = () => S().doc.nodes.L as LightNode
 
 function load(type: LightType) {
   useEditorStore.setState({ ...EDITOR_DEFAULTS })
+  S().setReadOnly(false)
   S().load(createEmptyScene('t', 0))
   S().apply((d) => addNode(d, { ...createLight(type, 'L'), id: 'L' }))
   S().load(S().doc) // a clean history
@@ -397,4 +398,79 @@ it('no note while the light casts no shadow', async () => {
   expect(screen.getByText('Drawn at 1024 px at Low quality')).toBeTruthy()
   await userEvent.click(screen.getByLabelText('Cast shadows'))
   expect(screen.queryByText(/^Drawn at/)).toBeNull()
+})
+
+describe('gel', () => {
+  const gelSelect = () => screen.getByLabelText('Gel') as HTMLSelectElement
+
+  it('offers None, the catalogue in order, and a custom colour; None by default with no transmission line', () => {
+    load('spot')
+    render(<InspectorPanel />)
+    const options = [...gelSelect().options].map((o) => o.textContent)
+    expect(options).toEqual(['None', '¼ CTO', '½ CTO', 'Full CTO', '¼ CTB', '½ CTB', 'Full CTB', 'Plus Green', 'Minus Green', 'Red', 'Amber', 'Yellow', 'Green', 'Cyan', 'Blue', 'Lavender', 'Magenta', 'Custom colour…'])
+    expect(gelSelect().value).toBe('none')
+    expect(screen.queryByText(/Lets through/)).toBeNull()
+    expect(screen.queryByLabelText('Gel colour')).toBeNull()
+  })
+
+  it('choosing a named gel stores it in one undo step and says how much light it lets through', async () => {
+    load('spot')
+    render(<InspectorPanel />)
+    await userEvent.selectOptions(gelSelect(), 'Full CTB')
+    expect(light().gel).toEqual({ kind: 'named', id: 'ctb-full' })
+    expect(gelSelect().value).toBe('ctb-full')
+    expect(screen.getByText('Lets through 36% of the light')).toBeInTheDocument()
+    expect(screen.getByTestId('gel-swatch')).toBeInTheDocument()
+    expect(undoDepth()).toBe(1)
+    expect(light().gel).toEqual({ kind: 'none' })
+  })
+
+  it('choosing a custom colour starts white, shows the colour input, and a picked colour updates the gel in one step', async () => {
+    load('point')
+    render(<InspectorPanel />)
+    await userEvent.selectOptions(gelSelect(), 'Custom colour…')
+    expect(light().gel).toEqual({ kind: 'custom', color: '#ffffff' })
+    expect(screen.getByText('Lets through 100% of the light')).toBeInTheDocument()
+    const input = screen.getByLabelText('Gel colour') as HTMLInputElement
+    expect(input.value).toBe('#ffffff')
+    // A drag inside the picker previews; closing it commits: one entry.
+    fireEvent.input(input, { target: { value: '#00ff00' } })
+    fireEvent.input(input, { target: { value: '#ff0000' } })
+    fireEvent.change(input, { target: { value: '#ff0000' } })
+    expect(light().gel).toEqual({ kind: 'custom', color: '#ff0000' })
+    expect(screen.getByText('Lets through 21% of the light')).toBeInTheDocument()
+    expect(undoDepth()).toBe(2)
+  })
+
+  it('choosing Custom again brings back this light’s last custom colour', async () => {
+    load('point')
+    S().apply((d) => updateNode(d, null, 'L', { gel: { kind: 'custom', color: '#123456' } }))
+    render(<InspectorPanel />)
+    expect((screen.getByLabelText('Gel colour') as HTMLInputElement).value).toBe('#123456')
+    await userEvent.selectOptions(gelSelect(), 'Red')
+    expect(light().gel).toEqual({ kind: 'named', id: 'red' })
+    expect(screen.queryByLabelText('Gel colour')).toBeNull()
+    await userEvent.selectOptions(gelSelect(), 'Custom colour…')
+    expect(light().gel).toEqual({ kind: 'custom', color: '#123456' })
+  })
+
+  it('writes to the active shot override, as the other light fields do', async () => {
+    load('point')
+    S().apply((d) => addShot(d, { id: 's1', name: 'S', notes: '', cameraId: null, overrides: {} }, null))
+    useEditorStore.setState({ activeShotId: 's1' })
+    render(<InspectorPanel />)
+    await userEvent.selectOptions(gelSelect(), 'Amber')
+    expect(light().gel).toEqual({ kind: 'none' })
+    expect((resolveNode(S().doc, 's1', 'L') as LightNode).gel).toEqual({ kind: 'named', id: 'amber' })
+  })
+
+  it('is disabled in a read-only scene', () => {
+    load('point')
+    S().apply((d) => updateNode(d, null, 'L', { gel: { kind: 'custom', color: '#123456' } }))
+    S().setReadOnly(true)
+    render(<InspectorPanel />)
+    expect(gelSelect()).toBeDisabled()
+    expect(screen.getByLabelText('Gel colour')).toBeDisabled()
+    S().setReadOnly(false)
+  })
 })

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
-import { kelvinToLightRgb, kelvinToLinearRgb } from '../core/light/kelvin'
+import { gelledLightRgb, gelTint, type Gel } from '../core/light/gels'
 import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
 import { degToRad } from '../core/math/snap'
 import type { LightNode, LightType } from '../core/schema/types'
@@ -23,20 +23,23 @@ function initAreaLights() {
   areaLightsReady = true
 }
 
-/** Linear working-space colour of a light: luminance 1, so the stated lux or lumens are the photometric output at any temperature. */
-function useLightColour(kelvin: number): THREE.Color {
+/**
+ * Linear working-space colour of a light: luminance 1 at any temperature, so the stated lux or lumens are the photometric output, times its
+ * gel's filter, which dims it by what the gel lets through (`gelledLightRgb`). The document keeps an unchanged gel the same object.
+ */
+function useLightColour(kelvin: number, gel: Gel): THREE.Color {
   return useMemo(() => {
-    const c = kelvinToLightRgb(kelvin)
+    const c = gelledLightRgb(kelvin, gel)
     return new THREE.Color().setRGB(c.r, c.g, c.b, THREE.LinearSRGBColorSpace)
-  }, [kelvin])
+  }, [kelvin, gel])
 }
 
-/** The helper's tint: the colour at full brightness (largest channel 1), which a display can show. */
-function useTintColour(kelvin: number): THREE.Color {
+/** The helper's tint: the gelled colour at full brightness (largest channel 1), which a display can show, so a dark gel's helper is still seen. */
+function useTintColour(kelvin: number, gel: Gel): THREE.Color {
   return useMemo(() => {
-    const c = kelvinToLinearRgb(kelvin)
+    const c = gelTint(kelvin, gel)
     return new THREE.Color().setRGB(c.r, c.g, c.b, THREE.LinearSRGBColorSpace)
-  }, [kelvin])
+  }, [kelvin, gel])
 }
 
 /** A three.js light that is disposed with its component. It is on the Lit layer only: Lit views see it, the editor view in Layout does not. */
@@ -214,8 +217,8 @@ function LightHelper({ node, colour }: { node: LightNode; colour: THREE.Color })
  */
 export function LightObject({ node }: { node: LightNode }) {
   const lit = useLitSomewhere()
-  const colour = useLightColour(node.colorKelvin)
-  const tint = useTintColour(node.colorKelvin)
+  const colour = useLightColour(node.colorKelvin, node.gel)
+  const tint = useTintColour(node.colorKelvin, node.gel)
   const casts = useShadowCasterIds().includes(node.id)
   const contributes = lit && node.enabled && node.visible
   return (

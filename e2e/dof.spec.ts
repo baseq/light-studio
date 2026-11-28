@@ -850,7 +850,7 @@ function lamp(s: SceneBuilder, at: { x: number; y: number; z: number }, intensit
   const id = 'lamp'
   ;(s.doc.nodes as Record<string, unknown>)[id] = {
     id, parentId: null, visible: true, kind: 'light', name: 'Lamp', transform: { position: at, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } },
-    lightType: 'point', enabled: true, colorKelvin: 5600, intensity, coneDeg: 40, penumbra: 0.2, width: 1, height: 1, castShadow: false, shadowMapSize: 1024,
+    lightType: 'point', enabled: true, colorKelvin: 5600, intensity, coneDeg: 40, penumbra: 0.2, width: 1, height: 1, gel: { kind: 'none' }, castShadow: false, shadowMapSize: 1024,
   }
   s.doc.nodeOrder.push(id)
 }

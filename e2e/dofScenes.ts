@@ -38,7 +38,7 @@ export function dofScene(cameraAt: Vec, lookAt: Vec, lens: Lens, sunFrom: Vec | 
   if (sunFrom) {
     add('sun', {
       kind: 'light', name: 'Sun', transform: transform(sunFrom), lightType: 'sun', enabled: true, colorKelvin: 5600, intensity: 100000,
-      coneDeg: 40, penumbra: 0.2, width: 1, height: 1, castShadow: true, shadowMapSize: 1024,
+      coneDeg: 40, penumbra: 0.2, width: 1, height: 1, gel: { kind: 'none' }, castShadow: true, shadowMapSize: 1024,
     })
   }
   add('camera', {
@@ -47,7 +47,7 @@ export function dofScene(cameraAt: Vec, lookAt: Vec, lens: Lens, sunFrom: Vec | 
     iso: lens.iso ?? 100, shutterAngle: lens.shutterAngle ?? 180, frameRate: 24, ndStops: lens.ndStops ?? 0, frameGuide: 'gate',
   })
   const doc: Doc = {
-    version: 4,
+    version: 5,
     metadata: { title: 'Depth of field', author: '', created: 0, modified: 0 },
     nodes,
     nodeOrder,

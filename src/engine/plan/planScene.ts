@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { gelTint, linearToSrgbHex } from '../../core/light/gels'
 import { horizontalFovDeg } from '../../core/optics/lens'
 import { resolveNode } from '../../core/scene/resolve'
 import type { LightType, SceneNode, Vec3 } from '../../core/schema/types'
@@ -231,6 +232,8 @@ export type PlanSymbol =
       height: number
       /** The world direction it shines along (unit: its local -Z). */
       aim: { x: number; y: number; z: number }
+      /** With a gel, the gelled colour at full brightness as `#rrggbb` (as its helper shows it); null without one. */
+      gelColour: string | null
     }
   | { kind: 'camera'; id: string; name: string; at: PlanPoint; yaw: number; active: boolean; fovRad: number; focusDistance: number }
 
@@ -245,7 +248,7 @@ export function planSymbols(): PlanSymbol[] {
     const yaw = yawOf(object)
     if (node.kind === 'light') {
       const aim = new THREE.Vector3(0, 0, -1).transformDirection(object.matrixWorld)
-      out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node), lightType: node.lightType, coneDeg: node.coneDeg, height: p.y, aim: { x: aim.x, y: aim.y, z: aim.z } })
+      out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node), lightType: node.lightType, coneDeg: node.coneDeg, height: p.y, aim: { x: aim.x, y: aim.y, z: aim.z }, gelColour: node.gel.kind === 'none' ? null : linearToSrgbHex(gelTint(node.colorKelvin, node.gel)) })
     }
     else out.push({ kind: 'camera', id: node.id, name: node.name, at, yaw, active: node.id === activeCameraId, fovRad: (horizontalFovDeg(node.sensorWidth, node.focalLength) * Math.PI) / 180, focusDistance: node.focusDistance })
   }

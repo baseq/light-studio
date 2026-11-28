@@ -330,6 +330,14 @@ describe('version 2 edits', () => {
     expect((node(d, 'l') as { intensity: number }).intensity).toBe(1000);
     expect(node(d, 'l').name).toBe('Key');
   });
+  it('a gel is a light field a shot may override, like the colour temperature', () => {
+    const d = lit();
+    updateNode(d, 's', 'l', { gel: { kind: 'named', id: 'ctb-full' } });
+    expect(d.shots.s!.overrides.l).toEqual({ gel: { kind: 'named', id: 'ctb-full' } });
+    expect(node(d, 'l')).toMatchObject({ gel: { kind: 'none' } });
+    updateNode(d, null, 'l', { gel: { kind: 'custom', color: '#ff0000' } });
+    expect(node(d, 'l')).toMatchObject({ gel: { kind: 'custom', color: '#ff0000' } });
+  });
   it('updateNode writes overridable keys to the base when there is no shot', () => {
     const d = lit();
     updateNode(d, null, 'l', { intensity: 50 });
@@ -349,6 +357,9 @@ describe('version 2 edits', () => {
     ['an unknown model asset', 'm', { assetId: HASH_B }],
     ['an hdri asset on a model', 'm', { assetId: HASH_H }],
     ['one bad key among good ones', 'l', { name: 'ok', coneDeg: 500 }],
+    ['an unknown gel', 'l', { gel: { kind: 'named', id: 'cto-double' } }],
+    ['a malformed gel colour', 'l', { gel: { kind: 'custom', color: '#ffff' } }],
+    ['a gel on a prop', 'p', { gel: { kind: 'none' } }],
   ])('updateNode refuses %s and changes nothing', (_n, id, patch) => {
     const d = lit();
     const before = structuredClone(d);
@@ -424,6 +435,10 @@ describe('version 2 edits', () => {
     const lightCopy = duplicateNode(d, 'l', newId);
     expect(node(d, lightCopy)).toMatchObject({ kind: 'light', lightType: 'spot', intensity: 1000 });
     expect(node(d, lightCopy).transform).not.toBe(node(d, 'l').transform);
+    updateNode(d, null, 'l', { gel: { kind: 'custom', color: '#00ff00' } });
+    const gelled = duplicateNode(d, 'l', newId);
+    expect(node(d, gelled)).toMatchObject({ gel: { kind: 'custom', color: '#00ff00' } });
+    expect((node(d, gelled) as { gel: object }).gel).not.toBe((node(d, 'l') as { gel: object }).gel);
   });
   it('removeNode leaves assets untouched', () => {
     const d = lit();

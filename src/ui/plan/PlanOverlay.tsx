@@ -146,13 +146,13 @@ function beamAlongFloor(s: Extract<PlanSymbol, { kind: 'light' }>): boolean {
  * Where a light shines (owner checkpoint 2), with its spread written beside it: a spot's beam as a wedge of its cone angle along its
  * heading, or, aimed steeply down, the pool it lights on the floor (where its axis meets the floor, radius distance x tan(cone / 2)); a soft
  * box's light as a half disc on the side it faces (180°), or a circle when it faces the floor; a bulb's as a circle all round (no angle).
- * The sun and moon shine from the sky everywhere: no beam.
+ * The sun and moon shine from the sky everywhere: no beam. A gelled light's beam is filled with its gelled colour (as its helper shows it).
  */
 function LightBeam({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' }>; view: PlanView; local: (p: PlanPoint) => Local }) {
   if (s.inSky) return null
   const mpp = view.metresPerPixel
   const at = local(s.at)
-  const props = { fill: LIGHT_FILL, fillOpacity: 0.22, stroke: LIGHT, strokeOpacity: 0.75, strokeWidth: 1.25 }
+  const props = { fill: s.gelColour ?? LIGHT_FILL, fillOpacity: 0.22, stroke: LIGHT, strokeOpacity: 0.75, strokeWidth: 1.25 }
   if (s.lightType === 'point') return <circle data-testid={`beam-${s.id}`} cx={at.x} cy={at.y} r={BULB_PX} {...props} strokeDasharray="3 3" />
   const steep = !beamAlongFloor(s)
   const spread = s.lightType === 'spot' ? s.coneDeg : 180

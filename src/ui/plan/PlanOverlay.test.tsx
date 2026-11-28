@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
+import { gelTint, linearToSrgbHex } from '../../core/light/gels'
 import { addNode } from '../../core/scene/edit'
 import { createCamera, createEmptyScene, createLight, createProp } from '../../core/schema/factory'
 import { planToScreen } from '../../core/view/plan'
@@ -146,6 +147,25 @@ describe('PlanOverlay', () => {
     expect(screen.getByTestId('beam-angle-s').textContent).toBe('180°')
     expect(screen.getByTestId('beam-p').tagName).toBe('circle')
     expect(screen.queryByTestId('beam-angle-p')).toBeNull()
+  })
+
+  it('a gelled light’s beam is filled with the gel’s colour at full brightness, its outline unchanged; an ungelled one keeps the light fill', () => {
+    const blue = { kind: 'named', id: 'blue' } as const
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Gelled'), id: 'g', colorKelvin: 3200, gel: blue }))
+    S().apply((d) => addNode(d, { ...createLight('point', 'Gelled bulb'), id: 'b', gel: { kind: 'custom', color: '#ff0000' } }))
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Plain'), id: 'n' }))
+    place('g', [1, 2, 2], -Math.PI / 2)
+    place('b', [-1, 1, 0])
+    place('n', [-2, 2, -2], -Math.PI / 2)
+    render(<PlanOverlay />)
+    const gelled = screen.getByTestId('beam-g')
+    expect(gelled.getAttribute('fill')).toBe(linearToSrgbHex(gelTint(3200, blue)))
+    expect(gelled.getAttribute('fill')).not.toBe('#fcd34d')
+    expect(gelled.getAttribute('stroke')).toBe('#b45309')
+    expect(screen.getByTestId('beam-b').getAttribute('fill')).toBe('#ff0000')
+    expect(screen.getByTestId('beam-b').getAttribute('stroke')).toBe('#b45309')
+    expect(screen.getByTestId('beam-n').getAttribute('fill')).toBe('#fcd34d')
+    expect(screen.getByTestId('beam-n').getAttribute('stroke')).toBe('#b45309')
   })
 
   it('a camera’s horizontal field of view is written beside it', () => {

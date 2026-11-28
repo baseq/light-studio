@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { GEL_IDS } from '../light/gels';
 import { MAX_EV, MIN_EV } from '../optics/exposure';
 
-export const SCENE_VERSION = 4;
+export const SCENE_VERSION = 5;
 
 const num = z.number().finite();
 const nonEmpty = z.string().refine((s) => s.trim().length > 0, 'must not be blank');
@@ -33,11 +34,21 @@ export const SurfaceSchema = z.enum(['paint', 'chrome', 'grey18']);
 export const LightTypeSchema = z.enum(['sun', 'spot', 'point', 'softbox']);
 export const ShadowMapSizeSchema = z.union([z.literal(512), z.literal(1024), z.literal(2048), z.literal(4096)]);
 
+/** An sRGB colour as `#rrggbb`. */
+const HexColourSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+/** A gel on a light (src/core/light/gels.ts): none, one from the catalogue, or a custom colour. */
+export const GelSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('none') }),
+  z.object({ kind: z.literal('named'), id: z.enum(GEL_IDS) }),
+  z.object({ kind: z.literal('custom'), color: HexColourSchema }),
+]);
+
 const PropNodeSchema = z.object({
   ...nodeBase,
   kind: z.literal('prop'),
   shape: PropShapeSchema,
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  color: HexColourSchema,
   surface: SurfaceSchema,
   castShadow: z.boolean(),
   receiveShadow: z.boolean(),
@@ -60,6 +71,7 @@ const lightFields = {
   penumbra: num.min(0).max(1),
   width: num.min(0.05).max(10),
   height: num.min(0.05).max(10),
+  gel: GelSchema,
 };
 
 const LightNodeSchema = z.object({
@@ -109,14 +121,14 @@ export const NODE_FIELD_SCHEMAS = {
 } as const;
 
 /** Override keys that only a light has. */
-export const LIGHT_ONLY_OVERRIDE_KEYS = ['enabled', 'colorKelvin', 'intensity', 'coneDeg', 'penumbra', 'width', 'height'] as const;
+export const LIGHT_ONLY_OVERRIDE_KEYS = ['enabled', 'colorKelvin', 'intensity', 'coneDeg', 'penumbra', 'width', 'height', 'gel'] as const;
 
 /** Override keys that only a camera has: the lens and exposure settings a shot may change. The sensor and frame rate are the camera's own. */
 export const CAMERA_OVERRIDABLE_KEYS = ['focalLength', 'fNumber', 'focusDistance', 'iso', 'shutterAngle', 'ndStops', 'frameGuide'] as const;
 
 export const OVERRIDABLE_KEYS = [
   'transform', 'visible', 'enabled', 'colorKelvin', 'intensity',
-  'coneDeg', 'penumbra', 'width', 'height', 'castShadow',
+  'coneDeg', 'penumbra', 'width', 'height', 'gel', 'castShadow',
   ...CAMERA_OVERRIDABLE_KEYS,
 ] as const;
 
@@ -130,6 +142,7 @@ const NodeOverrideSchema = z.object({
   penumbra: lightFields.penumbra.optional(),
   width: lightFields.width.optional(),
   height: lightFields.height.optional(),
+  gel: lightFields.gel.optional(),
   castShadow: z.boolean().optional(),
   focalLength: cameraFields.focalLength.optional(),
   fNumber: cameraFields.fNumber.optional(),

@@ -1,6 +1,7 @@
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import * as THREE from 'three'
+import { gelledLightRgb, gelTint } from '../core/light/gels'
 import { kelvinToLightRgb, kelvinToLinearRgb } from '../core/light/kelvin'
 import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
 import { addNode, addShot, setTransform, setVisible, updateNode } from '../core/scene/edit'
@@ -108,6 +109,46 @@ it('uses the luminance-1 kelvin colour as a linear colour', async () => {
   // The stated output is the photometric output: the colour has a luminance of 1.
   expect(0.2126 * l.color.r + 0.7152 * l.color.g + 0.0722 * l.color.b).toBeCloseTo(1, 6)
   await r.unmount()
+})
+
+describe('a gel', () => {
+  const colourOf = (c: THREE.Color) => ({ r: c.r, g: c.g, b: c.b })
+  const close = (a: { r: number; g: number; b: number }, b: { r: number; g: number; b: number }) => {
+    expect(a.r).toBeCloseTo(b.r, 6)
+    expect(a.g).toBeCloseTo(b.g, 6)
+    expect(a.b).toBeCloseTo(b.b, 6)
+  }
+  it('Full CTB colours the light by the shifted temperature and dims it by its transmission', async () => {
+    load('spot', { colorKelvin: 3200, gel: { kind: 'named', id: 'ctb-full' } })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const l = await litLight()
+    close(colourOf(l.color), gelledLightRgb(3200, { kind: 'named', id: 'ctb-full' }))
+    expect(0.2126 * l.color.r + 0.7152 * l.color.g + 0.0722 * l.color.b).toBeCloseTo(0.36, 6)
+    expect(l.intensity).toBeCloseTo(spotCandela(1000, 40, 0.2), 6)
+    await r.unmount()
+  })
+  it('a colour gel multiplies the colour; the helper shows the gelled hue at full brightness', async () => {
+    load('point', { gel: { kind: 'named', id: 'blue' } })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const l = await litLight()
+    close(colourOf(l.color), gelledLightRgb(5600, { kind: 'named', id: 'blue' }))
+    const meshes: THREE.Mesh[] = []
+    getObject('L')!.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh))
+    const body = colourOf((meshes[0]!.material as THREE.MeshBasicMaterial).color)
+    close(body, gelTint(5600, { kind: 'named', id: 'blue' }))
+    expect(Math.max(body.r, body.g, body.b)).toBeCloseTo(1, 6)
+    await r.unmount()
+  })
+  it('follows a shot override of the gel', async () => {
+    load('point')
+    S().apply((d) => addShot(d, { id: 'sh', name: 'Shot', notes: '', cameraId: null, overrides: {} }, null))
+    S().apply((d) => updateNode(d, 'sh', 'L', { gel: { kind: 'named', id: 'red' } }))
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    close(colourOf((await litLight()).color), kelvinToLightRgb(5600))
+    await act(async () => useEditorStore.setState({ activeShotId: 'sh' }))
+    close(colourOf((await litLight()).color), gelledLightRgb(5600, { kind: 'named', id: 'red' }))
+    await r.unmount()
+  })
 })
 
 describe('contributes nothing', () => {
