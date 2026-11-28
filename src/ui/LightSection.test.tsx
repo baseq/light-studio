@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { gelOutputFactor } from '../core/light/gels'
 import { spotCandela } from '../core/light/photometry'
 import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import { addNode, addShot, updateNode } from '../core/scene/edit'
@@ -283,6 +284,20 @@ it('shows the spot beam centre in candela and follows cone and edge softness', a
   expect(shown()).toBe(`${Number(spotCandela(1000, 40, 1).toPrecision(3))} cd`)
   await typeInto('Cone angle value', '20')
   expect(shown()).toBe(`${Number(spotCandela(1000, 20, 1).toPrecision(3))} cd`)
+})
+
+it('the beam centre is dimmed by the gel: Full CTB to 0.36 of it, a colour gel by what it lets through of this light', async () => {
+  load('spot')
+  S().apply((d) => updateNode(d, null, 'L', { colorKelvin: 3200 }))
+  render(<InspectorPanel />)
+  const shown = () => screen.getByLabelText('Beam centre').textContent
+  const cd = spotCandela(1000, 40, 0.2)
+  expect(shown()).toBe(`${Number(cd.toPrecision(3))} cd`)
+  await userEvent.selectOptions(screen.getByLabelText('Gel'), 'Full CTB')
+  expect(shown()).toBe(`${Number((cd * 0.36).toPrecision(3))} cd`)
+  await userEvent.selectOptions(screen.getByLabelText('Gel'), 'Red')
+  expect(shown()).toBe(`${Number((cd * gelOutputFactor(3200, { kind: 'named', id: 'red' })).toPrecision(3))} cd`)
+  expect(gelOutputFactor(3200, { kind: 'named', id: 'red' })).toBeCloseTo(0.2753, 4)
 })
 
 describe('shadows', () => {

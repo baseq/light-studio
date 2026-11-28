@@ -1,4 +1,4 @@
-import { GELS, gelSwatchHex, gelTransmission, type Gel, type GelId } from '../core/light/gels'
+import { gelOutputFactor, GELS, gelSwatchHex, gelTransmission, type Gel, type GelId } from '../core/light/gels'
 import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
 import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import { updateNode } from '../core/scene/edit'
@@ -92,7 +92,10 @@ function commit(id: string, patch: Record<string, unknown>) {
   useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, patch))
 }
 
-/** Each light's last custom gel colour this session, so choosing "Custom colour…" again brings it back (white the first time). */
+/**
+ * Each light's last custom gel colour this session, so choosing "Custom colour…" again brings it back (white the first time). Written only by
+ * the gel controls' event handlers, never during render. Never cleared: node ids are random, so an entry cannot reach another scene's light.
+ */
 const lastCustomGel = new Map<string, string>()
 const CUSTOM = 'custom'
 const NONE = 'none'
@@ -105,10 +108,11 @@ const COLOURS = GELS.filter((g) => 'color' in g)
  */
 function GelControls({ node, readOnly }: { node: LightNode; readOnly: boolean }) {
   const { id, gel } = node
-  if (gel.kind === 'custom') lastCustomGel.set(id, gel.color)
   const value = gel.kind === 'named' ? gel.id : gel.kind
   const swatch = gelSwatchHex(node.colorKelvin, gel)
   const choose = (v: string) => {
+    // Leaving a custom colour: remember it for this light, so choosing Custom again brings it back.
+    if (gel.kind === 'custom') lastCustomGel.set(id, gel.color)
     const next: Gel = v === NONE ? { kind: 'none' } : v === CUSTOM ? { kind: 'custom', color: lastCustomGel.get(id) ?? '#ffffff' } : { kind: 'named', id: v as GelId }
     commit(id, { gel: next })
   }
@@ -138,7 +142,10 @@ function GelControls({ node, readOnly }: { node: LightNode; readOnly: boolean })
       </div>
       {gel.kind === 'custom' && (
         <label className="flex items-center gap-2 text-sm">
-          <ColourField label="Gel colour" value={gel.color} disabled={readOnly} onCommit={(color) => commit(id, { gel: { kind: 'custom', color } })} />
+          <ColourField label="Gel colour" value={gel.color} disabled={readOnly} onCommit={(color) => {
+              lastCustomGel.set(id, color)
+              commit(id, { gel: { kind: 'custom', color } })
+            }} />
           Gel colour
         </label>
       )}
@@ -197,7 +204,7 @@ export function LightSection({ node }: { node: LightNode }) {
           <div className="flex items-center justify-between text-sm">
             <span className="text-xs font-medium text-muted-foreground">Beam centre</span>
             <output aria-label="Beam centre" className="tabular-nums">
-              {Number(spotCandela(node.intensity, node.coneDeg, node.penumbra).toPrecision(3))} cd
+              {Number((spotCandela(node.intensity, node.coneDeg, node.penumbra) * gelOutputFactor(node.colorKelvin, node.gel)).toPrecision(3))} cd
             </output>
           </div>
         </>

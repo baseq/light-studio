@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gelFilter, gelledLightRgb, gelSwatchHex, gelLabel, gelTint, gelTransmission, GELS, linearToSrgbHex, srgbHexToLinear, type Gel } from './gels'
+import { gelFilter, gelledLightRgb, gelOutputFactor, gelSwatchHex, gelLabel, gelTint, gelTransmission, GELS, linearToSrgbHex, srgbHexToLinear, type Gel, type GelId } from './gels'
 import { kelvinToLightRgb, kelvinToLinearRgb } from './kelvin'
 import { luminanceOf } from './luminance'
 
@@ -128,5 +128,33 @@ describe('gelSwatchHex', () => {
       expect(orange.r).toBeGreaterThan(orange.b)
     }
     expect(gelSwatchHex(3200, { kind: 'none' })).toBeNull()
+  })
+})
+
+describe('gelOutputFactor', () => {
+  it('is the fraction of the light’s photometric output a gel lets through, as rendered', () => {
+    expect(gelOutputFactor(3200, { kind: 'none' })).toBeCloseTo(1, 12)
+    expect(gelOutputFactor(3200, named('ctb-full'))).toBeCloseTo(0.36, 12)
+    expect(gelOutputFactor(5600, named('cto-full'))).toBeCloseTo(0.55, 12)
+    expect(gelOutputFactor(4300, { kind: 'custom', color: '#ffffff' })).toBeCloseTo(1, 12)
+    expect(gelOutputFactor(4300, { kind: 'custom', color: '#000000' })).toBe(0)
+  })
+  it('for a colour gel on a coloured light is the luminance of the product, not the gel’s own transmission', () => {
+    const red = gelOutputFactor(3200, named('red'))
+    expect(red).toBeCloseTo(lum(gelledLightRgb(3200, named('red'))), 12)
+    // A tungsten light is rich in red: a red gel passes more of it than of white light, a blue gel less.
+    expect(red).toBeGreaterThan(gelTransmission(named('red')))
+    expect(red).toBeCloseTo(0.2753, 4)
+    expect(gelOutputFactor(3200, named('blue'))).toBeLessThan(gelTransmission(named('blue')))
+  })
+})
+
+describe('an unknown named gel (validation rejects it; this is the defensive fallback)', () => {
+  it('acts as a clear gel and is labelled None', () => {
+    const unknown: Gel = { kind: 'named', id: 'cto-double' as GelId }
+    expect(gelFilter(3200, unknown)).toEqual({ kelvin: 3200, filter: { r: 1, g: 1, b: 1 } })
+    expect(gelTransmission(unknown)).toBe(1)
+    expect(gelLabel(unknown)).toBe('None')
+    expect(gelOutputFactor(3200, unknown)).toBeCloseTo(1, 12)
   })
 })

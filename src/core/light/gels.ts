@@ -29,6 +29,10 @@ export const GELS = [
 
 export type GelEntry = (typeof GELS)[number]
 export type GelId = GelEntry['id']
+/**
+ * The catalogue ids as the non-empty tuple `z.enum` takes. `map` returns a plain `GelId[]`, so the type says less than is true; `GELS` is a
+ * non-empty literal (its first id is 'cto-quarter'), so the tuple type is sound, and the catalogue test pins every id in order.
+ */
 export const GEL_IDS = GELS.map((g) => g.id) as unknown as readonly [GelId, ...GelId[]]
 
 /** The gel on a light. A custom colour is `#rrggbb` (sRGB). */
@@ -148,4 +152,14 @@ export function gelSwatchHex(kelvin: number, gel: Gel): string | null {
   const b = ratio(to.b, from.b)
   const m = Math.max(r, g, b)
   return m > 0 ? linearToSrgbHex({ r: r / m, g: g / m, b: b / m }) : '#ffffff'
+}
+
+/**
+ * The fraction of a light's photometric output that comes through its gel, as rendered: the Rec. 709 luminance of `gelledLightRgb` (whose
+ * ungelled colour has luminance 1). Exactly the transmission for CTO/CTB; for a colour gel it depends on the light's colour (a red gel passes
+ * more of a tungsten light than of white light), and equals the gel's own transmission on a white light. For readings such as the beam centre.
+ */
+export function gelOutputFactor(kelvin: number, gel: Gel): number {
+  const c = gelledLightRgb(kelvin, gel)
+  return luminanceOf(c.r, c.g, c.b)
 }
