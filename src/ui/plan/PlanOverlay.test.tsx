@@ -92,6 +92,71 @@ describe('PlanOverlay', () => {
     expect(symbol.getAttribute('transform')).toBe(`translate(${at.x} ${at.y})`)
   })
 
+  // Owner checkpoint 2: where a light shines and a camera looks, with the spread written beside it.
+  it('a spot facing east shows its beam as a wedge of its cone angle opening east, labelled with the angle', () => {
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Fresnel 1'), id: 'l', coneDeg: 30 }))
+    place('l', [1, 2, 2], -Math.PI / 2)
+    render(<PlanOverlay />)
+    const [apex, left, end] = pathPoints(screen.getByTestId('beam-l').getAttribute('d')!)
+    const at = planToScreen(VIEW, RECT, { x: 1, z: 2 })
+    expect(apex!.x).toBeCloseTo(at.x, 6)
+    expect(apex!.y).toBeCloseTo(at.y, 6)
+    expect(angleDeg(apex!, left!, end!)).toBeCloseTo(30, 6)
+    expect((left!.x + end!.x) / 2).toBeGreaterThan(apex!.x + 40)
+    expect(Math.abs((left!.y + end!.y) / 2 - apex!.y)).toBeLessThan(1e-6)
+    const label = screen.getByTestId('beam-angle-l')
+    expect(label.textContent).toBe('30°')
+    expect(Number(label.getAttribute('x'))).toBeGreaterThan(at.x)
+    // Its name goes to its left, clear of the beam and the angle.
+    const name = screen.getByText('Fresnel 1')
+    expect(name.getAttribute('text-anchor')).toBe('end')
+    expect(Number(name.getAttribute('x'))).toBeLessThan(at.x)
+  })
+
+  it('a spot aimed straight down shows the pool it lights on the floor: a circle of radius height x tan(cone / 2), labelled', () => {
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Fresnel 1'), id: 'l', coneDeg: 30 }))
+    const g = place('l', [1, 2, 2])
+    g.rotation.x = -Math.PI / 2
+    g.updateMatrixWorld(true)
+    render(<PlanOverlay />)
+    const pool = screen.getByTestId('beam-l')
+    expect(pool.tagName).toBe('circle')
+    const at = planToScreen(VIEW, RECT, { x: 1, z: 2 })
+    expect(Number(pool.getAttribute('cx'))).toBeCloseTo(at.x, 6)
+    expect(Number(pool.getAttribute('cy'))).toBeCloseTo(at.y, 6)
+    expect(Number(pool.getAttribute('r'))).toBeCloseTo((2 * Math.tan((15 * Math.PI) / 180)) / VIEW.metresPerPixel, 6)
+    expect(screen.getByTestId('beam-angle-l').textContent).toBe('30°')
+  })
+
+  it('a soft box facing east shows a half disc opening east, labelled 180°; a bulb a circle all round, unlabelled', () => {
+    S().apply((d) => addNode(d, { ...createLight('softbox', 'Soft box 1'), id: 's' }))
+    S().apply((d) => addNode(d, { ...createLight('point', 'Practical bulb 1'), id: 'p' }))
+    place('s', [1, 2, 2], -Math.PI / 2)
+    place('p', [-1, 1, 0])
+    render(<PlanOverlay />)
+    const pts = pathPoints(screen.getByTestId('beam-s').getAttribute('d')!)
+    const at = planToScreen(VIEW, RECT, { x: 1, z: 2 })
+    // Apex, the left edge (due north), the front (due east), the right edge (due south).
+    expect(pts[1]!.x).toBeCloseTo(at.x, 6)
+    expect(pts[1]!.y).toBeLessThan(at.y)
+    expect(pts[2]!.x).toBeGreaterThan(at.x)
+    expect(pts[2]!.y).toBeCloseTo(at.y, 6)
+    expect(pts[3]!.x).toBeCloseTo(at.x, 6)
+    expect(pts[3]!.y).toBeGreaterThan(at.y)
+    expect(screen.getByTestId('beam-angle-s').textContent).toBe('180°')
+    expect(screen.getByTestId('beam-p').tagName).toBe('circle')
+    expect(screen.queryByTestId('beam-angle-p')).toBeNull()
+  })
+
+  it('a camera’s horizontal field of view is written beside it', () => {
+    S().apply((d) => addNode(d, { ...createCamera('Cam A'), id: 'c', focalLength: 50, focusDistance: 3 }))
+    place('c', [1, 1.5, 2], -Math.PI / 2)
+    render(<PlanOverlay />)
+    const label = screen.getByTestId('fov-angle-c')
+    expect(label.textContent).toBe('40°')
+    expect(Number(label.getAttribute('x'))).toBeGreaterThan(planToScreen(VIEW, RECT, { x: 1, z: 2 }).x)
+  })
+
   it('draws nothing in 3D', () => {
     S().apply((d) => addNode(d, { ...createLight('spot', 'Key light'), id: 'l' }))
     place('l', [0, 2, 0])

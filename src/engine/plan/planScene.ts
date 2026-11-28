@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { horizontalFovDeg } from '../../core/optics/lens'
 import { resolveNode } from '../../core/scene/resolve'
-import type { SceneNode, Vec3 } from '../../core/schema/types'
+import type { LightType, SceneNode, Vec3 } from '../../core/schema/types'
 import { boxOfPoints, convexHull, planToScreen, screenToPlan, segmentDistance, yawFromHandle, type FloorBox, type PlanPoint } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
@@ -216,7 +216,22 @@ export function measurableFrom(id: string): { id: string; name: string; box: Flo
 
 /** A light or a camera as the plan draws it: a symbol at its floor position, turned to its heading, with its name. */
 export type PlanSymbol =
-  | { kind: 'light'; id: string; name: string; at: PlanPoint; yaw: number; enabled: boolean; inSky: boolean }
+  | {
+      kind: 'light'
+      id: string
+      name: string
+      at: PlanPoint
+      yaw: number
+      enabled: boolean
+      inSky: boolean
+      lightType: LightType
+      /** A spot's full cone angle (degrees). */
+      coneDeg: number
+      /** Its height above the floor (metres). */
+      height: number
+      /** The world direction it shines along (unit: its local -Z). */
+      aim: { x: number; y: number; z: number }
+    }
   | { kind: 'camera'; id: string; name: string; at: PlanPoint; yaw: number; active: boolean; fovRad: number; focusDistance: number }
 
 /** The shown lights and cameras. */
@@ -228,7 +243,10 @@ export function planSymbols(): PlanSymbol[] {
     const p = worldPositionOf(object)
     const at = { x: p.x, z: p.z }
     const yaw = yawOf(object)
-    if (node.kind === 'light') out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node) })
+    if (node.kind === 'light') {
+      const aim = new THREE.Vector3(0, 0, -1).transformDirection(object.matrixWorld)
+      out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node), lightType: node.lightType, coneDeg: node.coneDeg, height: p.y, aim: { x: aim.x, y: aim.y, z: aim.z } })
+    }
     else out.push({ kind: 'camera', id: node.id, name: node.name, at, yaw, active: node.id === activeCameraId, fovRad: (horizontalFovDeg(node.sensorWidth, node.focalLength) * Math.PI) / 180, focusDistance: node.focusDistance })
   }
   return out

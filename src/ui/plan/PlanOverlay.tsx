@@ -40,13 +40,24 @@ const EDGE_ON = '#262626'
 export const ROTATE_HANDLE_GAP_PX = 40
 /** The wedge of a camera whose focus is closer than this (CSS px) is drawn this long. */
 const MIN_WEDGE_PX = 40
+/** How long (CSS px) a spot's beam and a soft box's half disc are drawn, and how wide a bulb's all-round circle. */
+const BEAM_PX = 80
+const AREA_PX = 44
+const BULB_PX = 26
+/**
+ * A light that shines this steeply down (its aim's part along the floor below this, about 70 degrees or more below level) shows the pool
+ * it lights on the floor instead of a beam along the floor.
+ */
+const STEEP_FLOOR_PART = 0.35
+/** How far (CSS px) a camera's field-of-view angle is written from it, along its heading. */
+const FOV_LABEL_PX = 46
 /** The longest the scale bar is drawn (CSS px). */
 const SCALE_BAR_MAX_PX = 150
 
 type Local = { x: number; y: number }
 
 /**
- * Over the plan (spec 7.5): the symbols and names of the lights (a disc with rays) and cameras (a body turned to its heading, its horizontal
+ * Over the plan (spec 7.5): the symbols and names of the lights (a disc with rays, and where each shines with its spread) and cameras (a body turned to its heading, its horizontal
  * field of view as a wedge out to its focus distance, and the focus distance as an arc), the selected object's outline and its rotate
  * handle, while dragging the distance to the nearest other object, and a scale bar at the bottom left of the visible scene (`visible`: the
  * part of the editor rectangle the screen's bars and drawer leave in view, given the rectangle).
@@ -93,7 +104,7 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
         return <line key={id} data-testid={`edge-on-${id}`} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={EDGE_ON} strokeWidth={3} strokeLinecap="square" />
       })}
       {selectedId !== null && <Selection id={selectedId} symbols={symbols} local={local} />}
-      {symbols.map((s) => (s.kind === 'camera' ? <CameraSymbol key={s.id} s={s} view={view} local={local} /> : <LightSymbol key={s.id} s={s} local={local} />))}
+      {symbols.map((s) => (s.kind === 'camera' ? <CameraSymbol key={s.id} s={s} view={view} local={local} /> : <LightSymbol key={s.id} s={s} view={view} local={local} />))}
       {dragging !== null && <DragDistance id={dragging} local={local} />}
       {selectedId !== null && !readOnly && dragging === null && <RotateHandle id={selectedId} symbols={symbols} view={view} rect={rect} local={local} />}
       <ScaleBar view={view} rect={rect} area={visible ? visible(rect) : null} />
@@ -101,27 +112,101 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
   )
 }
 
-/** A name beside a symbol, with a paper-coloured halo so it reads over the grid and objects. */
-function Label({ at, text, colour }: { at: Local; text: string; colour: string }) {
+/**
+ * A name beside a symbol, with a paper-coloured halo so it reads over the grid and objects: to its right, or to its left when the symbol
+ * faces right (`facing`, its heading on the screen), so the name never covers its beam or wedge and the angle written there.
+ */
+function Label({ at, text, colour, facing }: { at: Local; text: string; colour: string; facing?: PlanPoint }) {
+  const left = facing !== undefined && facing.x > 0.3
   return (
-    <text x={at.x + 16} y={at.y + 4} fontSize={12} fontWeight={600} fill={colour} stroke={PAPER} strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
+    <text x={left ? at.x - 16 : at.x + 16} y={at.y + 4} textAnchor={left ? 'end' : 'start'} fontSize={12} fontWeight={600} fill={colour} stroke={PAPER} strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
       {text}
     </text>
   )
 }
 
-function LightSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'light' }>; local: (p: PlanPoint) => Local }) {
+/** An angle written on the plan (whole degrees), centred on a point, with the paper halo. */
+function AngleLabel({ at, deg, colour, testId }: { at: Local; deg: number; colour: string; testId: string }) {
+  return (
+    <text data-testid={testId} x={at.x} y={at.y + 4} textAnchor="middle" fontSize={12} fontWeight={700} fill={colour} stroke={PAPER} strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
+      {`${Math.round(deg)}°`}
+    </text>
+  )
+}
+
+/** Whether a light's beam is drawn along the floor from it (a spot or soft box not aimed steeply down). */
+function beamAlongFloor(s: Extract<PlanSymbol, { kind: 'light' }>): boolean {
+  if (s.inSky || s.lightType === 'point') return false
+  return !(s.aim.y < 0 && Math.hypot(s.aim.x, s.aim.z) < STEEP_FLOOR_PART)
+}
+
+/**
+ * Where a light shines (owner checkpoint 2), with its spread written beside it: a spot's beam as a wedge of its cone angle along its
+ * heading, or, aimed steeply down, the pool it lights on the floor (where its axis meets the floor, radius distance x tan(cone / 2)); a soft
+ * box's light as a half disc on the side it faces (180°), or a circle when it faces the floor; a bulb's as a circle all round (no angle).
+ * The sun and moon shine from the sky everywhere: no beam.
+ */
+function LightBeam({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' }>; view: PlanView; local: (p: PlanPoint) => Local }) {
+  if (s.inSky) return null
+  const mpp = view.metresPerPixel
+  const at = local(s.at)
+  const props = { fill: LIGHT_FILL, fillOpacity: 0.22, stroke: LIGHT, strokeOpacity: 0.75, strokeWidth: 1.25 }
+  if (s.lightType === 'point') return <circle data-testid={`beam-${s.id}`} cx={at.x} cy={at.y} r={BULB_PX} {...props} strokeDasharray="3 3" />
+  const steep = !beamAlongFloor(s)
+  const spread = s.lightType === 'spot' ? s.coneDeg : 180
+  if (steep) {
+    // Along the axis to the floor, then the cone's radius there; a soft box lights a broad area under it.
+    const t = s.height / -s.aim.y
+    const centre = local({ x: s.at.x + s.aim.x * t, z: s.at.z + s.aim.z * t })
+    const r = s.lightType === 'spot' ? (t * Math.tan(((s.coneDeg / 2) * Math.PI) / 180)) / mpp : AREA_PX
+    return (
+      <g>
+        <circle data-testid={`beam-${s.id}`} cx={centre.x} cy={centre.y} r={r} {...props} strokeDasharray="5 3" />
+        <AngleLabel testId={`beam-angle-${s.id}`} at={{ x: centre.x + r + 16, y: centre.y + 14 }} deg={spread} colour={LIGHT} />
+      </g>
+    )
+  }
+  const h = directionOfYaw(s.yaw)
+  const lengthPx = s.lightType === 'spot' ? BEAM_PX : AREA_PX
+  const length = lengthPx * mpp
+  const label = { x: at.x + h.x * (lengthPx + 18), y: at.y + h.z * (lengthPx + 18) }
+  if (s.lightType === 'spot') {
+    const w = planWedge(s.at, s.yaw, (s.coneDeg * Math.PI) / 180, length)
+    const l = local(w.left)
+    const r = local(w.right)
+    return (
+      <g>
+        <path data-testid={`beam-${s.id}`} d={`M ${at.x} ${at.y} L ${l.x} ${l.y} A ${lengthPx} ${lengthPx} 0 0 1 ${r.x} ${r.y} Z`} {...props} />
+        <AngleLabel testId={`beam-angle-${s.id}`} at={label} deg={spread} colour={LIGHT} />
+      </g>
+    )
+  }
+  // A soft box: the half disc in front of it, from its left through its front to its right.
+  const w = planWedge(s.at, s.yaw, Math.PI, length)
+  const l = local(w.left)
+  const r = local(w.right)
+  const f = { x: at.x + h.x * lengthPx, y: at.y + h.z * lengthPx }
+  return (
+    <g>
+      <path data-testid={`beam-${s.id}`} d={`M ${at.x} ${at.y} L ${l.x} ${l.y} A ${lengthPx} ${lengthPx} 0 0 1 ${f.x} ${f.y} A ${lengthPx} ${lengthPx} 0 0 1 ${r.x} ${r.y} Z`} {...props} />
+      <AngleLabel testId={`beam-angle-${s.id}`} at={label} deg={spread} colour={LIGHT} />
+    </g>
+  )
+}
+
+function LightSymbol({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' }>; view: PlanView; local: (p: PlanPoint) => Local }) {
   const at = local(s.at)
   const rays = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4)
   return (
     <g opacity={s.enabled ? 1 : 0.45}>
+      <LightBeam s={s} view={view} local={local} />
       <g data-testid={`light-${s.id}`} transform={`translate(${at.x} ${at.y})`}>
         {rays.map((a) => (
           <line key={a} x1={Math.cos(a) * 10} y1={Math.sin(a) * 10} x2={Math.cos(a) * 15} y2={Math.sin(a) * 15} stroke={LIGHT} strokeWidth={2} strokeLinecap="round" />
         ))}
         <circle r={7} fill={LIGHT_FILL} stroke={LIGHT} strokeWidth={2} />
       </g>
-      <Label at={at} text={s.name} colour={INK} />
+      <Label at={at} text={s.name} colour={INK} facing={beamAlongFloor(s) ? directionOfYaw(s.yaw) : undefined} />
     </g>
   )
 }
@@ -150,7 +235,8 @@ function CameraSymbol({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'came
         <rect x={-10} y={-7} width={14} height={14} rx={2} fill={colour} stroke={INK} strokeWidth={1} />
         <path d="M 4 -4 L 11 -7 L 11 7 L 4 4 Z" fill={colour} stroke={INK} strokeWidth={1} strokeLinejoin="round" />
       </g>
-      <Label at={at} text={s.name} colour={INK} />
+      <AngleLabel testId={`fov-angle-${s.id}`} at={{ x: at.x + h.x * FOV_LABEL_PX, y: at.y + h.z * FOV_LABEL_PX }} deg={(s.fovRad * 180) / Math.PI} colour={colour} />
+      <Label at={at} text={s.name} colour={INK} facing={h} />
     </g>
   )
 }
