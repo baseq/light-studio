@@ -54,3 +54,24 @@ it('offers Reload on the read-only banner', async () => {
   expect(await screen.findByText('This scene is open in another tab. This tab is read-only.')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
 })
+
+it('keeps the start-up loader while the scene opens and hides it once the session has booted', async () => {
+  let open!: () => void
+  const gate = new Promise<void>((r) => (open = r))
+  vi.doMock('../storage', async (original) => {
+    const real = await original<typeof import('../storage')>()
+    return { ...real, openStorage: async () => (await gate, Promise.reject(new real.StorageError('unavailable', 'none'))) }
+  })
+  const loader = document.createElement('div')
+  loader.id = 'boot-loader'
+  document.body.append(loader)
+  try {
+    const { App } = await import('./App')
+    render(<App />)
+    expect(loader.classList.contains('boot-loader-hidden')).toBe(false)
+    open()
+    await waitFor(() => expect(loader.classList.contains('boot-loader-hidden')).toBe(true))
+  } finally {
+    loader.remove()
+  }
+})

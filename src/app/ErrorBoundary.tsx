@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { Button } from '../ui/components/ui/button'
+import { hideBootLoader } from './bootLoader'
 
 type Props = { children: ReactNode; /** Injected for tests. */ reload?: () => void }
 
@@ -13,6 +14,8 @@ export class ErrorBoundary extends Component<Props, { failed: boolean }> {
 
   componentDidCatch(error: unknown, info: ErrorInfo): void {
     console.error(error, info.componentStack)
+    // A crash during start-up must not stay hidden behind the loader.
+    hideBootLoader()
   }
 
   render(): ReactNode {

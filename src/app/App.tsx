@@ -16,6 +16,7 @@ import { RecoveryDialog } from '../ui/RecoveryDialog'
 import { SaveIndicator } from '../ui/SaveIndicator'
 import { SceneMenu } from '../ui/SceneMenu'
 import { deviceStorage, readLayoutChoice } from '../ui/stage/layoutSetting'
+import { hideBootLoader } from './bootLoader'
 import { StorageSelfTest } from './StorageSelfTest'
 import { READ_ONLY_BANNER } from './sceneSession'
 import { useSceneSession } from './useSceneSession'
@@ -68,6 +69,10 @@ function SceneApp() {
   const onImportModel = useMemo(() => (assets ? (file: File, at?: Vec3) => importModelFile(file, { assets, parseModel, hash: sha256Hex }, at) : null), [assets])
   const onImportHdri = useMemo(() => (assets ? (file: File) => importHdriFile(file, { assets, parseHdri, hash: sha256Hex }) : null), [assets])
   const bundledHdris = useBundledHdris()
+  // The start-up loader (index.html) stays until the scene has opened, or failed to so the banner and Retry can be seen.
+  useEffect(() => {
+    if (!session.booting) hideBootLoader()
+  }, [session.booting])
   return (
     <AssetCacheProvider cache={cache}>
       <AppShell
@@ -95,6 +100,11 @@ function SceneApp() {
 }
 
 export function App() {
-  if (new URLSearchParams(window.location.search).has('storage-test')) return <StorageSelfTest />
+  if (new URLSearchParams(window.location.search).has('storage-test')) return <StorageSelfTestPage />
   return <SceneApp />
+}
+
+function StorageSelfTestPage() {
+  useEffect(hideBootLoader, [])
+  return <StorageSelfTest />
 }
