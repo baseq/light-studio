@@ -12,22 +12,25 @@ function lanAddress(): string | null {
 const lanHost = lanAddress()
 
 /**
- * Browser launch for every project. By default the tests render on the machine's GPU through ANGLE's Vulkan backend: about 150 times
- * faster than the software renderer (SwiftShader) headless Chromium uses otherwise, and closer to the tablets the app targets, which all
- * render on GPUs. `channel: 'chromium'` selects Chromium's full headless mode; the slim headless shell cannot use a GPU.
+ * Browser launch for every project. By default the tests render on the machine's GPU through ANGLE: about 150 times faster than the
+ * software renderer (SwiftShader) headless Chromium uses otherwise, and closer to the tablets the app targets, which all render on GPUs.
+ * ANGLE's backend follows the platform: Direct3D 11 on Windows (its native backend there), Vulkan elsewhere.
+ * `channel: 'chromium'` selects Chromium's full headless mode; the slim headless shell cannot use a GPU.
  * Set LIGHT_STUDIO_SOFTWARE_GL=1 on a machine without a usable GPU to run on SwiftShader as before.
  */
+const gpuArgs =
+  process.platform === 'win32' ? ['--use-angle=d3d11'] : ['--use-angle=vulkan', '--enable-features=Vulkan']
 const browser =
   process.env.LIGHT_STUDIO_SOFTWARE_GL === '1'
     ? { browserName: 'chromium' as const }
     : {
         browserName: 'chromium' as const,
         channel: 'chromium',
-        launchOptions: { args: ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--enable-gpu'] },
+        launchOptions: { args: [...gpuArgs, '--ignore-gpu-blocklist', '--enable-gpu'] },
       }
 
-/** At most half the cores, and at most 4: several browsers rendering at once otherwise make the whole desktop unresponsive. */
-const workers = Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2)))
+/** At most half the logical cores, and at most 6: several browsers rendering at once otherwise make the whole desktop unresponsive. */
+const workers = Math.max(1, Math.min(6, Math.floor(os.cpus().length / 2)))
 const LAN_SPEC = '**/lan.spec.ts'
 const MEMORY_SPEC = '**/memory.spec.ts'
 const SKIP = [LAN_SPEC, MEMORY_SPEC]
