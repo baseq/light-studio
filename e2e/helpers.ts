@@ -911,6 +911,8 @@ export type SceneNodeInfo = { id: string; name: string; kind: string; visible: b
 /** An empty scene in the new layout (`/?e2e&layout=new`), storage cleared, its first frames drawn and settled. */
 export async function freshNewLayout(page: Page): Promise<void> {
   await page.goto('/?e2e&layout=new')
+  // Let the app finish opening storage first: clearing it mid-boot races the app's own writes (NoModificationAllowed).
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
