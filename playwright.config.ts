@@ -48,7 +48,12 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },
-  use: { baseURL: 'http://localhost:4173' },
+  use: {
+    baseURL: 'http://localhost:4173',
+    // The start-up loader fades out over the 3D view for 0.3 s once the scene opens; a test reading pixels right after the app opens would
+    // read the fade. With reduced motion (which only the loader reacts to) it is gone the moment the scene opens.
+    reducedMotion: 'reduce',
+  },
   projects: [
     { name: 'desktop', testIgnore: SKIP, use: { ...browser, viewport: { width: 1440, height: 900 } } },
     { name: 'ipad', testIgnore: SKIP, use: { ...devices['iPad Pro 11 landscape'], ...browser } },
