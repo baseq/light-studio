@@ -1,7 +1,9 @@
 // The collector for the on-device event log (src/app/debugLog.ts): a page opened with `?debug` POSTs its lines here in batches, and each
 // line is appended to a JSON Lines file, with the session and the time it arrived.
 //
-//   node scripts/debug-collector.mjs [--host 100.79.181.77] [--port 8787] [--out <file>]
+//   node scripts/debug-collector.mjs [--host <this computer's LAN or Tailscale address>] [--port 8787] [--out <file>]
+//
+// Without --host it listens on this computer only (127.0.0.1): give the address the tablet reaches it at.
 //
 // GET / answers with how many lines have arrived (open it on the tablet to check it can reach the computer). Stop it with Ctrl+C.
 import { appendFileSync, mkdirSync } from 'node:fs'
@@ -12,7 +14,7 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`)
   return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback
 }
-const host = arg('host', '100.79.181.77')
+const host = arg('host', '127.0.0.1')
 const port = Number(arg('port', '8787'))
 const out = path.resolve(arg('out', '.superpowers/sdd/2026-11-26-m3-tablet-first-layout/device-log.jsonl'))
 mkdirSync(path.dirname(out), { recursive: true })

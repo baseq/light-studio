@@ -6,7 +6,7 @@ import { DEBUG_PORT, debugCollectorUrl, installDebugLog } from './debugLog'
 test('the log is off without debug in the address; ?debug sends to the page host, ?debug=<url> to that url', () => {
   expect(debugCollectorUrl('', 'pc')).toBeNull()
   expect(debugCollectorUrl('?layout=new&e2e', 'pc')).toBeNull()
-  expect(debugCollectorUrl('?layout=new&debug', '100.79.181.77')).toBe(`http://100.79.181.77:${DEBUG_PORT}/log`)
+  expect(debugCollectorUrl('?layout=new&debug', '100.100.1.2')).toBe(`http://100.100.1.2:${DEBUG_PORT}/log`)
   expect(debugCollectorUrl('?debug=http://10.0.0.2:9000/log', 'pc')).toBe('http://10.0.0.2:9000/log')
 })
 
@@ -20,7 +20,7 @@ test('?debug=<url> is accepted only for the page host, a private or Tailscale ad
     'http://172.16.0.5/log',
     'http://172.31.255.1/log',
     'http://192.168.1.20:8787/log',
-    'http://100.92.19.69:8787/log',
+    'http://100.100.1.2:8787/log',
     'http://100.127.0.1/log',
     'http://studio-pc.local:8787/log',
     'https://baseq.github.io/collector',
