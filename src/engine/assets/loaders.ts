@@ -5,9 +5,12 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { gltfUsesExtension } from '../../core/assets/gltfJson'
 
-/** Where the decoders are served from: the app's own origin (copied from `three` by `npm run copy-decoders`), so they work offline. */
-export const DRACO_DECODER_PATH = '/draco/'
-export const BASIS_TRANSCODER_PATH = '/basis/'
+/**
+ * Where the decoders are served from: the app's own origin (copied from `three` by `npm run copy-decoders`), so they work offline, under the
+ * app's base path (`/` locally, the repository's sub-path on GitHub Pages).
+ */
+export const DRACO_DECODER_PATH = `${import.meta.env.BASE_URL}draco/`
+export const BASIS_TRANSCODER_PATH = `${import.meta.env.BASE_URL}basis/`
 
 let ktx2: KTX2Loader | null = null
 let gltf: GLTFLoader | null = null

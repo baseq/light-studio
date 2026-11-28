@@ -22,7 +22,14 @@ function dropUnusedDecoderCopies(): Plugin {
   }
 }
 
+/**
+ * The path the app is served under: `/` locally and in the tests; the repository's sub-path on GitHub Pages (`/<repo>/`, set by the Pages
+ * workflow). Vite prefixes the built files with it; the app's own requests use `import.meta.env.BASE_URL`.
+ */
+const base = process.env.LIGHT_STUDIO_BASE ?? '/'
+
 export default defineConfig({
+  base,
   plugins: [
     react(),
     tailwindcss(),
@@ -34,13 +41,15 @@ export default defineConfig({
         short_name: 'Light Studio',
         display: 'standalone',
         orientation: 'any',
-        start_url: '/',
+        // The app's base path: it opens there and owns everything under it.
+        start_url: base,
+        scope: base,
         background_color: '#111111',
         theme_color: '#111111',
         icons: [
-          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: `${base}icons/icon-192.png`, sizes: '192x192', type: 'image/png' },
+          { src: `${base}icons/icon-512.png`, sizes: '512x512', type: 'image/png' },
+          { src: `${base}icons/icon-maskable-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

@@ -26,7 +26,7 @@ function useBundledHdris(): BundledHdri[] {
   const [list, setList] = useState<BundledHdri[]>([])
   useEffect(() => {
     let current = true
-    fetch('/hdri/manifest.json')
+    fetch(`${import.meta.env.BASE_URL}hdri/manifest.json`)
       .then((r) => (r.ok ? (r.json() as Promise<BundledHdri[]>) : []))
       .then((m) => current && setList(m.map(({ name, label, defaultLux }) => ({ name, label, defaultLux }))))
       .catch(() => {})
@@ -38,7 +38,7 @@ function useBundledHdris(): BundledHdri[] {
 }
 
 const getBuiltin = async (name: string): Promise<ArrayBuffer> => {
-  const r = await fetch(`/hdri/${encodeURIComponent(name)}.hdr`)
+  const r = await fetch(`${import.meta.env.BASE_URL}hdri/${encodeURIComponent(name)}.hdr`)
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   return r.arrayBuffer()
 }
