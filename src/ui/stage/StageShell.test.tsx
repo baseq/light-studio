@@ -64,13 +64,21 @@ describe('the stage switch', () => {
 })
 
 describe('the top right', () => {
-  it('a View switch with 3D on and Plan disabled, with its reason shown', () => {
+  it('a View switch with 3D on; Plan (enabled since M3 Task 3) shows the plan and its overlay, remembered for the stage', () => {
     shell()
     const view = screen.getByRole('radiogroup', { name: 'View' })
     expect(within(view).getByRole('radio', { name: '3D' })).toHaveAttribute('aria-checked', 'true')
     const plan = within(view).getByRole('radio', { name: 'Plan' })
-    expect(plan).toBeDisabled()
-    expect(screen.getByText('Coming in this milestone')).toBeVisible()
+    expect(plan).toBeEnabled()
+    expect(screen.queryByTestId('plan-overlay')).toBeNull()
+    fireEvent.click(plan)
+    expect(E().editorProjection).toBe('plan')
+    expect(plan).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('plan-overlay')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
+    expect(E().editorProjection).toBe('perspective')
+    fireEvent.click(screen.getByRole('radio', { name: 'Set' }))
+    expect(E().editorProjection).toBe('plan')
   })
   it('Objects opens the hierarchy in a sheet; choosing an object there selects it and closes the sheet', () => {
     shell()
@@ -153,6 +161,17 @@ describe('the drawer state follows what there is to show', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Set' }))
     expect(drawer()).toBeNull()
     expect(E().drawer).toBe('closed')
+    // Set opens in the plan, where Move and Rotate only select (Scale opens the drawer on purpose: see stageRings.ts); the tools' 3D
+    // behaviour is checked in 3D.
+    expect(E().editorProjection).toBe('plan')
+    for (const tool of ['Move', 'Rotate']) {
+      openRing('b')
+      fireEvent.click(within(screen.getByRole('menu', { name: 'Box 1' })).getByRole('menuitem', { name: tool }))
+      expect(E().selectedId).toBe('b')
+      expect(drawer()).toBeNull()
+      expect(E().drawer).toBe('closed')
+    }
+    fireEvent.click(screen.getByRole('radio', { name: '3D' }))
     for (const tool of ['Move', 'Rotate', 'Scale']) {
       openRing('b')
       fireEvent.click(within(screen.getByRole('menu', { name: 'Box 1' })).getByRole('menuitem', { name: tool }))

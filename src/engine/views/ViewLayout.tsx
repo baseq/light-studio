@@ -21,6 +21,8 @@ import { cssForDevicePx } from './deviceRect'
 import { fitEditorCamera, showLitLayer, takeAspectFromRenderer } from './cineCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook, type SavedLook } from './viewLook'
 import { legendRoom } from './legendRoom'
+import { createSavedPlanLook, drawPlan, type SavedPlanLook } from '../plan/planLook'
+import { notePlanFrame, planCamera } from '../plan/planScene'
 import { liveViews, liveViewsOf, sameRects, setLiveViews } from './viewState'
 import { forcedDofWorkingScale, forcedImageScale, setCameraImageProbe, setPresentProbe, setRenderNow, viewStats } from './viewStats'
 
@@ -77,6 +79,8 @@ type FrameContext = {
   keptRects: ViewRects | null
   /** The editor camera's world position this frame (reused). */
   eye: THREE.Vector3
+  /** What the plan's look changed on the scene, to put back (reused). */
+  planSaved: SavedPlanLook
 }
 
 const BLACK = new THREE.Color(0x000000)
@@ -196,6 +200,7 @@ function renderViews(state: RootState, ctx: FrameContext): void {
   const keep = ctx.keepCamera && ctx.presented.image !== null && ctx.keptRects === rects
   ctx.keepCamera = false
   let cameraRenders = 0
+  let drewPlan = false
   // Each rectangle is cleared explicitly; three.js would otherwise clear the whole canvas before every render.
   gl.autoClear = false
   gl.setScissorTest(true)
@@ -227,7 +232,14 @@ function renderViews(state: RootState, ctx: FrameContext): void {
         }
       }
     }
-    if (nonEmpty(rects.editor) && (camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
+    // The plan (M3): the editor rectangle drawn from straight above in the plan's look (see planLook.ts), with the plan camera.
+    const plan = useEditorStore.getState().editorProjection === 'plan' ? planCamera() : null
+    if (nonEmpty(rects.editor) && plan) {
+      gl.setRenderTarget(null)
+      setRect(gl, rects.editor, bufferHeight, ratio)
+      ctx.sceneRenders += drawPlan(gl, scene, plan, useEditorStore.getState().planView, rects.editor.width / ratio, rects.editor.height / ratio, ratio, ctx.planSaved)
+      drewPlan = true
+    } else if (nonEmpty(rects.editor) && (camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
       const editorCamera = camera as THREE.PerspectiveCamera
       fitEditorCamera(editorCamera, rects.editor)
       matchPanToEditor(state.controls, size.height, rects.editor.height / ratio)
@@ -254,6 +266,7 @@ function renderViews(state: RootState, ctx: FrameContext): void {
     gl.setClearColor(ctx.clearColour, clearAlpha)
   }
   viewStats.frames++
+  if (drewPlan) notePlanFrame()
   viewStats.sceneRendersLastFrame = ctx.sceneRenders
   viewStats.cameraRendersLastFrame = cameraRenders
   viewStats.cameraRenders += cameraRenders
@@ -560,6 +573,7 @@ export function ViewLayout() {
       keepCamera: false,
       keptRects: null,
       eye: new THREE.Vector3(),
+      planSaved: createSavedPlanLook(),
     }),
     [gl],
   )

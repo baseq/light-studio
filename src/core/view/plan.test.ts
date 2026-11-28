@@ -1,0 +1,285 @@
+import { describe, expect, it } from 'vitest'
+import {
+  boxGap,
+  clampPlanZoom,
+  convexHull,
+  directionOfYaw,
+  fitPlan,
+  MAX_PLAN_MPP,
+  MIN_PLAN_MPP,
+  planFrustum,
+  planToScreen,
+  planViewAbout,
+  planViewForPinch,
+  planViewForWheel,
+  planWedge,
+  movedOnPlan,
+  scaleBarLength,
+  screenToPlan,
+  snapPlanPoint,
+  yawFromHandle,
+  type PlanView,
+} from './plan'
+
+/** A small deterministic generator (mulberry32), so the "random" points are the same on every run. */
+function random(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const rect = { x: 0, y: 0, width: 800, height: 600 }
+
+describe('planToScreen and screenToPlan', () => {
+  it('are exact inverses for random points and views', () => {
+    const r = random(7)
+    for (let i = 0; i < 200; i++) {
+      const view: PlanView = { centre: { x: (r() - 0.5) * 40, z: (r() - 0.5) * 40 }, metresPerPixel: MIN_PLAN_MPP + r() * (MAX_PLAN_MPP - MIN_PLAN_MPP) }
+      const box = { x: r() * 300, y: r() * 200, width: 200 + r() * 1200, height: 200 + r() * 900 }
+      const p = { x: (r() - 0.5) * 60, z: (r() - 0.5) * 60 }
+      const back = screenToPlan(view, box, planToScreen(view, box, p))
+      expect(Math.abs(back.x - p.x)).toBeLessThan(1e-9)
+      expect(Math.abs(back.z - p.z)).toBeLessThan(1e-9)
+      const s = { x: box.x + r() * box.width, y: box.y + r() * box.height }
+      const again = planToScreen(view, box, screenToPlan(view, box, s))
+      expect(Math.abs(again.x - s.x)).toBeLessThan(1e-9)
+      expect(Math.abs(again.y - s.y)).toBeLessThan(1e-9)
+    }
+  })
+  it('puts +X to the right and +Z down the screen, the centre in the middle of the rectangle', () => {
+    const view: PlanView = { centre: { x: 1, z: 2 }, metresPerPixel: 0.01 }
+    const r = { x: 100, y: 50, width: 800, height: 600 }
+    expect(planToScreen(view, r, { x: 1, z: 2 })).toEqual({ x: 500, y: 350 })
+    expect(planToScreen(view, r, { x: 2, z: 2 })).toEqual({ x: 600, y: 350 })
+    expect(planToScreen(view, r, { x: 1, z: 3 })).toEqual({ x: 500, y: 450 })
+  })
+})
+
+describe('fitPlan', () => {
+  it('fits one 2 m box in 800 x 600 so that it spans 600 - 96 px (the height binds), centred', () => {
+    const v = fitPlan([{ minX: 3, maxX: 5, minZ: -1, maxZ: 1 }], rect)
+    expect(v.centre).toEqual({ x: 4, z: 0 })
+    expect(v.metresPerPixel).toBeCloseTo(2 / 504, 12)
+    const a = planToScreen(v, rect, { x: 3, z: -1 })
+    const b = planToScreen(v, rect, { x: 5, z: 1 })
+    expect(b.y - a.y).toBeCloseTo(504, 9)
+    expect(b.x - a.x).toBeCloseTo(504, 9)
+  })
+  it('lets the width bind for a wide scene', () => {
+    const v = fitPlan([{ minX: 0, maxX: 10, minZ: 0, maxZ: 1 }], rect)
+    expect(v.metresPerPixel).toBeCloseTo(10 / (800 - 96), 12)
+  })
+  it('takes the union of several boxes', () => {
+    const v = fitPlan(
+      [
+        { minX: -2, maxX: -1, minZ: 0, maxZ: 1 },
+        { minX: 3, maxX: 4, minZ: 2, maxZ: 3 },
+      ],
+      rect,
+    )
+    expect(v.centre).toEqual({ x: 1, z: 1.5 })
+    expect(v.metresPerPixel).toBeCloseTo(6 / 704, 12)
+  })
+  it('an empty scene gives a 10 m wide view centred on the origin', () => {
+    const v = fitPlan([], rect)
+    expect(v.centre).toEqual({ x: 0, z: 0 })
+    expect(v.metresPerPixel * rect.width).toBeCloseTo(10, 12)
+  })
+  it('a scene of one point (a lone light) gives a 10 m wide view centred on it', () => {
+    const v = fitPlan([{ minX: 2, maxX: 2, minZ: 3, maxZ: 3 }], rect)
+    expect(v.centre).toEqual({ x: 2, z: 3 })
+    expect(v.metresPerPixel * rect.width).toBeCloseTo(10, 12)
+  })
+  it('keeps the zoom within its limits', () => {
+    expect(fitPlan([{ minX: 0, maxX: 0.01, minZ: 0, maxZ: 0.01 }], rect).metresPerPixel).toBe(MIN_PLAN_MPP)
+    expect(fitPlan([{ minX: 0, maxX: 1000, minZ: 0, maxZ: 1 }], rect).metresPerPixel).toBe(MAX_PLAN_MPP)
+  })
+})
+
+describe('clampPlanZoom', () => {
+  it('holds metres per pixel between 0.002 and 0.2', () => {
+    expect(MIN_PLAN_MPP).toBe(0.002)
+    expect(MAX_PLAN_MPP).toBe(0.2)
+    expect(clampPlanZoom(0.0001)).toBe(0.002)
+    expect(clampPlanZoom(0.05)).toBe(0.05)
+    expect(clampPlanZoom(3)).toBe(0.2)
+  })
+})
+
+describe('planViewAbout', () => {
+  it('puts the world point under the screen point at the new zoom', () => {
+    const v: PlanView = { centre: { x: 1, z: -2 }, metresPerPixel: 0.02 }
+    const world = { x: 3.3, z: 0.7 }
+    const at = { x: 123.5, y: 456.25 }
+    const next = planViewAbout(rect, at, world, 0.005)
+    expect(next.metresPerPixel).toBe(0.005)
+    const s = planToScreen(next, rect, world)
+    expect(s.x).toBeCloseTo(at.x, 9)
+    expect(s.y).toBeCloseTo(at.y, 9)
+    // The zoom is clamped, and the point still stays under the finger.
+    const far = planViewAbout(rect, at, world, 5)
+    expect(far.metresPerPixel).toBe(MAX_PLAN_MPP)
+    expect(planToScreen(far, rect, world).x).toBeCloseTo(at.x, 9)
+    expect(v.metresPerPixel).toBe(0.02)
+  })
+})
+
+describe('snapPlanPoint', () => {
+  it('snaps x and z to the step', () => {
+    expect(snapPlanPoint({ x: 1.26, z: -0.74 }, 0.25)).toEqual({ x: 1.25, z: -0.75 })
+    expect(snapPlanPoint({ x: 0.04, z: 0.06 }, 0.1)).toEqual({ x: 0, z: 0.1 })
+  })
+})
+
+describe('yawFromHandle', () => {
+  const c = { x: 1, z: 2 }
+  it('is -pi/2 for a handle due east (+X), 0 due north (-Z), pi/2 due west, pi due south', () => {
+    expect(yawFromHandle(c, { x: 3, z: 2 })).toBeCloseTo(-Math.PI / 2, 12)
+    expect(yawFromHandle(c, { x: 1, z: 0 })).toBeCloseTo(0, 12)
+    expect(yawFromHandle(c, { x: -1, z: 2 })).toBeCloseTo(Math.PI / 2, 12)
+    expect(Math.abs(yawFromHandle(c, { x: 1, z: 4 }))).toBeCloseTo(Math.PI, 12)
+  })
+  it('is continuous with where the handle is drawn: R_y(yaw) applied to (0, 0, -1) points at the handle', () => {
+    for (const deg of [-170, -95, -30, 0, 10, 60, 135, 179]) {
+      const yaw = (deg * Math.PI) / 180
+      const d = directionOfYaw(yaw)
+      expect(d.x).toBeCloseTo(-Math.sin(yaw), 12)
+      expect(d.z).toBeCloseTo(-Math.cos(yaw), 12)
+      expect(yawFromHandle(c, { x: c.x + 2 * d.x, z: c.z + 2 * d.z })).toBeCloseTo(yaw, 12)
+    }
+  })
+  it('snaps to 15° steps when a step is given', () => {
+    const step = (15 * Math.PI) / 180
+    const at = (deg: number) => {
+      const d = directionOfYaw((deg * Math.PI) / 180)
+      return { x: c.x + d.x, z: c.z + d.z }
+    }
+    expect(yawFromHandle(c, at(-50), step)).toBeCloseTo((-45 * Math.PI) / 180, 12)
+    expect(yawFromHandle(c, at(-53), step)).toBeCloseTo((-60 * Math.PI) / 180, 12)
+    expect(yawFromHandle(c, at(7), step)).toBeCloseTo(0, 12)
+    expect(Object.is(yawFromHandle(c, at(-3), step), -0)).toBe(false)
+    expect(yawFromHandle(c, { x: 3, z: 2 }, step)).toBe(-Math.PI / 2)
+  })
+  it('gives 0 for a handle on the centre (no direction), never NaN', () => {
+    expect(yawFromHandle(c, c)).toBe(0)
+  })
+})
+
+describe('scaleBarLength', () => {
+  it('is 1 m at 100 px for 0.01 m per pixel within 150 px', () => {
+    expect(scaleBarLength(0.01, 150)).toEqual({ metres: 1, px: 100 })
+  })
+  it('picks the longest 1, 2 or 5 x 10^n metres that fits', () => {
+    expect(scaleBarLength(0.01, 250)).toEqual({ metres: 2, px: 200 })
+    expect(scaleBarLength(0.01, 520)).toEqual({ metres: 5, px: 500 })
+    const small = scaleBarLength(0.002, 150)
+    expect(small.metres).toBeCloseTo(0.2, 12)
+    expect(small.px).toBeCloseTo(100, 9)
+    const big = scaleBarLength(0.2, 150)
+    expect(big.metres).toBe(20)
+    expect(big.px).toBeCloseTo(100, 9)
+  })
+})
+
+describe('boxGap', () => {
+  it('is the gap between two floor boxes, with the nearest points', () => {
+    const g = boxGap({ minX: 0, maxX: 1, minZ: 0, maxZ: 1 }, { minX: 3, maxX: 4, minZ: 0.5, maxZ: 2 })
+    expect(g.distance).toBeCloseTo(2, 12)
+    expect(g.from).toEqual({ x: 1, z: 0.75 })
+    expect(g.to).toEqual({ x: 3, z: 0.75 })
+  })
+  it('measures corner to corner diagonally, and 0 for overlapping boxes', () => {
+    expect(boxGap({ minX: 0, maxX: 1, minZ: 0, maxZ: 1 }, { minX: 4, maxX: 5, minZ: 5, maxZ: 6 }).distance).toBeCloseTo(5, 12)
+    expect(boxGap({ minX: 0, maxX: 2, minZ: 0, maxZ: 2 }, { minX: 1, maxX: 3, minZ: 1, maxZ: 3 }).distance).toBe(0)
+  })
+  it('works for points (lights and cameras)', () => {
+    expect(boxGap({ minX: 0, maxX: 0, minZ: 0, maxZ: 0 }, { minX: 3, maxX: 3, minZ: 4, maxZ: 4 }).distance).toBeCloseTo(5, 12)
+  })
+})
+
+describe('convexHull', () => {
+  it('keeps the outer points of a rotated square, counter-clockwise, without the inner ones', () => {
+    const h = convexHull([
+      { x: 0, z: -1 },
+      { x: 1, z: 0 },
+      { x: 0, z: 1 },
+      { x: -1, z: 0 },
+      { x: 0, z: 0 },
+      { x: 0.2, z: 0.1 },
+      { x: 1, z: 0 },
+    ])
+    expect(h).toHaveLength(4)
+    expect(h).toEqual(expect.arrayContaining([{ x: 0, z: -1 }, { x: 1, z: 0 }, { x: 0, z: 1 }, { x: -1, z: 0 }]))
+  })
+})
+
+describe('planFrustum', () => {
+  it('spans the rectangle at the zoom, about the camera', () => {
+    expect(planFrustum({ centre: { x: 5, z: 5 }, metresPerPixel: 0.01 }, 800, 600)).toEqual({ left: -4, right: 4, top: 3, bottom: -3 })
+  })
+})
+
+describe('planWedge', () => {
+  it('opens symmetrically about the heading, by the field of view', () => {
+    const fov = (39.6 * Math.PI) / 180
+    const w = planWedge({ x: 0, z: 0 }, -Math.PI / 2, fov, 2)
+    // Heading east: the edges are 19.8° either side of +X.
+    expect(Math.atan2(-w.left.z, w.left.x)).toBeCloseTo(fov / 2, 12)
+    expect(Math.atan2(-w.right.z, w.right.x)).toBeCloseTo(-fov / 2, 12)
+    expect(Math.hypot(w.left.x, w.left.z)).toBeCloseTo(2, 12)
+  })
+})
+
+describe('planViewForPinch', () => {
+  it('keeps the floor point under the fingers\' first midpoint under their midpoint, zoomed by the change in their spread', () => {
+    const start: PlanView = { centre: { x: 2, z: -1 }, metresPerPixel: 0.02 }
+    const a0 = { x: 300, y: 300 }
+    const b0 = { x: 400, y: 340 }
+    const a = { x: 250, y: 290 }
+    const b = { x: 490, y: 390 }
+    const v = planViewForPinch(rect, start, a0, b0, a, b)
+    const spread0 = Math.hypot(b0.x - a0.x, b0.y - a0.y)
+    const spread = Math.hypot(b.x - a.x, b.y - a.y)
+    expect(v.metresPerPixel).toBeCloseTo((0.02 * spread0) / spread, 12)
+    const world = screenToPlan(start, rect, { x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2 })
+    const s = planToScreen(v, rect, world)
+    expect(s.x).toBeCloseTo((a.x + b.x) / 2, 9)
+    expect(s.y).toBeCloseTo((a.y + b.y) / 2, 9)
+  })
+  it('fingers that meet change nothing (no division by zero)', () => {
+    const start: PlanView = { centre: { x: 0, z: 0 }, metresPerPixel: 0.02 }
+    const p = { x: 10, y: 10 }
+    expect(planViewForPinch(rect, start, p, p, p, p).metresPerPixel).toBe(0.02)
+  })
+})
+
+describe('planViewForWheel', () => {
+  it('zooms out for a wheel turned towards the user, in for one turned away, about the cursor', () => {
+    const v: PlanView = { centre: { x: 0, z: 0 }, metresPerPixel: 0.02 }
+    const at = { x: 100, y: 500 }
+    const world = screenToPlan(v, rect, at)
+    const out = planViewForWheel(rect, v, at, 100)
+    const back = planViewForWheel(rect, out, at, -100)
+    expect(out.metresPerPixel).toBeGreaterThan(0.02)
+    expect(back.metresPerPixel).toBeCloseTo(0.02, 12)
+    const s = planToScreen(out, rect, world)
+    expect(s.x).toBeCloseTo(at.x, 9)
+    expect(s.y).toBeCloseTo(at.y, 9)
+  })
+})
+
+describe('movedOnPlan', () => {
+  it('moves by the pointer\'s travel times the zoom, exactly', () => {
+    const p = movedOnPlan({ x: 1, z: 2 }, { x: 300, y: 200 }, { x: 400, y: 200 }, 0.004, null)
+    expect(p.x).toBe(1 + 100 * 0.004)
+    expect(p.z).toBe(2)
+  })
+  it('snaps to the move step when one is given', () => {
+    expect(movedOnPlan({ x: 1, z: 2 }, { x: 0, y: 0 }, { x: 33, y: -12 }, 0.01, 0.25)).toEqual({ x: 1.25, z: 2 })
+  })
+})

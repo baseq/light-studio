@@ -4,27 +4,31 @@ import { onlyCameraExposureChanged } from '../core/scene/cameraSettings'
 import { onlyViewerExposureChanged } from '../core/scene/viewerExposure'
 import type { SceneDocument } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
-import { OVERLAY_ONLY_KEYS, useEditorStore, type EditorState } from '../store/editorStore'
+import { EDITOR_VIEW_ONLY_KEYS, OVERLAY_ONLY_KEYS, useEditorStore, type EditorState } from '../store/editorStore'
 import { markCameraViewDirty, requestEditorFrame, requestFrame, setFrameInvalidator } from './frames'
 import { subscribeRegistry } from './objectRegistry'
 
 /**
- * True when an editor-state write changed nothing the canvas shows: only what DOM overlays read (OVERLAY_ONLY_KEYS), or nothing at all (a
- * write of the values already there). The canvas needs no new frame then.
+ * What an editor-state write changed of what the canvas shows: nothing (only what DOM overlays read, OVERLAY_ONLY_KEYS, or nothing at all:
+ * a write of the values already there), the editor view alone (EDITOR_VIEW_ONLY_KEYS: the plan's pan and zoom, the projection), or more.
  */
-function overlayOnly(state: EditorState, prev: EditorState): boolean {
+function editorChange(state: EditorState, prev: EditorState): 'none' | 'editor' | 'canvas' {
+  let editor = false
   for (const key of Object.keys(state) as (keyof EditorState)[]) {
     if (state[key] === prev[key]) continue
-    if (!(OVERLAY_ONLY_KEYS as readonly string[]).includes(key)) return false
+    if ((OVERLAY_ONLY_KEYS as readonly string[]).includes(key)) continue
+    if (!(EDITOR_VIEW_ONLY_KEYS as readonly string[]).includes(key)) return 'canvas'
+    editor = true
   }
-  return true
+  return editor ? 'editor' : 'none'
 }
 
 /**
  * Asks the on-demand viewport for a frame whenever something the scene shows may have changed without react-three-fiber noticing:
  * any document change (not the store's save status, which changes later on its own; a change to the viewer's exposure alone, or to
  * cameras' exposure settings alone, asks for an editor-only frame, in which the camera view presents its kept image), any editor-state change except the DOM-only keys
- * (selection, gizmo mode, view mode, clay, shot, false colour), an object being registered or unregistered, a canvas
+ * (selection, gizmo mode, view mode, clay, shot, false colour; a change to the plan's pan and zoom or the projection alone asks for an
+ * editor-only frame), an object being registered or unregistered, a canvas
  * resize, and the WebGL context coming back (the drawing buffer is empty again). A frame is cheap to ask for: requests coalesce.
  */
 export function FrameRequester() {
@@ -61,7 +65,11 @@ export function FrameRequester() {
       if (onlyViewerExposureChanged(prev.doc, state.doc) || onlyCameraExposureChanged(prev.doc, state.doc)) requestEditorFrame()
       else ask()
     }
-    const unsubscribers = [useDocumentStore.subscribe(askForDocument), useEditorStore.subscribe((state, prev) => !overlayOnly(state, prev) && ask()), subscribeRegistry(ask)]
+    const unsubscribers = [useDocumentStore.subscribe(askForDocument), useEditorStore.subscribe((state, prev) => {
+        const change = editorChange(state, prev)
+        if (change === 'canvas') ask()
+        else if (change === 'editor') requestEditorFrame()
+      }), subscribeRegistry(ask)]
     canvas.addEventListener('webglcontextrestored', ask)
     ask()
     return () => {

@@ -74,10 +74,12 @@ export function Gizmo() {
     return n?.kind === 'light' ? n.lightType : null
   })
   const isCamera = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'camera')
+  // The plan moves and turns objects by direct drags and its rotate handle (PlanControls, PlanOverlay): no gizmo there.
+  const plan = useEditorStore((s) => s.editorProjection === 'plan')
   useLayoutEffect(() => {
     dragged.current = selectedId !== null && object ? { id: selectedId, object } : null
   }, [selectedId, object])
-  if (readOnly || selectedId === null || !object) return null
+  if (readOnly || plan || selectedId === null || !object) return null
   return (
     <TransformControls
       ref={setEditorControls}

@@ -1,7 +1,8 @@
 import { Plus, X } from 'lucide-react'
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { Vec3 } from '../../core/schema/types'
+import { setPlanFitInsets } from '../../engine/plan/planScene'
 import { editorRectOnPage, liveViews, subscribeLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
@@ -14,6 +15,7 @@ import { HierarchyPanel } from '../HierarchyPanel'
 import type { ImportHdriResult } from '../importHdri'
 import type { ImportResult } from '../importModel'
 import { NodeSettings } from '../InspectorPanel'
+import { PlanOverlay } from '../plan/PlanOverlay'
 import { QualitySettings } from '../QualityControl'
 import { Ring, ringRadius } from '../ring/Ring'
 import { ringBesideButton } from '../ring/ringLayout'
@@ -24,7 +26,7 @@ import { ringArea, stageGeometry, type StageGeometry } from './geometry'
 import { ScenePill } from './ScenePill'
 import { Sheet } from './Sheet'
 import { addRingItems, objectRingItems, runRingItem } from './stageRings'
-import { FLOATING, PlanReason, StageSwitch, ViewSwitch } from './StageSwitch'
+import { FLOATING, StageSwitch, ViewSwitch } from './StageSwitch'
 
 /** What either screen gets from the app (see AppShell). */
 export type ShellProps = {
@@ -153,8 +155,8 @@ function useEntryTitle(entry: Entry | null): string {
 }
 
 /**
- * The new layout's screen (M3, behind the layout setting): the scene fills the window; fixed over it only the scene pill (top left), the
- * stage switch (top centre), the Plan/3D switch and the object list (top right), and a round Add button (bottom right) that opens the
+ * The new layout's screen (M3, behind the layout setting): the scene fills the window (in the plan, with its overlay of symbols, handles and
+ * labels); fixed over it only the scene pill (top left), the stage switch (top centre), the Plan/3D switch and the object list (top right), and a round Add button (bottom right) that opens the
  * stage's add ring; press and hold opens the rings on the scene itself. The settings drawer slides in from the right on selection (a bottom
  * sheet in narrow portrait), with today's inspector sections in one column. Banners and modal dialogs work as in the classic screen.
  */
@@ -171,7 +173,6 @@ export function StageShell(props: ShellProps) {
   const open = drawerState === 'open' && entry !== null
   const [sheet, setSheet] = useState<null | 'objects' | 'quality' | 'snap'>(null)
   const closeSheet = useCallback(() => setSheet(null), [])
-  const reasonId = useId()
 
   // The model file picker for the ring's "Import model": opened from the pick (a user gesture), the model placed where the ring was held.
   const picker = useRef<HTMLInputElement>(null)
@@ -194,6 +195,10 @@ export function StageShell(props: ShellProps) {
   }, [nothingToShow, drawerState])
 
   const area = (fromButton: boolean) => ringAreaFor(win, g, open, fromButton)
+  // The plan fits a scene into what the top bar and an open drawer leave in view (the canvas fills the window).
+  const coveredRight = open && g.mode === 'side' ? g.drawer.width : 0
+  const coveredBottom = open && g.mode === 'sheet' ? g.drawer.height : 0
+  useEffect(() => setPlanFitInsets({ top: g.bar, right: coveredRight, bottom: coveredBottom, left: 0 }), [g.bar, coveredRight, coveredBottom])
   const addRight = 16 + (open && g.mode === 'side' ? g.drawer.width : 0)
   const addBottom = 16 + (open && g.mode === 'sheet' ? g.drawer.height : 0)
 
@@ -201,6 +206,7 @@ export function StageShell(props: ShellProps) {
     <div className="relative h-dvh w-full overflow-hidden bg-background" data-layout="stages">
       <main className="absolute inset-0">
         {props.viewport}
+        <PlanOverlay visible={(editor) => ringArea(editor, g, open)} />
         <FrameGuides />
         <FalseColourLegend />
         <CameraViewOverlay />
@@ -214,8 +220,7 @@ export function StageShell(props: ShellProps) {
           </div>
           {twoRows ? <span /> : <StageSwitch />}
           <div className="flex min-w-0 items-center justify-end gap-2">
-            {!twoRows && <PlanReason id={reasonId} />}
-            <ViewSwitch reasonId={reasonId} />
+            <ViewSwitch />
             <div className={FLOATING}>
               <Button variant="ghost" className="rounded-full px-4" aria-expanded={sheet === 'objects'} onClick={() => setSheet(sheet === 'objects' ? null : 'objects')}>
                 Objects
@@ -227,9 +232,7 @@ export function StageShell(props: ShellProps) {
           <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
             <span />
             <StageSwitch />
-            <div className="flex justify-end">
-              <PlanReason id={reasonId} />
-            </div>
+            <span />
           </div>
         )}
       </header>

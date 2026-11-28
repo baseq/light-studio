@@ -108,6 +108,7 @@ const selectOnly = (id: string) => useEditorStore.setState({ selectedId: id })
 /**
  * Runs the ring item `id` (its label): today's actions, with an add placed at `ctx.floorPoint` when known, and each change to the scene
  * one undo step. Object items act on `ctx.nodeId` (selecting it where the action works on the selection) and do nothing once it is gone.
+ * Move, Rotate and Scale choose the gizmo's mode in 3D; in the plan Move and Rotate only select (see above).
  */
 export function runRingItem(id: string, ctx: RingContext): void {
   const at = ctx.floorPoint ?? undefined
@@ -151,6 +152,13 @@ export function runRingItem(id: string, ctx: RingContext): void {
   const nodeId = ctx.nodeId
   if (nodeId === null || !Object.hasOwn(doc().doc.nodes, nodeId)) return
   const mode = GIZMO[id]
+  if (mode && e.editorProjection === 'plan') {
+    // The plan shows no gizmo: an object is moved by dragging it and turned by its rotate handle, which show once it is selected. Scale has
+    // no plan tool: the drawer (its scale fields) opens, and the gizmo is in scale mode back in 3D.
+    if (mode !== 'scale') return selectOnly(nodeId)
+    e.select(nodeId)
+    return e.setGizmoMode(mode)
+  }
   if (mode) {
     selectOnly(nodeId)
     return e.setGizmoMode(mode)

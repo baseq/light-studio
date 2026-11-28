@@ -19,6 +19,9 @@ import { dropGesturePointer } from './gesturePointers'
 import { createHoldDetector, noteHold, type HoldPick } from './hold'
 import { createIgnoredPointers } from './ignoredPointers'
 import { pickScene } from './scenePick'
+import { PlanCamera } from './plan/PlanCamera'
+import { PlanControls } from './plan/PlanControls'
+import { pickPlan, planShown } from './plan/planScene'
 import { consumeTouchMoves } from './touchMoves'
 import { GridFloor } from './GridFloor'
 import { useGraphicsPaused } from './graphicsPaused'
@@ -45,12 +48,16 @@ function EditorViewObjects() {
   return layout ? <WorkLight /> : null
 }
 
-/** Inside the canvas: lets the hold detector (outside it) pick with the editor camera, in the editor view's coordinates. */
+/**
+ * Inside the canvas: lets the hold detector (outside it) pick with the editor camera, in the editor view's coordinates; in the plan, as a
+ * tap there picks (a light's or camera's symbol first) and the floor point under the finger exactly.
+ */
 function HoldPicker({ pickerRef }: { pickerRef: RefObject<HoldPick | null> }) {
   const camera = useThree((s) => s.camera)
   const canvas = useThree((s) => s.gl.domElement)
   useEffect(() => {
     pickerRef.current = (x, y) => {
+      if (planShown()) return pickPlan(x, y)
       const ndc = editorPointer(x, y, canvas.getBoundingClientRect())
       return ndc ? pickScene(camera, ndc) : { nodeId: null, floorPoint: null }
     }
@@ -71,6 +78,8 @@ const ORBIT_TARGET: [number, number, number] = [0, 0, 0]
  */
 export function Viewport({ holdGestures = false }: { holdGestures?: boolean } = {}) {
   const litSomewhere = useLitSomewhere()
+  // The plan (M3): its own camera and input; the orbit and the gizmo stand aside (see EditorOrbitControls and Gizmo).
+  const plan = useEditorStore((s) => s.editorProjection === 'plan')
   // The pixel ratio is the device's, held to the quality tier's maximum: react-three-fiber resizes the drawing buffer at once when it changes.
   const maxPixelRatio = useEditorStore((s) => QUALITY_TIERS[s.qualityTier].maxPixelRatio)
   const root = useRef<HTMLDivElement>(null)
@@ -203,6 +212,8 @@ export function Viewport({ holdGestures = false }: { holdGestures?: boolean } = 
         <E2EHook />
         <HoldPicker pickerRef={picker} />
         <QualityTest />
+        <PlanCamera />
+        {plan && <PlanControls />}
         <EditorOrbitControls target={ORBIT_TARGET} maxPolarAngle={Math.PI / 2 - 0.02} />
       </Canvas>
       {paused && (

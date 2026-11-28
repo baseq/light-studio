@@ -1,4 +1,5 @@
 import { events as createPointerEvents, type EventManager, type RootStore } from '@react-three/fiber'
+import { useEditorStore } from '../../store/editorStore'
 import { editorPointer } from './viewState'
 
 /**
@@ -16,6 +17,8 @@ export function createEditorEvents(store: RootStore): EventManager<HTMLElement> 
   return {
     ...base,
     compute(event, state) {
+      // The plan picks for itself (PlanControls, by symbols and from straight above): no ray, so no node's tap handler runs there.
+      if (useEditorStore.getState().editorProjection === 'plan') return
       const p = editorPointer(event.clientX, event.clientY, state.gl.domElement.getBoundingClientRect())
       // Outside the editor view no ray is cast: react-three-fiber then skips raycasting for this event.
       if (!p || p.x < -1 || p.x > 1 || p.y < -1 || p.y > 1) return

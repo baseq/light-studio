@@ -18,6 +18,8 @@ import { useEditorStore, type QualityTier } from '../store/editorStore'
 import { cameraPipeline } from './views/cameraView'
 import { lastQualityTestRun, runQualityTest } from './qualitySettings'
 import { deviceClass } from './deviceClass'
+import { planToScreen, type PlanView } from '../core/view/plan'
+import { planRect, planShown } from './plan/planScene'
 
 type Point = { x: number; y: number }
 type PageRect = { x: number; y: number; width: number; height: number }
@@ -59,7 +61,10 @@ export function E2EHook() {
     }
     // The editor view's rectangle: where `screenPointOf` and the luminance reads are measured. With no editor view (camera layout), the canvas.
     const rect = () => pageRect('editor') ?? pageRect('camera')!
+    // In the plan, where the plan draws the point (straight above it), as `planPointAtWorld` gives it.
     const toScreen = (world: THREE.Vector3): Point => {
+      const plan = planShown() ? planRect() : null
+      if (plan) return planToScreen(useEditorStore.getState().planView, plan, { x: world.x, z: world.z })
       const v = world.clone().project(camera)
       const r = rect()
       return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height }
@@ -342,6 +347,23 @@ export function E2EHook() {
       cameraPose(): CameraPose | null {
         return getCameraPose()
       },
+      /** Where the plan draws a world point (its X and Z) on the page, from the plan's view and the editor rectangle; null with no editor view. */
+      planPointAtWorld(world: { x: number; y: number; z: number }): Point | null {
+        const r = planRect()
+        return r ? planToScreen(useEditorStore.getState().planView, r, { x: world.x, z: world.z }) : null
+      },
+      /** The plan's view: the floor point at the middle of the editor rectangle, and the zoom in metres per CSS pixel. */
+      planZoom(): PlanView {
+        return useEditorStore.getState().planView
+      },
+      /** The world position of a node's object as the scene has it now (a plan drag moves it before it is committed). */
+      worldPositionOf(nodeId: string): { x: number; y: number; z: number } | null {
+        const object = getObject(nodeId)
+        if (!object) return null
+        object.updateWorldMatrix(true, false)
+        const p = object.getWorldPosition(new THREE.Vector3())
+        return { x: p.x, y: p.y, z: p.z }
+      },
       /** How many press-and-holds (or right-clicks) the editor view has acted on, and the last one. */
       lastHold(): { count: number; event: HoldEvent | null } {
         return lastHold()
@@ -351,9 +373,14 @@ export function E2EHook() {
         return Object.values(useDocumentStore.getState().doc.nodes).map((n) => ({ id: n.id, name: n.name, kind: n.kind, visible: n.visible, position: { ...n.transform.position }, color: n.kind === 'prop' ? n.color : null }))
       },
       /** The selection, stage and drawer of the editor (the new layout's state). */
-      editorState(): { selectedId: string | null; stage: string; drawer: string } {
-        const { selectedId, stage, drawer } = useEditorStore.getState()
-        return { selectedId, stage, drawer }
+      editorState(): { selectedId: string | null; stage: string; drawer: string; projection: string } {
+        const { selectedId, stage, drawer, editorProjection } = useEditorStore.getState()
+        return { selectedId, stage, drawer, projection: editorProjection }
+      },
+      /** The scene's nodes' stored rotations (quaternions), by id. */
+      nodeRotation(nodeId: string): { x: number; y: number; z: number; w: number } | null {
+        const n = useDocumentStore.getState().doc.nodes[nodeId]
+        return n ? { ...n.transform.rotation } : null
       },
       /** 'linear' (offscreen image) or 'direct' (no half-float targets). */
       cameraPipeline(): string {

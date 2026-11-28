@@ -44,6 +44,9 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // The app's one script passed workbox's default 2 MiB limit with the plan view (M3 Task 3): above the limit it would silently not be
+        // precached, and the app would not open offline. The build fails instead of that, so the limit is raised (the script is ~2.1 MB).
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,png,svg,woff2,wasm,hdr,exr,bin,json}'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,

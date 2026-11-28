@@ -365,7 +365,6 @@ for (const orientation of ['landscape', 'portrait'] as const) {
       ['scene pill', page.getByRole('group', { name: 'Scene', exact: true })],
       ['stage switch', page.getByRole('radiogroup', { name: 'Stage', exact: true })],
       ['view switch', page.getByRole('radiogroup', { name: 'View', exact: true })],
-      ['plan reason', page.getByText('Coming in this milestone', { exact: true })],
       ['objects', page.getByRole('button', { name: 'Objects', exact: true })],
       ['drawer', drawer(page)],
       ['drawer handle', page.getByRole('button', { name: 'Tuck settings away', exact: true })],

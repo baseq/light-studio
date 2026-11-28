@@ -3,6 +3,7 @@ import { DEFAULT_ROTATE_STEP_DEG, DEFAULT_TRANSLATE_STEP } from '../core/math/sn
 import { resolveNode } from '../core/scene/resolve';
 import { onlyViewerExposureChanged } from '../core/scene/viewerExposure';
 import type { SceneDocument, Vec3 } from '../core/schema/types';
+import { DEFAULT_PLAN_VIEW, type PlanView } from '../core/view/plan';
 import type { QualityChoice, QualityTestResult, QualityTier } from '../core/view/quality';
 import type { ViewLayout } from '../core/view/viewRects';
 import { useDocumentStore } from './documentStore';
@@ -114,6 +115,9 @@ export type EditorState = {
   editorProjection: EditorProjection;
   /** The projection each stage last used this session: `setStage` applies it, `setEditorProjection` updates the current stage's. */
   projectionByStage: Record<Stage, EditorProjection>;
+  /** What the plan shows (its centre and zoom); set by pans and zooms, and fitted to the scene the first time the plan is entered for it. Not saved, not undoable. */
+  planView: PlanView;
+  setPlanView(v: PlanView): void;
   setStage(s: Stage): void;
   setDrawer(d: 'closed' | 'open'): void;
   setEditorProjection(p: EditorProjection): void;
@@ -167,6 +171,7 @@ export const EDITOR_DEFAULTS = {
   drawer: 'closed',
   editorProjection: 'perspective',
   projectionByStage: { set: 'plan', light: 'perspective', camera: 'perspective' },
+  planView: DEFAULT_PLAN_VIEW,
 } as const satisfies Partial<EditorState>;
 
 export const useEditorStore = create<EditorState>()((set) => ({
@@ -194,6 +199,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
   closeRing: () => set({ ring: null }),
   setStage: (stage) => set((s) => ({ stage, editorProjection: s.projectionByStage[stage] })),
   setDrawer: (drawer) => set({ drawer }),
+  setPlanView: (planView) => set({ planView }),
   setEditorProjection: (p) => set((s) => ({ editorProjection: p, projectionByStage: { ...s.projectionByStage, [s.stage]: p } })),
 }));
 
@@ -204,6 +210,12 @@ export const useEditorStore = create<EditorState>()((set) => ({
  * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only).
  */
 export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'projectionByStage'] as const satisfies readonly (keyof EditorState)[];
+
+/**
+ * Editor state that only the editor view shows: changing it needs a frame of the editor view alone, in which the camera view presents the
+ * image it kept (as an orbit does). How the editor view projects the scene, and the plan's pan and zoom.
+ */
+export const EDITOR_VIEW_ONLY_KEYS = ['editorProjection', 'planView'] as const satisfies readonly (keyof EditorState)[];
 
 /**
  * Whether the scene has a light source in a shot (null: the base scene): an environment source other than none (a bundled sky or an

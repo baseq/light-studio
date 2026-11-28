@@ -236,6 +236,17 @@ describe('runRingItem: on an object', () => {
     runRingItem('Move', on('b'))
     expect(E().gizmoMode).toBe('translate')
   })
+  it('in the plan (no gizmo there) Move and Rotate select the object for its direct drag and rotate handle, the tool untouched; Scale opens its drawer', () => {
+    add({ ...createProp('box', 'B'), id: 'b' })
+    useEditorStore.setState({ editorProjection: 'plan', gizmoMode: 'translate' })
+    runRingItem('Rotate', on('b'))
+    expect(E()).toMatchObject({ selectedId: 'b', gizmoMode: 'translate', drawer: 'closed', editorProjection: 'plan' })
+    useEditorStore.setState({ selectedId: null })
+    runRingItem('Move', on('b'))
+    expect(E()).toMatchObject({ selectedId: 'b', gizmoMode: 'translate', drawer: 'closed', editorProjection: 'plan' })
+    runRingItem('Scale', on('b'))
+    expect(E()).toMatchObject({ selectedId: 'b', gizmoMode: 'scale', drawer: 'open', editorProjection: 'plan' })
+  })
   it('Duplicate adds a copy and selects it, in one undo step', () => {
     add({ ...createProp('box', 'B'), id: 'b' })
     runRingItem('Duplicate', on('b'))

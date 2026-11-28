@@ -1,9 +1,15 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
+import { useEditorStore } from '../store/editorStore'
 import { requestEditorFrame } from './frames'
 import { useGestureElement } from './gesturePointers'
 import { orbitPose, restoreOrbitPose, type OrbitPose } from './orbitPose'
+
+/** Turns the orbit on or off (off: it takes no pointer, no wheel, and is not updated). */
+function enableOrbit(controls: OrbitControlsImpl, on: boolean): void {
+  controls.enabled = on
+}
 
 /**
  * The editor view's orbit controls (three-stdlib's, as drei's OrbitControls sets them up: updated before every frame, the renderer's
@@ -28,6 +34,9 @@ export function EditorOrbitControls({ target, maxPolarAngle }: { target: [number
     c.update()
     return c
   }, [camera, maxPolarAngle, x, y, z])
+  // The plan has its own pan and zoom (PlanControls): the orbit takes no pointer and no wheel while the plan is shown.
+  const plan = useEditorStore((s) => s.editorProjection === 'plan')
+  useEffect(() => enableOrbit(controls, !plan), [controls, plan])
   useFrame(() => {
     if (controls.enabled) controls.update()
   }, -1)
