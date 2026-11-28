@@ -55,6 +55,8 @@ test('survives a lost WebGL context, keeping and redrawing the scene', async ({ 
 
 test('shadows come back after a lost WebGL context is restored', async ({ page }) => {
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
@@ -92,6 +94,8 @@ test('shadows come back after a lost WebGL context is restored', async ({ page }
 
 test('a model and an HDRI come back after a lost WebGL context', async ({ page }) => {
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()

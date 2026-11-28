@@ -2,7 +2,7 @@ import { type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, evForAverageLuminance, shutterSeconds } from '../src/core/optics/exposure.js'
 import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, bandPercentText, bandStopsText, falseColourOf, stopsFromGrey, videoSignalPercent } from '../src/core/optics/falseColour.js'
 import { ACTION_SAFE, TITLE_SAFE, deliveryFrame } from '../src/core/optics/frame.js'
-import { test, expect, activate, chooseLayout, deselect, fill, framesRenderedDuring, frameCount, importModel, nodeIdOf, openSceneDocument, pagePixels, press, rendererMemory, settled, storedNodes, viewRects, type PageRect, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
+import { test, expect, activate, chooseLayout, deselect, fill, framesRenderedDuring, frameCount, importModel, nodeIdOf, openSceneDocument, pagePixels, press, rendererMemory, settled, storedNodes, viewRects, type PageRect, ALL_TIERS, runAtTier, tierTitle, savedToStorage } from './helpers.js'
 import { dofScene, type SceneBuilder } from './dofScenes.js'
 
 // The camera view's display pass (exposure, ACES Filmic, false colour from the Rec. 709 video signal) and its frame guides (Task 6). Display
@@ -650,6 +650,8 @@ test('a lost and restored context: both views come back with the same pixels (sp
   })
   page.on('pageerror', (e) => errors.push(`${phase}: ${e.message}`))
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
@@ -679,6 +681,7 @@ test('a lost and restored context: both views come back with the same pixels (sp
   await settled(page)
   // The model in both views (probed in each). In the editor view its texture's red shows, so the probes include a textured surface; the
   // camera view (ISO 800 under the overcast sky) shows it overexposed.
+  await savedToStorage(page)
   const stored = (await storedNodes(page)).find((n) => n.name === modelName)!
   const modelEditor = (await hook(page, 'screenPointOf', modelId))!
   const modelCamera = (await hook(page, 'cameraScreenPointAtWorld', stored.transform.position))!

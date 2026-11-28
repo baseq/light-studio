@@ -1,11 +1,13 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, dragEmptyArea, fill, framesRenderedDuring, gizmoHandleAt, holdDrag, importModel, nodeIdOf, pixelColour, press, redPixelNear, removeStoredAssets, screenAxisOf, screenPointAtWorld, settled, storedNodes } from './helpers.js'
+import { test, expect, activate, dragEmptyArea, fill, framesRenderedDuring, gizmoHandleAt, holdDrag, importModel, nodeIdOf, pixelColour, press, redPixelNear, removeStoredAssets, screenAxisOf, screenPointAtWorld, settled, storedNodes, savedToStorage } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const differs = (a: number[], b: number[]) => a.some((v, i) => Math.abs(v - b[i]!) > 6)
 
 async function fresh(page: Page) {
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
@@ -214,6 +216,7 @@ test('a model whose file is missing is drawn as a placeholder without touching t
   const row = page.getByRole('treeitem', { name: 'cube', exact: true })
   await expect(row.getByLabel('Missing file')).toBeVisible()
   // The placeholder is a red wireframe box centred on the node: look for its bottom front edge, which no label or grid line overlaps.
+  await savedToStorage(page)
   const position = (await storedNodes(page)).find((n) => n.name === 'cube')!.transform.position
   const edge = { x: position.x, y: position.y - 0.5, z: position.z + 0.5 }
   await expect.poll(async () => redPixelNear(page, await screenPointAtWorld(page, edge)), { timeout: 20_000 }).toBe(true)

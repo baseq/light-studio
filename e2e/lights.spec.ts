@@ -13,6 +13,8 @@ type Stage = { plane: string }
 async function stage(page: Page, preset: string, z: number, colour: string | null = '#ffffff'): Promise<Stage> {
   // Start from an empty scene even when this page already built one (the autosaved scene would reopen).
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
@@ -295,6 +297,8 @@ const SHADOW_LIMIT = 'Only four lights can cast shadows at once. Turn shadows of
 /** A 1 m box standing on the floor at the origin, lit by a sun at elevation 45 shining toward +X, so its shadow falls on the floor at x 0.5 to 1.5. */
 async function boxAndSun(page: Page) {
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
@@ -366,6 +370,8 @@ test('shadows are drawn on change, not every frame, and follow a light moving', 
 /** A 1 m box on the floor at the origin and a sun moved to (x, y, 0) through the inspector; the sun is selected. */
 async function boxAndSunAt(page: Page, x: number, y: number): Promise<string> {
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
@@ -490,6 +496,8 @@ test('three shadow-casting spots at the highest quality keep the app interactive
 
 test('a soft box lights the ground, like a white prop at the same place', async ({ page }) => {
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
@@ -519,6 +527,8 @@ test('a soft box lights the ground, like a white prop at the same place', async 
 for (const tier of LIGHT_TIERS) test(`a spot lights the whole shadow of a box standing to one side of it${tierTitle(tier)}`, async ({ page }) => {
   await runAtTier(page, tier, LIGHT_TIERS)
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
@@ -550,6 +560,8 @@ for (const tier of LIGHT_TIERS) test(`a spot lights the whole shadow of a box st
 for (const tier of LIGHT_TIERS) test(`a spot level with the tops of the objects shadows the floor far behind them${tierTitle(tier)}`, async ({ page }) => {
   await runAtTier(page, tier, LIGHT_TIERS)
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
@@ -589,6 +601,8 @@ for (const tier of LIGHT_TIERS) test(`a spot level with the tops of the objects 
 /** An empty scene (storage cleared), opened for e2e. */
 async function emptyScene(page: Page): Promise<void> {
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()

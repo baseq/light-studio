@@ -20,6 +20,8 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   page.on('pageerror', (e) => errors.push(e.message))
 
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()

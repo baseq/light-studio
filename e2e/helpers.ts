@@ -221,6 +221,14 @@ export async function readStoredScene(page: Page): Promise<string> {
 
 export type StoredNode = { name: string; visible: boolean; transform: { position: { x: number; y: number; z: number } } }
 
+/**
+ * Waits until the autosave has written every change so far (the save indicator reads "Saved"). An edit marks the scene unsaved at once and
+ * the write follows about a second later, so a test that reads storage right after an edit must wait for it: frames can settle sooner.
+ */
+export async function savedToStorage(page: Page, timeout = 10_000): Promise<void> {
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ }).first()).toBeAttached({ timeout })
+}
+
 /** The nodes of the last opened scene as stored in OPFS, or [] while it cannot be read yet. */
 export async function storedNodes(page: Page): Promise<StoredNode[]> {
   try {
@@ -827,6 +835,8 @@ export async function fingers(page: Page): Promise<{ down(id: number, p: Point):
 /** An empty scene: storage cleared, the app opened with `/?e2e`, and the scene entered. */
 export async function freshScene(page: Page): Promise<void> {
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()

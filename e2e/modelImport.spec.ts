@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test'
 import { cameraEv100, shutterSeconds } from '../src/core/optics/exposure.js'
-import { test, expect, cameraScreenPointAtWorld, chooseLayout, deselect, fill, importModel, nodeIdOf, pixelColour, press, screenPointOf, settled, storedNodes } from './helpers.js'
+import { test, expect, cameraScreenPointAtWorld, chooseLayout, deselect, fill, importModel, nodeIdOf, pixelColour, press, screenPointOf, settled, storedNodes, savedToStorage } from './helpers.js'
 
 // Imported models keep their textures however soon after the page loads they are imported (KTX2 textures need the renderer before they can
 // be transcoded: src/engine/assets/loaders.ts), and the console stays clean.
@@ -17,6 +17,8 @@ function watchErrors(page: Page): string[] {
 
 async function freshPage(page: Page) {
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
@@ -61,6 +63,7 @@ for (const [file, name] of [['cube-ktx2.glb', 'cube-ktx2'], ['cube-draco.glb', '
     await deselect(page)
     await chooseLayout(page, 'Split view', 20_000)
     await settled(page)
+    await savedToStorage(page)
     const position = (await storedNodes(page)).find((n) => n.name === name)!.transform.position
     const inEditor = await pixelColour(page, await screenPointOf(page, id))
     const inCamera = await pixelColour(page, (await cameraScreenPointAtWorld(page, position))!)

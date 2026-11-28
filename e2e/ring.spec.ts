@@ -234,6 +234,8 @@ test('a hold starts no text selection: a finger held long past the hold and lift
 
 test('the classic layout: a hold is an ordinary press (no ring, no hold taken), and right-click shows no browser menu as before', async ({ page }) => {
   await page.goto('/?e2e')
+  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     localStorage.clear()
     const root = await navigator.storage.getDirectory()
