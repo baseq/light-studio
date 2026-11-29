@@ -496,6 +496,29 @@ test('Look through from a camera’s ring shows the camera view, in the Camera s
   await expect(ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Editor view', exact: true })).toHaveAttribute('aria-checked', 'true')
 })
 
+test('Look through in Set, then Close camera view: the camera view stays closed after Light and back to Set (final review I1)', async ({ page }) => {
+  await freshNewLayout(page)
+  await activate(page, stageRadio(page, 'Camera'))
+  await addFromAddButton(page, 'Camera')
+  const camera = await nodeIdNamed(page, 'Camera 1')
+  await activate(page, stageRadio(page, 'Set'))
+  await tapEmptyScene(page)
+  await settled(page)
+  await holdAt(page, await screenPointOf(page, camera))
+  await activate(page, ring(page, 'Camera 1').getByRole('menuitemcheckbox', { name: 'Look through', exact: true }))
+  const close = page.getByRole('button', { name: 'Close camera view', exact: true })
+  await expect(close).toBeVisible()
+  await activate(page, close)
+  await expect(close).toHaveCount(0)
+  // Closing is Set's only way back to the editor, so it is Set's layout from now on: other stages and back do not reopen the camera view.
+  await activate(page, stageRadio(page, 'Light'))
+  await activate(page, stageRadio(page, 'Set'))
+  await expect(stageRadio(page, 'Set')).toHaveAttribute('aria-checked', 'true')
+  await expect(close).toHaveCount(0)
+  const views = () => page.evaluate(() => (window as unknown as { __lightStudioE2E: { viewRects(): { camera: unknown } } }).__lightStudioE2E.viewRects())
+  await expect.poll(async () => (await views()).camera).toBeNull()
+})
+
 test('at most four cameras: after four, the Camera item is disabled with its reason, and the drawer’s Duplicate too', async ({ page }) => {
   await freshNewLayout(page)
   await activate(page, stageRadio(page, 'Camera'))

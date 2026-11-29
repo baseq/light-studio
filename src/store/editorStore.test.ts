@@ -371,6 +371,21 @@ describe('the Camera stage layout (M3 Task 6)', () => {
     E().setStage('camera');
     expect(E().viewLayout).toBe('split');
   });
+  // Final review I1: in Set and Light, closing is the only way back to the editor, so it is remembered there.
+  it('Close camera view in Set or Light is that stage’s choice: after Look through (split), Close, another stage and back, the editor', () => {
+    for (const stage of ['set', 'light'] as const) {
+      E().setStage(stage);
+      E().setViewLayout('split'); // what Look through does from the editor layout
+      E().closeCameraView();
+      expect(E().viewLayout).toBe('editor');
+      E().setStage(stage === 'set' ? 'light' : 'set');
+      E().setStage(stage);
+      expect(E().viewLayout).toBe('editor');
+      E().setStage('camera');
+      E().setStage(stage);
+      expect(E().viewLayout).toBe('editor');
+    }
+  });
   it('an explicit choice of the editor view (the ring) is remembered: leaving and re-entering still gives the editor', () => {
     E().setStage('camera');
     E().setViewLayout('editor');

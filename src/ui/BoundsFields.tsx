@@ -24,7 +24,7 @@ export function BoundsSliders({ value, name, disabled, gestures = true, onChange
             {TITLES[d]}
           </span>
           <div className="min-w-0 flex-1">
-            <SliderField label={name(d)} value={value[d]} min={BOUNDS_LIMITS[d].min} max={BOUNDS_LIMITS[d].max} step={BOUNDS_STEP} unit="m" exactTyped clampTyped disabled={disabled} gestures={gestures} onChange={(v) => onChange(d, v)} />
+            <SliderField label={name(d)} value={value[d]} min={BOUNDS_LIMITS[d].min} max={BOUNDS_LIMITS[d].max} step={BOUNDS_STEP} unit="m" exactTyped clampTyped caption={false} disabled={disabled} gestures={gestures} onChange={(v) => onChange(d, v)} />
           </div>
         </div>
       ))}

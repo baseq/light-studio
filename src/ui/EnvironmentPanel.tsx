@@ -187,7 +187,7 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
 
       <div className="flex flex-col gap-1">
         <span className="text-xs font-medium text-muted-foreground">Viewer exposure (EV)</span>
-        <SliderField label="Viewer exposure" value={env.exposureEv} min={MIN_EV} max={MAX_EV} step={0.1} unit="EV" disabled={readOnly} onChange={(exposureEv) => commit({ exposureEv })} />
+        <SliderField label="Viewer exposure" value={env.exposureEv} min={MIN_EV} max={MAX_EV} step={0.1} unit="EV" caption={false} disabled={readOnly} onChange={(exposureEv) => commit({ exposureEv })} />
         <p className="text-xs text-muted-foreground">{VIEWER_EXPOSURE_HELP}</p>
         <div className="flex items-center gap-2">
           <Button disabled={readOnly || !lit} onClick={auto}>

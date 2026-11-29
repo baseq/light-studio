@@ -1,4 +1,5 @@
 import { LIGHT_PRESETS } from '../../core/light/presets'
+import { viewCameraOf } from '../../core/view/viewCamera'
 import { resolveNode } from '../../core/scene/resolve'
 import { transformOf } from '../../core/scene/walls'
 import { CAMERA_LIMIT_REASON, canAddCamera, canDuplicate } from '../../core/scene/cameraLimit'
@@ -180,11 +181,18 @@ export function runRingItem(id: string, ctx: RingContext): void {
       return e.setDepthOfField(!e.depthOfField)
     case 'False colour':
       return e.setFalseColour(!e.falseColour)
-    // With nothing selected the drawer shows the environment in the Light stage and the active camera in the Camera stage.
+    // With nothing selected the drawer shows the environment in the Light stage.
     case 'Environment':
-    case 'Frame guides':
       e.select(null)
       return e.setDrawer('open')
+    // The camera the view shows now is selected (which opens the drawer on it), so the guide set is the one on screen and the view keeps
+    // that camera (a deselect would turn the view to the first camera added, owner C1-11). Without a camera: the drawer, with nothing selected.
+    case 'Frame guides': {
+      const shown = viewCameraOf(doc().doc, activeShot(), e.selectedId)
+      if (shown !== null) return e.select(shown)
+      e.select(null)
+      return e.setDrawer('open')
+    }
     case 'Quality':
       return ctx.showQuality?.()
     case 'Snap':

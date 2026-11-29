@@ -45,7 +45,8 @@ const toRangeValue = (value: number, r: Range): string => String(r.scale === 'lo
  * A range input and a number field showing one value. It does not touch the document: `onChange` gets each
  * previewed value inside the store gesture that `bindGestureInput` opens (so a drag is one history entry),
  * and each value typed into the number field (one entry per commit). The range input is named `label`, the number field
- * `fieldLabel` (`<label> value` by default).
+ * `fieldLabel` (`<label> value` by default). `label` is also shown above the range (final review I3), unless `caption` is false, for a
+ * caller that already captions the field (the bounds' Width, Depth and Height, Position's X, Y and Z, a titled row).
  */
 export function SliderField(props: {
   label: string
@@ -64,9 +65,11 @@ export function SliderField(props: {
   clampTyped?: boolean | 'max'
   /** False: a drag only calls `onChange` (no document gesture), for a field that edits no document (a dialog's). */
   gestures?: boolean
+  /** False: `label` is not shown (the caller captions the field itself). Default true. */
+  caption?: boolean
   onChange(value: number): void
 }) {
-  const { label, value, min, max, step, unit, disabled, scale = 'linear', exactTyped = false, clampTyped = false, gestures = true } = props
+  const { label, value, min, max, step, unit, disabled, scale = 'linear', exactTyped = false, clampTyped = false, gestures = true, caption = true } = props
   if (import.meta.env.DEV && scale === 'log' && !(min > 0)) throw new Error(`SliderField "${label}": a log scale needs min > 0, got ${min}`)
   const range: Range = { min, max, step, scale }
   const ref = useRef<HTMLInputElement>(null)
@@ -98,7 +101,7 @@ export function SliderField(props: {
     return scale === 'log' || exactTyped ? n : normalise(n, range)
   }
 
-  return (
+  const field = (
     <div className="flex items-center gap-2">
       <input
         ref={ref}
@@ -114,6 +117,16 @@ export function SliderField(props: {
       <div className="w-28 shrink-0">
         <NumberField label={props.fieldLabel ?? `${label} value`} value={value} parse={parse} unit={unit} disabled={disabled} onCommit={props.onChange} />
       </div>
+    </div>
+  )
+  if (!caption) return field
+  // The caption is what a sighted user reads; the range and the number field are named by their own labels (so it is hidden from them).
+  return (
+    <div className="flex min-w-0 flex-col">
+      <span data-slot="slider-caption" className="text-xs font-medium text-muted-foreground" aria-hidden="true">
+        {label}
+      </span>
+      {field}
     </div>
   )
 }

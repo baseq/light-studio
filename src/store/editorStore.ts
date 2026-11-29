@@ -152,8 +152,10 @@ export type EditorState = {
   setClay(on: boolean): void;
   setViewLayout(l: ViewLayout): void;
   /**
-   * "Close camera view" (ruling R6-4): the editor alone for now, without making it the stage's chosen layout, so entering the stage again
-   * shows the stage's own layout (the Camera stage's inset unless another was chosen there).
+   * "Close camera view": the editor alone. In the Camera stage (ruling R6-4) only for now, without making it the stage's chosen layout, so
+   * entering the stage again shows its own layout (the inset unless another was chosen there; its ring offers "Editor view" to keep the
+   * editor). In Set and Light, closing is the only way back to the editor, so it is that stage's chosen layout (final review I1): the camera
+   * view a Look through opened there does not come back on the next visit.
    */
   closeCameraView(): void;
   setDepthOfField(on: boolean): void;
@@ -221,7 +223,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setClay: (on) => set({ clay: on }),
   // A layout chosen in a stage is that stage's for the session (see setStage).
   setViewLayout: (l) => set((s) => ({ viewLayout: l, stageLayouts: { ...s.stageLayouts, [s.stage]: l } })),
-  closeCameraView: () => set({ viewLayout: 'editor' }),
+  closeCameraView: () => set((s) => (s.stage === 'camera' ? { viewLayout: 'editor' } : { viewLayout: 'editor', stageLayouts: { ...s.stageLayouts, [s.stage]: 'editor' } })),
   toggleInsetSwapped: () => set((s) => ({ insetSwapped: !s.insetSwapped })),
   setDepthOfField: (on) => set({ depthOfField: on }),
   setQualityTier: (t) => set({ qualityTier: t }),

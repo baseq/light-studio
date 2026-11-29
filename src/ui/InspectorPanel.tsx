@@ -137,6 +137,7 @@ function PositionFields({ node, disabled, onCommit }: { node: Exclude<SceneNode,
                 step={POSITION_STEP}
                 exactTyped
                 clampTyped
+                caption={false}
                 disabled={disabled}
                 onChange={(v) => onCommit(i, v)}
               />
@@ -202,6 +203,7 @@ function WallInspector({ node }: { node: WallNode }) {
           exactTyped
           // Above the bounds' height it is held to it (as core holds it); below a wall's least height it is refused.
           clampTyped="max"
+          caption={false}
           disabled={readOnly}
           onChange={(height) => set({ height })}
         />

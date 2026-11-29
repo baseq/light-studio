@@ -273,7 +273,7 @@ describe('runRingItem: views and settings (editor state, no undo step)', () => {
     expect(E().falseColour).toBe(true)
     expect(S().canUndo).toBe(false)
   })
-  it('Environment and Frame guides open the drawer with nothing selected (it then shows the environment, or the active camera)', () => {
+  it('Environment opens the drawer with nothing selected (it then shows the environment); Frame guides without a camera too', () => {
     add({ ...createProp('box', 'B'), id: 'b' })
     E().select('b')
     E().setDrawer('closed')
@@ -282,6 +282,28 @@ describe('runRingItem: views and settings (editor state, no undo step)', () => {
     E().select('b')
     runRingItem('Frame guides', none)
     expect(E()).toMatchObject({ selectedId: null, drawer: 'open' })
+  })
+  it('Look through in Set, Close camera view, Light, then Set again: the editor alone (final review I1)', () => {
+    add({ ...createCamera('Camera 1'), id: 'c1' })
+    E().setStage('set')
+    runRingItem('Look through', { floorPoint: null, nodeId: 'c1' })
+    expect(E().viewLayout).toBe('split')
+    E().closeCameraView()
+    E().setStage('light')
+    E().setStage('set')
+    expect(E().viewLayout).toBe('editor')
+  })
+  it('Frame guides selects the camera the view shows, so the view keeps it and the drawer opens on it (final review I2)', () => {
+    add({ ...createCamera('Camera 1'), id: 'c1' })
+    add({ ...createCamera('Camera 2'), id: 'c2' })
+    E().select('c2')
+    E().setDrawer('closed')
+    runRingItem('Frame guides', none)
+    expect(E()).toMatchObject({ selectedId: 'c2', drawer: 'open' })
+    // Nothing selected: the view shows the first camera added, and Frame guides opens that one.
+    E().select(null)
+    runRingItem('Frame guides', none)
+    expect(E()).toMatchObject({ selectedId: 'c1', drawer: 'open' })
   })
   it('Snap asks for the snap settings (it does not toggle snapping itself)', () => {
     const showSnap = vi.fn()

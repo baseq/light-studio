@@ -153,3 +153,19 @@ it('the range and the number field are named, the range is at least 44 px tall, 
   expect(range()).toBeDisabled()
   expect(number()).toBeDisabled()
 })
+
+it('shows its label as visible text above the range (final review I3), unless the caller captions it; the accessible names stay', () => {
+  const { container, unmount } = render(<Harness />)
+  const caption = container.querySelector('[data-slot="slider-caption"]')!
+  expect(caption).toHaveTextContent('Size')
+  expect(caption).toBeVisible()
+  // Above the range: the caption comes first, and the range and the number field keep their own names.
+  expect(caption.compareDocumentPosition(range()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(range()).toHaveAccessibleName('Size')
+  expect(number()).toHaveAccessibleName('Size value')
+  unmount()
+  const bare = render(<SliderField label="Size" value={1} min={0} max={10} step={0.5} caption={false} onChange={() => {}} />)
+  expect(bare.container.querySelector('[data-slot="slider-caption"]')).toBeNull()
+  expect(screen.queryByText('Size')).toBeNull()
+  expect(range()).toHaveAccessibleName('Size')
+})

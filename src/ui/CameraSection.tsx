@@ -163,7 +163,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
       </Field>
 
       <Field title="Focal length (mm)">
-        <SliderField label="Focal length" value={focalLength} min={FOCAL.min} max={FOCAL.max} step={1} unit="mm" scale="log" disabled={readOnly} onChange={setFocalLength} />
+        <SliderField label="Focal length" value={focalLength} min={FOCAL.min} max={FOCAL.max} step={1} unit="mm" scale="log" caption={false} disabled={readOnly} onChange={setFocalLength} />
         <div className="flex flex-wrap gap-1">
           {FOCAL_PRESETS.map((f) => (
             <Button key={f} aria-label={`${f} mm`} aria-pressed={focalLength === f} variant={focalLength === f ? 'active' : 'default'} disabled={readOnly} onClick={() => setFocalLength(f)}>
@@ -174,7 +174,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
       </Field>
 
       <Field title="Focus distance (m)" help="Measured from the camera's position, along the way it looks: Focus on target sets it to the target's distance along that axis.">
-        <SliderField label="Focus distance" value={focusDistance} min={minFocus} max={FOCUS.max} step={0.01} unit="m" scale="log" disabled={readOnly} onChange={(focusDistance) => commit(id, { focusDistance })} />
+        <SliderField label="Focus distance" value={focusDistance} min={minFocus} max={FOCUS.max} step={0.01} unit="m" scale="log" caption={false} disabled={readOnly} onChange={(focusDistance) => commit(id, { focusDistance })} />
         {/* The focus does not follow the target (spec 7.6): this sets it once, to the target's distance along the lens's axis. */}
         <div>
           <Button aria-describedby={`focus-target-help-${id}`} disabled={readOnly || node.target === null} onClick={() => focusOnTarget(id)}>
@@ -237,7 +237,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
         </Field>
 
         <Field title="ND (stops)">
-          <SliderField label="ND" value={ndStops} min={ND.min} max={ND.max} step={1 / 3} exactTyped disabled={readOnly} onChange={(ndStops) => commit(id, { ndStops })} />
+          <SliderField label="ND" value={ndStops} min={ND.min} max={ND.max} step={1 / 3} exactTyped caption={false} disabled={readOnly} onChange={(ndStops) => commit(id, { ndStops })} />
         </Field>
 
         <div className="flex flex-col gap-1">
