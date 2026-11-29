@@ -30,6 +30,11 @@ export function testReading(test: QualityTestResult | null, testing: boolean): s
 
 const CHOICES: QualityChoice[] = ['auto', 'high', 'medium', 'low']
 
+/** The tier in use, as the settings are headed: "Quality: High", or "Quality: Auto (Medium)" when Automatic chose it, or that the test runs. */
+export function qualityInUse(tier: QualityTier, choice: QualityChoice, testing: boolean): string {
+  return testing ? 'Quality: Testing…' : choice === 'auto' ? `Quality: Auto (${TIER_LABELS[tier]})` : `Quality: ${TIER_LABELS[tier]}`
+}
+
 /**
  * The rendering quality in the toolbar: shows the tier in use ("Quality: High", or "Quality: Auto (Medium)" when Automatic chose it), and
  * opens a menu of Automatic (with the timing test's tier), High, Medium and Low, the test's reading and "Re-test". The choice is a device
@@ -46,7 +51,7 @@ export function QualityControl() {
     anchor.current?.focus()
   }, [])
   useDismiss(open, close)
-  const label = testing ? 'Quality: Testing…' : choice === 'auto' ? `Quality: Auto (${TIER_LABELS[tier]})` : `Quality: ${TIER_LABELS[tier]}`
+  const label = qualityInUse(tier, choice, testing)
   return (
     <div className={open ? 'relative z-[35]' : 'relative'}>
       {open && <MenuBackdrop onClose={close} />}
@@ -68,10 +73,12 @@ export function QualityControl() {
  */
 export function QualitySettings({ onChosen }: { onChosen(): void }) {
   const choice = useEditorStore((s) => s.qualityChoice)
+  const tier = useEditorStore((s) => s.qualityTier)
   const test = useEditorStore((s) => s.qualityTest)
   const testing = useEditorStore((s) => s.qualityTesting)
   return (
     <div role="dialog" aria-label="Quality settings" className="flex flex-col gap-1 p-2">
+      <h2 className="px-1 pb-1 text-sm font-semibold">{qualityInUse(tier, choice, testing)}</h2>
       <div role="radiogroup" aria-label="Quality" className="flex flex-col gap-1">
         {CHOICES.map((c) => {
           const on = choice === c

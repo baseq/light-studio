@@ -312,6 +312,8 @@ export function StageShell(props: ShellProps) {
   const drawerState = useEditorStore((s) => s.drawer)
   const readOnly = useDocumentStore((s) => s.readOnly)
   const entry = useDrawerEntry()
+  // Whether the open ring is the Add button's (a ring opened by a hold is not).
+  const addRingOpen = useEditorStore((s) => s.ring?.fromButton === true)
   const title = useEntryTitle(entry)
   const open = drawerState === 'open' && entry !== null
   const [sheet, setSheet] = useState<null | 'objects' | 'quality' | 'snap'>(null)
@@ -410,6 +412,8 @@ export function StageShell(props: ShellProps) {
       <button
         type="button"
         aria-label="Add"
+        aria-haspopup="menu"
+        aria-expanded={addRingOpen}
         className="fixed z-20 flex size-14 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-lg ring-4 ring-black/20 transition-[right,bottom] duration-200 hover:bg-accent focus-visible:ring-ring focus-visible:outline-none"
         style={{ right: addRight, bottom: addBottom }}
         onClick={(e) => {

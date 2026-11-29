@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test'
 import { BENCHMARK, QUALITY_TIERS, cameraBudgets, pixelRatioFor } from '../src/core/view/quality.js'
-import { test, expect, activate, chooseLayout, frameCount, framesRenderedDuring, openSceneDocument, settled, viewRects } from './helpers.js'
+import { test, expect, activate, chooseLayout, tapAt, currentStage, frameCount, framesRenderedDuring, inStage, openSceneDocument, pickOnAddRing, settled, type Stage, viewRects } from './helpers.js'
 import { dofScene } from './dofScenes.js'
 
 // Quality tiers (Task 8): the Quality control, what a change of tier does to the canvas and the views, and the start-up timing test.
@@ -33,14 +33,43 @@ async function hook<K extends keyof Hook>(page: Page, method: K, ...args: Parame
   ) as Promise<Awaited<ReturnType<Hook[K]>>>
 }
 
-const control = (page: Page) => page.getByRole('button', { name: /^Quality: / })
 const LABEL: Record<Tier, string> = { high: 'High', medium: 'Medium', low: 'Low' }
 
+/** The quality settings (the Camera ring's "Quality" opens them in a sheet). */
+const settingsSheet = (page: Page) => page.getByRole('dialog', { name: 'Quality settings', exact: true })
+
+/**
+ * Opens the quality settings from the Camera stage's ring (the classic toolbar's Quality control opened them), and returns the stage the
+ * screen was in, which `closeQuality` goes back to.
+ */
+async function openQuality(page: Page): Promise<Stage> {
+  const from = await currentStage(page)
+  await inStage(page, 'camera')
+  await pickOnAddRing(page, 'Quality')
+  await expect(settingsSheet(page)).toBeVisible()
+  return from
+}
+
+/** Closes the quality settings, when open (Escape), and goes back to the stage `from`. */
+async function closeQuality(page: Page, from: Stage) {
+  if (await settingsSheet(page).isVisible()) await page.keyboard.press('Escape')
+  await expect(settingsSheet(page)).toHaveCount(0)
+  await inStage(page, from)
+}
+
+/** Expects the quality settings to be headed with `text`, the tier in use (as the toolbar's control was named). */
+async function expectInUse(page: Page, text: string) {
+  const from = await openQuality(page)
+  await expect(settingsSheet(page).getByRole('heading')).toHaveText(text)
+  await closeQuality(page, from)
+}
+
 async function choose(page: Page, tier: Tier | 'auto') {
-  await activate(page, control(page))
+  const from = await openQuality(page)
   const name = tier === 'auto' ? /^Automatic/ : LABEL[tier]
-  await activate(page, page.getByRole('radio', { name, exact: tier !== 'auto' }))
-  await expect(page.getByRole('radio')).toHaveCount(0)
+  await activate(page, settingsSheet(page).getByRole('radio', { name, exact: tier !== 'auto' }))
+  await expect(settingsSheet(page)).toHaveCount(0)
+  await inStage(page, from)
 }
 
 /** A sunlit, strongly blurred scene: a box in focus, a sphere far behind it. */
@@ -68,32 +97,30 @@ async function expectSharpAt(page: Page, tier: Tier) {
   expect(Math.abs(st.cameraImageHeight - r.gate.height * ratio)).toBeLessThanOrEqual(1)
 }
 
-test('the Quality control shows the tier; a choice applies at once, survives a reload, and Automatic goes back to the test\'s (here: the stored High)', async ({ page }) => {
+test('the Quality settings show the tier; a choice applies at once, survives a reload, and Automatic goes back to the test\'s (here: the stored High)', async ({ page }) => {
   await page.goto('/?e2e')
   await page.evaluate(() => localStorage.clear())
   await page.goto('/?e2e')
-  await expect(control(page)).toHaveAccessibleName('Quality: Auto (High)')
-  await expect(control(page)).toHaveAttribute('aria-haspopup', 'dialog')
-  await activate(page, control(page))
-  await expect(page.getByRole('dialog', { name: 'Quality settings' })).toBeVisible()
-  await expect(page.getByRole('radio')).toHaveText(['Automatic (tested: High)', 'High', 'Medium', 'Low'])
+  await expectInUse(page, 'Quality: Auto (High)')
+  const from = await openQuality(page)
+  await expect(settingsSheet(page).getByRole('radio')).toHaveText(['Automatic (tested: High)', 'High', 'Medium', 'Low'])
   await expect(page.getByText('Tested: 0.10 ms per test pass → High')).toBeVisible()
-  for (const r of await page.getByRole('radio').all()) {
+  for (const r of await settingsSheet(page).getByRole('radio').all()) {
     const box = (await r.boundingBox())!
     expect(box.height).toBeGreaterThanOrEqual(44)
   }
-  await page.keyboard.press('Escape')
+  await closeQuality(page, from)
   await choose(page, 'low')
-  await expect(control(page)).toHaveAccessibleName('Quality: Low')
+  await expectInUse(page, 'Quality: Low')
   await expect.poll(async () => (await hook(page, 'quality')).pixelRatio).toBe(1)
   expect(await page.evaluate(() => localStorage.getItem('light-studio:quality'))).toBe('low')
   await page.reload()
-  await expect(control(page)).toHaveAccessibleName('Quality: Low')
+  await expectInUse(page, 'Quality: Low')
   expect(await hook(page, 'quality')).toMatchObject({ tier: 'low', choice: 'low', pixelRatio: 1 })
   await choose(page, 'auto')
-  await expect(control(page)).toHaveAccessibleName('Quality: Auto (High)')
+  await expectInUse(page, 'Quality: Auto (High)')
   await page.reload()
-  await expect(control(page)).toHaveAccessibleName('Quality: Auto (High)')
+  await expectInUse(page, 'Quality: Auto (High)')
 })
 
 test('a change of tier: the canvas and both views sharp at the new pixel ratio at once, depth of field re-run at the new sample count, then idle', async ({ page }) => {
@@ -163,10 +190,10 @@ test.describe('without a stored result (the real start-up path)', () => {
     } else {
       await expect.poll(async () => (await hook(page, 'qualityTestRun')) !== null, { timeout: 30_000 }).toBe(true)
     }
-    // The control shows the reading.
-    await activate(page, control(page))
+    // The settings show the reading.
+    await openQuality(page)
     await expect(page.getByText(/^Tested: -?\d+\.\d\d ms per test pass → (High|Medium|Low)/)).toBeVisible()
-    await expect(page.getByRole('radio', { name: /^Automatic \(tested: (High|Medium|Low)\)$/ })).toBeVisible()
+    await expect(settingsSheet(page).getByRole('radio', { name: /^Automatic \(tested: (High|Medium|Low)\)$/ })).toBeVisible()
   })
 
   test('the default path at first start: Automatic, Medium until the test has run, then the test\'s decision', async ({ page }, testInfo) => {
@@ -180,12 +207,12 @@ test.describe('without a stored result (the real start-up path)', () => {
     const before = await hook(page, 'quality')
     expect(before).toMatchObject({ tier: 'medium', choice: 'auto', test: null })
     expect(before.pixelRatio).toBe(pixelRatioFor('medium', before.devicePixelRatio))
-    await expect(control(page)).toHaveAccessibleName('Quality: Auto (Medium)')
+    await expectInUse(page, 'Quality: Auto (Medium)')
     await expect.poll(async () => (await hook(page, 'quality')).test, { timeout: 30_000 }).not.toBeNull()
     const after = await hook(page, 'quality')
     test.info().annotations.push({ type: 'decision', description: `per gather ${after.test!.medianMs?.toFixed(3)} ms (${after.test!.reason}) → ${after.test!.tier}` })
     expect(after.tier).toBe(after.test!.tier)
-    await expect(control(page)).toHaveAccessibleName(`Quality: Auto (${LABEL[after.tier]})`)
+    await expectInUse(page, `Quality: Auto (${LABEL[after.tier]})`)
     await settled(page)
     await expectSharpAt(page, after.tier)
   })
@@ -213,19 +240,19 @@ test('a touch device keeps the camera view within 128 + 64 MiB at High; a deskto
   }
 })
 
-test('Re-test from the control: Automatic follows the result; a context lost during the test abandons it at Medium, stored nothing', async ({ page }) => {
+test('Re-test from the settings: Automatic follows the result; a context lost during the test abandons it at Medium, stored nothing', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('/?e2e')
   await page.evaluate(() => localStorage.clear())
   await page.goto('/?e2e')
   await settled(page)
-  await activate(page, control(page))
+  const from = await openQuality(page)
   await activate(page, page.getByRole('button', { name: 'Re-test', exact: true }))
-  await expect(page.getByRole('radio', { name: /^Automatic \(tested: (High|Medium|Low)\)$/ })).toBeVisible({ timeout: 30_000 })
+  await expect(settingsSheet(page).getByRole('radio', { name: /^Automatic \(tested: (High|Medium|Low)\)$/ })).toBeVisible({ timeout: 30_000 })
   const q = await hook(page, 'quality')
   expect(q.tier).toBe(q.test!.tier)
-  await expect(control(page)).toHaveAccessibleName(`Quality: Auto (${LABEL[q.tier]})`)
-  await page.keyboard.press('Escape')
+  await expect(settingsSheet(page).getByRole('heading')).toHaveText(`Quality: Auto (${LABEL[q.tier]})`)
+  await closeQuality(page, from)
   await settled(page, 30_000)
   // Lost during the test: abandoned.
   const stored = await page.evaluate(() => localStorage.getItem('light-studio:quality-test'))
@@ -244,7 +271,7 @@ test('Re-test from the control: Automatic follows the result; a context lost dur
   await expectSharpAt(page, 'medium')
 })
 
-test('the Quality control is reachable at the end of the toolbar and its menu fits the page, in both orientations', async ({ page }, testInfo) => {
+test('the Quality settings are reachable from the Camera ring and fit the page, in both orientations', async ({ page }, testInfo) => {
   await page.goto('/?e2e')
   await page.evaluate(() => localStorage.clear())
   const v = page.viewportSize()!
@@ -252,13 +279,7 @@ test('the Quality control is reachable at the end of the toolbar and its menu fi
   for (const size of sizes) {
     await page.setViewportSize(size)
     await page.goto('/?e2e')
-    await expect(control(page)).toBeVisible()
-    await control(page).scrollIntoViewIfNeeded()
-    // Every toolbar control before it is still where it was: the control is the last.
-    const toolbar = page.getByRole('toolbar', { name: 'Toolbar' })
-    const last = toolbar.locator(':scope > *').last()
-    await expect(last.getByRole('button', { name: /^Quality: / })).toHaveCount(1)
-    await activate(page, control(page))
+    await openQuality(page)
     const menu = page.getByRole('radiogroup', { name: 'Quality' })
     await expect(menu).toBeVisible()
     for (const el of [menu, page.getByRole('button', { name: 'Re-test', exact: true })]) {
@@ -268,8 +289,8 @@ test('the Quality control is reachable at the end of the toolbar and its menu fi
       expect(box.y + box.height).toBeLessThanOrEqual(size.height)
     }
     await page.screenshot({ path: testInfo.outputPath(`quality-menu-${size.width}x${size.height}.png`) })
-    // A tap outside closes it and does nothing else.
-    await activate(page, page.getByTestId('menu-backdrop'))
+    // A tap outside closes it and does nothing else (on the backdrop, beside the sheet).
+    await tapAt(page, { x: 20, y: size.height - 20 })
     await expect(menu).toHaveCount(0)
   }
 })

@@ -516,3 +516,24 @@ describe('Focus on target (M3 Task 4)', () => {
     expect(undoDepth()).toBe(1)
   })
 })
+
+describe('the frame-guide overlays (the stage screen has no toolbar: they sit under the frame guide)', () => {
+  it('Action safe, Title safe and Centre cross toggle the overlays, not undoable; disabled without a camera view', async () => {
+    load()
+    useEditorStore.setState({ viewLayout: 'split' })
+    render(<InspectorPanel />)
+    for (const [name, key] of [['Action safe', 'actionSafe'], ['Title safe', 'titleSafe'], ['Centre cross', 'centreCross']] as const) {
+      const toggle = screen.getByRole('button', { name })
+      expect(toggle).toHaveAttribute('aria-pressed', 'false')
+      await userEvent.click(toggle)
+      expect(useEditorStore.getState()[key]).toBe(true)
+      expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    }
+    expect(S().canUndo).toBe(false)
+    act(() => useEditorStore.setState({ viewLayout: 'editor' }))
+    for (const name of ['Action safe', 'Title safe', 'Centre cross']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false')
+    }
+  })
+})

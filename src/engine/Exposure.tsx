@@ -11,7 +11,11 @@ import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewL
 import { liveViews } from './views/viewState'
 import { viewStats } from './views/viewStats'
 
-/** Pixels on the long side of the float target a frame average is metered in (the canvas's aspect is kept). */
+/**
+ * Pixels on the long side of the float target a frame average is metered in (the canvas's aspect is kept), and at least as many on its
+ * short side: the stage screen's editor view fills a wide window, and a target only 160 px tall there sampled a small bright source too
+ * coarsely (Auto jumped by over half a stop as the view turned by a pixel; environment.spec).
+ */
 const METER_SIZE = 256
 
 /**
@@ -37,7 +41,7 @@ export function Exposure() {
     setMeterProbe({
       average(view, metered) {
         const { gl, scene, camera } = get()
-        if (meter === undefined) meter = createMeter(gl, METER_SIZE)
+        if (meter === undefined) meter = createMeter(gl, METER_SIZE, METER_SIZE)
         if (!meter) return null
         scene.updateMatrixWorld()
         if (view === 'editor') {
@@ -62,7 +66,7 @@ export function Exposure() {
         }
       },
       supported() {
-        if (meter === undefined) meter = createMeter(get().gl, METER_SIZE)
+        if (meter === undefined) meter = createMeter(get().gl, METER_SIZE, METER_SIZE)
         return meter !== null
       },
       afterNextFrame(callback, editorOnly) {

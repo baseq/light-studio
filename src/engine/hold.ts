@@ -59,6 +59,8 @@ export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: 
   let pending: Pending | null = null
   /** Pointers whose hold fired and that are still down. */
   const held = new Set<number>()
+  /** The last right-button press: where it went down and whether it then moved past the allowance (a right-drag pans the orbit). */
+  let rightPress: { id: number; x0: number; y0: number; dragged: boolean } | null = null
   let swallowClick = false
   let swallowTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -91,6 +93,7 @@ export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: 
       }
     }
     down.set(e.pointerId, { type: e.pointerType, button: e.button })
+    if (e.pointerType === 'mouse' && e.button === 2) rightPress = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dragged: false }
     if (down.size > 1) return cancel('a second pointer went down')
     if (e.pointerType === 'mouse' && e.button !== 0) return
     const p: Pending = { id: e.pointerId, type: e.pointerType, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY }
@@ -105,6 +108,7 @@ export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: 
     debugNote('hold', 'waiting', () => ({ pointerId: p.id, type: p.type }))
   }
   const onMove = (e: PointerEvent) => {
+    if (rightPress?.id === e.pointerId && down.has(e.pointerId) && Math.hypot(e.clientX - rightPress.x0, e.clientY - rightPress.y0) > HOLD_SLOP_PX) rightPress.dragged = true
     if (!pending || pending.id !== e.pointerId) return
     pending.x = e.clientX
     pending.y = e.clientY
@@ -136,6 +140,10 @@ export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: 
     const type = (e as Partial<PointerEvent>).pointerType
     // A touch or pen long-press: the hold is (or is not) made by the pointer's own press, never by its context menu.
     if (type === 'touch' || type === 'pen' || pending !== null || held.size > 0) return
+    // A right-button drag pans the orbit: where the menu comes at its release (Windows), it is not a right-click.
+    const right = rightPress
+    rightPress = null
+    if (right?.dragged) return debugNote('hold', 'a right-button drag: no ring')
     let id = typeof (e as Partial<PointerEvent>).pointerId === 'number' ? (e as PointerEvent).pointerId : -1
     for (const [pid, p] of down) if (p.type === 'mouse' && p.button === 2) id = pid
     fire(id, e.clientX, e.clientY, 'right')

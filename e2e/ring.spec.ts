@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test'
 import { test, expect, activate, addFromAddButton, editorState, setSnap, framesRenderedDuring, freshNewLayout, gizmoHandleAt, holdAt, holdCount, holdDrag, press, sceneNodes, screenPointOf, settled, tapAt, tapEmptyScene } from './helpers.js'
 
-// M3 Task 1: press-and-hold and the ring, in the new layout (`?layout=new`, the stage screen since Task 2). The plan's review focus: a held
+// M3 Task 1: press-and-hold and the ring, on the stage screen. The plan's review focus: a held
 // finger versus an orbit, a ring near an edge, and the desktop right-click.
 
 type Point = { x: number; y: number }
@@ -231,34 +231,4 @@ test('a hold starts no text selection: a finger held long past the hold and lift
   }
   expect(await page.evaluate(() => (window as unknown as { selectStarts: string[] }).selectStarts)).toEqual([])
   expect(await page.evaluate(() => window.getSelection()?.type ?? 'None')).toBe('None')
-})
-
-test('the classic layout: a hold is an ordinary press (no ring, no hold taken), and right-click shows no browser menu as before', async ({ page }) => {
-  await page.goto('/?e2e')
-  // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
-  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
-  await page.goto('/?e2e')
-  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await settled(page)
-  const p = await emptyFloor(page)
-  const finger = await holdDrag(page, p)
-  await stayDownWithoutHold(page, HOLD_MS + 300, 0)
-  await finger.release()
-  await expect(page.getByRole('menu')).toHaveCount(0)
-  expect(await holdCount(page)).toBe(0)
-  if (test.info().project.name === 'desktop') {
-    await page.evaluate(() => {
-      const w = window as unknown as { contextMenus: boolean[] }
-      w.contextMenus = []
-      window.addEventListener('contextmenu', (e) => w.contextMenus.push(e.defaultPrevented))
-    })
-    await page.mouse.click(p.x, p.y, { button: 'right' })
-    expect(await page.evaluate(() => (window as unknown as { contextMenus: boolean[] }).contextMenus)).toEqual([true])
-    await expect(page.getByRole('menu')).toHaveCount(0)
-  }
 })

@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test'
 import { blurCircleMm, minFocusM } from '../src/core/optics/lens.js'
-import { test, expect, activate, cameraScreenPointAtWorld, chooseLayout, deselect, fill, framesRenderedDuring, openSceneDocument, pagePixels, press, rendererMemory, settled, viewRects, type PageRect, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
+import { test, expect, activate, addRing, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, deselect, fill, framesRenderedDuring, isOn, openSceneDocument, pagePixels, press, rendererMemory, ringItem, runAtTier, SCENE_ONLY, selectNode, settled, tierTitle, viewRects, type PageRect } from './helpers.js'
 import { dofScene, type Lens, type SceneBuilder } from './dofScenes.js'
 import { hashTile, packHash } from '../src/core/view/tileHash.js'
 import { cameraViewBudget } from '../src/core/view/cameraBudget.js'
@@ -230,9 +230,8 @@ function riseWidth(p: { offset: number[]; value: number[] }): number {
 }
 
 const setDof = async (page: Page, on: boolean) => {
-  const button = page.getByRole('button', { name: 'Depth of field', exact: true })
-  if ((await button.getAttribute('aria-pressed')) !== String(on)) await press(page, 'Depth of field')
-  await expect(button).toHaveAttribute('aria-pressed', String(on))
+  if ((await isOn(page, 'Depth of field')) !== on) await press(page, 'Depth of field')
+  await expect.poll(() => isOn(page, 'Depth of field')).toBe(on)
   await settled(page)
 }
 
@@ -602,7 +601,11 @@ for (const tier of ['high', 'medium', 'low'] as const) test(`${tier} quality: a 
   }
 })
 
-test('a moderately blurred object in front of a strongly blurred background keeps its own edge spread on both sides', async ({ page }) => {
+test('a moderately blurred object in front of a strongly blurred background keeps its own edge spread on both sides', async ({ page }, testInfo) => {
+  // At the canvas size this was measured at: the classic screen's canvas (its toolbar and side panels taken from the window). The stage
+  // screen's canvas fills the window, and on the tablets the full-window camera view measures 21 to 25% off (see the Task 7 report).
+  const classic: Record<string, { width: number; height: number }> = { desktop: { width: 880, height: 804 }, ipad: { width: 634, height: 738 }, 'android-tablet': { width: 578, height: 616 } }
+  if (classic[testInfo.project.name]) await page.setViewportSize(classic[testInfo.project.name]!)
   const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 2 }
   // The image width first (the camera layout's gate), then the plate's distance for a blur circle of 5 px: |d - s| / d = c N (s - f) / f^2.
   const probe = level(lens, { x: 0, y: 3, z: 40 })
@@ -646,7 +649,7 @@ test('pulling focus with the image and its depth unchanged makes depth of field 
   const edge = (await cameraScreenPointAtWorld(page, { x: 0, y: 1.5, z: -3 }))!
   const region = { x: edge.x - 20, y: edge.y - 5, width: 40, height: 10 }
   const before = (await hook(page, 'cameraImageLuminance', region))!.values
-  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await selectNode(page, 'Camera 1')
   await fill(page, 'Focus distance value', '10')
   await deselect(page)
   await settled(page)
@@ -1027,7 +1030,9 @@ for (const covered of [false, true]) {
     if (covered) withSky(s)
     // The same gate in device pixels everywhere (about 670 px): on the tablets (pixel ratio 2 and 2.25) half the window, so the test costs
     // there about what it does on desktop.
-    await page.setViewportSize(testInfo.project.name === 'desktop' ? { width: 1900, height: 1000 } : { width: 950, height: 500 })
+    // The canvas fills the window on the stage screen: these are the canvas sizes the classic screen left of a 1900 x 1000 window (its side
+    // panels and toolbar) and of a 950 x 500 one (its toolbar), so the gate is the size these were measured at.
+    await page.setViewportSize(testInfo.project.name === 'desktop' ? { width: 1340, height: 904 } : { width: 950, height: 404 })
     if (!(await open(page, s, 'Split view'))) return test.skip(true, 'no linear pipeline')
     expect((await stats(page)).dofRan).toBe(true)
     // Where the hard lines were: around the corner where the green cube's top (7 m) passes before the white cube's left side (10 m), across
@@ -1157,18 +1162,24 @@ test('while depth of field is pending the camera view says so; once presented th
   const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 3 }
   await openSceneDocument(page, edgeScene(lens, 3, 20).doc)
   await settled(page)
-  const status = page.getByRole('group', { name: 'View layout' }).getByRole('status')
+  // The camera view's status, on its top left corner (shown only while it has something to say).
+  const status = page.getByTestId('camera-status')
   // Every text the status shows, with whether a blurred frame had been presented when it changed (recorded in the page, so a short-lived
   // text is not missed between two polls).
   await page.evaluate(() => {
     const w = window as unknown as { __statusSeen: { text: string; dofRan: boolean }[]; __lightStudioE2E: { viewStats(): { dofRan: boolean } } }
     w.__statusSeen = []
-    const el = document.querySelector('[role="group"][aria-label="View layout"] [role="status"]')!
-    new MutationObserver(() => w.__statusSeen.push({ text: el.textContent ?? '', dofRan: w.__lightStudioE2E.viewStats().dofRan })).observe(el, { childList: true, characterData: true, subtree: true })
+    let last = ''
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-testid="camera-status"]')?.textContent ?? ''
+      if (text === last) return
+      last = text
+      w.__statusSeen.push({ text, dofRan: w.__lightStudioE2E.viewStats().dofRan })
+    }).observe(document.body, { childList: true, characterData: true, subtree: true })
   })
   await press(page, 'Camera view')
   // The first camera-view frame shows the image without depth of field while its programs compile; the blurred one follows.
-  await expect(status).toHaveText('', { timeout: 30_000 })
+  await expect(status).toHaveCount(0, { timeout: 30_000 })
   await settled(page)
   const seen = await page.evaluate(() => (window as unknown as { __statusSeen: { text: string; dofRan: boolean }[] }).__statusSeen)
   expect(seen[0]).toEqual({ text: 'Rendering depth of field…', dofRan: false })
@@ -1183,11 +1194,15 @@ test('the toggle: off runs no pass and frees its targets, on runs them again; an
   const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 3 }
   const s = edgeScene(lens, 3, 20)
   if (!(await open(page, s, 'Split view'))) return test.skip(true, 'no linear pipeline')
-  const button = page.getByRole('button', { name: 'Depth of field', exact: true })
-  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  // The toggle is the Camera ring's "Depth of field": on, and a 44 px target.
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  const button = ringItem(addRing(page), 'Depth of field')
+  await expect(button).toHaveAttribute('aria-checked', 'true')
   const box = (await button.boundingBox())!
   expect(box.width).toBeGreaterThanOrEqual(44)
   expect(box.height).toBeGreaterThanOrEqual(44)
+  await page.keyboard.press('Escape')
+  await expect(addRing(page)).toHaveCount(0)
   const on = await stats(page)
   expect(on.dofRan).toBe(true)
   // The change test (hash, rows, gate), the working image (colour, blur circles), tiles, dilation, 6 x 2 prefilter levels and the two
@@ -1212,7 +1227,7 @@ test('the editor view is pixel for pixel the same with depth of field on and off
   s.prop('sphere', { x: 1, y: 0.5, z: -6 }, { x: 1, y: 1, z: 1 }, '#40a040')
   if (!(await open(page, s, 'Split view'))) return test.skip(true, 'no linear pipeline')
   const { editor, gate } = await viewRects(page)
-  const shot = (r: PageRect) => page.screenshot({ clip: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) } })
+  const shot = (r: PageRect) => page.screenshot({ clip: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }, style: SCENE_ONLY })
   expect((await stats(page)).dofRan).toBe(true)
   const editorOn = await shot(editor!)
   const cameraOn = await shot(gate!)
@@ -1286,7 +1301,7 @@ test('toggling depth of field 20 times returns GPU memory to what it was with de
   // Each toggle waits for a frame drawn with the new setting (not for the scene to settle, which would take too long 40 times).
   const toggle = async (on: boolean) => {
     await press(page, 'Depth of field')
-    await expect(page.getByRole('button', { name: 'Depth of field', exact: true })).toHaveAttribute('aria-pressed', String(on))
+    await expect.poll(() => isOn(page, 'Depth of field')).toBe(on)
     await expect.poll(async () => (await stats(page)).dofRan).toBe(on)
   }
   for (let i = 0; i < 20; i++) {

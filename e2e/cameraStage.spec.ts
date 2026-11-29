@@ -23,7 +23,7 @@ import {
 } from './helpers.js'
 import { dofScene, lookRotation, type SceneBuilder } from './dofScenes.js'
 
-// M3 Task 6: the Camera stage's layout (`?layout=new`): the camera view large with the editor (Plan or 3D) inset at the bottom left, "Swap
+// M3 Task 6: the Camera stage's layout: the camera view large with the editor (Plan or 3D) inset at the bottom left, "Swap
 // views", the camera grid (owner C1-9) and the camera chosen for the view (owner C1-11).
 
 type Point = { x: number; y: number }
@@ -41,10 +41,10 @@ const drawer = (page: Page) => page.getByRole('complementary', { name: 'Settings
 const swapButton = (page: Page) => page.getByRole('button', { name: 'Swap views', exact: true })
 const positionOf = async (page: Page, name: string) => (await sceneNodes(page)).find((n) => n.name === name)!.position
 
-/** Opens a scene document in the new layout: written to storage (as the classic tests do), then the app reloaded with `?layout=new`. */
+/** Opens a scene document: written to storage (`openSceneDocument`), then the app reloaded and settled. */
 async function openNew(page: Page, s: SceneBuilder): Promise<void> {
   await openSceneDocument(page, s.doc)
-  await page.goto('/?e2e&layout=new')
+  await page.goto('/?e2e')
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await settled(page)
 }
@@ -422,7 +422,7 @@ test('in the inset, the camera view’s brightness equals the editor view’s at
   await openNew(page, s)
   const v = await cameraStage(page)
   const gate = v.gate!
-  // Field of view: the squares' centroids across the gate (as camera.spec measures it in the classic layout).
+  // Field of view: the squares' centroids across the gate (as camera.spec measures it in the Camera view layout).
   const rowFraction = 0.5 - lift / (2 * halfHeight)
   const left = Math.round(gate.x + 3)
   const band = { x: left, y: gate.y + gate.height * (rowFraction - 0.04), width: Math.floor(gate.x + gate.width - 3) - left, height: gate.height * 0.08 }

@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, fill, press } from './helpers.js'
+import { test, expect, expectAddsDisabled, expectListed, fill, press, selectNode } from './helpers.js'
 
 const NO_STORAGE = 'This browser is not allowing storage. Your work will not be saved.'
 
@@ -39,7 +39,7 @@ test('with site data blocked the editor still works, and says nothing is saved',
   await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
   await press(page, 'Add')
   await press(page, 'Box')
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toBeVisible()
+  await expectListed(page, 'Box 1')
   await fill(page, 'Position X', '1')
   await expect(page.getByLabel('Position X', { exact: true })).toHaveValue('1')
 })
@@ -57,14 +57,14 @@ test('when the storage used before fails to open, the app is read-only and Retry
   })
   await page.goto('/')
   await expect(page.getByText('Could not open your scene.', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeDisabled()
+  await expectAddsDisabled(page)
   await page.evaluate(() => ((window as unknown as { __blockOpfs: boolean }).__blockOpfs = false))
   await press(page, 'Retry')
   await expect(page.getByText('Could not open your scene.', { exact: true })).toBeHidden()
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await press(page, 'Add')
   await press(page, 'Box')
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toBeVisible()
+  await expectListed(page, 'Box 1')
 })
 
 /** X positions of every node in the stored scene. */
@@ -88,6 +88,6 @@ test('work survives a reload on the IndexedDB backend', async ({ page }) => {
   await expect.poll(() => storedXs(page), { timeout: 15_000 }).toEqual([2])
   await expect(page.getByText('Saved', { exact: true })).toBeVisible()
   await page.reload()
-  await activate(page, page.getByRole('treeitem', { name: 'Sphere 1', exact: true }))
+  await selectNode(page, 'Sphere 1')
   await expect(page.getByLabel('Position X', { exact: true })).toHaveValue('2')
 })

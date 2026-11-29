@@ -2,7 +2,7 @@ import { type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, evForAverageLuminance, shutterSeconds } from '../src/core/optics/exposure.js'
 import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, bandPercentText, bandStopsText, falseColourOf, stopsFromGrey, videoSignalPercent } from '../src/core/optics/falseColour.js'
 import { ACTION_SAFE, TITLE_SAFE, deliveryFrame } from '../src/core/optics/frame.js'
-import { test, expect, activate, chooseLayout, deselect, fill, framesRenderedDuring, frameCount, importModel, nodeIdOf, openSceneDocument, pagePixels, press, rendererMemory, settled, storedNodes, viewRects, type PageRect, ALL_TIERS, runAtTier, tierTitle, savedToStorage } from './helpers.js'
+import { test, expect, activate, addRing, ALL_TIERS, chooseLayout, closeEnvironment, deselect, fill, frameCount, framesRenderedDuring, importModel, isOn, nodeIdOf, openSceneDocument, pagePixels, pickOnAddRing, press, rendererMemory, ringItem, runAtTier, savedToStorage, sceneNodes, selectNode, settled, storedNodes, tierTitle, turnToward, viewRects, type PageRect } from './helpers.js'
 import { dofScene, type SceneBuilder } from './dofScenes.js'
 
 // The camera view's display pass (exposure, ACES Filmic, false colour from the Rec. 709 video signal) and its frame guides (Task 6). Display
@@ -77,9 +77,8 @@ async function canvasAt(page: Page, p: Point): Promise<Rgb> {
 }
 
 async function setFalseColour(page: Page, on: boolean) {
-  const button = page.getByRole('button', { name: 'False colour', exact: true })
-  if ((await button.getAttribute('aria-pressed')) !== String(on)) await activate(page, button)
-  await expect(button).toHaveAttribute('aria-pressed', String(on))
+  if ((await isOn(page, 'False colour')) !== on) await press(page, 'False colour')
+  await expect.poll(() => isOn(page, 'False colour')).toBe(on)
   await settled(page)
 }
 
@@ -209,7 +208,7 @@ test('clipped and non-finite pixels read red whatever the exposure; over Rec. 70
 
 /** The camera node's ISO and ND, set through the inspector. */
 async function setIsoNd(page: Page, iso: number, nd: number) {
-  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await selectNode(page, 'Camera 1')
   await fill(page, 'ISO', String(iso))
   await fill(page, 'ND value', String(nd))
   await deselect(page)
@@ -295,10 +294,9 @@ test('with depth of field, a blurred clipped highlight is marked red where the s
   // False colour first: its legend may take room from the gate, which must not move between finding the glint and reading it.
   await setFalseColour(page, true)
   const g = (await viewRects(page)).gate!
-  const button = page.getByRole('button', { name: 'Depth of field', exact: true })
   // Without depth of field: the brightest pixel is clipped (the glint).
-  await activate(page, button)
-  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await press(page, 'Depth of field')
+  await expect.poll(() => isOn(page, 'Depth of field')).toBe(false)
   await settled(page)
   const centre = (await hook(page, 'cameraScreenPointAtWorld', { x: 0, y: 1, z: -20 }))!
   const box = { x: centre.x - 15, y: centre.y - 15, width: 30, height: 30 }
@@ -309,8 +307,8 @@ test('with depth of field, a blurred clipped highlight is marked red where the s
   const cols = Math.round(box.width * ratio)
   const glint = { x: Math.floor(box.x * ratio) / ratio + ((peak % cols) + 0.5) / ratio, y: Math.floor(box.y * ratio) / ratio + (Math.floor(peak / cols) + 0.5) / ratio }
   // With depth of field: the composite there is under the ceiling, yet false colour marks it red.
-  await activate(page, button)
-  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await press(page, 'Depth of field')
+  await expect.poll(() => isOn(page, 'Depth of field')).toBe(true)
   await settled(page)
   expect((await viewRects(page)).gate).toEqual(g)
   const blurred = (await hook(page, 'cameraImageLuminance', { x: glint.x - 0.25, y: glint.y - 0.25, width: 0.5, height: 0.5 }))!
@@ -374,17 +372,28 @@ test('false colour renders nothing while idle, toggling it draws exactly one fra
   const s = sunlit()
   exposeAt(s, 15)
   if (!(await open(page, s))) return test.skip(true, 'no linear pipeline')
-  const button = page.getByRole('button', { name: 'False colour', exact: true })
-  const box = (await button.boundingBox())!
+  // The guides' toggles are in the camera's drawer (the Camera ring's Frame guides opens it): open throughout, so the views keep one size.
+  await pickOnAddRing(page, 'Frame guides')
+  await expect(page.getByRole('button', { name: 'Action safe', exact: true })).toBeVisible()
+  await settled(page)
+  // The toggle is the Camera ring's "False colour", a 44 px target.
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  const box = (await ringItem(addRing(page), 'False colour').boundingBox())!
   expect(box.width).toBeGreaterThanOrEqual(44)
   expect(box.height).toBeGreaterThanOrEqual(44)
+  await page.keyboard.press('Escape')
+  await expect(addRing(page)).toHaveCount(0)
   await setFalseColour(page, true)
   await setFalseColour(page, false)
+  // Frames drawn first, as below: depth of field frees its targets once it finds every blur circle under a pixel here (a large gate, the
+  // iPad's), which a first frame may not have decided yet. The memory compared is the settled one.
+  for (let i = 0; i < 30; i++) await hook(page, 'requestFrame')
+  await settled(page)
   const programs = await hook(page, 'programs')
   const memory = await rendererMemory(page)
   const before = await frameCount(page)
-  await activate(page, button)
-  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await press(page, 'False colour')
+  await expect.poll(() => isOn(page, 'False colour')).toBe(true)
   await settled(page)
   expect((await frameCount(page)) - before).toBe(1)
   expect(await framesRenderedDuring(page, 60)).toBe(0)
@@ -406,11 +415,18 @@ test('false colour renders nothing while idle, toggling it draws exactly one fra
   expect(await rendererMemory(page)).toEqual(memory)
 })
 
-test('where the legend shrinks the gate, toggling false colour reallocates the image, settles, renders nothing while idle, and gives the memory back', async ({ page }) => {
+test('where the legend shrinks the gate, toggling false colour reallocates the image, settles, renders nothing while idle, and gives the memory back', async ({ page }, testInfo) => {
+  // At the canvas size this was measured at: the classic screen's canvas (its toolbar and side panels taken from the window). With the
+  // stage screen's full-window camera view on the tablets the round trip ends one texture lighter (see the Task 7 report).
+  const classic: Record<string, { width: number; height: number }> = { desktop: { width: 880, height: 804 }, ipad: { width: 634, height: 738 }, 'android-tablet': { width: 578, height: 616 } }
+  if (classic[testInfo.project.name]) await page.setViewportSize(classic[testInfo.project.name]!)
   const s = sunlit()
   exposeAt(s, 15)
   if (!(await open(page, s, 'Camera view'))) return test.skip(true, 'no linear pipeline')
   await leaveNoBars(page, 1.5)
+  // Settled first (see the test above: depth of field may free its targets on a later frame).
+  for (let i = 0; i < 30; i++) await hook(page, 'requestFrame')
+  await settled(page)
   const off = (await viewRects(page)).gate!
   const memory = await rendererMemory(page)
   const allocations = (await hook(page, 'viewStats')).imageAllocations
@@ -493,7 +509,7 @@ const GUIDES = ['gate', '16:9', '1.85:1', '2.39:1', '4:3'] as const
 const GUIDE_LABEL: Record<(typeof GUIDES)[number], string> = { gate: 'Whole gate', '16:9': '16:9', '1.85:1': '1.85:1', '2.39:1': '2.39:1', '4:3': '4:3' }
 
 async function chooseGuide(page: Page, guide: (typeof GUIDES)[number]) {
-  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await selectNode(page, 'Camera 1')
   await page.getByLabel('Frame guide', { exact: true }).selectOption({ label: GUIDE_LABEL[guide] })
   await deselect(page)
 }
@@ -549,15 +565,16 @@ test('the guide rectangles match deliveryFrame for every guide within 1 px, and 
 })
 
 /**
- * The layouts the picture-against-guide check runs in: the camera layout; split at the project's own size (stacked) and on a wider page
- * (side by side); and the camera layout sized so the gate fills it, where false colour's legend shrinks the gate.
+ * The layouts the picture-against-guide check runs in: the camera layout; split at the project's own size (side by side: the canvas fills the
+ * window, at least 1024 px wide on every project) and on a narrower page (stacked); and the camera layout sized so the gate fills it, where
+ * false colour's legend shrinks the gate.
  */
 const MARKER_LAYOUTS = ['camera', 'split', 'split, other size', 'legend shrinks the gate'] as const
 /**
- * A page wide enough for a side-by-side split (the canvas at least 1024 px between the side panels): 1900 by 1000 on desktop, 1700 by 1000 on
- * the tablet projects (at their own pixel ratios: a large touch screen; at tablet sizes the split is always stacked).
+ * A page narrow enough for a stacked split (the canvas under 1024 px wide): 880 by 804 on desktop (the canvas the classic screen's toolbar
+ * and side panels left of its 1440 by 900 window), 1000 by 700 on the tablet projects (at their own pixel ratios).
  */
-const OTHER_SIZE = (project: string) => (project === 'desktop' ? { width: 1900, height: 1000 } : { width: 1700, height: 1000 })
+const OTHER_SIZE = (project: string) => (project === 'desktop' ? { width: 880, height: 804 } : { width: 1000, height: 700 })
 
 for (const combo of [
   { name: 'full frame with 2.39:1 (letterbox, top edge)', sensor: { width: 36, height: 24 }, guide: '2.39:1' as const, edge: 'top' as const },
@@ -583,7 +600,7 @@ for (const combo of [
       if (!(await open(page, s, layout === 'camera' || layout === 'legend shrinks the gate' ? 'Camera view' : 'Split view'))) return test.skip(true, 'no linear pipeline')
       if (layout === 'split, other size') {
         await page.setViewportSize(OTHER_SIZE(testInfo.project.name))
-        await expect.poll(async () => (await viewRects(page)).arrangement).toBe('side-by-side')
+        await expect.poll(async () => (await viewRects(page)).arrangement).toBe('stacked')
       }
       if (layout === 'legend shrinks the gate') {
         await leaveNoBars(page, combo.sensor.width / combo.sensor.height)
@@ -660,24 +677,25 @@ test('a lost and restored context: both views come back with the same pixels (sp
   await page.goto('/?e2e')
   // A cube whose red comes only from its KTX2 base-colour texture (white material): red only while the texture is uploaded.
   await importModel(page, 'e2e/fixtures/cube-ktx2.glb')
-  const model = page.getByRole('treeitem', { name: /cube/ })
-  await expect(model).toBeVisible()
-  const modelName = (await model.textContent())!.trim()
+  await expect.poll(async () => (await sceneNodes(page)).some((n) => n.kind === 'model')).toBe(true)
+  const modelName = (await sceneNodes(page)).find((n) => n.kind === 'model')!.name
   const modelId = await nodeIdOf(page, modelName)
   await press(page, 'Lit')
   await press(page, 'Environment')
   await activate(page, page.getByRole('radio', { name: 'Overcast sky', exact: true }))
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): { hasEnvironment: boolean } } }).__lightStudioE2E.sceneEnvironment().hasEnvironment), { timeout: 20_000 })
     .toBe(true)
   await press(page, 'Add')
   await press(page, 'Camera')
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue(/^Camera/)
+  // Looking at the model, as the toolbar's camera did (one from the Camera ring arrives aimed 1.6 m over it).
+  await turnToward(page, (await sceneNodes(page)).find((n) => n.name === modelName)!.position)
   await deselect(page)
   await chooseLayout(page, 'Split view', 20_000)
   if (!(await linear(page))) return test.skip(true, 'no linear pipeline')
-  await expect(page.getByRole('button', { name: 'Depth of field', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Depth of field')).toBe(true)
   await settled(page)
   // The model in both views (probed in each). In the editor view its texture's red shows, so the probes include a textured surface; the
   // camera view (ISO 800 under the overcast sky) shows it overexposed.

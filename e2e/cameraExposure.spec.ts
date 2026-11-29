@@ -2,7 +2,7 @@ import { type Page } from '@playwright/test'
 import { autoIso, cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/optics/exposure.js'
 import { autoIsoNote, formatExposureOffset, viewerCopyNote } from '../src/core/optics/format.js'
 import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, stopsFromGrey, videoSignalPercent } from '../src/core/optics/falseColour.js'
-import { test, expect, activate, chooseLayout, deselect, fill, frameCount, framesRenderedDuring, freshScene, openSceneDocument, press, readStoredScene, settled, viewRects, type PageRect, savedToStorage } from './helpers.js'
+import { test, expect, activate, chooseLayout, closeEnvironment, deselect, fill, frameCount, framesRenderedDuring, freshScene, inStage, isOn, nodeNames, openEnvironment, openSceneDocument, press, readStoredScene, savedToStorage, selectNode, settled, viewRects, type PageRect } from './helpers.js'
 import { dofScene, type Lens, type SceneBuilder } from './dofScenes.js'
 
 // Task 7: the camera's exposure controls, Auto (meters once, sets ISO) and Copy to viewer, and the viewer exposure's independence. Values are
@@ -71,7 +71,7 @@ async function open(page: Page, s: SceneBuilder, layout: 'Camera view' | 'Split 
 }
 
 async function selectCamera(page: Page) {
-  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await selectNode(page, 'Camera 1')
   await expect(page.getByRole('button', { name: 'Auto ISO', exact: true })).toBeVisible()
 }
 
@@ -98,13 +98,6 @@ async function canvasAt(page: Page, p: Point): Promise<Rgb> {
     return v[Math.floor(v.length / 2)]!
   }
   return [median(0), median(1), median(2)]
-}
-
-async function setViewerEv(page: Page, ev: number) {
-  await press(page, 'Environment')
-  await fill(page, 'Viewer exposure value', String(ev))
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
 }
 
 // ---- One stop on each control ----
@@ -248,7 +241,7 @@ test('Auto in the editor layout in Layout view meters with the lights, gives the
   s.prop('box', { x: -0.3, y: 0.25, z: 0.2 }, { x: 0.5, y: 0.5, z: 0.5 }, '#ffffff')
   if (!(await open(page, s, null))) return test.skip(true, 'no linear pipeline')
   await press(page, 'Layout')
-  await expect(page.getByRole('button', { name: 'Layout', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Layout')).toBe(true)
   await settled(page)
   expect((await viewRects(page)).camera).toBeNull()
   // No reading of an unlit scene is offered: the lights are not in the scene.
@@ -265,7 +258,7 @@ test('Auto in the editor layout in Layout view meters with the lights, gives the
   const inLayout = (await storedCamera(page)).iso
   expect(await hook(page, 'meterLights')).toBe(false)
   expect((await viewRects(page)).camera).toBeNull()
-  await expect(page.getByRole('button', { name: 'Layout', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Layout')).toBe(true)
   expect(await framesRenderedDuring(page, 60)).toBe(0)
   // The same scene metered with the camera view shown (lights there all along) gives the same ISO.
   await fill(page, 'ISO', '800')
@@ -401,8 +394,14 @@ test("the viewer and camera exposures are independent: each changes only its own
   await press(page, 'Lit')
   await settled(page)
   expect((await hook(page, 'viewStats')).dofRan).toBe(true)
-  // Selected throughout (its gizmo in the editor view stays the same); the inspector is always shown, so the views do not move.
+  // The viewer's exposure is in the Light stage's environment drawer: Look through (in the camera's drawer) gives the Light stage the split
+  // layout too, so the camera view stays in place while the viewer's exposure changes. Then nothing is selected (the environment's drawer
+  // shows with nothing selected) and the drawer stays open throughout, so neither the views nor a gizmo change between the readings.
   await selectCamera(page)
+  await inStage(page, 'light')
+  await press(page, 'Look through')
+  await expect.poll(() => isOn(page, 'Split view')).toBe(true)
+  await openEnvironment(page)
   await settled(page)
   const { editor, gate } = await viewRects(page)
   const digests = async () => ({ editor: (await hook(page, 'canvasDigest', editor!))!, camera: (await hook(page, 'canvasDigest', gate!))! })
@@ -411,7 +410,7 @@ test("the viewer and camera exposures are independent: each changes only its own
   await settled(page)
   const s0 = await hook(page, 'viewStats')
   const f0 = await frameCount(page)
-  await setViewerEv(page, 12)
+  await fill(page, 'Viewer exposure value', '12')
   await expect.poll(async () => (await stored(page)).environment.exposureEv).toBe(12)
   await settled(page)
   const s1 = await hook(page, 'viewStats')
@@ -422,12 +421,15 @@ test("the viewer and camera exposures are independent: each changes only its own
   const viewer = await digests()
   expect(viewer.camera).toEqual(start.camera)
   expect(viewer.editor).not.toEqual(start.editor)
-  // The camera's exposure: the editor view's pixels stay.
+  // The camera's exposure (the camera selected again, in its drawer): the editor view's pixels stay.
+  await selectCamera(page)
+  await settled(page)
+  const selected = await digests()
   await fill(page, 'ISO', '200')
   await settled(page)
   const camera = await digests()
-  expect(camera.editor).toEqual(viewer.editor)
-  expect(camera.camera).not.toEqual(viewer.camera)
+  expect(camera.editor).toEqual(selected.editor)
+  expect(camera.camera).not.toEqual(selected.camera)
 })
 
 // ---- Reference scenes (numbers for the report) ----
@@ -448,12 +450,12 @@ for (const scene of REFERENCE) {
     } else {
       await press(page, 'Environment')
       await activate(page, page.getByRole('radio', { name: 'Sunny sky', exact: true }))
-      await page.keyboard.press('Escape')
+      await closeEnvironment(page)
       await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
     }
     await press(page, 'Add')
     await press(page, 'Camera')
-    await expect(page.getByRole('treeitem', { name: 'Camera 1', exact: true })).toBeVisible()
+    await expect.poll(() => nodeNames(page)).toContain('Camera 1')
     await settled(page)
     await savedToStorage(page)
     const camera = Object.values((await stored(page)).nodes).find((n) => n.kind === 'camera')!
@@ -479,7 +481,7 @@ for (const scene of REFERENCE) {
   })
 }
 
-// ---- Touch: a portrait tablet, where the inspector is a drawer ----
+// ---- Touch: a portrait tablet, where the settings drawer is narrow ----
 
 test.describe('portrait tablet', () => {
   test.use({ viewport: { width: 834, height: 1194 }, hasTouch: true })
@@ -488,17 +490,14 @@ test.describe('portrait tablet', () => {
     const s = groundOnly({ fNumber: 1.4, shutterAngle: 180, iso: 800, ndStops: 0 })
     await openSceneDocument(page, s.doc)
     await settled(page)
-    await press(page, 'Hierarchy')
-    await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
-    await press(page, 'Close panel')
-    await press(page, 'Inspector')
-    const panel = page.getByRole('complementary', { name: 'Inspector panel', exact: true })
+    await selectNode(page, 'Camera 1')
+    const panel = page.getByRole('complementary', { name: 'Settings', exact: true })
     const group = panel.getByRole('group', { name: 'Camera exposure' })
     await expect(group).toBeVisible()
     await press(page, 'Auto ISO')
     await expect(note(page)).toHaveText(/^Still \d+\.\d stops over at ISO 50\./, { timeout: 30_000 })
     const measured = await group.evaluate((g) => {
-      const panelEl = g.closest('[aria-label="Inspector panel"]') as HTMLElement
+      const panelEl = g.closest('[aria-label="Settings"]') as HTMLElement
       const p = panelEl.getBoundingClientRect()
       const controls = [...g.querySelectorAll<HTMLElement>('button, input, select')].map((el) => {
         const r = el.getBoundingClientRect()

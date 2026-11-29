@@ -23,6 +23,37 @@ const FRAME_RATE_PRESETS = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60] as con
 const SENSOR_LABELS: Record<SensorPreset, string> = { 'full-frame': 'Full frame', 'super-35': 'Super 35', 'micro-four-thirds': 'Micro Four Thirds', custom: 'Custom' }
 const GUIDE_LABELS: Record<FrameGuide, string> = { gate: 'Whole gate', '16:9': '16:9', '1.85:1': '1.85:1', '2.39:1': '2.39:1', '4:3': '4:3' }
 
+/** The camera view's frame-guide overlays beside the delivery frame, with their setters (editor state: not saved, not undoable). */
+const OVERLAYS = [
+  ['actionSafe', 'setActionSafe', 'Action safe'],
+  ['titleSafe', 'setTitleSafe', 'Title safe'],
+  ['centreCross', 'setCentreCross', 'Centre cross'],
+] as const
+
+/**
+ * Action safe, Title safe and Centre cross: toggles named by their text, under the frame guide (the classic toolbar had them; the stage
+ * screen's Camera ring "Frame guides" opens this drawer). Disabled, and shown off, without a camera view, where they would show nothing.
+ */
+function FrameOverlays() {
+  const noCameraView = useEditorStore((s) => s.viewLayout === 'editor')
+  const on = [useEditorStore((s) => s.actionSafe), useEditorStore((s) => s.titleSafe), useEditorStore((s) => s.centreCross)]
+  return (
+    <div role="group" aria-label="Frame overlays" className="flex flex-wrap gap-2">
+      {OVERLAYS.map(([key, setter, text], i) => (
+        <Button
+          key={key}
+          aria-pressed={on[i]! && !noCameraView}
+          variant={on[i] && !noCameraView ? 'active' : 'default'}
+          disabled={noCameraView}
+          onClick={() => useEditorStore.getState()[setter](!on[i])}
+        >
+          {text}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
 /** The range a camera field accepts, read from the schema so the controls and the document cannot disagree. */
 function rangeOf(field: { minValue: number | null; maxValue: number | null }): { min: number; max: number } {
   return { min: field.minValue as number, max: field.maxValue as number }
@@ -243,6 +274,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
           ))}
         </select>
       </Field>
+      <FrameOverlays />
 
       <div className="flex flex-wrap gap-2">
         <Button disabled={readOnly || isActive} onClick={() => makeCameraActive(id)}>

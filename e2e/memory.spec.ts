@@ -1,4 +1,4 @@
-import { test, expect, activate, cacheStats, environmentStats, importModel, press, rendererMemory } from './helpers.js'
+import { test, expect, activate, cacheStats, closeEnvironment, environmentStats, importModel, isOn, nodeNames, press, rendererMemory } from './helpers.js'
 
 const CUBE = 'e2e/fixtures/cube.glb'
 const SIZE = '1.00 x 1.00 x 1.00 m'
@@ -31,7 +31,7 @@ test('adding and removing 50 models returns GPU memory to baseline', async ({ pa
   await importModel(page, CUBE)
   await expect(page.getByLabel('Size', { exact: true })).toHaveText(SIZE)
   await press(page, 'Delete')
-  await expect(page.getByRole('treeitem')).toHaveCount(0)
+  await expect.poll(() => nodeNames(page)).toEqual([])
   const baseline = await settled()
   expect({ geometries: baseline.geometries - empty.geometries, textures: baseline.textures - empty.textures }).toEqual({ geometries: 0, textures: 1 })
 
@@ -44,7 +44,7 @@ test('adding and removing 50 models returns GPU memory to baseline', async ({ pa
       peak = (await rendererMemory(page)).geometries
     }
     await press(page, 'Delete')
-    await expect(page.getByRole('treeitem')).toHaveCount(0)
+    await expect.poll(() => nodeNames(page)).toEqual([])
   }
   expect(peak).toBeGreaterThan(baseline.geometries)
   await expect.poll(() => rendererMemory(page)).toEqual(baseline)
@@ -74,7 +74,7 @@ test('switching the environment 20 times returns GPU memory to baseline', async 
     await press(page, 'Environment')
     await activate(page, page.getByRole('radio', { name: label, exact: true }))
     await expect(page.getByRole('radio', { name: label, exact: true })).toHaveAttribute('aria-checked', 'true')
-    await page.keyboard.press('Escape')
+    await closeEnvironment(page)
   }
   const lighting = () => page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): { environmentId: string | null } } }).__lightStudioE2E.sceneEnvironment().environmentId)
   const loaded = async (label: string) => {
@@ -123,8 +123,8 @@ test('toggling clay 20 times with a model in the scene returns GPU memory to bas
     return rendererMemory(page)
   }
   const toggle = async (on: boolean) => {
-    await activate(page, page.getByRole('button', { name: 'Clay', exact: true }))
-    await expect(page.getByRole('button', { name: 'Clay', exact: true })).toHaveAttribute('aria-pressed', String(on))
+    await press(page, 'Clay')
+    await expect.poll(() => isOn(page, 'Clay')).toBe(on)
   }
   // One round first: the first clay frame makes the renderer's own one-time resources.
   await toggle(true)
@@ -138,7 +138,7 @@ test('toggling clay 20 times with a model in the scene returns GPU memory to bas
   expect(await settled()).toEqual(baseline)
   expect(await cacheStats(page)).toEqual({ models: 1, references: 1 })
   await press(page, 'Delete')
-  await expect(page.getByRole('treeitem')).toHaveCount(0)
+  await expect.poll(() => nodeNames(page)).toEqual([])
   await expect.poll(() => cacheStats(page)).toEqual({ models: 0, references: 0 })
 })
 

@@ -114,6 +114,23 @@ it('fires at once for a context menu (a right-click), as a right-button hold, an
   expect(onHold).toHaveBeenCalledTimes(1)
 })
 
+it('a right-button drag (an orbit pan) opens no ring when its context menu comes at the release (Windows), and still prevents the browser menu', () => {
+  const { el, onHold } = detector()
+  el.dispatchEvent(pointer('pointerdown', 7, 50, 60, { kind: 'mouse', button: 2 }))
+  window.dispatchEvent(pointer('pointermove', 7, 50 + HOLD_SLOP_PX + 20, 60, { kind: 'mouse' }))
+  window.dispatchEvent(pointer('pointerup', 7, 50 + HOLD_SLOP_PX + 20, 60, { kind: 'mouse', button: 2 }))
+  const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50 + HOLD_SLOP_PX + 20, clientY: 60, button: 2 })
+  el.dispatchEvent(menu)
+  expect(menu.defaultPrevented).toBe(true)
+  expect(onHold).not.toHaveBeenCalled()
+  // A right-click that stays within the allowance, released before its menu, still opens the ring.
+  el.dispatchEvent(pointer('pointerdown', 8, 50, 60, { kind: 'mouse', button: 2 }))
+  window.dispatchEvent(pointer('pointermove', 8, 52, 61, { kind: 'mouse' }))
+  window.dispatchEvent(pointer('pointerup', 8, 52, 61, { kind: 'mouse', button: 2 }))
+  el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 52, clientY: 61, button: 2 }))
+  expect(onHold).toHaveBeenCalledTimes(1)
+})
+
 it('cancels a pending hold when a second finger goes down (a pinch)', () => {
   const { el, onHold } = detector()
   el.dispatchEvent(pointer('pointerdown', 1, 200, 300))

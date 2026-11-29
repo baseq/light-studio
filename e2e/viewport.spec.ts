@@ -1,4 +1,4 @@
-import { test, expect, activate, deselect, importModel, distinctPixelColours, fill, luminanceAtWorld, nodeIdOf, pixelColour, press, screenPointOf, requireFloatTargets } from './helpers.js'
+import { test, expect, activate, closeEnvironment, deselect, distinctPixelColours, expectNothingSelected, fill, importModel, luminanceAtWorld, nodeIdOf, nodeNames, pixelColour, press, requireFloatTargets, screenPointOf } from './helpers.js'
 
 test('draws something other than the background', async ({ page }) => {
   await page.goto('/')
@@ -7,19 +7,20 @@ test('draws something other than the background', async ({ page }) => {
   await expect.poll(() => distinctPixelColours(page, canvas), { timeout: 20_000 }).toBeGreaterThan(8)
 })
 
-test('is the only canvas and fills the area between the header, toolbar and side panels', async ({ page }) => {
+test('is the only canvas and fills the window, under the stage screen’s floating controls', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('canvas')).toHaveCount(1)
-  const header = await page.locator('header').boundingBox()
   const vp = page.viewportSize()!
-  // Wide layout: the canvas fills the centre between the 260 px hierarchy and 300 px inspector panels.
-  await expect.poll(async () => (await page.locator('canvas').boundingBox())!.width).toBeGreaterThan(vp.width - 560 - 2)
-  const box = await page.locator('canvas').boundingBox()
-  expect(box!.y).toBeGreaterThanOrEqual(header!.y + header!.height - 1)
-  expect(box!.width).toBeLessThanOrEqual(vp.width - 560 + 1)
-  expect(box!.y + box!.height).toBeGreaterThan(vp.height - 2)
+  // The stage screen: the scene fills the window, and the top bar's controls float over it.
+  const fills = async () => {
+    const b = (await page.locator('canvas').boundingBox())!
+    return Math.abs(b.x) <= 1 && Math.abs(b.y) <= 1 && Math.abs(b.width - page.viewportSize()!.width) <= 1 && Math.abs(b.height - page.viewportSize()!.height) <= 1
+  }
+  await expect.poll(fills).toBe(true)
+  const header = (await page.locator('header').boundingBox())!
+  expect(header.y).toBeLessThan(vp.height / 4) // over the top of the scene
   await page.setViewportSize({ width: 700, height: 500 })
-  await expect.poll(async () => (await page.locator('canvas').boundingBox())!.width).toBeGreaterThan(698)
+  await expect.poll(fills).toBe(true)
 })
 
 test('survives a lost WebGL context, keeping and redrawing the scene', async ({ page }) => {
@@ -29,10 +30,10 @@ test('survives a lost WebGL context, keeping and redrawing the scene', async ({ 
   await press(page, 'Box')
   const id = await nodeIdOf(page, 'Box 1')
   await deselect(page) // so the gizmo does not cover the box
-  await expect(page.getByText('Nothing selected', { exact: true })).toBeVisible()
+  await expectNothingSelected(page)
   const boxPoint = await screenPointOf(page, id)
   const canvasBox = (await page.locator('canvas').boundingBox())!
-  const emptyPoint = { x: canvasBox.x + 30, y: canvasBox.y + 30 }
+  const emptyPoint = { x: canvasBox.x + 30, y: canvasBox.y + 100 } // below the top bar's floating controls
   const close = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]!) <= 6)
   // Wait for the box to be drawn: its pixel differs from an empty-background pixel.
   await expect.poll(async () => close(await pixelColour(page, boxPoint), await pixelColour(page, emptyPoint)), { timeout: 20_000 }).toBe(false)
@@ -48,7 +49,7 @@ test('survives a lost WebGL context, keeping and redrawing the scene', async ({ 
   await page.evaluate(() => (window as unknown as { __lose: WEBGL_lose_context }).__lose.restoreContext())
   await expect(page.getByText('Graphics paused')).toBeHidden()
 
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('Box 1')
   await expect.poll(async () => close(await pixelColour(page, boxPoint), before), { timeout: 20_000 }).toBe(true)
   expect(close(await pixelColour(page, emptyPoint), before)).toBe(false)
 })
@@ -107,12 +108,12 @@ test('a model and an HDRI come back after a lost WebGL context', async ({ page }
   await press(page, 'Lit')
   await press(page, 'Environment')
   await activate(page, page.getByRole('radio', { name: 'Overcast sky', exact: true }))
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
   await deselect(page) // so the gizmo does not cover the model
-  await expect(page.getByText('Nothing selected', { exact: true })).toBeVisible()
+  await expectNothingSelected(page)
   const modelPoint = await screenPointOf(page, id)
   const canvasBox = (await page.locator('canvas').boundingBox())!
-  const skyPoint = { x: canvasBox.x + canvasBox.width / 2, y: canvasBox.y + 20 } // above the horizon: the sky
+  const skyPoint = { x: canvasBox.x + canvasBox.width / 2, y: canvasBox.y + 90 } // above the horizon (and below the top bar): the sky
   const close = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]!) <= 6)
   // The image is decoded and is the sky and the light.
   await expect

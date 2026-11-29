@@ -5,7 +5,7 @@ import { BENCHMARK, type QualityTestResult } from '../core/view/quality'
 import { QUALITY_CHOICE_KEY, QUALITY_TEST_KEY, readQualitySettings as initQualitySettings, setQualityTestRunner } from '../engine/qualitySettings'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { QualityControl, testReading } from './QualityControl'
+import { qualityInUse, QualityControl, QualitySettings, testReading } from './QualityControl'
 
 const tested = (tier: 'high' | 'medium' | 'low', medianMs: number | null = 0.42): QualityTestResult => ({ version: BENCHMARK.version, tier, medianMs, date: '2026-11-13T10:00:00.000Z', reason: medianMs === null ? 'no-samples' : 'measured', memoryCapped: false })
 
@@ -94,4 +94,16 @@ it('the reading names the median and the tier, or why the test could not decide 
   expect(testReading(tested('medium', null), false)).toBe('Tested: no measurement → Medium')
   expect(testReading({ ...tested('medium', 0.2), memoryCapped: true }, false)).toBe('Tested: 0.20 ms per test pass → Medium (the device reports 4 GB of memory or less)')
   expect(testReading({ ...tested('medium'), medianMs: null, reason: 'interrupted' }, false)).toBe('The test was interrupted → Medium until the next start')
+})
+
+it('the settings (the Camera ring’s Quality) are headed with the tier in use, as the toolbar’s control was named', () => {
+  localStorage.setItem(QUALITY_TEST_KEY, JSON.stringify(tested('medium')))
+  initQualitySettings()
+  render(<QualitySettings onChosen={() => {}} />)
+  expect(screen.getByRole('heading', { name: 'Quality: Auto (Medium)' })).toBeTruthy()
+  act(() => useEditorStore.setState({ qualityChoice: 'low', qualityTier: 'low' }))
+  expect(screen.getByRole('heading', { name: 'Quality: Low' })).toBeTruthy()
+  act(() => useEditorStore.setState({ qualityTesting: true }))
+  expect(screen.getByRole('heading', { name: 'Quality: Testing…' })).toBeTruthy()
+  expect(qualityInUse('high', 'auto', false)).toBe('Quality: Auto (High)')
 })

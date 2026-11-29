@@ -19,7 +19,7 @@ import {
   tapEmptyScene,
 } from './helpers.js'
 
-// M3 Task 2: the stage screen (`?layout=new`): the stage switch, the rings wired to today's actions and the settings drawer.
+// M3 Task 2: the stage screen (the only screen since Task 7): the stage switch, the rings wired to today's actions and the settings drawer.
 
 type Point = { x: number; y: number }
 type Vec = { x: number; y: number; z: number }
@@ -135,7 +135,7 @@ test('adds a box, a Fresnel and a camera through holds, each over the floor poin
   expect((await editorState(page)).selectedId).toBe(await nodeIdNamed(page, 'Camera 1'))
 })
 
-test('adds a box, a Fresnel and a camera through the Add button, placed as the toolbar places them', async ({ page }) => {
+test('adds a box, a Fresnel and a camera through the Add button, at the default places (the origin; a light 2 m up; a camera at 1.6 m)', async ({ page }) => {
   await freshNewLayout(page)
   await addFromAddButton(page, 'Box')
   expectAt((await nodeNamed(page, 'Box 1')).position, { x: 0, y: 0.5, z: 0 })
@@ -270,7 +270,7 @@ test('every interactive control on the page is at least 44 by 44 px, in every st
   await page.keyboard.press('Escape')
   await expect(page.getByRole('tree', { name: 'Hierarchy' })).toHaveCount(0)
   await activate(page, sceneMenuButton(page))
-  await expect(page.getByRole('button', { name: 'Use the classic layout', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New scene', exact: true })).toBeVisible()
   await check('the scene menu')
   await page.keyboard.press('Escape')
 
@@ -346,21 +346,25 @@ test('a ring held next to the open drawer lies wholly left of it (the review foc
   await expect(drawer(page)).toBeVisible()
 })
 
-test('the scene menu switches layouts, and "Use the classic layout" works even when the address asks for the new one', async ({ page }) => {
+test('old links and an old stored choice open the stage screen: ?layout=new, ?layout=classic and any other value, with no error; the scene menu offers no layout', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  page.on('pageerror', (e) => errors.push(e.message))
   await freshNewLayout(page)
+  // The layout choice the classic screen's scene menu stored on a device is ignored.
+  await page.evaluate(() => localStorage.setItem('light-studio:layout', 'classic'))
+  for (const query of ['', '&layout=new', '&layout=classic', '&layout=anything']) {
+    await page.goto(`/?e2e${query}`)
+    await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+    await expect(page.getByRole('radiogroup', { name: 'Stage', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeVisible()
+    await expect(page.getByRole('toolbar')).toHaveCount(0)
+  }
   await activate(page, sceneMenuButton(page))
-  await activate(page, page.getByRole('button', { name: 'Use the classic layout', exact: true }))
-  await expect(page.getByRole('toolbar', { name: 'Toolbar' })).toBeVisible()
-  await expect(page.getByRole('radiogroup', { name: 'Stage' })).toHaveCount(0)
-  expect(new URL(page.url()).searchParams.has('layout')).toBe(false)
-  expect(new URL(page.url()).searchParams.has('e2e')).toBe(true)
-  // In the classic layout a hold is an ordinary press again, and the menu offers the new layout, which sticks across a reload.
-  await activate(page, sceneMenuButton(page))
-  await activate(page, page.getByRole('button', { name: 'Use the new layout', exact: true }))
-  await expect(page.getByRole('radiogroup', { name: 'Stage' })).toBeVisible()
-  await page.reload()
-  await expect(page.getByRole('radiogroup', { name: 'Stage' })).toBeVisible()
-  await expect(page.getByRole('toolbar', { name: 'Toolbar' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'New scene', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Use the .* layout$/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  expect(errors).toEqual([])
 })
 
 for (const orientation of ['landscape', 'portrait'] as const) {

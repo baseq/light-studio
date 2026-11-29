@@ -23,7 +23,7 @@ import {
   tapEmptyScene,
 } from './helpers.js'
 
-// M3 Task 3: the overhead Plan view (`?layout=new`): drawn where the plan maths says, direct drags on the floor, the rotate handle, pan and
+// M3 Task 3: the overhead Plan view: drawn where the plan maths says, direct drags on the floor, the rotate handle, pan and
 // pinch/wheel zoom, holds (review focus 1 in the plan, ruling P4), and no frames while idle.
 
 type Point = { x: number; y: number }

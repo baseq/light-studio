@@ -1,4 +1,4 @@
-import { test, expect, activate, luminanceAtWorld, press, requireFloatTargets } from './helpers.js'
+import { test, expect, activate, closeEnvironment, expectListed, luminanceAtWorld, press, requireFloatTargets } from './helpers.js'
 
 // The tablets load the app over http://<machine-ip>, which is not a secure context: no crypto.randomUUID,
 // no navigator.storage (so no OPFS) and no navigator.locks. The app must still boot editable on IndexedDB.
@@ -11,8 +11,8 @@ test('boots editable over a plain-HTTP LAN address', async ({ page }, testInfo) 
   await expect(page.getByText(/not allowing storage|Could not open your scene/)).toHaveCount(0)
   await press(page, 'Add')
   await press(page, 'Box')
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toBeVisible()
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Box 1')
+  await expectListed(page, 'Box 1')
 })
 
 // Bundled HDRIs come from the app's own origin and need no storage, so they work wherever the app does.
@@ -24,7 +24,7 @@ test('a bundled sky lights the ground over a plain-HTTP LAN address', async ({ p
   await press(page, 'Lit')
   await press(page, 'Environment')
   await activate(page, page.getByRole('radio', { name: 'Overcast sky', exact: true }))
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
   await expect.poll(() => page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): { hasEnvironment: boolean } } }).__lightStudioE2E.sceneEnvironment().hasEnvironment), { timeout: 20_000 }).toBe(true)
   const ground = await luminanceAtWorld(page, { x: 0, y: 0, z: 0 })
   requireFloatTargets(ground === null)

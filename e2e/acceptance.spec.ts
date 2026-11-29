@@ -1,19 +1,18 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, dragFromNode, fill, nodeIdOf, press, storedNodes } from './helpers.js'
+import { test, expect, activate, closeObjects, dragFromNode, fill, nodeIdOf, nodeNames, openObjects, press, selectNode, storedNodes } from './helpers.js'
 
-const item = (page: Page, name: string) => page.getByRole('treeitem', { name, exact: true })
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const status = (page: Page, text: string) => page.getByText(text, { exact: true })
 
 async function add(page: Page, shape: string, name: string) {
   await press(page, 'Add')
   await press(page, shape)
-  await expect(item(page, name)).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain(name)
   await expect(field(page, 'Name')).toHaveValue(name) // the new object is selected
 }
 
 async function select(page: Page, name: string) {
-  await activate(page, item(page, name))
+  await selectNode(page, name)
   await expect(field(page, 'Name')).toHaveValue(name)
 }
 
@@ -26,7 +25,7 @@ test('M0 journey', async ({ page }) => {
   await add(page, 'Sphere', 'Sphere 1')
   await add(page, 'Plane', 'Plane 1')
 
-  // Move the sphere with a real gizmo drag: select it through its hierarchy row, so its gizmo sits on its origin.
+  // Move the sphere with a real gizmo drag: select it through its row in the object list, so its gizmo sits on its origin.
   await select(page, 'Sphere 1')
   const sphereId = await nodeIdOf(page, 'Sphere 1')
   await dragFromNode(page, sphereId, { dx: 120, dy: 0 })
@@ -58,23 +57,21 @@ test('M0 journey', async ({ page }) => {
 
   // Duplicate the box.
   await press(page, 'Duplicate')
-  await expect(item(page, 'Box 1 copy')).toBeVisible()
-  await expect(page.getByRole('treeitem')).toHaveCount(4)
+  await expect.poll(() => nodeNames(page)).toEqual(['Box 1', 'Box 1 copy', 'Plane 1', 'Sphere 1'])
 
   // Hide the plane.
   await select(page, 'Plane 1')
   await activate(page, field(page, 'Visible'))
   await expect(field(page, 'Visible')).not.toBeChecked()
-  await expect(page.getByRole('button', { name: 'Show Plane 1', exact: true })).toBeVisible()
+  await expect((await openObjects(page)).getByRole('button', { name: 'Show Plane 1', exact: true })).toBeVisible()
+  await closeObjects(page)
 
   // Delete the duplicate, then undo the delete.
   await select(page, 'Box 1 copy')
   await press(page, 'Delete')
-  await expect(item(page, 'Box 1 copy')).toHaveCount(0)
-  await expect(page.getByRole('treeitem')).toHaveCount(3)
+  await expect.poll(() => nodeNames(page)).toEqual(['Box 1', 'Plane 1', 'Sphere 1'])
   await press(page, 'Undo')
-  await expect(item(page, 'Box 1 copy')).toBeVisible()
-  await expect(page.getByRole('treeitem')).toHaveCount(4)
+  await expect.poll(() => nodeNames(page)).toEqual(['Box 1', 'Box 1 copy', 'Plane 1', 'Sphere 1'])
 
   // Wait for the autosave to catch up with the last edit (the restored copy is stored), then reload.
   await expect
@@ -83,7 +80,7 @@ test('M0 journey', async ({ page }) => {
   await expect(status(page, 'Saved')).toBeVisible()
   await page.reload()
 
-  await expect(page.getByRole('treeitem')).toHaveCount(4)
+  await expect.poll(() => nodeNames(page)).toEqual(['Box 1', 'Box 1 copy', 'Plane 1', 'Sphere 1'])
   await select(page, 'Sphere 1')
   await expect(field(page, 'Position X')).toHaveValue(String(sphereX))
   await expect(field(page, 'Position Z')).toHaveValue(String(sphereZ))

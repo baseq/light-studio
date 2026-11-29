@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, dragEmptyArea, fill, framesRenderedDuring, gizmoHandleAt, holdDrag, importModel, nodeIdOf, pixelColour, press, redPixelNear, removeStoredAssets, screenAxisOf, screenPointAtWorld, settled, storedNodes, savedToStorage } from './helpers.js'
+import { test, expect, activate, closeObjects, dragEmptyArea, fill, framesRenderedDuring, gizmoHandleAt, holdDrag, importModel, isOn, nodeIdOf, nodeNames, openObjects, pixelColour, press, redPixelNear, removeStoredAssets, savedToStorage, screenAxisOf, screenPointAtWorld, settled, storedNodes } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const differs = (a: number[], b: number[]) => a.some((v, i) => Math.abs(v - b[i]!) > 6)
@@ -50,7 +50,7 @@ test('an idle scene renders no frames, in Layout and in Lit view with a shadow-c
   expect(await framesRenderedDuring(page)).toBe(0)
   await press(page, 'Add')
   await press(page, 'Sun') // switches to Lit view; a sun casts shadows by default
-  await expect(page.getByRole('button', { name: 'Lit', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Lit')).toBe(true)
   await expect(field(page, 'Cast shadows')).toBeChecked()
   await settled(page)
   expect(await framesRenderedDuring(page)).toBe(0)
@@ -123,7 +123,7 @@ test('an idle scene with clay on and a model renders no frames', async ({ page }
   await importModel(page, 'e2e/fixtures/cube.glb')
   await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
   await press(page, 'Clay')
-  await expect(page.getByRole('button', { name: 'Clay', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Clay')).toBe(true)
   await settled(page)
   expect(await framesRenderedDuring(page)).toBe(0)
 })
@@ -148,7 +148,7 @@ test('deleting the selected object removes it from the frame without touching th
   const { face } = await bigBox(page)
   const before = await changedFrom(page, face, [-100, -100, -100])
   await press(page, 'Delete')
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toHaveCount(0)
+  await expect.poll(() => nodeNames(page)).not.toContain('Box 1')
   await changedFrom(page, face, before)
 })
 
@@ -159,7 +159,7 @@ test('duplicating the selected object shows the copy without touching the canvas
   await fill(page, 'Position Y', '0.5')
   const empty = await waitForDrawn(page, COPY_FACE)
   await press(page, 'Duplicate')
-  await expect(page.getByRole('treeitem', { name: 'Box 1 copy', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('Box 1 copy')
   await changedFrom(page, COPY_FACE, empty)
 })
 
@@ -215,8 +215,8 @@ test('a model whose file is missing is drawn as a placeholder without touching t
   await expect.poll(async () => (await storedNodes(page)).some((n) => n.name === 'cube'), { timeout: 15_000 }).toBe(true)
   await removeStoredAssets(page)
   await page.reload()
-  const row = page.getByRole('treeitem', { name: 'cube', exact: true })
-  await expect(row.getByLabel('Missing file')).toBeVisible()
+  await expect((await openObjects(page)).getByRole('treeitem', { name: 'cube', exact: true }).getByLabel('Missing file')).toBeVisible()
+  await closeObjects(page)
   // The placeholder is a red wireframe box centred on the node: look for its bottom front edge, which no label or grid line overlaps.
   await savedToStorage(page)
   const position = (await storedNodes(page)).find((n) => n.name === 'cube')!.transform.position
@@ -276,11 +276,11 @@ test('switching to another scene repaints with that scene, and back', async ({ p
   await press(page, 'New scene')
   // The New scene dialog (M3 Task 5b): its default size.
   await press(page, 'Create')
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toHaveCount(0)
+  await expect.poll(() => nodeNames(page)).not.toContain('Box 1')
   const empty = await changedFrom(page, face, withBox)
   await press(page, 'Scene menu')
   await press(page, 'Open…')
   await press(page, 'Open Boxes')
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('Box 1')
   await expect.poll(async () => differs(await pixelAt(page, face), empty), { timeout: 15_000 }).toBe(true)
 })

@@ -1,17 +1,17 @@
-import { test, expect, activate, pixelColour, deselect, displayFrames, tapAt, dragEmptyArea, dragFromNode, fill, nodeIdOf, press, screenPointOf, tapNode } from './helpers.js'
+import { test, expect, activate, addRing, deselect, displayFrames, dragEmptyArea, dragFromNode, expectNothingSelected, fill, inStage, isOn, nodeIdOf, nodeNames, pixelColour, press, ringItem, screenPointOf, selectNode, tapAt, tapNode } from './helpers.js'
 
 async function addBox(page: import('@playwright/test').Page) {
   await page.goto('/?e2e')
   await press(page, 'Add')
   await press(page, 'Box')
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('Box 1')
   return nodeIdOf(page, 'Box 1')
 }
 
 test('add, select in the viewport, edit, undo, redo', async ({ page }) => {
   const id = await addBox(page)
   await deselect(page)
-  await expect(page.getByText('Nothing selected', { exact: true })).toBeVisible()
+  await expectNothingSelected(page)
   await tapNode(page, id)
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Box 1')
   await fill(page, 'Position X', '1.5')
@@ -65,14 +65,14 @@ test('tapping a gizmo handle neither deselects nor adds an undo step', async ({ 
   await tapAt(page, { x: o.x, y: o.y - 100 })
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Box 1')
   await press(page, 'Undo') // undoes the add, not a phantom move
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toHaveCount(0)
+  await expect.poll(() => nodeNames(page)).not.toContain('Box 1')
 })
 
 test('orbiting does not select or move anything', async ({ page }) => {
   await addBox(page)
   await deselect(page)
   await dragEmptyArea(page, { dx: 150, dy: 40 })
-  await expect(page.getByText('Nothing selected', { exact: true })).toBeVisible()
+  await expectNothingSelected(page)
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled() // only the add
   await press(page, 'Undo')
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled() // no move was recorded
@@ -105,7 +105,7 @@ test('gizmo drag moves the selected prop when another prop overlaps it', async (
   await press(page, 'Undo')
   await expect.poll(pos).toEqual(before)
   // The box never moved: select it through the hierarchy and read its position.
-  await activate(page, page.getByRole('treeitem', { name: 'Box 1', exact: true }))
+  await selectNode(page, 'Box 1')
   await expect(page.getByLabel('Position X', { exact: true })).toHaveValue('0')
   await expect(page.getByLabel('Position Z', { exact: true })).toHaveValue('0')
 })
@@ -114,7 +114,7 @@ test('changing the colour repaints the object, on every pick', async ({ page }) 
   await page.goto('/?e2e')
   await press(page, 'Add')
   await press(page, 'Cylinder')
-  await expect(page.getByRole('treeitem', { name: 'Cylinder 1', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('Cylinder 1')
   const id = await nodeIdOf(page, 'Cylinder 1')
   const colour = page.getByLabel('Colour', { exact: true })
 
@@ -152,20 +152,24 @@ test('changing the colour repaints the object, on every pick', async ({ page }) 
 
 test('the view controls exist, toggle by tap or click and are at least 44 px', async ({ page }) => {
   await page.goto('/?e2e')
-  const names = ['Layout', 'Lit', 'Clay']
-  for (const name of names) {
-    const b = await page.getByRole('button', { name, exact: true }).boundingBox()
+  // On the stage screen they are the Light ring's view items.
+  await inStage(page, 'light')
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  for (const name of ['Layout view', 'Lit view', 'Clay view']) {
+    const b = await ringItem(addRing(page), name).boundingBox()
     expect(b).not.toBeNull()
     expect(Math.min(b!.width, b!.height)).toBeGreaterThanOrEqual(44)
   }
-  const pressed = (name: string) => page.getByRole('button', { name, exact: true })
-  await expect(pressed('Layout')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(addRing(page)).toHaveCount(0)
+  await inStage(page, 'set')
+  await expect.poll(() => isOn(page, 'Layout')).toBe(true)
   await press(page, 'Lit')
-  await expect(pressed('Lit')).toHaveAttribute('aria-pressed', 'true')
-  await expect(pressed('Layout')).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => isOn(page, 'Lit')).toBe(true)
+  await expect.poll(() => isOn(page, 'Layout')).toBe(false)
   await press(page, 'Clay')
-  await expect(pressed('Clay')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Clay')).toBe(true)
   await press(page, 'Clay')
-  await expect(pressed('Clay')).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => isOn(page, 'Clay')).toBe(false)
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled() // view state is not undoable
 })

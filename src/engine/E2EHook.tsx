@@ -401,10 +401,10 @@ export function E2EHook() {
       sceneNodes(): { id: string; name: string; kind: string; visible: boolean; position: { x: number; y: number; z: number }; color: string | null }[] {
         return Object.values(useDocumentStore.getState().doc.nodes).map((n) => ({ id: n.id, name: n.name, kind: n.kind, visible: n.visible, position: { ...transformOf(n).position }, color: n.kind === 'prop' || n.kind === 'wall' ? n.color : null }))
       },
-      /** The selection, stage and drawer of the editor (the new layout's state). */
-      editorState(): { selectedId: string | null; stage: string; drawer: string; projection: string; viewLayout: string; insetSwapped: boolean } {
-        const { selectedId, stage, drawer, editorProjection, viewLayout, insetSwapped } = useEditorStore.getState()
-        return { selectedId, stage, drawer, projection: editorProjection, viewLayout, insetSwapped }
+      /** The selection, stage and drawer of the editor, and the view's settings (Layout, Lit or Clay; the view layout; depth of field, false colour). */
+      editorState(): { selectedId: string | null; stage: string; drawer: string; projection: string; viewLayout: string; insetSwapped: boolean; viewMode: string; clay: boolean; depthOfField: boolean; falseColour: boolean; gizmoMode: string } {
+        const { selectedId, stage, drawer, editorProjection, viewLayout, insetSwapped, viewMode, clay, depthOfField, falseColour, gizmoMode } = useEditorStore.getState()
+        return { selectedId, stage, drawer, projection: editorProjection, viewLayout, insetSwapped, viewMode, clay, depthOfField, falseColour, gizmoMode }
       },
       /** The camera the single camera view shows (the active camera, or on the stage screen the one chosen for the view), or null. */
       viewCameraId(): string | null {

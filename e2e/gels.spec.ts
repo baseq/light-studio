@@ -4,8 +4,11 @@ import {
   expect,
   activate,
   addFromAddButton,
+  closeEnvironment,
   fill,
+  freeFromTarget,
   freshNewLayout,
+  isOn,
   luminanceAtWorld,
   nodeIdNamed,
   pixelColour,
@@ -14,6 +17,7 @@ import {
   requireFloatTargets,
   savedToStorage,
   screenPointAtWorld,
+  selectNode,
   settled,
   tapEmptyScene,
 } from './helpers.js'
@@ -59,15 +63,17 @@ test('a gel tints and dims the light on a grey box, is saved, and is undone in o
   await press(page, 'Box')
   await press(page, 'Add')
   await press(page, 'Fresnel spot')
+  // Straight ahead (-Z) at the box, as the toolbar added it (one from the Light ring arrives aimed 1.6 m over the box).
+  await freeFromTarget(page)
   await fill(page, 'Position Y', '0.5')
   await fill(page, 'Position Z', '2.5')
-  await expect(page.getByRole('button', { name: 'Lit', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Lit')).toBe(true)
   await expect(gelSelect(page)).toHaveValue('none')
   // Mid-tones on the face, so its displayed colour is not clipped: 300 lm at the exposure the tint test in lights.spec.ts uses.
   await fill(page, 'Output (lumens) value', '300')
   await press(page, 'Environment')
   await fill(page, 'Viewer exposure value', '8.8')
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
 
   const before = await faceLuminance(page)
   expect(before).toBeGreaterThan(0)
@@ -98,12 +104,12 @@ test('a gel tints and dims the light on a grey box, is saved, and is undone in o
   await expect.poll(() => storedGel(page)).toEqual({ kind: 'named', id: 'red' })
   await savedToStorage(page)
   await page.reload()
-  await activate(page, page.getByRole('treeitem', { name: 'Fresnel spot 1' }))
+  await selectNode(page, 'Fresnel spot 1')
   await expect(gelSelect(page)).toHaveValue('red')
   await expect.poll(async () => { const [r, g, b] = await faceColour(page); return r > 2 * g && r > 2 * b }).toBe(true)
 })
 
-test('in the new layout the gel is in the light’s settings drawer, a custom colour is one step, and the plan fills its beam with it', async ({ page }) => {
+test('the gel is in the light’s settings drawer, a custom colour is one step, and the plan fills its beam with it', async ({ page }) => {
   await freshNewLayout(page)
   await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Light', exact: true }))
   await addFromAddButton(page, 'Fresnel spot')

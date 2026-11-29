@@ -1,9 +1,15 @@
 import { type Page } from '@playwright/test'
-import { horizontalFovDeg, verticalFovDeg } from '../src/core/optics/lens.js'
-import { test, expect, activate, deselect, colourPixelNear, holdDrag, press, readStoredScene, screenPointAtWorld, screenPointOf, tapNode, nodeIdOf, fill, cameraScreenPointAtWorld, chooseLayout, pagePixels, reddishNear, settled, framesRenderedDuring, displayFrames, viewRects, tapAt, rendererMemory, type PageRect, type ViewRects, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
+import { horizontalFovDeg } from '../src/core/optics/lens.js'
+import { test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, colourPixelNear, deselect, displayFrames, fill, framesRenderedDuring, holdDrag, isOn, nodeIdOf, nodeNames, nodeTarget, objectRing, openObjects, pagePixels, press, readStoredScene, reddishNear, rendererMemory, runAtTier, screenPointAtWorld, screenPointOf, selectedName, selectNode, settled, tapAt, tapNode, tierTitle, tuckDrawer, turnToward, viewRects, type PageRect, type ViewRects } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
-const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+/** Expects the object list to mark the camera named `name` as the active camera (opened, looked at, closed again). */
+async function expectActiveInList(page: Page, name: string) {
+  const list = await openObjects(page)
+  await expect(list.getByRole('treeitem', { name, exact: true }).getByRole('img', { name: 'Active camera' })).toBeVisible()
+  await closeObjects(page)
+}
 
 /** The active camera's helper colour (CAMERA_COLOUR / ACTIVE_CAMERA_COLOUR in src/engine/CameraObject.tsx), as sRGB. */
 const ACTIVE_RGB: [number, number, number] = [0xff, 0xb0, 0x2e]
@@ -23,7 +29,7 @@ async function fresh(page: Page) {
 async function addCamera(page: Page) {
   await press(page, 'Add')
   await press(page, 'Camera')
-  await expect(page.getByRole('treeitem', { name: 'Camera 1', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('Camera 1')
 }
 
 type Vec = { x: number; y: number; z: number }
@@ -78,15 +84,18 @@ test('the Add menu adds a selected camera, which is the active camera, and Scale
   await fresh(page)
   await addCamera(page)
   await expect(field(page, 'Name')).toHaveValue('Camera 1')
-  await expect(page.getByRole('treeitem', { name: 'Camera 1', exact: true }).getByRole('img', { name: 'Active camera' })).toBeVisible()
+  await expectActiveInList(page, 'Camera 1')
   await expect(field(page, 'Focal length value')).toHaveValue('35')
-  await expect(pressed(page, 'Scale')).toBeDisabled()
-  await expect(pressed(page, 'Rotate')).toBeEnabled()
+  // Its object ring offers Rotate and no Scale (the toolbar's Scale was disabled for it, Rotate enabled).
+  const items = await objectRing(page, await nodeIdOf(page, 'Camera 1'))
+  expect(items.find((i) => i.name === 'Scale')).toBeUndefined()
+  expect(items.find((i) => i.name === 'Rotate')).toEqual({ name: 'Rotate', disabled: false })
+  await expect(field(page, 'Name')).toHaveValue('Camera 1')
   await expect(field(page, 'Scale X')).toHaveCount(0)
   await page.keyboard.press('r')
-  await expect(pressed(page, 'Scale')).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => isOn(page, 'Scale')).toBe(false)
   await press(page, 'Undo') // the camera and its becoming active are one step
-  await expect(page.getByRole('treeitem', { name: 'Camera 1', exact: true })).toHaveCount(0)
+  await expect.poll(() => nodeNames(page)).not.toContain('Camera 1')
 })
 
 test('a focal length set with the slider is one undo step and survives a reload', async ({ page }) => {
@@ -110,9 +119,9 @@ test('a focal length set with the slider is one undo step and survives a reload'
   await expect(field(page, 'Focal length value')).toHaveValue(String(set))
   await expect.poll(async () => (await storedCamera(page))?.focalLength).toBe(set)
   await page.reload()
-  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await selectNode(page, 'Camera 1')
   await expect(field(page, 'Focal length value')).toHaveValue(String(set))
-  await expect(page.getByRole('treeitem', { name: 'Camera 1', exact: true }).getByRole('img', { name: 'Active camera' })).toBeVisible()
+  await expectActiveInList(page, 'Camera 1')
 })
 
 test('the inspector shows 39.6 and 27.0 degrees for 50 mm on a full-frame sensor', async ({ page }) => {
@@ -146,16 +155,20 @@ test('a new camera appears in full view, facing the objects, and its pickable vo
   test.info().annotations.push({ type: 'body-margins', description: JSON.stringify(Object.fromEntries(Object.entries(edges).map(([k, v]) => [k, Math.round(v)]))) })
   for (const v of Object.values(edges)) expect(v).toBeGreaterThanOrEqual(margin)
   expect(cam.position.y).toBe(1.6)
-  // It is not rolled, and the box at the origin is inside its field of view: the direction to the box centre is within half the horizontal
-  // and half the vertical field of view of -Z (35 mm on a 36 x 24 mm sensor, from the core optics functions).
+  // It is not rolled, and, arriving from the Camera ring (spec 7.6), it is aimed at the middle of the object nearest to it at 1.6 m: straight
+  // ahead of it, and level (it stands at 1.6 m). The toolbar's camera was turned to the point the editor view turned around instead (the box
+  // in its field of view, tilted down toward it): the ring's aiming replaces that (see aim.spec for aiming).
   expect(cam.rotationDeg.z).toBeCloseTo(0, 2)
-  const box = toLocal(cam, { x: 0, y: 0.5, z: 0 })
-  expect(box.z).toBeLessThan(0)
-  const halfH = horizontalFovDeg(36, 35) / 2
-  const halfV = verticalFovDeg(24, 35) / 2
-  expect((Math.atan2(Math.abs(box.x), -box.z) * 180) / Math.PI).toBeLessThan(halfH)
-  expect((Math.atan2(Math.abs(box.y), -box.z) * 180) / Math.PI).toBeLessThan(halfV)
-  expect(cam.rotationDeg.x).toBeLessThan(0) // tilted down toward it
+  const objects = [{ x: 0, z: 0 }, { x: 1.2, z: 0 }]
+  const nearest = objects.reduce((a, o) => (Math.hypot(o.x - cam.position.x, o.z - cam.position.z) < Math.hypot(a.x - cam.position.x, a.z - cam.position.z) ? o : a))
+  const target = (await nodeTarget(page, await nodeIdOf(page, 'Camera 1')))!
+  expect(target.x).toBeCloseTo(nearest.x, 3)
+  expect(target.y).toBeCloseTo(1.6, 3)
+  expect(target.z).toBeCloseTo(nearest.z, 3)
+  const ahead = toLocal(cam, target)
+  expect(ahead.z).toBeLessThan(0)
+  expect(Math.hypot(ahead.x, ahead.y) / -ahead.z).toBeLessThan(0.01)
+  expect(cam.rotationDeg.x).toBeCloseTo(0, 1)
   // The size of the tap target on screen: the page-space bounds of the eight corners of the pickable volume.
   const corners = [-1, 1].flatMap((sx) => [-1, 1].flatMap((sy) => [PICK.zFront, PICK.zBack].map((z) => ({ x: sx * PICK.x, y: sy * PICK.y, z }))))
   const pts = await Promise.all(corners.map((c) => screenPointAtWorld(page, toWorld(cam, c))))
@@ -165,7 +178,8 @@ test('a new camera appears in full view, facing the objects, and its pickable vo
   // The body is 36 to 47 px wide and 58 to 76 px tall on the three projects: its height is a 44 px target, and the camera is also selectable
   // by its hierarchy row, which is at least 44 px tall.
   expect(height).toBeGreaterThanOrEqual(44)
-  expect((await page.getByRole('treeitem', { name: 'Camera 1', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect((await (await openObjects(page)).getByRole('treeitem', { name: 'Camera 1', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await closeObjects(page)
   // Tapped where it was created, with no move first.
   await tapNode(page, await nodeIdOf(page, 'Box 1'))
   await expect(field(page, 'Name')).toHaveValue('Box 1')
@@ -178,14 +192,14 @@ test('add, add, delete the first, add: the two cameras left are at least 0.5 m a
   await press(page, 'Add')
   await press(page, 'Camera')
   await expect(field(page, 'Name')).toHaveValue('Camera 2')
-  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await selectNode(page, 'Camera 1')
   await press(page, 'Delete')
-  await expect(page.getByRole('treeitem', { name: 'Camera 1', exact: true })).toHaveCount(0)
+  await expect.poll(() => nodeNames(page)).not.toContain('Camera 1')
   await press(page, 'Add')
   await press(page, 'Camera')
-  await expect(page.getByRole('treeitem', { name: /^Camera \d$/ })).toHaveCount(2)
+  await expect.poll(async () => (await nodeNames(page)).filter((n) => /^Camera \d$/.test(n)).length).toBe(2)
   const third = await placed(page)
-  await activate(page, page.getByRole('treeitem', { name: 'Camera 2', exact: true }))
+  await selectNode(page, 'Camera 2')
   const second = await placed(page)
   expect(Math.hypot(third.position.x - second.position.x, third.position.y - second.position.y, third.position.z - second.position.z)).toBeGreaterThanOrEqual(0.5)
 })
@@ -315,10 +329,13 @@ async function redBoxAndCamera(page: Page) {
   await activate(page, page.getByRole('radio', { name: 'Overcast sky', exact: true }))
   await expect(page.getByRole('radio', { name: 'Overcast sky', exact: true })).toHaveAttribute('aria-checked', 'true')
   await fill(page, 'Illuminance value', '100')
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
   await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
   await press(page, 'Layout') // the editor view in Layout, lit by the work light; the camera view is always Lit
   await addCamera(page)
+  // Looking at the box, as the toolbar's camera did (turned to the point the editor view turns around): one from the Camera ring arrives aimed
+  // 1.6 m over it (spec 7.6), which leaves this 1 m box low in the picture.
+  await turnToward(page, { x: 0, y: 0.5, z: 0 })
   await deselect(page)
 }
 
@@ -379,7 +396,8 @@ test('side by side at 1024 px of viewport width and wider, stacked below', async
   expect(r.editor!.x).toBeCloseTo(canvas.x, 0)
   expect(r.camera!.x).toBeCloseTo(canvas.x + canvas.width / 2, 0)
   await expectSharp(page)
-  await page.setViewportSize({ width: 1500, height: 1000 })
+  // The canvas fills the window on the stage screen: below 1024 px of it (the classic screen's 1500 px window less its side panels).
+  await page.setViewportSize({ width: 1000, height: 1000 })
   await expect.poll(async () => (await viewRects(page)).arrangement).toBe('stacked')
   r = await viewRects(page)
   expect(r.camera!.y).toBeCloseTo((await page.locator('canvas').boundingBox())!.y, 0)
@@ -460,14 +478,16 @@ test('taps and drags in the camera view select nothing, deselect nothing and do 
   await redBoxAndCamera(page)
   const r = await chooseLayout(page, 'Split view')
   const camId = await nodeIdOf(page, 'Camera 1')
-  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await selectNode(page, 'Camera 1')
   await expect(field(page, 'Name')).toHaveValue('Camera 1')
+  // The drawer tucked away (the selection stays), so the camera view is uncovered.
+  await tuckDrawer(page)
   // A tap on the box in the camera view: the camera stays selected (no select, no deselect).
   const boxInCamera = (await cameraScreenPointAtWorld(page, { x: 0, y: 0.5, z: 0 }))!
   await tapAt(page, boxInCamera)
-  await tapAt(page, { x: r.camera!.x + 10, y: r.camera!.y + 10 }) // empty bars
+  await tapAt(page, { x: r.camera!.x + 10, y: r.camera!.y + r.camera!.height - 10 }) // empty bars (the bottom corner: the top bar floats over the top)
   await page.evaluate(() => new Promise((res) => setTimeout(res, 50))) // the deselect decision waits a task
-  await expect(field(page, 'Name')).toHaveValue('Camera 1')
+  await expect.poll(() => selectedName(page)).toBe('Camera 1')
   // A drag across the camera view does not orbit: the editor view's picture of the origin stays put.
   const before = await screenPointAtWorld(page, { x: 0, y: 0, z: 0 })
   const from = { x: r.camera!.x + r.camera!.width * 0.3, y: r.camera!.y + r.camera!.height * 0.5 }
@@ -502,9 +522,9 @@ async function dragPage(page: Page, from: { x: number; y: number }, to: { x: num
 
 test('deleting the active camera while looking through it shows No camera, and Add camera brings one back as the active camera', async ({ page }) => {
   await redBoxAndCamera(page)
-  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await selectNode(page, 'Camera 1')
   await press(page, 'Look through')
-  await expect(page.getByRole('button', { name: 'Split view', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Split view')).toBe(true)
   await chooseLayout(page, 'Camera view')
   await press(page, 'Delete')
   const region = page.getByRole('region', { name: 'Camera view', exact: true })
@@ -523,7 +543,7 @@ test('deleting the active camera while looking through it shows No camera, and A
   expect(addBox.width).toBeGreaterThanOrEqual(44)
   expect(addBox.height).toBeGreaterThanOrEqual(44)
   await activate(page, add)
-  await expect(page.getByRole('treeitem', { name: 'Camera 1', exact: true }).getByRole('img', { name: 'Active camera' })).toBeVisible()
+  await expectActiveInList(page, 'Camera 1')
   await expect(region).toHaveCount(0)
   await expect.poll(async () => (await viewRects(page)).gate !== null).toBe(true)
 })
@@ -590,7 +610,7 @@ test('split: shadow maps drawn once per frame for both views, both show the shad
   expect(s.shadowPasses).toBeGreaterThan(0)
   expect(s.maxShadowPassesInAFrame).toBe(1)
   // Both views see the same shadow: switch it off and the same floor point is brighter in both.
-  await activate(page, page.getByRole('treeitem', { name: 'Fresnel spot 1', exact: true }))
+  await selectNode(page, 'Fresnel spot 1')
   await activate(page, field(page, 'Cast shadows'))
   await expect(field(page, 'Cast shadows')).not.toBeChecked()
   await deselect(page)
@@ -602,7 +622,7 @@ test('split: shadow maps drawn once per frame for both views, both show the shad
   } else if (testInfo.project.name === 'desktop') throw new Error('float render targets are required on desktop')
   expect((await stats(page)).maxShadowPassesInAFrame).toBe(1)
   // Thirty frames in split, shadows on: the same programs and the same GPU resources after as before.
-  await activate(page, page.getByRole('treeitem', { name: 'Fresnel spot 1', exact: true }))
+  await selectNode(page, 'Fresnel spot 1')
   await activate(page, field(page, 'Cast shadows'))
   await expect(field(page, 'Cast shadows')).toBeChecked()
   await deselect(page)

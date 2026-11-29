@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, sceneMenuButton, activate, corruptStoredScene, failedWrites, failStorageWrites, fill, freshNewLayout, press, readStoredScene, storedNodes } from './helpers.js'
+import { test, expect, activate, corruptStoredScene, expectAddsDisabled, expectListed, expectNotListed, failedWrites, failStorageWrites, fill, freshNewLayout, press, readStoredScene, sceneMenuButton, selectNode, storedNodes } from './helpers.js'
 
 const status = (page: Page, text: string) => page.getByText(text, { exact: true })
 
@@ -20,7 +20,7 @@ test('work survives a reload', async ({ page }) => {
   await fill(page, 'Position X', '2')
   await expectSavedAfterEdit(page, (nodes) => nodes.some((n) => n.name === 'Sphere 1' && n.transform.position.x === 2))
   await page.reload()
-  await activate(page, page.getByRole('treeitem', { name: 'Sphere 1' }))
+  await selectNode(page, 'Sphere 1')
   await expect(page.getByLabel('Position X')).toHaveValue('2')
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled() // history is not saved
 })
@@ -64,7 +64,7 @@ test('a second tab opens read-only', async ({ context }) => {
   const b = await context.newPage()
   await b.goto('/')
   await expect(b.getByText('This scene is open in another tab. This tab is read-only.')).toBeVisible()
-  await expect(b.getByRole('button', { name: 'Add' })).toBeDisabled()
+  await expectAddsDisabled(b)
   await expect(b.getByText('Saved', { exact: true })).toBeHidden()
 })
 
@@ -80,7 +80,7 @@ test('new, rename, open and delete scenes', async ({ page }) => {
   await expect(sceneMenuButton(page)).toContainText('Untitled scene')
   await press(page, 'Add')
   await press(page, 'Box')
-  await expect(page.getByRole('treeitem', { name: 'Box 1' })).toBeVisible()
+  await expectListed(page, 'Box 1')
   await press(page, 'Scene menu')
   await press(page, 'Rename')
   await expect(page.getByRole('dialog', { name: 'Rename scene' })).toBeVisible()
@@ -95,13 +95,13 @@ test('new, rename, open and delete scenes', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Open Kitchen' })).toBeVisible()
   await press(page, 'Open Untitled scene')
   await expect(sceneMenuButton(page)).toContainText('Untitled scene')
-  await expect(page.getByRole('treeitem', { name: 'Box 1' })).toHaveCount(0)
+  await expectNotListed(page, 'Box 1')
 
   // Kitchen kept its box and its new name.
   await press(page, 'Scene menu')
   await press(page, 'Open…')
   await press(page, 'Open Kitchen')
-  await expect(page.getByRole('treeitem', { name: 'Box 1' })).toBeVisible()
+  await expectListed(page, 'Box 1')
 
   // Delete asks first; cancelling keeps the scene.
   await press(page, 'Scene menu')
@@ -121,7 +121,7 @@ test('new, rename, open and delete scenes', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Open / })).toHaveCount(1)
 })
 
-test('in the new layout, the Rename and Delete dialogs open at page level, wholly inside the viewport (review I-1)', async ({ page }) => {
+test('the Rename and Delete dialogs open at page level, wholly inside the viewport (review I-1)', async ({ page }) => {
   await freshNewLayout(page)
   const viewport = page.viewportSize()!
   for (const [item, title] of [['Rename', 'Rename scene'], ['Delete scene', 'Delete this scene?']] as const) {

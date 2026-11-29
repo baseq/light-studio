@@ -82,6 +82,22 @@ describe('the averaging meter target', () => {
     expect([full.width, full.height]).toEqual([900, 600])
   })
 
+  it.each([
+    // The editor view filling a 1440 x 900 window (the stage screen): 410 x 256, not 256 x 160.
+    ['a wide view', 1440, 900, 410, 256],
+    ['a tall view', 834, 1194, 256, 367],
+    ['a square view', 500, 500, 256, 256],
+    // The camera's 3:2 sensor.
+    ['a 3:2 sensor', 3600, 2400, 384, 256],
+  ])('given a short side as well, keeps at least that many pixels on the short side: %s', (_name, w, h, expectW, expectH) => {
+    // Auto's samples across the view's height stay as dense as before the view widened, so a small bright source (a sun of a few pixels)
+    // moves the average no more as the view turns by a pixel.
+    const { gl, calls } = fakeRenderer(w, h)
+    const frame = createMeter(gl, 256, 256)!.capture(new THREE.Scene(), new THREE.PerspectiveCamera())
+    expect([frame.width, frame.height]).toEqual([expectW, expectH])
+    expect(calls[0]?.target).toMatchObject({ width: expectW, height: expectH })
+  })
+
   it('leaves editor-only objects out of the render and shows them again after', () => {
     const { gl } = fakeRenderer(16, 16)
     const scene = new THREE.Scene()

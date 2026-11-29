@@ -232,6 +232,20 @@ describe('rings', () => {
     expect(screen.queryByRole('menu')).toBeNull()
     expect(Object.values(S().doc.nodes).some((n) => n.name === 'Sphere 1')).toBe(true)
   })
+  it('the Add button says it opens a menu and whether its ring is open (as the toolbar’s Add did)', () => {
+    shell()
+    const add = screen.getByRole('button', { name: 'Add' })
+    expect(add).toHaveAttribute('aria-haspopup', 'menu')
+    expect(add).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(add)
+    expect(add).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(add).toHaveAttribute('aria-expanded', 'false')
+    // A ring opened by a hold is not the button's.
+    openRing(null)
+    expect(add).toHaveAttribute('aria-expanded', 'false')
+  })
   it('the Light stage’s add ring', () => {
     shell()
     fireEvent.click(screen.getByRole('radio', { name: 'Light' }))

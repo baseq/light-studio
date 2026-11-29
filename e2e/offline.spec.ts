@@ -1,4 +1,4 @@
-import { test, expect, press, readStoredScene } from './helpers.js'
+import { test, expect, expectListed, press, readStoredScene } from './helpers.js'
 
 test('loads and keeps work with the network off', async ({ page, context }) => {
   await page.goto('/')
@@ -14,7 +14,7 @@ test('loads and keeps work with the network off', async ({ page, context }) => {
 
   await context.setOffline(true)
   await page.reload()
-  await expect(page.getByRole('treeitem', { name: 'Cylinder 1', exact: true })).toBeVisible({ timeout: 30_000 })
+  await expectListed(page, 'Cylinder 1', { timeout: 30_000 })
   await expect(page.locator('canvas')).toBeVisible()
   const box = (await page.locator('canvas').boundingBox())!
   expect(box.width).toBeGreaterThan(100)

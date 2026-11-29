@@ -1,6 +1,6 @@
-import { type Page } from '@playwright/test'
+import { type Locator, type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/optics/exposure.js'
-import { test, expect, activate, cameraScreenPointAtWorld, chooseLayout, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, pagePixels, press, screenPointAtWorld, settled, viewRects, ALL_TIERS, runAtTier, tierTitle } from './helpers.js'
+import { test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, isOn, pagePixels, press, runAtTier, screenPointAtWorld, selectNode, settled, tierTitle, viewRects } from './helpers.js'
 
 // Tests of the camera view added in the review round of Task 4: pointer isolation with several fingers, the present pass's clipping and
 // arithmetic, the camera view's brightness against the editor view, editor objects never in the camera view, and panning in split.
@@ -71,13 +71,12 @@ async function splitScene(page: Page) {
  * pointerdown and pointerup, but Chromium sends no click for it (checked with the first finger on the hierarchy panel too, no canvas
  * involved): the tests can only check that nothing swallows its events, and that a tap after the gesture works.
  */
-async function watchButton(page: Page, name: string): Promise<() => Promise<string[]>> {
-  await page.evaluate((label) => {
+async function watchButton(page: Page, button: Locator): Promise<() => Promise<string[]>> {
+  await button.evaluate((el) => {
     const w = window as unknown as { buttonEvents: string[] }
     w.buttonEvents = []
-    const el = document.querySelector(`button[aria-label="${label}"]`)!
     for (const t of ['pointerdown', 'pointerup']) el.addEventListener(t, () => w.buttonEvents.push(t))
-  }, name)
+  })
   return () => page.evaluate(() => (window as unknown as { buttonEvents: string[] }).buttonEvents)
 }
 
@@ -123,7 +122,7 @@ test('a finger resting in the camera view neither moves nor ends an orbit made b
 test('a gizmo drag in the editor view ends where it would alone, as one undo step, while a second finger moves and lifts in the camera view', async ({ page }, testInfo) => {
   test.skip(!isTouchProject(testInfo.project.name), 'several fingers: touch projects')
   const r = await splitScene(page)
-  await activate(page, page.getByRole('treeitem', { name: 'Box 1', exact: true }))
+  await selectNode(page, 'Box 1')
   await expect(field(page, 'Name')).toHaveValue('Box 1')
   const startX = await field(page, 'Position X').inputValue()
   const origin = { x: Number(startX), y: Number(await field(page, 'Position Y').inputValue()), z: Number(await field(page, 'Position Z').inputValue()) }
@@ -164,15 +163,16 @@ test('a gizmo drag in the editor view ends where it would alone, as one undo ste
   await expect(field(page, 'Position X')).toHaveValue(expected)
 })
 
-test('a second finger tapping a toolbar button during a gizmo drag: the drag follows the first finger and ends only when it lifts, as one undo step; the button gets its events', async ({ page }, testInfo) => {
+test('a second finger tapping a top-bar button during a gizmo drag: the drag follows the first finger and ends only when it lifts, as one undo step; the button gets its events', async ({ page }, testInfo) => {
   test.skip(!isTouchProject(testInfo.project.name), 'several fingers: touch projects')
   // three-stdlib's controls follow every pointer's moves and releases on the document: the second finger's release on the button ended and
   // committed the drag half way (src/engine/gesturePointers.ts).
   await splitScene(page)
-  await activate(page, page.getByRole('treeitem', { name: 'Box 1', exact: true }))
+  await selectNode(page, 'Box 1')
   await expect(field(page, 'Name')).toHaveValue('Box 1')
-  const lit = page.getByRole('button', { name: 'Lit', exact: true })
-  await expect(lit).toHaveAttribute('aria-pressed', 'false')
+  // The top bar's Objects button (the stage screen's counterpart of the toolbar's Lit, which this tapped): closed.
+  const objects = page.getByRole('button', { name: 'Objects', exact: true })
+  await expect(objects).toHaveAttribute('aria-expanded', 'false')
   const startX = await field(page, 'Position X').inputValue()
   const origin = { x: Number(startX), y: Number(await field(page, 'Position Y').inputValue()), z: Number(await field(page, 'Position Z').inputValue()) }
   // Snapped to 0.1 m, a drag 0.53 m along X ends 0.5 m along.
@@ -182,13 +182,13 @@ test('a second finger tapping a toolbar button during a gizmo drag: the drag fol
   const from = await screenPointAtWorld(page, on)
   const end = await screenPointAtWorld(page, { ...on, x: on.x + 0.53 })
   const at = (i: number) => ({ x: from.x + ((end.x - from.x) * i) / 8, y: from.y + ((end.y - from.y) * i) / 8 })
-  const box = (await lit.boundingBox())!
+  const box = (await objects.boundingBox())!
   const button = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-  const buttonEvents = await watchButton(page, 'Lit')
+  const buttonEvents = await watchButton(page, objects)
   const f = await fingers(page)
   await f.down(1, from)
   for (let i = 1; i <= 3; i++) await f.move(1, at(i))
-  // The other hand taps Lit while the first finger is still dragging.
+  // The other hand taps the button while the first finger is still dragging.
   await f.down(2, button)
   await f.move(1, at(4))
   await f.up(2)
@@ -206,21 +206,22 @@ test('a second finger tapping a toolbar button during a gizmo drag: the drag fol
   await press(page, 'Redo')
   await expect(field(page, 'Position X')).toHaveValue(expected)
   // A tap on the button once the drag is over works.
-  await activate(page, lit)
-  await expect(lit).toHaveAttribute('aria-pressed', 'true')
+  await activate(page, objects)
+  await expect(objects).toHaveAttribute('aria-expanded', 'true')
+  await closeObjects(page)
 })
 
-test('a second finger tapping a toolbar button during a one-finger orbit: the view turns as the first finger alone turns it', async ({ page }, testInfo) => {
+test('a second finger tapping a top-bar button during a one-finger orbit: the view turns as the first finger alone turns it', async ({ page }, testInfo) => {
   test.skip(!isTouchProject(testInfo.project.name), 'several fingers: touch projects')
   const r = await splitScene(page)
   const editor = r.editor!
   await settled(page)
   const start = await editorCamera(page)
   const height = (await page.locator('canvas').boundingBox())!.height
-  const lit = page.getByRole('button', { name: 'Lit', exact: true })
-  const box = (await lit.boundingBox())!
+  const objects = page.getByRole('button', { name: 'Objects', exact: true })
+  const box = (await objects.boundingBox())!
   const button = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-  const buttonEvents = await watchButton(page, 'Lit')
+  const buttonEvents = await watchButton(page, objects)
   const a = { x: editor.x + editor.width * 0.3, y: editor.y + editor.height * 0.6 }
   const dx = 60
   const f = await fingers(page)
@@ -240,8 +241,9 @@ test('a second finger tapping a toolbar button during a one-finger orbit: the vi
   const expectedTurn = (-2 * Math.PI * dx) / height
   expect(Math.abs(turned / expectedTurn - 1)).toBeLessThan(0.02)
   expect(endCamera.position.y).toBeCloseTo(start.position.y, 3)
-  await activate(page, lit)
-  await expect(lit).toHaveAttribute('aria-pressed', 'true')
+  await activate(page, objects)
+  await expect(objects).toHaveAttribute('aria-expanded', 'true')
+  await closeObjects(page)
 })
 
 test('a two-finger pinch wholly inside the camera view does nothing', async ({ page }, testInfo) => {
@@ -325,7 +327,7 @@ for (const tier of ALL_TIERS) test(`the camera view's brightness: the same as th
   await fill(page, 'Colour', '#ffffff')
   await press(page, 'Add')
   await press(page, 'Sun') // 100 000 lux from the south-east, 45 degrees up; the view becomes Lit
-  await expect(page.getByRole('button', { name: 'Lit', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Lit')).toBe(true)
   await addCamera(page)
   await place(page, { x: 0, y: 1.6, z: 4 }, { x: -20, y: 0, z: 0 })
   // f/16, 1/48 s, ISO 100 and an ND that makes EV100 exactly 14 (inside the viewer's range).
@@ -337,7 +339,7 @@ for (const tier of ALL_TIERS) test(`the camera view's brightness: the same as th
   const setViewerEv = async (ev: number) => {
     await press(page, 'Environment')
     await fill(page, 'Viewer exposure value', String(ev))
-    await page.keyboard.press('Escape')
+    await closeEnvironment(page)
     await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
   }
   await setViewerEv(14)
@@ -357,7 +359,7 @@ for (const tier of ALL_TIERS) test(`the camera view's brightness: the same as th
   expect(Math.max(...at14.camera)).toBeLessThan(235)
   expect(same(at14.editor, at14.camera), `${at14.editor} vs ${at14.camera}`).toBe(true)
   // One stop more ISO: the camera view as bright as the editor view one stop down; the editor view itself unchanged.
-  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await selectNode(page, 'Camera 1')
   await fill(page, 'ISO', '200')
   await deselect(page)
   const iso200 = await both(ground)
@@ -369,7 +371,7 @@ for (const tier of ALL_TIERS) test(`the camera view's brightness: the same as th
   // Beyond the viewer's range: f/22, 1 degree at 120 fps, ISO 100, ND 3 is EV100 27.3; the viewer stops at 24 (20.8 before Task 7). The white
   // box top is visibly darker in the camera view than in the editor view at EV 20.8 (at 24 the editor view is too dark to compare), so the
   // camera's exposure is not clamped to 20.8; that it is not clamped to 24 either is the unit test of cameraExposureScale.
-  await activate(page, page.getByRole('treeitem', { name: 'Camera 1', exact: true }))
+  await selectNode(page, 'Camera 1')
   await fill(page, 'Aperture', '22')
   await fill(page, 'ISO', '100')
   await fill(page, 'Shutter angle', '1')
@@ -416,7 +418,7 @@ test('the camera view shows no light helper, gizmo or grid: there it shows the p
   const differs = (a: number[], b: number[]) => Math.max(...a.map((v, k) => Math.abs(v - b[k]!)))
   await press(page, 'Environment')
   await fill(page, 'Viewer exposure value', '14')
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
   await settled(page)
   const ground = await displayAt(page, await screenPointAtWorld(page, { x: 0.5, y: 0, z: 1.5 }))
   expect(Math.max(...ground)).toBeGreaterThan(40)
@@ -440,6 +442,8 @@ test('the camera view shows no light helper, gizmo or grid: there it shows the p
 
 test('in stacked split, panning moves the scene with the pointer, as in the editor layout', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'a right-button drag pans on desktop')
+  // A canvas under 1024 px wide stacks the split (the canvas fills the window: the classic screen's canvas in a 1440 x 900 window).
+  await page.setViewportSize({ width: 880, height: 804 })
   await fresh(page)
   await addCamera(page)
   await deselect(page)

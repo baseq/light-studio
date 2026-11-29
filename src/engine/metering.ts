@@ -38,9 +38,10 @@ const luminance = (rgba: Float32Array, i: number): number => luminanceOf(rgba[i]
  * no tone mapping, no exposure, no output colour conversion, and without the editor-only objects or a plain-colour background (an image background is metered),
  * cleared to alpha 0 so the frame average can leave out what nothing covers. Returns
  * null when float render targets are unavailable. The target is created on first use and resized to follow the canvas, or, given
- * `longSide`, has that many pixels on its long side at the canvas's aspect (a cheap frame average that is all the samples of a small render).
+ * `longSide`, has that many pixels on its long side at the canvas's aspect, or more where `minShortSide` asks for that many on the short side
+ * (a cheap frame average that is all the samples of a small render).
  */
-export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter | null {
+export function createMeter(gl: THREE.WebGLRenderer, longSide?: number, minShortSide = 0): Meter | null {
   if (!floatTargetsSupported(gl)) return null
   let target: THREE.WebGLRenderTarget | null = null
   const size = new THREE.Vector2()
@@ -52,8 +53,9 @@ export function createMeter(gl: THREE.WebGLRenderer, longSide?: number): Meter |
     capture(scene, camera, view) {
       if (view) size.set(view.width, view.height)
       else gl.getDrawingBufferSize(size)
-      // Given `longSide`, the target keeps the view's aspect (so every sample covers the same screen area) with that many pixels on its long side.
-      const scale = longSide ? longSide / Math.max(size.x, size.y, 1) : 1
+      // Given `longSide`, the target keeps the view's aspect (so every sample covers the same screen area) with that many pixels on its long side,
+      // and at least `minShortSide` on its short side (a wide view keeps its samples as dense across its height as a squarer one).
+      const scale = longSide ? Math.max(longSide / Math.max(size.x, size.y, 1), minShortSide / Math.max(Math.min(size.x, size.y), 1)) : 1
       const width = Math.max(1, Math.round(size.x * scale))
       const height = Math.max(1, Math.round(size.y * scale))
       if (!target || target.width !== width || target.height !== height) {

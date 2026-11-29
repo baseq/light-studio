@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, bounceOff, deselect, distinctPixelColours, dragFromNode, fill, gizmoHandleAt, holdDrag, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, storedNodes, type StoredNode, tapNode, uncheck, requireFloatTargets, runAtTier, tierTitle } from './helpers.js'
+import { test, expect, activate, bounceOff, closeEnvironment, deselect, distinctPixelColours, dragFromNode, fill, framesRenderedDuring, freeFromTarget, gizmoHandleAt, holdDrag, importModel, isOn, luminanceAt, luminanceAtWorld, nodeIdOf, nodeNames, objectRing, pixelColour, press, readStoredScene, requireFloatTargets, runAtTier, screenPointAtWorld, screenPointOf, selectNode, settled as settledFrames, shadowStats, storedNodes, tapNode, tierTitle, type StoredNode, uncheck } from './helpers.js'
 
 
 /** The tiers the light calibration and shadow checks run at (the brief asks for Low; Medium lies between). */
@@ -31,6 +31,8 @@ async function stage(page: Page, preset: string, z: number, colour: string | nul
   const plane = await nodeIdOf(page, 'Plane 1')
   await press(page, 'Add')
   await press(page, preset)
+  // Facing -Z, at the plane, as the classic toolbar added a light (one from the ring arrives aimed at the nearest object).
+  await freeFromTarget(page)
   await fill(page, 'Position Y', '1')
   await fill(page, 'Position Z', String(z))
   return { plane }
@@ -55,19 +57,19 @@ test('adding a light switches to Lit view and lights the scene', async ({ page }
   await press(page, 'Add')
   await press(page, 'Plane')
   await fill(page, 'Position Y', '1')
-  await expect(pressed(page, 'Layout')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Layout')).toBe(true)
   const plane = await nodeIdOf(page, 'Plane 1')
   await press(page, 'Add')
   await press(page, 'Practical bulb')
-  await expect(pressed(page, 'Lit')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('treeitem', { name: 'Practical bulb 1', exact: true })).toBeVisible()
+  await expect.poll(() => isOn(page, 'Lit')).toBe(true)
+  await expect.poll(() => nodeNames(page)).toContain('Practical bulb 1')
   await fill(page, 'Position Y', '1')
   await fill(page, 'Position Z', '1')
   expect(await measure(page, plane)).toBeGreaterThan(0)
   await press(page, 'Undo') // the Position Z edit
   await press(page, 'Undo') // the Position Y edit
   await press(page, 'Undo') // the light
-  await expect(page.getByRole('treeitem', { name: 'Practical bulb 1', exact: true })).toHaveCount(0)
+  await expect.poll(() => nodeNames(page)).not.toContain('Practical bulb 1')
 })
 
 test('illuminance follows the inverse-square law', async ({ page }) => {
@@ -97,7 +99,7 @@ test('warm and cool lights tint a grey surface', async ({ page }) => {
   // (EV 8 with the exposure constant 1.2, which is EV 8.79 with 0.694; the field takes tenths).
   await press(page, 'Environment')
   await fill(page, 'Viewer exposure value', '8.8')
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
   await fill(page, 'Colour temperature value', '3200')
   await expect.poll(async () => { const [r, , b] = await pixelColour(page, await screenPointOf(page, plane)); return r - b }).toBeGreaterThan(10)
   await fill(page, 'Colour temperature value', '9000')
@@ -146,17 +148,20 @@ test('a light is selected by tapping its helper, and has no scale mode', async (
   await press(page, 'Add')
   await press(page, 'Practical bulb')
   const light = await nodeIdOf(page, 'Practical bulb 1')
-  await expect(pressed(page, 'Scale')).toBeDisabled() // the new light is selected
+  // No Scale for a light: its object ring offers none (the toolbar's Scale was disabled), a box's does.
+  const offersScale = async (id: string) => (await objectRing(page, id)).some((i) => i.name === 'Scale' && !i.disabled)
+  expect(await offersScale(light)).toBe(false) // the new light is selected
   await tapNode(page, await nodeIdOf(page, 'Box 1'))
   await expect(field(page, 'Name')).toHaveValue('Box 1')
-  await expect(pressed(page, 'Scale')).toBeEnabled()
+  expect(await offersScale(await nodeIdOf(page, 'Box 1'))).toBe(true)
   await tapNode(page, light)
   await expect(field(page, 'Name')).toHaveValue('Practical bulb 1')
-  await expect(pressed(page, 'Scale')).toBeDisabled()
+  expect(await offersScale(light)).toBe(false)
+  await expect(field(page, 'Name')).toHaveValue('Practical bulb 1')
   await expect(field(page, 'Scale X')).toHaveCount(0)
   // Hiding the light leaves it in the hierarchy.
   await uncheck(page, 'Visible')
-  await expect(page.getByRole('treeitem', { name: 'Practical bulb 1', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('Practical bulb 1')
 })
 
 test('light edits are one undo step each and survive a reload', async ({ page }) => {
@@ -186,8 +191,8 @@ test('light edits are one undo step each and survive a reload', async ({ page })
     })
     .toEqual([5000, 25, 6500])
   await page.reload()
-  await expect(pressed(page, 'Lit')).toHaveAttribute('aria-pressed', 'true')
-  await activate(page, page.getByRole('treeitem', { name: 'Fresnel spot 1' }))
+  await expect.poll(() => isOn(page, 'Lit')).toBe(true)
+  await selectNode(page, 'Fresnel spot 1')
   await expect(field(page, 'Output (lumens) value')).toHaveValue('5000')
   await expect(field(page, 'Cone angle value')).toHaveValue('25')
   await expect(field(page, 'Colour temperature value')).toHaveValue('6500')
@@ -419,11 +424,13 @@ test('dragging a sun with the gizmo moves its shadow while the pointer is still 
   const lit = await groundReading(page, { x: 1.2, y: 0, z: 0 })
   expect(shadowed).toBeLessThan(lit * 0.5)
   // Rotate mode, chosen with the box selected, is not offered for the sun: its gizmo shows the move handles.
-  await activate(page, page.getByRole('treeitem', { name: 'Box 1', exact: true }))
+  await selectNode(page, 'Box 1')
   await press(page, 'Rotate')
-  await expect(pressed(page, 'Rotate')).toHaveAttribute('aria-pressed', 'true')
-  await activate(page, page.getByRole('treeitem', { name: 'Sun 1', exact: true }))
-  await expect(pressed(page, 'Rotate')).toBeDisabled()
+  await expect.poll(() => isOn(page, 'Rotate')).toBe(true)
+  await selectNode(page, 'Sun 1')
+  // The sun's object ring offers Rotate disabled (the toolbar's Rotate was disabled for it).
+  expect((await objectRing(page, sun)).find((i) => i.name === 'Rotate')).toEqual({ name: 'Rotate', disabled: true })
+  await expect(field(page, 'Name')).toHaveValue('Sun 1')
   await expect(field(page, 'Rotation X')).toHaveCount(0)
   // Drag the X arrow from x = 2 to about x = -2: the sun then shines from the -X side, and the point is lit.
   const from = await gizmoHandleAt(page, sun, 'X')
@@ -454,10 +461,10 @@ test('a fifth shadow-casting light is refused', async ({ page }) => {
   await activate(page, field(page, 'Cast shadows'))
   await expect(field(page, 'Cast shadows')).not.toBeChecked()
   // Turning one of the others off lets it cast.
-  await activate(page, page.getByRole('treeitem', { name: 'Fresnel spot 1', exact: true }))
+  await selectNode(page, 'Fresnel spot 1')
   await activate(page, field(page, 'Cast shadows'))
   await expect(field(page, 'Cast shadows')).not.toBeChecked()
-  await activate(page, page.getByRole('treeitem', { name: 'Fresnel spot 5', exact: true }))
+  await selectNode(page, 'Fresnel spot 5')
   await expect(field(page, 'Cast shadows')).toBeChecked()
   await expect(page.getByText(SHADOW_LIMIT, { exact: true })).toHaveCount(0)
   await intact(page)
@@ -493,7 +500,7 @@ test('three shadow-casting spots at the highest quality keep the app interactive
   expect((await shadowStats(page)).fits).toBe(fits)
   // Still responds: an edit lands and shows.
   await fill(page, 'Name', 'Key')
-  await expect(page.getByRole('treeitem', { name: 'Key', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('Key')
   expect(errors).toEqual([])
 })
 
@@ -640,21 +647,20 @@ test('clay mode removes colour and comes back off', async ({ page }) => {
   await expect.poll(async () => JSON.parse(await readStoredScene(page)).environment.exposureEv).not.toBeCloseTo(8 + Math.log2(1.2 / 0.694), 6)
   await press(page, 'Environment')
   await fill(page, 'Viewer exposure value', '-5.2')
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
   await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
   await expect.poll(async () => JSON.parse(await readStoredScene(page)).environment.exposureEv).toBe(-5.2)
   const face = { x: 1.2, y: 0.3, z: 1.5 } // on the box's +Z face, off the gizmo
-  const clay = pressed(page, 'Clay')
-  await expect(pressed(page, 'Lit')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Lit')).toBe(true)
   await expect.poll(async () => { const [r, g] = await reading(page, face); return r - g }, { timeout: 15_000 }).toBeGreaterThan(40)
-  await activate(page, clay)
-  await expect(clay).toHaveAttribute('aria-pressed', 'true')
+  await press(page, 'Clay')
+  await expect.poll(() => isOn(page, 'Clay')).toBe(true)
   await expect
     .poll(async () => { const [r, g, b] = await reading(page, face); return Math.max(Math.abs(r - g), Math.abs(g - b)) }, { timeout: 15_000 })
     .toBeLessThan(12)
   expect((await reading(page, face))[1]).toBeGreaterThan(20) // lit grey, not black
-  await activate(page, clay)
-  await expect(clay).toHaveAttribute('aria-pressed', 'false')
+  await press(page, 'Clay')
+  await expect.poll(() => isOn(page, 'Clay')).toBe(false)
   await expect.poll(async () => { const [r, g] = await reading(page, face); return r - g }, { timeout: 15_000 }).toBeGreaterThan(40)
 })
 
@@ -673,11 +679,11 @@ test('an imported model turns neutral in clay mode, comes back, and needs no poi
   const redness = async () => { const [r, g] = await reading(page, face); return r - g }
   await expect.poll(redness, { timeout: 20_000 }).toBeGreaterThan(40)
   await settledFrames(page)
-  await activate(page, pressed(page, 'Clay')) // nothing touches the canvas from here on
+  await press(page, 'Clay') // nothing touches the canvas from here on
   await expect
     .poll(async () => { const [r, g, b] = await reading(page, face); return Math.max(Math.abs(r - g), Math.abs(g - b)) }, { timeout: 15_000 })
     .toBeLessThan(12)
-  await activate(page, pressed(page, 'Clay'))
+  await press(page, 'Clay')
   await expect.poll(redness, { timeout: 15_000 }).toBeGreaterThan(40)
 })
 
@@ -688,7 +694,7 @@ async function chromeBallUnderSunny(page: Page) {
   await press(page, 'Environment')
   await activate(page, page.getByRole('radio', { name: 'Sunny sky', exact: true }))
   await expect(page.getByRole('radio', { name: 'Sunny sky', exact: true })).toHaveAttribute('aria-checked', 'true')
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
   await expect.poll(() => page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): { hasEnvironment: boolean } } }).__lightStudioE2E.sceneEnvironment().hasEnvironment), { timeout: 20_000 }).toBe(true)
   await press(page, 'Add')
   await press(page, 'Chrome ball')
@@ -759,7 +765,7 @@ test('a new reference ball is moved toward the camera out of a box standing wher
 async function rotateEnvironment(page: Page, deg: number): Promise<void> {
   await press(page, 'Environment')
   await fill(page, 'Rotation value', String(deg))
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
 }
 
 test('a chrome ball mirrors the environment, in clay mode too', async ({ page }) => {
@@ -775,8 +781,8 @@ test('a chrome ball mirrors the environment, in clay mode too', async ({ page })
   console.log('chrome ball centre, environment at 0 and 180 degrees', before, turned, turned / before)
   expect(Math.abs(turned / before - 1)).toBeGreaterThan(0.1)
   // Clay does not touch a reference ball: the same reading, and it still follows the environment.
-  await activate(page, pressed(page, 'Clay'))
-  await expect(pressed(page, 'Clay')).toHaveAttribute('aria-pressed', 'true')
+  await press(page, 'Clay')
+  await expect.poll(() => isOn(page, 'Clay')).toBe(true)
   const clayTurned = await read()
   expect(Math.abs(clayTurned / turned - 1)).toBeLessThan(0.01)
   await rotateEnvironment(page, 0)
@@ -815,7 +821,7 @@ const MASK_QUAD = 'e2e/fixtures/mask-quad.glb'
 async function maskQuadUnderSun(page: Page, castShadow: boolean): Promise<void> {
   await emptyScene(page)
   await importModel(page, MASK_QUAD)
-  await expect(page.getByRole('treeitem', { name: 'mask-quad', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('mask-quad')
   if (!castShadow) await uncheck(page, 'Cast shadow')
   await press(page, 'Add')
   await press(page, 'Sun')
@@ -829,18 +835,18 @@ test('in clay mode a cut-out stays cut out: the solid part is grey and the hole 
   const solid = { x: -0.25, y: 0.7, z: 0 }
   const hole = { x: 0.25, y: 0.7, z: 0 }
   await expect.poll(async () => { const [r, g] = await reading(page, solid); return r - g }, { timeout: 20_000 }).toBeGreaterThan(40)
-  await activate(page, pressed(page, 'Clay'))
-  await expect(pressed(page, 'Clay')).toHaveAttribute('aria-pressed', 'true')
+  await press(page, 'Clay')
+  await expect.poll(() => isOn(page, 'Clay')).toBe(true)
   await expect
     .poll(async () => { const [r, g, b] = await reading(page, solid); return Math.max(Math.abs(r - g), Math.abs(g - b)) }, { timeout: 15_000 })
     .toBeLessThan(12)
   expect((await reading(page, solid))[1]).toBeGreaterThan(20) // lit grey, not the background
   const withModel = await reading(page, hole)
   const solidShown = await reading(page, solid)
-  await activate(page, page.getByRole('treeitem', { name: 'mask-quad', exact: true }))
+  await selectNode(page, 'mask-quad')
   await uncheck(page, 'Visible')
   await deselect(page)
-  await expect(page.getByRole('treeitem', { name: 'mask-quad', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('mask-quad')
   // The same pixel with the model hidden: that is the hole. (Once the hide has been drawn the two agree.)
   await expect.poll(async () => (await reading(page, solid)).some((v, i) => Math.abs(v - solidShown[i]!) > 3), { timeout: 15_000 }).toBe(true) // the solid half is gone, so the hide has been drawn
   const hidden = await reading(page, hole)
@@ -850,7 +856,7 @@ test('in clay mode a cut-out stays cut out: the solid part is grey and the hole 
 for (const clay of [false, true]) {
   test(`a cut-out casts a holed shadow, with clay ${clay ? 'on' : 'off'}`, async ({ page }) => {
     await maskQuadUnderSun(page, true)
-    if (clay) await activate(page, pressed(page, 'Clay'))
+    if (clay) await press(page, 'Clay')
     const read = async (p: { x: number; y: number; z: number }) => {
       const l = await luminanceAtWorld(page, p)
       requireFloatTargets(l === null)

@@ -1,15 +1,13 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, dragGizmoHandle, fill, frameBrightness, importModel, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointOf, settled, noteMissingFloatTargets } from './helpers.js'
+import { test, expect, activate, closeEnvironment, dragGizmoHandle, fill, frameBrightness, importModel, isOn, luminanceAtWorld, nodeIdOf, nodeNames, nodeTarget, noteMissingFloatTargets, pixelColour, press, readStoredScene, screenPointOf, selectedName, selectNode, settled } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
-const item = (page: Page, name: string) => page.getByRole('treeitem', { name, exact: true })
-
-const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
 /** True once the pixel at the cube's origin differs from an empty corner of the canvas. */
 async function isDrawn(page: Page): Promise<boolean> {
   const b = (await page.locator('canvas').boundingBox())!
-  const empty = await pixelColour(page, { x: b.x + 30, y: b.y + 30 })
+  // Below the top bar's floating controls, which lie over the canvas.
+  const empty = await pixelColour(page, { x: b.x + 30, y: b.y + 100 })
   const at = await pixelColour(page, await screenPointOf(page, await nodeIdOf(page, 'cube')))
   return at.some((v, i) => Math.abs(v - empty[i]!) > 4)
 }
@@ -38,17 +36,21 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   // 2. A Fresnel spot beside the cube, pointing straight ahead (-Z), so it misses the cube; aim it at the cube with the gizmo.
   await press(page, 'Add')
   await press(page, 'Fresnel spot')
-  await expect(item(page, 'Fresnel spot 1')).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => selectedName(page)).toBe('Fresnel spot 1')
   await fill(page, 'Position X', '3')
   await fill(page, 'Position Y', '1')
   await fill(page, 'Position Z', '1.7')
-  await fill(page, 'Cone angle value', '100') // wide, so every aim the drag can land on still reaches the cube
+  // A light from the Light ring arrives aimed at the nearest object (spec 7.6): turned straight ahead with its rotation fields (which frees
+  // it), it misses the cube as the classic toolbar's light did.
   const spot = await nodeIdOf(page, 'Fresnel spot 1')
+  for (const axis of ['X', 'Y', 'Z']) await fill(page, `Rotation ${axis}`, '0')
+  await expect.poll(() => nodeTarget(page, spot)).toBeNull()
+  await fill(page, 'Cone angle value', '100') // wide, so every aim the drag can land on still reaches the cube
   const litSide = { x: 0.2, y: 0.5, z: 0.5 } // on the cube's +Z face
   // Without float render targets the luminance cannot be read: off desktop only those assertions are left out, and the rest of the journey runs.
   const before = await luminanceAtWorld(page, litSide)
   noteMissingFloatTargets(before === null) // fails on desktop, where float render targets are required
-  await expect(pressed(page, 'Lit')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Lit')).toBe(true)
   await press(page, 'Rotate')
   await dragGizmoHandle(page, spot, 'Y', { dx: 40, dy: 0 })
   await expect.poll(async () => Math.abs(Number(await field(page, 'Rotation Y').inputValue()))).toBeGreaterThan(0)
@@ -59,7 +61,7 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   // 3. A Large soft box.
   await press(page, 'Add')
   await press(page, 'Large soft box')
-  await expect(item(page, 'Large soft box 1')).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => selectedName(page)).toBe('Large soft box 1')
   const boxLumens = await field(page, 'Output (lumens) value').inputValue()
   const boxWidth = await field(page, 'Width value').inputValue()
   const boxHeight = await field(page, 'Height value').inputValue()
@@ -77,7 +79,7 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await press(page, 'Auto')
   await expect.poll(() => field(page, 'Viewer exposure value').inputValue(), { timeout: 15_000 }).not.toBe(evBefore)
   const exposure = await field(page, 'Viewer exposure value').inputValue()
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
   await expect(panel).toBeHidden()
   await settled(page)
   const brightness = await frameBrightness(page)
@@ -86,17 +88,17 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
 
   // 6. Clay on, then off.
   await press(page, 'Clay')
-  await expect(pressed(page, 'Clay')).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Clay')).toBe(true)
   await settled(page)
   const clayBrightness = await frameBrightness(page)
   expect(clayBrightness).toBeGreaterThan(0.05) // still a picture, not a blank frame
   await press(page, 'Clay')
-  await expect(pressed(page, 'Clay')).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => isOn(page, 'Clay')).toBe(false)
 
   // 7. A grey ball.
   await press(page, 'Add')
   await press(page, 'Grey ball')
-  await expect(item(page, 'Grey ball 1')).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => selectedName(page)).toBe('Grey ball 1')
 
   // 8. The stored scene has all of it, then the app reopens it.
   const stored = async () => {
@@ -128,15 +130,14 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   expect(boxNode.intensity).toBeCloseTo(Number(boxLumens), 0)
   expect(byName('Grey ball 1')).toMatchObject({ kind: 'prop', shape: 'sphere', surface: 'grey18' })
 
-  await expect(page.getByRole('treeitem')).toHaveCount(4)
-  await expect(pressed(page, 'Lit')).toHaveAttribute('aria-pressed', 'true') // a scene with lights opens in Lit view
-  await expect(pressed(page, 'Clay')).toHaveAttribute('aria-pressed', 'false')
-  await expect(item(page, 'Grey ball 1')).toBeVisible()
-  await activate(page, item(page, 'Fresnel spot 1'))
+  await expect.poll(() => nodeNames(page)).toEqual(['Fresnel spot 1', 'Grey ball 1', 'Large soft box 1', 'cube'])
+  await expect.poll(() => isOn(page, 'Lit')).toBe(true) // a scene with lights opens in Lit view
+  await expect.poll(() => isOn(page, 'Clay')).toBe(false)
+  await selectNode(page, 'Fresnel spot 1')
   await expect(field(page, 'Output (lumens) value')).toHaveValue(spotLumens)
   await expect(field(page, 'Cone angle value')).toHaveValue('100')
   await expect(field(page, 'Rotation Y')).toHaveValue(spotRotation)
-  await activate(page, item(page, 'Large soft box 1'))
+  await selectNode(page, 'Large soft box 1')
   await expect(field(page, 'Output (lumens) value')).toHaveValue(boxLumens)
   await expect(field(page, 'Width value')).toHaveValue(boxWidth)
   await expect(field(page, 'Height value')).toHaveValue(boxHeight)
@@ -144,7 +145,7 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await expect(page.getByRole('radio', { name: 'Overcast sky', exact: true })).toHaveAttribute('aria-checked', 'true')
   await expect(field(page, 'Illuminance value')).toHaveValue('2000')
   await expect(field(page, 'Viewer exposure value')).toHaveValue(exposure)
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
   await expect(panel).toBeHidden()
   await expect.poll(() => isDrawn(page), { timeout: 20_000 }).toBe(true)
   await settled(page)

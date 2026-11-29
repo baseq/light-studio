@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test'
 import { EXPOSURE_CONSTANT, evForAverageLuminance } from '../src/core/optics/exposure.js'
 import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
-import { test, expect, activate, tapUntilOpened, deselect, dragEmptyArea, importModel, settled, environmentStats, pixelColour, fill, luminanceAtWorld, luminanceAt, nodeIdOf, press, readStoredScene, removeStoredAssets, screenPointAtWorld, screenPointOf, storedAssetIds, requireFloatTargets } from './helpers.js'
+import { test, expect, activate, closeEnvironment, closeObjects, deselect, dragEmptyArea, environmentStats, fill, importModel, isOn, luminanceAt, luminanceAtWorld, nodeIdOf, nodeNames, openObjects, pixelColour, press, readStoredScene, removeStoredAssets, requireFloatTargets, SCENE_ONLY, screenPointAtWorld, screenPointOf, settled, storedAssetIds, waitForQuietMainThread } from './helpers.js'
 
 /** A new scene's exposure: M1's EV 8 raised by the version 4 shift, as `DEFAULT_ENVIRONMENT` computes it (src/core/schema/factory.ts). */
 const NEW_SCENE_EV = 8 + Math.log2(1.2 / EXPOSURE_CONSTANT)
@@ -50,20 +50,20 @@ async function fresh(page: Page): Promise<void> {
   await entered(page)
 }
 
+/** Opens the environment in the drawer (the Light ring's Environment), unless it is open. */
 async function openPanel(page: Page): Promise<void> {
-  if ((await page.getByRole('button', { name: 'Environment', exact: true }).getAttribute('aria-expanded')) !== 'true') await press(page, 'Environment')
+  if (!(await page.getByRole('region', { name: 'Environment panel' }).isVisible())) await press(page, 'Environment')
   await expect(page.getByRole('region', { name: 'Environment panel' })).toBeVisible()
 }
 
-/** Opens the panel with a tap that follows a drag or an Auto under software WebGL (see `tapUntilOpened`). */
+/** Opens the panel after a drag or an Auto (the classic toolbar's tap there needed `tapUntilOpened`; the ring's taps do not follow the drag). */
 async function openPanelAfterLoad(page: Page): Promise<void> {
-  const button = page.getByRole('button', { name: 'Environment', exact: true })
-  if ((await button.getAttribute('aria-expanded')) !== 'true') await tapUntilOpened(page, button, page.getByRole('region', { name: 'Environment panel' }))
-  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeVisible()
+  await waitForQuietMainThread(page)
+  await openPanel(page)
 }
 
 async function closePanel(page: Page): Promise<void> {
-  await page.keyboard.press('Escape')
+  await closeEnvironment(page)
   await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
 }
 
@@ -110,7 +110,7 @@ const exposureEv = async (page: Page): Promise<number> => (await storedEnvironme
 
 /** Mean displayed brightness of the canvas, 0 to 1 (sRGB-encoded channel mean of a real screenshot). */
 async function canvasBrightness(page: Page): Promise<number> {
-  const base64 = (await page.locator('canvas').screenshot()).toString('base64')
+  const base64 = (await page.locator('canvas').screenshot({ style: SCENE_ONLY })).toString('base64')
   return page.evaluate(async (b64) => {
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
     const c = document.createElement('canvas')
@@ -231,7 +231,7 @@ test('Auto meters only what is covered: a lit ground filling the frame and filli
   await fresh(page)
   await press(page, 'Add')
   await press(page, 'Sun') // source none: the sun is the only light, and it lights the ground uniformly
-  await expect(page.getByRole('button', { name: 'Lit', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => isOn(page, 'Lit')).toBe(true)
   await deselect(page)
   /** Auto's EV for the view as it is, and the EV of the ground's own luminance at the orbit target. */
   const readings = async (): Promise<{ auto: number; ground: number }> => {
@@ -343,7 +343,7 @@ for (const [a, b] of ORBIT_PAIRS) {
 
 /** The RGB colours of the page pixels in a square of side 2r + 1 around p, row by row, from a real screenshot. */
 async function pixelsAround(page: Page, p: { x: number; y: number }, r: number): Promise<[number, number, number][]> {
-  const base64 = (await page.screenshot({ clip: { x: Math.round(p.x) - r, y: Math.round(p.y) - r, width: 2 * r + 1, height: 2 * r + 1 } })).toString('base64')
+  const base64 = (await page.screenshot({ clip: { x: Math.round(p.x) - r, y: Math.round(p.y) - r, width: 2 * r + 1, height: 2 * r + 1 }, style: SCENE_ONLY })).toString('base64')
   return page.evaluate(async (b64) => {
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
     const c = document.createElement('canvas')
@@ -512,13 +512,13 @@ test('when the scene stops being saved nothing is called a missing file', async 
   await closePanel(page)
   await press(page, 'Lit')
   await environmentLit(page)
-  const hierarchy = page.getByRole('button', { name: 'Hierarchy', exact: true })
-  if (await hierarchy.count()) await activate(page, hierarchy) // a drawer on narrow screens
-  await expect(page.getByRole('treeitem', { name: 'cube', exact: true })).toBeVisible()
+  // The object list shows the model, not called a missing file.
+  const list = await openObjects(page)
+  await expect(list.getByRole('treeitem', { name: 'cube', exact: true })).toBeVisible()
   await expect(page.getByLabel('Missing file')).toHaveCount(0)
+  await closeObjects(page)
   // What is on screen before: the model's pixel and the ground under the imported sky.
   const nodeId = await nodeIdOf(page, 'cube')
-  if (await hierarchy.count()) await activate(page, hierarchy) // close the drawer again
   await deselect(page) // so the gizmo does not cover the model
   const modelPoint = await screenPointOf(page, nodeId)
   const close = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]!) <= 6)
@@ -537,7 +537,9 @@ test('when the scene stops being saved nothing is called a missing file', async 
   await press(page, 'Delete scene')
   await press(page, 'Delete')
   await expect(page.getByText(/is not being saved and can no longer be edited/)).toBeVisible({ timeout: 15_000 })
+  await expect((await openObjects(page)).getByRole('treeitem', { name: 'cube', exact: true })).toBeVisible()
   await expect(page.getByLabel('Missing file')).toHaveCount(0)
+  await closeObjects(page)
   // The scene did not empty: the model is still drawn in its own colour (not the placeholder's) and the sky still lights the ground.
   await expect.poll(async () => close(await pixelColour(page, modelPoint), modelBefore), { timeout: 20_000 }).toBe(true)
   expect(close(await pixelColour(page, modelPoint), placeholder)).toBe(false)
@@ -553,7 +555,7 @@ test('adding the first light is one undo step including its exposure', async ({ 
   await press(page, 'Box')
   await press(page, 'Add')
   await press(page, 'Sun')
-  await expect(page.getByRole('treeitem', { name: 'Sun 1', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('Sun 1')
   const probe = await luminanceAtWorld(page, GROUND)
   requireFloatTargets(probe === null)
   await expect.poll(() => exposureEv(page)).not.toBe(NEW_SCENE_EV) // a new scene's exposure
@@ -562,8 +564,8 @@ test('adding the first light is one undo step including its exposure', async ({ 
   expect(metered).toBeGreaterThan(9.79)
   expect(metered).toBeLessThan(15.79)
   await press(page, 'Undo') // everything the add did, together
-  await expect(page.getByRole('treeitem', { name: 'Sun 1', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).not.toContain('Sun 1')
+  await expect.poll(() => nodeNames(page)).toContain('Box 1')
   await expect.poll(() => exposureEv(page)).toBe(NEW_SCENE_EV)
   // A second light leaves the exposure alone.
   await press(page, 'Add')
@@ -572,12 +574,12 @@ test('adding the first light is one undo step including its exposure', async ({ 
   const again = await exposureEv(page)
   await press(page, 'Add')
   await press(page, 'Sun')
-  await expect(page.getByRole('treeitem', { name: 'Sun 2', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('Sun 2')
   // Polled: the stored scene may be mid-write right after the add (read as {} -> NaN); a changed exposure still fails at the timeout.
   await expect.poll(() => exposureEv(page)).toBe(again)
 })
 
-test('the environment panel opens by tap, closes on Escape and on a tap outside, and its controls are at least 44 px', async ({ page }) => {
+test('the environment opens in the drawer by taps, closes on Escape and on a tap on the scene, and its controls are at least 44 px', async ({ page }) => {
   await fresh(page)
   await openPanel(page)
   for (const box of await page.getByRole('region', { name: 'Environment panel' }).getByRole('button').all()) {
@@ -589,8 +591,9 @@ test('the environment panel opens by tap, closes on Escape and on a tap outside,
   await page.keyboard.press('Escape')
   await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
   await openPanel(page)
+  // A tap on the scene beside the drawer (which covers the canvas's right side).
   const canvas = (await page.locator('canvas').boundingBox())!
-  const tap = { x: canvas.x + canvas.width - 20, y: canvas.y + canvas.height - 20 }
+  const tap = { x: canvas.x + 20, y: canvas.y + canvas.height - 20 }
   if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await page.touchscreen.tap(tap.x, tap.y)
   else await page.mouse.click(tap.x, tap.y)
   await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()

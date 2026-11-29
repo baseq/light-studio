@@ -3,7 +3,7 @@ import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/op
 import { FALSE_COLOUR_BANDS, falseColourOf, stopsFromGrey } from '../src/core/optics/falseColour.js'
 import { deliveryFrame } from '../src/core/optics/frame.js'
 import { blurCircleMm, circleOfConfusion } from '../src/core/optics/lens.js'
-import { test, expect, activate, cacheStats, chooseLayout, deselect, dragEmptyArea, fill, fingers, freshScene, holdDrag, importModel, nodeIdOf, press, readStoredScene, settled, viewRects, type PageRect } from './helpers.js'
+import { test, expect, cacheStats, chooseLayout, closeObjects, deselect, dragEmptyArea, fill, fingers, freshScene, holdDrag, importModel, isOn, nodeIdOf, nodeNames, openObjects, press, readStoredScene, SCENE_ONLY, selectedName, selectNode, settled, viewRects, type PageRect } from './helpers.js'
 
 // The M2 acceptance journey (Task 9): a cinematographer's camera workflow, done through the UI (buttons, fields, taps on the touch projects),
 // measured through the browser hook (src/engine/E2EHook.tsx) and predicted with src/core/optics. Three tests, each runnable alone: each
@@ -51,7 +51,6 @@ const hook = <K extends keyof Hook>(page: Page, method: K, ...args: Parameters<H
   ) as Promise<ReturnType<Hook[K]>>
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
-const item = (page: Page, name: string) => page.getByRole('treeitem', { name, exact: true })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const note = (page: Page) => page.getByRole('status', { name: 'Camera exposure note' })
 /** Records a measurement in the test's annotations (read in the JSON or HTML report). */
@@ -204,7 +203,7 @@ async function buildScene(page: Page): Promise<Built> {
   // 2. A Fresnel spot aimed at it.
   await press(page, 'Add')
   await press(page, 'Fresnel spot')
-  await expect(item(page, 'Fresnel spot 1')).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => selectedName(page)).toBe('Fresnel spot 1')
   const spotAim = aim(SPOT, CUBE)
   await place(page, SPOT, spotAim.y, spotAim.x)
   await fill(page, 'Cone angle value', String(SPOT_CONE_DEG))
@@ -212,14 +211,14 @@ async function buildScene(page: Page): Promise<Built> {
   // 3. The 18% grey ball beside it.
   await press(page, 'Add')
   await press(page, 'Grey ball')
-  await expect(item(page, 'Grey ball 1')).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => selectedName(page)).toBe('Grey ball 1')
   await place(page, BALL)
 
   // 4. A second cube, 4 m behind.
   await importModel(page, 'e2e/fixtures/cube.glb')
-  await expect(page.getByRole('treeitem', { name: 'cube', exact: true })).toHaveCount(2)
+  await expect.poll(async () => (await nodeNames(page)).filter((n) => n === 'cube').length).toBe(2)
   await fill(page, 'Name', 'Far cube')
-  await expect(item(page, 'Far cube')).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => selectedName(page)).toBe('Far cube')
   await place(page, FAR_CUBE, AZIMUTH * DEG)
 
   // 5. The shot framed in the editor view, then a camera, Set from view.
@@ -229,19 +228,24 @@ async function buildScene(page: Page): Promise<Built> {
   const view = await frameTheShot(page)
   await press(page, 'Add')
   await press(page, 'Camera')
-  await expect(item(page, 'Camera 1')).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => selectedName(page)).toBe('Camera 1')
+  // The Camera ring is in the Camera stage: stepping there and back draws frames, in which the orbit's damping can still carry the editor
+  // camera on by fractions of a millimetre. The pose Set from view copies is the one it has when it is pressed.
+  await settled(page)
+  const pose = await hook(page, 'editorCamera')
+  expect(length(sub(pose.position, view.position))).toBeLessThan(0.01)
   await press(page, 'Set from view')
   // The camera is where the editor camera is, facing the same way: toward the orbit target (within a millimetre: the orbit's damping can
   // still move the editor camera by fractions of one after the view has stopped redrawing).
   await expect
     .poll(async () => {
       const c = await cameraNow(page)
-      return c ? length(sub(c.transform.position, view.position)) : Infinity
+      return c ? length(sub(c.transform.position, pose.position)) : Infinity
     }, { timeout: 15_000 })
     .toBeLessThan(1e-3)
   const cam = await storedCamera(page)
   const forward = rotate(cam.transform.rotation, { x: 0, y: 0, z: -1 })
-  expect(dot(forward, unit(sub(view.target, cam.transform.position)))).toBeGreaterThan(0.99999)
+  expect(dot(forward, unit(sub(pose.target, cam.transform.position)))).toBeGreaterThan(0.99999)
 
   // 6. Split.
   errors.phase('set up: split')
@@ -291,7 +295,7 @@ const axialDistance = (g: Geometry, p: Vec) => dot(sub(p, g.camera.transform.pos
 
 /** 50 mm and f/2 with the inspector's controls, then the focus distance on the cube's front face. Returns the geometry. */
 async function lensOnTheCube(page: Page): Promise<Geometry> {
-  await activate(page, item(page, 'Camera 1'))
+  await selectNode(page, 'Camera 1')
   await press(page, '50 mm')
   await fill(page, 'Aperture', '2')
   // Three stops of ND: at f/2 and 180 degrees, the spot needs less than ISO 50 without it (Auto would clamp there, 0.2 stops over).
@@ -389,8 +393,8 @@ function blurredByDisc(values: number[], c: number): number[] {
 }
 
 async function setDepthOfField(page: Page, on: boolean) {
-  if ((await button(page, 'Depth of field').getAttribute('aria-pressed')) !== String(on)) await press(page, 'Depth of field')
-  await expect(button(page, 'Depth of field')).toHaveAttribute('aria-pressed', String(on))
+  if ((await isOn(page, 'Depth of field')) !== on) await press(page, 'Depth of field')
+  await expect.poll(() => isOn(page, 'Depth of field')).toBe(on)
   await settled(page)
 }
 
@@ -454,7 +458,7 @@ test('M2 journey, 1 of 3: a camera set from the view, in split at 50 mm f/2 focu
 
 /** The camera's Auto ISO, pressed in its inspector; waits until it has metered and set the ISO, and frames have stopped. */
 async function autoIso(page: Page): Promise<StoredCamera> {
-  await activate(page, item(page, 'Camera 1'))
+  await selectNode(page, 'Camera 1')
   await press(page, 'Auto ISO')
   await expect(button(page, 'Auto ISO')).toBeEnabled({ timeout: 30_000 })
   await expect(note(page)).not.toHaveText('Metering…')
@@ -466,14 +470,14 @@ async function autoIso(page: Page): Promise<StoredCamera> {
 const ev100Of = (c: StoredCamera) => cameraEv100(c.fNumber, shutterSeconds(c.shutterAngle, c.frameRate), c.iso, c.ndStops)
 
 async function setFalseColour(page: Page, on: boolean) {
-  if ((await button(page, 'False colour').getAttribute('aria-pressed')) !== String(on)) await press(page, 'False colour')
-  await expect(button(page, 'False colour')).toHaveAttribute('aria-pressed', String(on))
+  if ((await isOn(page, 'False colour')) !== on) await press(page, 'False colour')
+  await expect.poll(() => isOn(page, 'False colour')).toBe(on)
   await settled(page)
 }
 
 /** Chooses a frame guide in the camera's inspector. */
 async function chooseGuide(page: Page, label: string) {
-  await activate(page, item(page, 'Camera 1'))
+  await selectNode(page, 'Camera 1')
   await field(page, 'Frame guide').selectOption({ label })
   await expect.poll(async () => (await cameraNow(page))?.frameGuide, { timeout: 15_000 }).toBe(label)
   await deselect(page)
@@ -519,7 +523,7 @@ test("M2 journey, 2 of 3: Auto ISO lands the frame's average on 18%; False colou
   // would with false colour: the ISO moved by the ball's offset (read from its signal), typed into the inspector.
   if (bandName(afterAuto.signal) !== 'green') {
     measured('finding', `after Auto the 18% grey ball's lit face is ${afterAuto.stops.toFixed(2)} stops from 18% grey (${bandName(afterAuto.signal)}), not green: Auto meters the whole frame`)
-    await activate(page, item(page, 'Camera 1'))
+    await selectNode(page, 'Camera 1')
     await fill(page, 'ISO', (camera.iso * 2 ** -afterAuto.stops).toFixed(2))
     await expect.poll(async () => Math.abs(Math.log2(((await cameraNow(page))?.iso ?? NaN) / (camera.iso * 2 ** -afterAuto.stops))), { timeout: 15_000 }).toBeLessThan(0.001)
     await deselect(page)
@@ -549,7 +553,7 @@ test("M2 journey, 2 of 3: Auto ISO lands the frame's average on 18%; False colou
 async function brightnessRange(page: Page, r: PageRect): Promise<{ min: number; max: number }> {
   await settled(page)
   const clip = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
-  const base64 = (await page.screenshot({ clip })).toString('base64')
+  const base64 = (await page.screenshot({ clip, style: SCENE_ONLY })).toString('base64')
   // Decoded and reduced in the page: only the two numbers come back.
   return page.evaluate(async (b64) => {
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
@@ -578,7 +582,7 @@ async function expectNotBlank(page: Page, r: PageRect, label: string) {
 
 /** The inspector's values for the camera, as shown. */
 async function cameraFields(page: Page): Promise<Record<string, string>> {
-  await activate(page, item(page, 'Camera 1'))
+  await selectNode(page, 'Camera 1')
   const out: Record<string, string> = {}
   for (const label of ['Focal length value', 'Aperture', 'Focus distance value', 'ISO', 'Shutter angle', 'Frame rate', 'ND value', 'Frame guide', 'Sensor', 'Position X', 'Position Y', 'Position Z', 'Rotation X', 'Rotation Y', 'Rotation Z']) {
     out[label] = await field(page, label).inputValue()
@@ -625,13 +629,14 @@ test('M2 journey, 3 of 3: a reload restores the camera, its lens and exposure, t
   // The inspector shows them again; the hierarchy marks the active camera.
   expect(await cameraFields(page)).toEqual(fields)
   expect(fields).toMatchObject({ 'Focal length value': '50', Aperture: '2', ISO: String(Math.round(camera.iso)), 'Frame guide': '2.39:1' })
-  await expect(item(page, 'Camera 1').getByRole('img', { name: 'Active camera' })).toBeVisible()
+  await expect((await openObjects(page)).getByRole('treeitem', { name: 'Camera 1', exact: true }).getByRole('img', { name: 'Active camera' })).toBeVisible()
+  await closeObjects(page)
   await deselect(page)
 
   built.errors.phase('after reload: layout')
   // The layout and false colour are editor state, not saved: the editor view alone, false colour off.
-  await expect(button(page, 'Editor view')).toHaveAttribute('aria-pressed', 'true')
-  await expect(button(page, 'False colour')).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => isOn(page, 'Editor view')).toBe(true)
+  await expect.poll(() => isOn(page, 'False colour')).toBe(false)
   await settled(page)
   const editorOnly = await viewRects(page)
   expect(editorOnly.camera).toBeNull()
@@ -657,7 +662,7 @@ test('M2 journey, 3 of 3: a reload restores the camera, its lens and exposure, t
 async function colourShare(page: Page, r: PageRect, rgb: Rgb, tolerance = 24): Promise<number> {
   await settled(page)
   const clip = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
-  const base64 = (await page.screenshot({ clip })).toString('base64')
+  const base64 = (await page.screenshot({ clip, style: SCENE_ONLY })).toString('base64')
   return page.evaluate(
     async ([b64, want, tol]) => {
       const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64 as string}`)).blob())
@@ -690,7 +695,7 @@ test('after Set from view, the camera\'s own body does not cover the editor view
   await press(page, 'Box')
   await press(page, 'Add')
   await press(page, 'Camera')
-  await expect(item(page, 'Camera 1')).toHaveAttribute('aria-selected', 'true')
+  await expect.poll(() => selectedName(page)).toBe('Camera 1')
   await chooseLayout(page, 'Split view', 20_000)
   const before = await colourShare(page, (await viewRects(page)).editor!, ACTIVE_CAMERA_RGB)
   await press(page, 'Set from view')
@@ -701,8 +706,8 @@ test('after Set from view, the camera\'s own body does not cover the editor view
   expect(after, 'share of the editor view covered by the camera body after Set from view').toBeLessThan(0.05)
   expect((await hook(page, 'viewStats')).camerasHiddenAroundEditor).toBe(1)
   // Still selectable from the hierarchy.
-  await activate(page, item(page, 'Camera 1'))
-  await expect(item(page, 'Camera 1')).toHaveAttribute('aria-selected', 'true')
+  await selectNode(page, 'Camera 1')
+  await expect.poll(() => selectedName(page)).toBe('Camera 1')
   await deselect(page)
   // Orbiting the editor view away (a drag across the editor view) leaves the helper's volume: it is drawn again.
   const editor = (await viewRects(page)).editor!

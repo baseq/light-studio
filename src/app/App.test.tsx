@@ -10,10 +10,12 @@ afterEach(() => {
   vi.doUnmock('../storage/sceneLock')
 })
 
-it('renders the app name and the viewport', async () => {
+it('renders the stage screen (the only screen since M3: no title bar, the stage switch and the Add button) and the viewport', async () => {
   const { App } = await import('./App')
   render(<App />)
-  expect(screen.getByText('Light Studio')).toBeInTheDocument()
+  expect(screen.getByRole('radiogroup', { name: 'Stage' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add' })).toBeInTheDocument()
+  expect(screen.queryByRole('toolbar')).toBeNull()
   expect(screen.getByTestId('viewport')).toBeInTheDocument()
 })
 

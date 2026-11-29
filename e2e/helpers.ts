@@ -25,10 +25,18 @@ export const test = base.extend<{ qualityStartUp: 'stored-high' | 'real' }>({
 })
 export { expect }
 
+/**
+ * The stylesheet a screenshot of the scene's pixels is taken with: the stage screen's floating controls over the canvas (the top bar, the
+ * settings drawer and its handle, the Add button, a notice, and the camera view's Close and Swap buttons) are hidden while it is taken, so a
+ * reading is the rendered views and what belongs to them (frame guides, the false-colour legend, the plan's overlay), as it was beside the
+ * classic toolbar and panels. That the controls lie where they should is the stage screen's own tests' to check (stages.spec).
+ */
+export const SCENE_ONLY = '[data-layout="stages"] > :not(main), main button[aria-label="Close camera view"], main button[aria-label="Swap views"] { visibility: hidden !important; }'
+
 /** Screenshots the element and counts distinct RGB values (decoded in the page, so no image dependency). */
 export async function distinctPixelColours(page: Page, element: Locator): Promise<number> {
   await dofPresented(page)
-  const base64 = (await element.screenshot()).toString('base64')
+  const base64 = (await element.screenshot({ style: SCENE_ONLY })).toString('base64')
   return page.evaluate(async (b64) => {
     const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob()
     const bmp = await createImageBitmap(blob)
@@ -64,13 +72,363 @@ export async function uncheck(page: Page, label: string): Promise<void> {
 /** The scene menu button: its name is "Scene menu: <title>", so it is found by its prefix, whatever the title is. */
 export const sceneMenuButton = (page: Page): Locator => page.getByRole('button', { name: /^Scene menu/ })
 
-export async function press(page: Page, name: string): Promise<void> {
-  await activate(page, name === 'Scene menu' ? sceneMenuButton(page) : page.getByRole('button', { name, exact: true }))
+// ---- The stage screen (M3: the only layout) ----
+
+export type Stage = 'set' | 'light' | 'camera'
+const STAGE_LABELS: Record<Stage, string> = { set: 'Set', light: 'Light', camera: 'Camera' }
+
+/** The stage the screen is in: the stage switch's checked choice. */
+export async function currentStage(page: Page): Promise<Stage> {
+  const label = (await page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { checked: true }).innerText()).trim()
+  const stage = (Object.keys(STAGE_LABELS) as Stage[]).find((s) => STAGE_LABELS[s] === label)
+  if (!stage) throw new Error(`No stage named ${label}`)
+  return stage
 }
 
-/** Types into a field and commits with Enter. */
+/** Switches to `stage` with the stage switch (top centre), unless the screen is in it already. */
+export async function inStage(page: Page, stage: Stage): Promise<void> {
+  if ((await currentStage(page)) === stage) return
+  const radio = page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: STAGE_LABELS[stage], exact: true })
+  await activate(page, radio)
+  await expect(radio).toHaveAttribute('aria-checked', 'true')
+}
+
+/** The stage whose add ring holds each item that adds something (the Add button opens the ring of the stage the screen is in). */
+const ADD_RING_STAGE: Record<string, Stage> = {
+  Box: 'set',
+  Sphere: 'set',
+  Cylinder: 'set',
+  Plane: 'set',
+  Wall: 'set',
+  'Grey ball': 'set',
+  'Chrome ball': 'set',
+  Sun: 'light',
+  Moon: 'light',
+  'Fresnel spot': 'light',
+  'Large soft box': 'light',
+  'Small LED panel': 'light',
+  'Practical bulb': 'light',
+  'Bounce board': 'light',
+  Flag: 'light',
+  'Diffusion frame': 'light',
+  Camera: 'camera',
+}
+
+/** The add ring (while open). */
+export const addRing = (page: Page): Locator => page.getByRole('menu', { name: 'Add', exact: true })
+/** A ring's item named `name`: a plain item or one that shows whether it is on. */
+export const ringItem = (ring: Locator, name: string): Locator => ring.getByRole('menuitem', { name, exact: true }).or(ring.getByRole('menuitemcheckbox', { name, exact: true }))
+
+/** Opens the add ring of the stage the screen is in with the round Add button, unless it is open, and picks `item` on it. */
+export async function pickOnAddRing(page: Page, item: string): Promise<void> {
+  const ring = addRing(page)
+  if (!(await ring.isVisible())) {
+    await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+    await expect(ring).toBeVisible()
+  }
+  await activate(page, ringItem(ring, item))
+  await expect(ring).toHaveCount(0)
+}
+
+/**
+ * Picks `item` on the add ring of `stage`, then goes back to the stage the screen was in (whose view layout comes back with it), as a user
+ * steps into a stage for one of its items and back.
+ */
+export async function pickInStage(page: Page, stage: Stage, item: string): Promise<void> {
+  const before = await currentStage(page)
+  await inStage(page, stage)
+  await pickOnAddRing(page, item)
+  if (before !== stage) await inStage(page, before)
+}
+
+export type ViewSettings = { viewMode: string; clay: boolean; viewLayout: string; depthOfField: boolean; falseColour: boolean; gizmoMode: string }
+
+/** The view and camera-view settings (which the classic toolbar showed as pressed buttons; needs `/?e2e`). */
+export async function viewSettings(page: Page): Promise<ViewSettings> {
+  return editorState(page)
+}
+
+/** Whether the classic toolbar's toggle `name` (Layout, Lit, Clay, a view layout, Depth of field, False colour, Move, Rotate, Scale) would show as pressed. */
+export async function isOn(page: Page, name: string): Promise<boolean> {
+  const v = await viewSettings(page)
+  switch (name) {
+    case 'Layout':
+      return v.viewMode === 'layout'
+    case 'Lit':
+      return v.viewMode === 'lit'
+    case 'Clay':
+      return v.clay
+    case 'Editor view':
+      return v.viewLayout === 'editor'
+    case 'Camera view':
+      return v.viewLayout === 'camera'
+    case 'Split view':
+      return v.viewLayout === 'split'
+    case 'Depth of field':
+      return v.depthOfField
+    case 'False colour':
+      return v.falseColour
+    case 'Move':
+      return v.gizmoMode === 'translate'
+    case 'Rotate':
+      return v.gizmoMode === 'rotate'
+    case 'Scale':
+      return v.gizmoMode === 'scale'
+  }
+  throw new Error(`No toggle named ${name}`)
+}
+
+/** Lets go of the focus a typed field keeps (a keyboard shortcut is ignored while a field has it). */
+export async function blurField(page: Page): Promise<void> {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.())
+}
+
+const GIZMO_KEYS: Record<string, string> = { Move: 'w', Rotate: 'e', Scale: 'r' }
+
+/**
+ * Presses a control by the name the classic toolbar gave it, on the stage screen:
+ * - what to add (a shape, a ball, a light, a modifier, a camera): the Add button's ring in the stage that offers it, then back;
+ * - Layout, Lit and Clay: the Light ring's view items (Lit keeps clay on as the toolbar's Lit did), then back;
+ * - the view layouts, Depth of field and False colour: the Camera ring (the screen stays in the Camera stage, where they are chosen);
+ * - Environment: the Light ring's Environment, which opens the drawer on it (the screen stays in the Light stage until `closeEnvironment`);
+ * - Action safe, Title safe and Centre cross: the camera's settings in the drawer (the Camera ring's "Frame guides" opens them);
+ * - Move, Rotate and Scale: the gizmo's keys W, E and R (the object ring's Move, Rotate and Scale need a hold on the object: stages.spec);
+ * - "Add" alone does nothing: the item pressed next says which ring to open.
+ * Anything else is the button of that name (the scene pill's menu, Undo and Redo, the drawer's buttons, dialogs).
+ */
+export async function press(page: Page, name: string): Promise<void> {
+  if (name === 'Scene menu') return activate(page, sceneMenuButton(page))
+  if (name === 'Add') return
+  const stage = ADD_RING_STAGE[name]
+  if (stage) return pickInStage(page, stage, name)
+  // "Hide Box 1", "Show Box 1": the object list's row buttons (the list opened, the button tapped, the list closed).
+  if (/^(Hide|Show) ./.test(name) && !(await page.getByRole('button', { name, exact: true }).isVisible())) {
+    const sheet = await openObjects(page)
+    await activate(page, sheet.getByRole('button', { name, exact: true }))
+    return closeObjects(page)
+  }
+  switch (name) {
+    case 'Lit':
+      return pickInStage(page, 'light', (await viewSettings(page)).clay ? 'Clay view' : 'Lit view')
+    case 'Layout':
+      return pickInStage(page, 'light', 'Layout view')
+    case 'Clay':
+      return pickInStage(page, 'light', (await viewSettings(page)).clay ? 'Lit view' : 'Clay view')
+    case 'Editor view':
+    case 'Camera view':
+    case 'Split view':
+    case 'Depth of field':
+    case 'False colour':
+      await inStage(page, 'camera')
+      return pickOnAddRing(page, name)
+    case 'Environment':
+      return openEnvironment(page)
+    case 'Action safe':
+    case 'Title safe':
+    case 'Centre cross':
+      // Under the frame guide in the camera's settings: the Camera ring's "Frame guides" opens the drawer on them.
+      if (!(await page.getByRole('button', { name, exact: true }).isVisible())) {
+        await inStage(page, 'camera')
+        await pickOnAddRing(page, 'Frame guides')
+      }
+      break
+    case 'Move':
+    case 'Rotate':
+    case 'Scale':
+      await blurField(page)
+      return page.keyboard.press(GIZMO_KEYS[name]!)
+  }
+  await activate(page, page.getByRole('button', { name, exact: true }))
+}
+
+const environmentFrom = new WeakMap<Page, { stage: Stage; selected: string | null }>()
+
+/**
+ * Opens the environment in the drawer (the Light stage's ring, "Environment", which clears the selection: the drawer shows the environment
+ * with nothing selected), remembering the stage the screen was in and what was selected.
+ */
+export async function openEnvironment(page: Page): Promise<void> {
+  const stage = await currentStage(page)
+  const name = page.getByRole('complementary', { name: 'Settings', exact: true }).getByLabel('Name', { exact: true })
+  const selected = (await name.count()) > 0 ? await name.inputValue() : null
+  await inStage(page, 'light')
+  await pickOnAddRing(page, 'Environment')
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeVisible()
+  if (!environmentFrom.has(page)) environmentFrom.set(page, { stage, selected })
+}
+
+/**
+ * Closes the environment's drawer (Escape, as the toolbar's popover closed), goes back to the stage it was opened from and selects again
+ * what was selected then (from the object list), as the classic popover left the selection alone.
+ */
+export async function closeEnvironment(page: Page): Promise<void> {
+  await blurField(page)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
+  const before = environmentFrom.get(page)
+  environmentFrom.delete(page)
+  if (!before) return
+  await inStage(page, before.stage)
+  if (before.selected !== null) await selectNode(page, before.selected)
+}
+
+/** Tucks the drawer away (its handle's button), when it is open, and waits until it is gone. */
+export async function tuckDrawer(page: Page): Promise<void> {
+  const tuck = page.getByRole('button', { name: 'Tuck settings away', exact: true })
+  if ((await tuck.count()) === 0) return
+  await activate(page, tuck)
+  await expect(page.getByRole('complementary', { name: 'Settings', exact: true })).toHaveCount(0)
+}
+
+/** The tucked drawer's handle (named after what it opens). */
+const drawerHandle = (page: Page): Locator => page.getByRole('button', { name: /^(Settings|Environment|Camera settings)$/ })
+
+/** Opens the drawer again from its handle (after `tuckDrawer`). */
+export async function openDrawer(page: Page): Promise<void> {
+  const drawer = page.getByRole('complementary', { name: 'Settings', exact: true })
+  if (await drawer.isVisible()) return
+  await activate(page, drawerHandle(page))
+  await expect(drawer).toBeVisible()
+}
+
+/** The object list (the "Objects" sheet), opened. */
+export async function openObjects(page: Page): Promise<Locator> {
+  const sheet = page.getByRole('region', { name: 'Objects', exact: true })
+  if (!(await sheet.isVisible())) await activate(page, page.getByRole('button', { name: 'Objects', exact: true }))
+  await expect(sheet).toBeVisible()
+  return sheet
+}
+
+/** Closes the object list, when it is open. */
+export async function closeObjects(page: Page): Promise<void> {
+  const sheet = page.getByRole('region', { name: 'Objects', exact: true })
+  if ((await sheet.count()) === 0) return
+  await activate(page, page.getByRole('button', { name: 'Close objects', exact: true }))
+  await expect(sheet).toHaveCount(0)
+}
+
+/** Selects the object named `name` by choosing its row in the object list (which closes the list and opens the drawer on it). */
+export async function selectNode(page: Page, name: string): Promise<void> {
+  const sheet = await openObjects(page)
+  await activate(page, sheet.getByRole('treeitem', { name, exact: true }))
+  await expect(sheet).toHaveCount(0)
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name)
+}
+
+/** Expects the object list to show a row named `name`: opens the list, looks, and closes it (for a page opened without the `/?e2e` hook). */
+export async function expectListed(page: Page, name: string, options?: { timeout?: number }): Promise<void> {
+  await expect((await openObjects(page)).getByRole('treeitem', { name, exact: true })).toBeVisible(options)
+  await closeObjects(page)
+}
+
+/** The name of the selected node, or null (needs `/?e2e`). */
+export async function selectedName(page: Page): Promise<string | null> {
+  const { selectedId } = await editorState(page)
+  return (await sceneNodes(page)).find((n) => n.id === selectedId)?.name ?? null
+}
+
+/** Expects the object list to show no row named `name` (opened, looked at, closed again): for a page opened without the `/?e2e` hook. */
+export async function expectNotListed(page: Page, name: string): Promise<void> {
+  const sheet = await openObjects(page)
+  await expect(sheet.getByRole('tree', { name: 'Hierarchy', exact: true })).toBeVisible()
+  await expect(sheet.getByRole('treeitem', { name, exact: true })).toHaveCount(0)
+  await closeObjects(page)
+}
+
+/** Expects the Add button's ring to offer its adds disabled (a read-only scene), and closes it again. */
+export async function expectAddsDisabled(page: Page): Promise<void> {
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  await expect(addRing(page)).toBeVisible()
+  for (const item of await addRing(page).getByRole('menuitem').all()) {
+    const name = (await item.getAttribute('aria-label')) ?? (await item.textContent()) ?? ''
+    // Settings items (Snap, Environment, the views, Quality) stay enabled: they change nothing in the scene.
+    if (Object.hasOwn(ADD_RING_STAGE, name.trim()) || name.trim() === 'Import model') await expect(item).toBeDisabled()
+  }
+  await expect(ringItem(addRing(page), (await currentStage(page)) === 'set' ? 'Box' : (await currentStage(page)) === 'light' ? 'Fresnel spot' : 'Camera')).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(addRing(page)).toHaveCount(0)
+}
+
+/**
+ * Frees the selected light or camera from the target it arrived aimed at (a light or camera from a ring is aimed at the nearest object, spec
+ * 7.6), turning it straight ahead (-Z, level) as the classic toolbar added it: its rotation fields set to 0, which frees it (an aimed node
+ * whose rotation is typed becomes free). Each typed field is one undo step. Nothing for a node that is free already.
+ */
+export async function freeFromTarget(page: Page): Promise<void> {
+  const id = (await editorState(page)).selectedId
+  if (id === null || !(await nodeTarget(page, id))) return
+  for (const axis of ['X', 'Y', 'Z']) await fill(page, `Rotation ${axis}`, '0')
+  await expect.poll(() => nodeTarget(page, id)).toBeNull()
+  await expect.poll(() => page.evaluate((n) => (window as unknown as { __lightStudioE2E: { nodeRotation(id: string): { w: number } | null } }).__lightStudioE2E.nodeRotation(n)?.w, id)).toBe(1)
+}
+
+/**
+ * Turns the selected light or camera to look at `target` (a world point) with its rotation fields, which frees it from a target it was aimed
+ * at: for tests that need a camera to look where the classic toolbar's camera looked (the point the editor view turned around, the objects'
+ * middle), as one from the Camera ring arrives aimed 1.6 m over the nearest object (spec 7.6). Rotation order YXZ, looking along -Z.
+ */
+export async function turnToward(page: Page, target: { x: number; y: number; z: number }): Promise<void> {
+  const at = async (axis: string) => Number(await page.getByLabel(`Position ${axis}`, { exact: true }).inputValue())
+  const p = { x: await at('X'), y: await at('Y'), z: await at('Z') }
+  const d = { x: target.x - p.x, y: target.y - p.y, z: target.z - p.z }
+  const pitch = (Math.atan2(d.y, Math.hypot(d.x, d.z)) * 180) / Math.PI
+  const yaw = (Math.atan2(-d.x, -d.z) * 180) / Math.PI
+  await fill(page, 'Rotation Z', '0')
+  await fill(page, 'Rotation X', pitch.toFixed(2))
+  await fill(page, 'Rotation Y', yaw.toFixed(2))
+  const id = (await editorState(page)).selectedId!
+  await expect.poll(() => nodeTarget(page, id)).toBeNull()
+}
+
+/**
+ * The items of a node's object ring (press and hold on it: a right-click on desktop), with whether each is disabled. The node is deselected
+ * first (so the hold lands on the object, not on its gizmo) and selected again after, as it was.
+ */
+export async function objectRing(page: Page, nodeId: string): Promise<{ name: string; disabled: boolean }[]> {
+  const wasSelected = (await editorState(page)).selectedId === nodeId
+  await tapEmptyScene(page)
+  await expect.poll(async () => (await editorState(page)).selectedId).toBeNull()
+  await settled(page)
+  await holdAt(page, await screenPointOf(page, nodeId))
+  const name = (await sceneNodes(page)).find((n) => n.id === nodeId)!.name
+  const ring = page.getByRole('menu', { name, exact: true })
+  await expect(ring).toBeVisible()
+  const items: { name: string; disabled: boolean }[] = []
+  for (const item of await ring.locator('[role^="menuitem"]').all())
+    items.push({ name: ((await item.getAttribute('aria-label')) ?? (await item.innerText())).trim(), disabled: await item.isDisabled() })
+  await page.keyboard.press('Escape')
+  await expect(ring).toHaveCount(0)
+  if (wasSelected) await tapNode(page, nodeId)
+  return items
+}
+
+/** A light's, camera's, board's or frame's stored target (null when it is free; undefined for anything else; needs `/?e2e`). */
+export async function nodeTarget(page: Page, nodeId: string): Promise<{ x: number; y: number; z: number } | null | undefined> {
+  return page.evaluate((id) => (window as unknown as { __lightStudioE2E: { nodeTarget(id: string): { x: number; y: number; z: number } | null | undefined } }).__lightStudioE2E.nodeTarget(id), nodeId)
+}
+
+/** Waits until the element and everything around it has come to rest (the drawer, the object list and the rings animate in). */
+export async function atRest(target: Locator): Promise<void> {
+  await target.evaluate(async (el) => {
+    for (let e: Element | null = el; e; e = e.parentElement) await Promise.all(e.getAnimations().map((a) => a.finished))
+  })
+}
+
+/** Expects nothing to be selected: no selection, and no settings drawer (the classic inspector said "Nothing selected"). */
+export async function expectNothingSelected(page: Page): Promise<void> {
+  await expect.poll(async () => (await editorState(page)).selectedId).toBeNull()
+  await expect(page.getByRole('complementary', { name: 'Settings', exact: true })).toHaveCount(0)
+}
+
+/** The names of the scene's nodes, sorted (the document's: the stage screen shows its object list only when asked). */
+export async function nodeNames(page: Page): Promise<string[]> {
+  return (await sceneNodes(page)).map((n) => n.name).sort()
+}
+
+/** Types into a field and commits with Enter (opening the tucked settings drawer first when the field is in it). */
 export async function fill(page: Page, label: string, value: string): Promise<void> {
   const field = page.getByLabel(label, { exact: true })
+  if (!(await field.isVisible()) && (await drawerHandle(page).count()) > 0) await openDrawer(page)
   await field.fill(value)
   await field.press('Enter')
 }
@@ -106,16 +464,16 @@ export async function screenPointOf(page: Page, nodeId: string): Promise<Point> 
   return (await handle.jsonValue()) as Point
 }
 
+/** The id of the node named `name`, once the scene has one (the document's: the stage screen shows no hierarchy unless asked). */
 export async function nodeIdOf(page: Page, name: string): Promise<string> {
-  const id = await page.getByRole('treeitem', { name, exact: true }).getAttribute('data-node-id')
-  if (!id) throw new Error(`No node named ${name}`)
-  return id
+  let id: string | undefined
+  await expect.poll(async () => (id = (await sceneNodes(page)).find((n) => n.name === name)?.id), { message: `a node named ${name}` }).toBeTruthy()
+  return id!
 }
 
-/** Taps an empty corner of the canvas. */
+/** Taps empty scene near the bottom left of the canvas (clear of the top bar, the drawer and the Add button): deselects. */
 export async function deselect(page: Page): Promise<void> {
-  const b = (await page.locator('canvas').boundingBox())!
-  await tapAt(page, { x: b.x + 30, y: b.y + 30 })
+  await tapEmptyScene(page)
 }
 
 export async function tapNode(page: Page, nodeId: string): Promise<void> {
@@ -131,13 +489,36 @@ export async function tapNode(page: Page, nodeId: string): Promise<void> {
       return still
     })
     .toBe(true)
+  // Under the open drawer the node cannot be reached: tuck it away first (the tap selects, which opens it again).
+  if (await underDrawer(page, [p])) await tuckDrawer(page)
   await tapAt(page, p)
 }
 
 /** Drags starting exactly on the node's origin, where its gizmo sits. */
 export async function dragFromNode(page: Page, nodeId: string, d: { dx: number; dy: number }): Promise<void> {
   const from = await screenPointOf(page, nodeId)
-  await dragBetween(page, from, { x: from.x + d.dx, y: from.y + d.dy })
+  const to = { x: from.x + d.dx, y: from.y + d.dy }
+  await clearOfDrawer(page, [from, to], () => dragBetween(page, from, to))
+}
+
+/** Whether any of the page points lies under the open settings drawer (which floats over the scene's right side, or its bottom). */
+export async function underDrawer(page: Page, points: Point[]): Promise<boolean> {
+  const drawer = page.getByRole('complementary', { name: 'Settings', exact: true })
+  if ((await drawer.count()) === 0) return false
+  const r = (await drawer.boundingBox())!
+  return points.some((p) => p.x >= r.x - 1 && p.x <= r.x + r.width + 1 && p.y >= r.y - 1 && p.y <= r.y + r.height + 1)
+}
+
+/**
+ * Runs `act` (a drag through `points`) with the scene there clear of the drawer: when a point lies under the open drawer, the drawer is tucked
+ * away first and opened again after (as a user reaches an object the drawer covers). The canvas fills the window either way, so the points
+ * stay where they were.
+ */
+export async function clearOfDrawer(page: Page, points: Point[], act: () => Promise<void>): Promise<void> {
+  if (!(await underDrawer(page, points))) return act()
+  await tuckDrawer(page)
+  await act()
+  await openDrawer(page)
 }
 
 type E2EHook = {
@@ -153,7 +534,8 @@ export async function dragGizmoHandle(page: Page, nodeId: string, handle: string
       [nodeId, handle],
     )
   ).jsonValue()) as Point
-  await dragBetween(page, from, { x: from.x + d.dx, y: from.y + d.dy })
+  const to = { x: from.x + d.dx, y: from.y + d.dy }
+  await clearOfDrawer(page, [from, to], () => dragBetween(page, from, to))
 }
 
 /** The on-page unit direction of a node's local axis. */
@@ -164,7 +546,7 @@ export async function screenAxisOf(page: Page, nodeId: string, axis: 'x' | 'y' |
 /** The RGB colour of the page pixel at p, from a real screenshot. */
 export async function pixelColour(page: Page, p: Point): Promise<[number, number, number]> {
   await dofPresented(page)
-  const base64 = (await page.screenshot({ clip: { x: Math.round(p.x), y: Math.round(p.y), width: 1, height: 1 } })).toString('base64')
+  const base64 = (await page.screenshot({ clip: { x: Math.round(p.x), y: Math.round(p.y), width: 1, height: 1 }, style: SCENE_ONLY })).toString('base64')
   return page.evaluate(async (b64) => {
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
     const c = document.createElement('canvas')
@@ -280,7 +662,7 @@ export function removeStoredAssets(page: Page): Promise<void> {
   })
 }
 
-/** Imports a file through the toolbar's file input. */
+/** Imports a file through the model file input (the one the Set ring's "Import model" opens). */
 export async function importModel(page: Page, path: string): Promise<void> {
   const input = page.getByLabel('Import model', { exact: true })
   await expect(input).toBeEnabled() // storage has opened
@@ -588,6 +970,7 @@ export async function gizmoHandleAlong(page: Page, origin: World, dir: World, ha
  * dispatched at `from` with no move there first (the mouse rests where a handle appears, or reaches it and presses within one frame).
  */
 export async function dragWithoutHover(page: Page, from: Point, to: Point): Promise<void> {
+  if (await underDrawer(page, [from, to])) return clearOfDrawer(page, [from, to], () => dragWithoutHover(page, from, to))
   if (await isTouch(page)) return dragBetween(page, from, to)
   const steps = 12
   const cdp = await page.context().newCDPSession(page)
@@ -604,7 +987,7 @@ export async function redPixelNear(page: Page, p: Point, radius = 4): Promise<bo
   await dofPresented(page)
   const x = Math.max(0, Math.round(p.x) - radius)
   const y = Math.max(0, Math.round(p.y) - radius)
-  const base64 = (await page.screenshot({ clip: { x, y, width: radius * 2 + 1, height: radius * 2 + 1 } })).toString('base64')
+  const base64 = (await page.screenshot({ clip: { x, y, width: radius * 2 + 1, height: radius * 2 + 1 }, style: SCENE_ONLY })).toString('base64')
   return page.evaluate(async (b64) => {
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
     const c = document.createElement('canvas')
@@ -623,7 +1006,7 @@ export async function colourPixelNear(page: Page, p: Point, colour: [number, num
   await dofPresented(page)
   const x = Math.max(0, Math.round(p.x) - radius)
   const y = Math.max(0, Math.round(p.y) - radius)
-  const base64 = (await page.screenshot({ clip: { x, y, width: radius * 2 + 1, height: radius * 2 + 1 } })).toString('base64')
+  const base64 = (await page.screenshot({ clip: { x, y, width: radius * 2 + 1, height: radius * 2 + 1 }, style: SCENE_ONLY })).toString('base64')
   return page.evaluate(
     async ([b64, want, tol]) => {
       const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64 as string}`)).blob())
@@ -644,7 +1027,7 @@ export async function colourPixelNear(page: Page, p: Point, colour: [number, num
 /** The mean brightness (Rec. 709 weights on the displayed sRGB values, 0 to 1) of the canvas as it looks on the page, from a real screenshot. */
 export async function frameBrightness(page: Page): Promise<number> {
   await dofPresented(page)
-  const base64 = (await page.locator('canvas').screenshot()).toString('base64')
+  const base64 = (await page.locator('canvas').screenshot({ style: SCENE_ONLY })).toString('base64')
   return page.evaluate(async (b64) => {
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
     const c = document.createElement('canvas')
@@ -749,18 +1132,19 @@ export async function viewRects(page: Page): Promise<ViewRects> {
 }
 
 /**
- * Chooses a view layout with the toolbar and waits until a frame has drawn it (`timeout` ms, 10 s by default: the first frame that shows a
+ * Chooses a view layout with the Camera ring (the screen stays in the Camera stage) and waits until a frame has drawn it (`timeout` ms, 10 s by default: the first frame that shows a
  * camera view with depth of field allocates and runs every pass, which takes over a second on the software renderer and, under the full
  * parallel suite, occasionally more than 5 s).
  */
 export async function chooseLayout(page: Page, layout: 'Editor view' | 'Camera view' | 'Split view', timeout = 10_000): Promise<ViewRects> {
   await press(page, layout)
-  await expect(page.getByRole('button', { name: layout, exact: true })).toHaveAttribute('aria-pressed', 'true')
   const want = layout === 'Editor view' ? 'editor' : layout === 'Camera view' ? 'camera' : 'split'
+  await expect.poll(async () => (await editorState(page)).viewLayout).toBe(want)
   await expect
     .poll(async () => {
       const r = await viewRects(page)
-      return want === 'editor' ? r.camera === null : want === 'camera' ? r.editor === null && r.camera !== null : r.editor !== null && r.camera !== null
+      // Split: both views side by side or stacked (the Camera stage's inset, which it may show first, also has both).
+      return want === 'editor' ? r.camera === null : want === 'camera' ? r.editor === null && r.camera !== null : r.editor !== null && r.camera !== null && r.arrangement !== 'inset'
     }, { timeout })
     .toBe(true)
   return viewRects(page)
@@ -775,7 +1159,7 @@ export async function cameraScreenPointAtWorld(page: Page, world: { x: number; y
 export async function pagePixels(page: Page, r: PageRect): Promise<{ width: number; height: number; data: number[] }> {
   await dofPresented(page)
   const clip = { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
-  const base64 = (await page.screenshot({ clip })).toString('base64')
+  const base64 = (await page.screenshot({ clip, style: SCENE_ONLY })).toString('base64')
   return page.evaluate(async (b64) => {
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob())
     const c = document.createElement('canvas')
@@ -904,13 +1288,13 @@ export async function runAtTier(page: Page, tier: QualityTier, tiers: readonly Q
   await atQualityTier(page, tier)
 }
 
-// ---- The new layout (M3 stage screen, `?layout=new`) ----
+// ---- The stage screen (M3) ----
 
 export type SceneNodeInfo = { id: string; name: string; kind: string; visible: boolean; position: World; color: string | null }
 
-/** An empty scene in the new layout (`/?e2e&layout=new`), storage cleared, its first frames drawn and settled. */
+/** An empty scene (`/?e2e`), storage cleared, its first frames drawn and settled. */
 export async function freshNewLayout(page: Page): Promise<void> {
-  await page.goto('/?e2e&layout=new')
+  await page.goto('/?e2e')
   // Let the app finish opening storage first: clearing it mid-boot races the app's own writes (NoModificationAllowed).
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await page.evaluate(async () => {
@@ -918,7 +1302,7 @@ export async function freshNewLayout(page: Page): Promise<void> {
     const root = await navigator.storage.getDirectory()
     for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
   })
-  await page.goto('/?e2e&layout=new')
+  await page.goto('/?e2e')
   // The ring's model picker (hidden) is enabled once storage has opened.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await settled(page)
@@ -931,12 +1315,13 @@ export async function sceneNodes(page: Page): Promise<SceneNodeInfo[]> {
 }
 
 /** The selection, stage and drawer state (needs `/?e2e`). */
-export async function editorState(page: Page): Promise<{ selectedId: string | null; stage: string; drawer: string }> {
+export type EditorStateInfo = { selectedId: string | null; stage: string; drawer: string; projection: string; viewLayout: string; insetSwapped: boolean; viewMode: string; clay: boolean; depthOfField: boolean; falseColour: boolean; gizmoMode: string }
+export async function editorState(page: Page): Promise<EditorStateInfo> {
   await page.waitForFunction(() => '__lightStudioE2E' in window)
-  return page.evaluate(() => (window as unknown as { __lightStudioE2E: { editorState(): { selectedId: string | null; stage: string; drawer: string } } }).__lightStudioE2E.editorState())
+  return page.evaluate(() => (window as unknown as { __lightStudioE2E: { editorState(): EditorStateInfo } }).__lightStudioE2E.editorState())
 }
 
-/** The id of the node named `name` (from the document: the new layout shows no hierarchy unless asked). */
+/** The id of the node named `name` (from the document: the stage screen shows no hierarchy unless asked). */
 export async function nodeIdNamed(page: Page, name: string): Promise<string> {
   const n = (await sceneNodes(page)).find((x) => x.name === name)
   if (!n) throw new Error(`No node named ${name}`)
@@ -960,6 +1345,9 @@ export async function tapEmptyScene(page: Page): Promise<void> {
 
 /** Turns snapping on or off through the Set or Light add ring's Snap settings (the Add button, "Snap", the Snap toggle), then closes them. */
 export async function setSnap(page: Page, on: boolean): Promise<void> {
+  // The Camera stage's ring has no Snap: the Set stage's, and back.
+  const before = await currentStage(page)
+  if (before === 'camera') await inStage(page, 'set')
   await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
   await activate(page, page.getByRole('menu', { name: 'Add', exact: true }).getByRole('menuitemcheckbox', { name: 'Snap', exact: true }))
   const sheet = page.getByRole('region', { name: 'Snap settings', exact: true })
@@ -968,15 +1356,15 @@ export async function setSnap(page: Page, on: boolean): Promise<void> {
   await expect(toggle).toHaveAttribute('aria-pressed', String(on))
   await activate(page, sheet.getByRole('button', { name: 'Close snap settings', exact: true }))
   await expect(sheet).toHaveCount(0)
+  if (before === 'camera') await inStage(page, 'camera')
 }
 
 /**
- * Turns "Bounce light" (M3 Task 5c, on in every new scene; a migrated one has it off) off in the classic layout's Environment panel, and closes it: for
+ * Turns "Bounce light" (M3 Task 5c, on in every new scene; a migrated one has it off) off in the environment's drawer, and closes it: for
  * tests that measure the direct light alone (its photometric accuracy, a colour on a surface), which the floor's and walls' bounce would add to.
  */
 export async function bounceOff(page: Page): Promise<void> {
-  await activate(page, page.getByRole('button', { name: 'Environment', exact: true }))
+  await openEnvironment(page)
   await uncheck(page, 'Bounce light')
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
+  await closeEnvironment(page)
 }

@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, deselect, dragGizmoHandle, dragWithoutHover, fill, gizmoHandleAlong, nodeIdOf, press, screenAxisOf, screenPointAtWorld, settled } from './helpers.js'
+import { test, expect, deselect, dragGizmoHandle, dragWithoutHover, fill, gizmoHandleAlong, nodeIdOf, nodeNames, press, screenAxisOf, screenPointAtWorld, selectNode, setSnap, settled } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const num = async (page: Page, label: string) => Number(await field(page, label).inputValue())
@@ -18,7 +18,7 @@ async function expectOneUndoStep(page: Page, label: string, before: string) {
   await press(page, 'Undo')
   await expect(field(page, label)).toHaveValue(before)
   await press(page, 'Undo')
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toHaveCount(0)
+  await expect.poll(() => nodeNames(page)).not.toContain('Box 1')
 }
 
 test('a rotate gizmo drag snaps to 15 degree steps and is one undo step', async ({ page }) => {
@@ -58,17 +58,11 @@ const cross = (a: Vec, b: Vec): Vec => v(a.y * b.z - a.z * b.y, a.z * b.x - a.x 
 const unit = (a: Vec): Vec => plus(v(0, 0, 0), a, 1 / Math.hypot(a.x, a.y, a.z))
 const position = async (page: Page): Promise<Vec> => v(await num(page, 'Position X'), await num(page, 'Position Y'), await num(page, 'Position Z'))
 
-async function setSnap(page: Page, on: boolean) {
-  const button = page.getByRole('button', { name: 'Snap', exact: true })
-  if ((await button.getAttribute('aria-pressed')) !== String(on)) await activate(page, button)
-  await expect(button).toHaveAttribute('aria-pressed', String(on))
-}
-
-/** Deselects, then selects Box 1 from the hierarchy: a gizmo that has not been dragged yet. */
+/** Deselects, then selects Box 1 from the object list: a gizmo that has not been dragged yet. */
 async function reselect(page: Page) {
   await deselect(page)
   await expect(field(page, 'Name')).toHaveCount(0)
-  await activate(page, page.getByRole('treeitem', { name: 'Box 1', exact: true }))
+  await selectNode(page, 'Box 1')
   await expect(field(page, 'Name')).toHaveValue('Box 1')
   await settled(page)
 }

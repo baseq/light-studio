@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test'
 import { cameraEv100, shutterSeconds } from '../src/core/optics/exposure.js'
-import { test, expect, cameraScreenPointAtWorld, chooseLayout, deselect, fill, importModel, nodeIdOf, pixelColour, press, screenPointOf, settled, storedNodes, savedToStorage } from './helpers.js'
+import { test, expect, cameraScreenPointAtWorld, chooseLayout, deselect, fill, importModel, nodeIdOf, nodeNames, pixelColour, press, savedToStorage, screenPointOf, settled, storedNodes } from './helpers.js'
 
 // Imported models keep their textures however soon after the page loads they are imported (KTX2 textures need the renderer before they can
 // be transcoded: src/engine/assets/loaders.ts), and the console stays clean.
@@ -34,7 +34,7 @@ test('a KTX2-textured model imported as soon as the page can import shows its te
   await freshPage(page)
   // As soon as the import button is enabled: the canvas (and so the KTX2 transcoder's GPU check) may not exist yet.
   await importModel(page, 'e2e/fixtures/cube-ktx2.glb')
-  await expect(page.getByRole('treeitem', { name: 'cube-ktx2', exact: true })).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toContain('cube-ktx2')
   const id = await nodeIdOf(page, 'cube-ktx2')
   await deselect(page)
   await settled(page)
@@ -49,7 +49,7 @@ for (const [file, name] of [['cube-ktx2.glb', 'cube-ktx2'], ['cube-draco.glb', '
     const errors = watchErrors(page)
     await freshPage(page)
     await importModel(page, `e2e/fixtures/${file}`)
-    await expect(page.getByRole('treeitem', { name, exact: true })).toBeVisible()
+    await expect.poll(() => nodeNames(page)).toContain(name)
     const id = await nodeIdOf(page, name)
     // A sun, and a camera exposed for it (f/16, ND for EV100 15).
     await press(page, 'Add')
@@ -57,6 +57,9 @@ for (const [file, name] of [['cube-ktx2.glb', 'cube-ktx2'], ['cube-draco.glb', '
     await press(page, 'Add')
     await press(page, 'Camera')
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue(/^Camera/)
+    // A camera from the Camera ring arrives aimed 1.6 m above the nearest object (spec 7.6), over this 1 m cube: Set from view gives it the
+    // editor's framing, which shows the model, as the toolbar's camera (turned to the point the editor orbits) did.
+    await press(page, 'Set from view')
     await fill(page, 'Aperture', '16')
     await fill(page, 'ISO', '100')
     await fill(page, 'ND value', String(15 - cameraEv100(16, shutterSeconds(180, 24), 100, 0)))

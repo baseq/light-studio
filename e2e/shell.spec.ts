@@ -1,28 +1,38 @@
 import { type Page } from '@playwright/test'
-import { test, expect, sceneMenuButton, canvasRectsSeen, corruptStoredScene, displayFrames, dragEmptyArea, fill, lastOpenedSceneId, nodeIdOf, press, screenPointOf, storedSceneFiles, tapAt, watchCanvasRect } from './helpers.js'
+import { test, expect, activate, addRing, atRest, canvasRectsSeen, corruptStoredScene, displayFrames, dragEmptyArea, fill, inStage, lastOpenedSceneId, nodeIdOf, openObjects, press, ringItem, sceneMenuButton, screenPointOf, selectedName, storedSceneFiles, tapAt, watchCanvasRect } from './helpers.js'
 
 const status = (page: Page, text: string) => page.getByText(text, { exact: true })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-/** Taps an empty corner of the canvas, which is outside every menu. */
+/** Taps an empty corner of the canvas (bottom left: clear of the top bar, the drawer and the Add button), which is outside every menu. */
 async function tapOutside(page: Page) {
   const b = (await page.locator('canvas').boundingBox())!
-  await tapAt(page, { x: b.x + b.width - 30, y: b.y + b.height - 30 })
+  await tapAt(page, { x: b.x + 30, y: b.y + b.height - 30 })
 }
 
+/** Opens the Add button's ring (of the stage the screen is in). */
+async function openAdd(page: Page) {
+  await activate(page, button(page, 'Add'))
+  await expect(addRing(page)).toBeVisible()
+}
+
+/** The open add ring's item `name`. */
+const addItem = (page: Page, name: string) => ringItem(addRing(page), name)
+
 test.describe('menus close on an outside tap and on Escape', () => {
-  test('the Add menu', async ({ page }) => {
+  test('the Add ring', async ({ page }) => {
     await page.goto('/')
     await expect(status(page, 'Saved')).toBeVisible()
-    await press(page, 'Add')
-    await expect(button(page, 'Box')).toBeVisible()
+    await openAdd(page)
+    await expect(button(page, 'Add')).toHaveAttribute('aria-expanded', 'true')
+    await expect(addItem(page, 'Box')).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(button(page, 'Box')).toBeHidden()
+    await expect(addRing(page)).toHaveCount(0)
     await expect(button(page, 'Add')).toHaveAttribute('aria-expanded', 'false')
-    await press(page, 'Add')
-    await expect(button(page, 'Box')).toBeVisible()
+    await openAdd(page)
+    await expect(addItem(page, 'Box')).toBeVisible()
     await tapOutside(page)
-    await expect(button(page, 'Box')).toBeHidden()
+    await expect(addRing(page)).toHaveCount(0)
   })
 
   test('the Scene menu and its list', async ({ page }) => {
@@ -40,7 +50,7 @@ test.describe('menus close on an outside tap and on Escape', () => {
     await expect(sceneMenuButton(page)).toHaveAttribute('aria-expanded', 'false')
   })
 
-  test('the Environment panel', async ({ page }) => {
+  test('the Environment drawer', async ({ page }) => {
     await page.goto('/')
     await expect(status(page, 'Saved')).toBeVisible()
     const panel = page.getByRole('region', { name: 'Environment panel' })
@@ -93,7 +103,10 @@ test('the read-only banner has Reload, which opens the scene for editing once th
   await expect(button(b, 'Reload')).toBeVisible()
   await press(b, 'Reload')
   await expect(status(b, 'Saved')).toBeVisible()
-  await expect(button(b, 'Add')).toBeEnabled()
+  // Editable: the Add button's ring offers its adds enabled.
+  await openAdd(b)
+  await expect(addItem(b, 'Box')).toBeEnabled()
+  await b.keyboard.press('Escape')
   await expect(button(b, 'Reload')).toBeHidden()
 })
 
@@ -163,16 +176,20 @@ test('with the font request delayed by two seconds the canvas does not move when
   expect(seen).toHaveLength(1)
 })
 
-test('the toolbar is one row on the tablets, with a scene loaded and an object selected', async ({ page }, info) => {
+test('the top bar is one row on the tablets, with a scene loaded and an object selected', async ({ page }, info) => {
   test.skip(info.project.name === 'desktop', 'checked at the tablets landscape sizes')
-  await page.goto('/')
+  await page.goto('/?e2e')
   await expect(status(page, 'Saved')).toBeVisible()
   await press(page, 'Add')
   await press(page, 'Box')
-  await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toHaveAttribute('aria-selected', 'true')
-  const toolbar = (await page.getByRole('toolbar', { name: 'Toolbar', exact: true }).boundingBox())!
-  const add = (await button(page, 'Add').boundingBox())!
-  expect(toolbar.height).toBeLessThanOrEqual(add.height + 8 + 1 + 1) // one row of 44 px buttons, 4 px padding above and below, and the border
+  await expect.poll(() => selectedName(page)).toBe('Box 1')
+  // One row of floating groups (a 44 px control in 4 px padding and a 1 px border) in 8 px margins: the scene pill, the stage switch and the
+  // view controls side by side.
+  const bar = (await page.locator('header').boundingBox())!
+  const pill = (await page.getByRole('group', { name: 'Scene', exact: true }).boundingBox())!
+  const stages = (await page.getByRole('radiogroup', { name: 'Stage', exact: true }).boundingBox())!
+  expect(bar.height).toBeLessThanOrEqual(8 + 44 + 2 * 4 + 2 * 1 + 8)
+  expect(Math.abs(stages.y - pill.y)).toBeLessThan(1)
 })
 
 type Box = { x: number; y: number; width: number; height: number }
@@ -180,6 +197,7 @@ const intersects = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.widt
 
 /** The element's box, which must be fully clear of the banner, with its centre really on top (the page would deliver a tap to it). */
 async function expectClearOfBanner(target: ReturnType<Page['locator']>, banner: Box, opts: { drawer?: boolean } = {}) {
+  await atRest(target) // the drawer and the object list slide in
   const box = (await target.boundingBox())!
   // An open drawer is allowed to sit over the notice; what matters then is that nothing covers the drawer.
   if (!opts.drawer) expect(intersects(box, banner), 'overlaps the notice').toBe(false)
@@ -191,7 +209,9 @@ async function expectClearOfBanner(target: ReturnType<Page['locator']>, banner: 
   expect(onTop, 'is covered').toBe(true)
 }
 
-test.describe('a notice never covers the panels', () => {
+test.describe('a notice never covers the drawer or the object list', () => {
+  // The notice runs across the scene under the top bar; the object list and the drawer float over the scene there (over the notice too): what
+  // matters is that nothing covers them.
   test('read-only tab', async ({ context }, info) => {
     test.skip(info.project.name === 'android-tablet', 'desktop and one tablet project')
     const a = await context.newPage()
@@ -206,11 +226,11 @@ test.describe('a notice never covers the panels', () => {
     const note = b.getByText('This scene is open in another tab. This tab is read-only.')
     await expect(note).toBeVisible()
     const banner = (await note.locator('..').boundingBox())!
-    const row = b.getByRole('treeitem', { name: 'Box 1', exact: true })
+    const row = (await openObjects(b)).getByRole('treeitem', { name: 'Box 1', exact: true })
     await expect(row).toBeVisible()
-    await expectClearOfBanner(row, banner)
+    await expectClearOfBanner(row, banner, { drawer: true })
     await tapAt(b, { x: (await row.boundingBox())!.x + 20, y: (await row.boundingBox())!.y + 20 })
-    await expectClearOfBanner(b.getByLabel('Name', { exact: true }), banner)
+    await expectClearOfBanner(b.getByLabel('Name', { exact: true }), banner, { drawer: true })
     await displayFrames(b, 30)
     expect(await canvasRectsSeen(b)).toHaveLength(1)
   })
@@ -231,14 +251,14 @@ test.describe('a notice never covers the panels', () => {
     await press(page, 'Add')
     await press(page, 'Box')
     const banner = (await note.locator('..').boundingBox())!
-    await expectClearOfBanner(page.getByRole('treeitem', { name: 'Box 1', exact: true }), banner)
-    await expectClearOfBanner(page.getByLabel('Name', { exact: true }), banner)
+    await expectClearOfBanner(page.getByLabel('Name', { exact: true }), banner, { drawer: true })
     await fill(page, 'Position X', '1') // the first field is reachable and works
+    await expectClearOfBanner((await openObjects(page)).getByRole('treeitem', { name: 'Box 1', exact: true }), banner, { drawer: true })
     await displayFrames(page, 30)
     expect(await canvasRectsSeen(page)).toHaveLength(1)
   })
 
-  test('an open drawer in the narrow layout is not covered by the notice', async ({ context }, info) => {
+  test('the drawer at a narrow width is not covered by the notice', async ({ context }, info) => {
     test.skip(info.project.name !== 'desktop', 'narrow layout, set up on the desktop project')
     const a = await context.newPage()
     await a.goto('/')
@@ -251,12 +271,14 @@ test.describe('a notice never covers the panels', () => {
     await b.goto('/')
     const note = b.getByText('This scene is open in another tab. This tab is read-only.')
     await expect(note).toBeVisible()
-    await press(b, 'Hierarchy')
     const banner = (await note.locator('..').boundingBox())!
-    const drawer = b.getByRole('complementary', { name: 'Hierarchy panel' })
+    const list = await openObjects(b)
+    await expectClearOfBanner(list.getByRole('button', { name: 'Close objects', exact: true }), banner, { drawer: true })
+    await activate(b, list.getByRole('treeitem', { name: 'Box 1', exact: true }))
+    const drawer = b.getByRole('complementary', { name: 'Settings', exact: true })
     await expect(drawer).toBeVisible()
-    await expectClearOfBanner(drawer.getByRole('button', { name: 'Close panel', exact: true }), banner, { drawer: true })
-    await expectClearOfBanner(drawer.getByRole('treeitem', { name: 'Box 1', exact: true }), banner, { drawer: true })
+    await expectClearOfBanner(drawer.getByRole('button', { name: 'Tuck settings away', exact: true }), banner, { drawer: true })
+    await expectClearOfBanner(drawer.getByLabel('Name', { exact: true }), banner, { drawer: true })
   })
 })
 
@@ -266,56 +288,56 @@ test.describe('a tap outside an open menu only closes it', () => {
     await expect(status(page, 'Saved')).toBeVisible()
     await press(page, 'Add')
     await press(page, 'Box')
-    const row = page.getByRole('treeitem', { name: 'Box 1', exact: true })
-    await expect(row).toHaveAttribute('aria-selected', 'true')
-    return row
+    await expect.poll(() => selectedName(page)).toBe('Box 1')
   }
 
-  test('on empty viewport: the menu closes and the object stays selected', async ({ page }) => {
-    const row = await selectedBox(page)
-    await press(page, 'Add')
-    await expect(button(page, 'Sphere')).toBeVisible()
+  test('on empty viewport: the ring closes and the object stays selected', async ({ page }) => {
+    await selectedBox(page)
+    await openAdd(page)
+    await expect(addItem(page, 'Sphere')).toBeVisible()
     await tapOutside(page) // an empty corner: with no menu open this would deselect
-    await expect(button(page, 'Sphere')).toBeHidden()
-    await expect(row).toHaveAttribute('aria-selected', 'true')
+    await expect(addRing(page)).toHaveCount(0)
+    await expect.poll(() => selectedName(page)).toBe('Box 1')
     await displayFrames(page, 10) // the deselect is decided a task after the tap
-    await expect(row).toHaveAttribute('aria-selected', 'true')
+    await expect.poll(() => selectedName(page)).toBe('Box 1')
   })
 
-  test('on a toolbar button: the menu closes and the button is not pressed', async ({ page }) => {
+  test('on a top-bar button: the ring closes and the button is not pressed', async ({ page }) => {
     await selectedBox(page)
-    const snap = button(page, 'Snap')
-    const before = await snap.getAttribute('aria-pressed')
-    await press(page, 'Add')
-    await expect(button(page, 'Sphere')).toBeVisible()
-    const b = (await snap.boundingBox())!
+    const objects = button(page, 'Objects')
+    await expect(objects).toHaveAttribute('aria-expanded', 'false')
+    await openAdd(page)
+    await expect(addItem(page, 'Sphere')).toBeVisible()
+    const b = (await objects.boundingBox())!
     await tapAt(page, { x: b.x + b.width / 2, y: b.y + b.height / 2 })
-    await expect(button(page, 'Sphere')).toBeHidden()
+    await expect(addRing(page)).toHaveCount(0)
     await displayFrames(page, 10)
-    await expect(snap).toHaveAttribute('aria-pressed', before!)
+    await expect(objects).toHaveAttribute('aria-expanded', 'false')
   })
 
   test('a drag starting on the viewport does not move the camera', async ({ page }) => {
     await selectedBox(page)
     const id = await nodeIdOf(page, 'Box 1')
     const before = await screenPointOf(page, id)
-    await press(page, 'Add')
-    await expect(button(page, 'Sphere')).toBeVisible()
+    await openAdd(page)
+    await expect(addItem(page, 'Sphere')).toBeVisible()
     await dragEmptyArea(page, { dx: 120, dy: 40 })
     await displayFrames(page, 20)
     const after = await screenPointOf(page, id)
     expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(0.5)
     await page.keyboard.press('Escape') // Escape closes whatever the drag left open
-    await expect(button(page, 'Sphere')).toBeHidden()
+    await expect(addRing(page)).toHaveCount(0)
   })
 
-  test('the menu\'s own button still toggles it, and Escape closes it', async ({ page }) => {
+  test('a tap on the Add button closes its open ring, and Escape closes the scene menu', async ({ page }) => {
     await page.goto('/')
     await expect(status(page, 'Saved')).toBeVisible()
-    await press(page, 'Add')
-    await expect(button(page, 'Sphere')).toBeVisible()
-    await press(page, 'Add')
-    await expect(button(page, 'Sphere')).toBeHidden()
+    await openAdd(page)
+    await expect(addItem(page, 'Sphere')).toBeVisible()
+    // A tap where the Add button is (the ring's backdrop lies over it while the ring is open).
+    const add = (await button(page, 'Add').boundingBox())!
+    await tapAt(page, { x: add.x + add.width / 2, y: add.y + add.height / 2 })
+    await expect(addRing(page)).toHaveCount(0)
     await press(page, 'Scene menu')
     await expect(button(page, 'New scene')).toBeVisible()
     await page.keyboard.press('Escape')
@@ -323,91 +345,52 @@ test.describe('a tap outside an open menu only closes it', () => {
   })
 })
 
-test.describe('the toolbar is always one row', () => {
-  const ROW = 53 // 44 px buttons with 4 px above and below, and the border
+test('at 1040 px the canvas does not move when the font arrives two seconds late', async ({ page }) => {
+  await page.route('**/*.woff2', async (route) => {
+    await new Promise((r) => setTimeout(r, 2000))
+    await route.continue()
+  })
+  await page.setViewportSize({ width: 1040, height: 800 })
+  await watchCanvasRect(page)
+  await page.goto('/')
+  await expect(status(page, 'Saved')).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.fonts.check('14px "Geist Variable"')), { timeout: 15_000 }).toBe(true)
+  await displayFrames(page, 30)
+  expect(await canvasRectsSeen(page)).toHaveLength(1)
+})
 
-  for (const width of [1040, 800]) {
-    test(`at ${width} px wide its height is one row, with a scene loaded and an object selected`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 })
-      await page.goto('/')
-      await expect(status(page, 'Saved')).toBeVisible()
-      await press(page, 'Add')
-      await press(page, 'Box')
-      if (width >= 1024) await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toHaveAttribute('aria-selected', 'true')
-      else {
-        await press(page, 'Inspector') // a drawer in the narrow layout
-        await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Box 1')
-      }
-      const outer = (await page.getByRole('toolbar', { name: 'Toolbar', exact: true }).locator('..').boundingBox())!
-      expect(outer.height).toBeLessThanOrEqual(ROW)
-    })
+test('the ring, the environment drawer and the scene menu opened at 1040 px and at 800 px are fully visible and not clipped', async ({ page }) => {
+  const inside = async (locator: ReturnType<Page['locator']>) => {
+    await atRest(locator)
+    const b = (await locator.boundingBox())!
+    const size = page.viewportSize()!
+    expect(b.x).toBeGreaterThanOrEqual(0)
+    expect(b.y).toBeGreaterThanOrEqual(0)
+    expect(b.x + b.width).toBeLessThanOrEqual(size.width)
+    expect(b.y + b.height).toBeLessThanOrEqual(size.height)
+    // Nothing clips or covers it: the page delivers a tap at its centre to it.
+    expect(await locator.evaluate((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return hit !== null && el.contains(hit) })).toBe(true)
   }
-
-  test('at 1040 px the canvas does not move when the font arrives two seconds late', async ({ page }) => {
-    await page.route('**/*.woff2', async (route) => {
-      await new Promise((r) => setTimeout(r, 2000))
-      await route.continue()
-    })
-    await page.setViewportSize({ width: 1040, height: 800 })
-    await watchCanvasRect(page)
+  for (const width of [1040, 800]) {
+    await page.setViewportSize({ width, height: 800 })
     await page.goto('/')
     await expect(status(page, 'Saved')).toBeVisible()
-    await expect.poll(() => page.evaluate(() => document.fonts.check('14px "Geist Variable"')), { timeout: 15_000 }).toBe(true)
-    await displayFrames(page, 30)
-    expect(await canvasRectsSeen(page)).toHaveLength(1)
-  })
-
-  test('at 800 px a button that starts off screen can be scrolled into view and tapped, and a fade shows which side has more', async ({ page }) => {
-    await page.setViewportSize({ width: 800, height: 800 })
-    await page.goto('/')
-    await expect(status(page, 'Saved')).toBeVisible()
-    const toolbar = page.getByRole('toolbar', { name: 'Toolbar', exact: true })
-    const clay = button(page, 'Clay')
-    expect((await clay.boundingBox())!.x).toBeGreaterThan(800) // it starts off screen
-    await expect(page.getByTestId('toolbar-fade-right')).toBeVisible()
-    await expect(page.getByTestId('toolbar-fade-left')).toHaveCount(0)
-    await toolbar.evaluate((el) => el.scrollTo({ left: el.scrollWidth }))
-    const box = (await clay.boundingBox())!
-    expect(box.x + box.width).toBeLessThanOrEqual(800)
-    await expect(page.getByTestId('toolbar-fade-left')).toBeVisible()
-    await expect(page.getByTestId('toolbar-fade-right')).toHaveCount(0)
-    await press(page, 'Clay')
-    await expect(clay).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  test('menus opened at 1040 px, and from a scrolled toolbar at 800 px, are fully visible and not clipped', async ({ page }) => {
-    const inside = async (locator: ReturnType<Page['locator']>) => {
-      const b = (await locator.boundingBox())!
-      const size = page.viewportSize()!
-      expect(b.x).toBeGreaterThanOrEqual(0)
-      expect(b.y).toBeGreaterThanOrEqual(0)
-      expect(b.x + b.width).toBeLessThanOrEqual(size.width)
-      expect(b.y + b.height).toBeLessThanOrEqual(size.height)
-      // Nothing clips or covers it: the page delivers a tap at its centre to it.
-      expect(await locator.evaluate((el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return hit !== null && el.contains(hit) })).toBe(true)
-    }
-    await page.setViewportSize({ width: 1040, height: 800 })
-    await page.goto('/')
-    await expect(status(page, 'Saved')).toBeVisible()
-    await press(page, 'Add')
-    await expect(button(page, 'Sphere')).toBeVisible()
-    await inside(button(page, 'Sphere'))
-    await inside(button(page, 'Moon'))
+    await openAdd(page)
+    await inside(addItem(page, 'Sphere'))
+    await inside(addItem(page, 'Chrome ball'))
     await page.keyboard.press('Escape')
-    await expect(button(page, 'Add')).toBeFocused()
-
-    await page.setViewportSize({ width: 800, height: 800 })
-    const toolbar = page.getByRole('toolbar', { name: 'Toolbar', exact: true })
-    await toolbar.evaluate((el) => el.scrollTo({ left: el.scrollWidth }))
+    await expect(addRing(page)).toHaveCount(0)
     await press(page, 'Environment')
     const panel = page.getByRole('region', { name: 'Environment panel' })
     await expect(panel).toBeVisible()
-    await inside(panel.locator('..'))
+    await inside(page.getByRole('complementary', { name: 'Settings', exact: true }))
+    await inside(panel.getByRole('radio').first())
     await page.keyboard.press('Escape')
     await expect(panel).toBeHidden()
-    await toolbar.evaluate((el) => el.scrollTo({ left: 0 }))
+    await inStage(page, 'set')
     await press(page, 'Scene menu')
     await expect(button(page, 'New scene')).toBeVisible()
     await inside(button(page, 'New scene'))
-  })
+    await page.keyboard.press('Escape')
+  }
 })

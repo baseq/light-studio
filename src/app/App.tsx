@@ -15,7 +15,6 @@ import { Button } from '../ui/components/ui/button'
 import { RecoveryDialog } from '../ui/RecoveryDialog'
 import { SaveIndicator } from '../ui/SaveIndicator'
 import { SceneMenu } from '../ui/SceneMenu'
-import { deviceStorage, readLayoutChoice } from '../ui/stage/layoutSetting'
 import { hideBootLoader } from './bootLoader'
 import { StorageSelfTest } from './StorageSelfTest'
 import { READ_ONLY_BANNER } from './sceneSession'
@@ -49,12 +48,6 @@ const parseHdri = async (data: ArrayBuffer) => {
   return { ext: isExr(data) ? ('exr' as const) : ('hdr' as const) }
 }
 
-/**
- * The screen, read once at start: the classic layout, or the M3 stage screen (`?layout=new` or the scene menu's choice stored on the
- * device), which also turns on press-and-hold and the rings in the viewport.
- */
-const LAYOUT = readLayoutChoice(window.location.search, deviceStorage())
-
 function SceneApp() {
   const session = useSceneSession()
   const { assets } = session
@@ -76,13 +69,13 @@ function SceneApp() {
   return (
     <AssetCacheProvider cache={cache}>
       <AppShell
-        layout={LAYOUT}
-        viewport={<Viewport holdGestures={LAYOUT === 'stages'} />}
+        layout="stages"
+        viewport={<Viewport holdGestures />}
         onImportModel={onImportModel}
         bundledHdris={bundledHdris}
         onImportHdri={onImportHdri}
         sceneMenu={
-          <SceneMenu storage={session.storage} sceneId={session.sceneId} onNew={session.newScene} onOpen={session.openById} onDelete={session.deleteCurrent} layout={LAYOUT} />
+          <SceneMenu storage={session.storage} sceneId={session.sceneId} onNew={session.newScene} onOpen={session.openById} onDelete={session.deleteCurrent} />
         }
         saveIndicator={session.autosave ? <SaveIndicator autosave={session.autosave} /> : session.booting ? <span role="status" className="text-sm text-muted-foreground">Opening your scene…</span> : null}
         banner={session.banner}
