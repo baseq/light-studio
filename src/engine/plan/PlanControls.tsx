@@ -151,6 +151,8 @@ export class PlanGesture {
     p.y = pe.clientY
     const rect = planRect()
     if (!rect) return
+    // A tool gesture whose tool is no longer the plan's (wall mode ended while the finger was down) is cancelled, and moves nothing more.
+    if (this.press?.tool && this.press.tool !== planTool()) this.cancelTool()
     if (this.mode === 'pending' && this.press) {
       if (Math.hypot(p.x - this.press.at.x, p.y - this.press.at.y) <= TAP_SLOP_PX) return
       this.mode = this.press.tool ? 'tool' : this.startDrag() ? 'drag' : 'pan'
@@ -204,7 +206,10 @@ export class PlanGesture {
     this.pointers.delete(pe.pointerId)
     debugNote('plan', `release (${pe.type})`, () => ({ pointerId: pe.pointerId, mode: this.mode }))
     const tool = this.press?.id === pe.pointerId ? this.press.tool : null
-    if (tool && (this.mode === 'pending' || this.mode === 'tool')) {
+    if (tool && tool !== planTool()) {
+      // Its tool went away while the finger was down (wall mode ended): cancelled, nothing drawn, nothing claimed.
+      this.cancelTool()
+    } else if (tool && (this.mode === 'pending' || this.mode === 'tool')) {
       // The tool's: a tap is claimed (the viewport neither deselects nor marks the add point); a cancel abandons it.
       const tap = this.mode === 'pending'
       if (tap) claimTap()

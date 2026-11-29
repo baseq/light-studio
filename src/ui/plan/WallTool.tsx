@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
 import type { FloorPoint } from '../../core/schema/types'
 import { planToScreen } from '../../core/view/plan'
@@ -25,6 +25,8 @@ type ToolState = {
   chainEnd: FloorPoint | null
   /** The last tap (for a double-tap), and when it came. */
   lastTap: { at: FloorPoint; time: number } | null
+  /** Set when the tool is taken off the plan (wall mode ended): a gesture still under way then draws nothing. */
+  disposed: boolean
 }
 
 /** The wall being drawn, as it would be drawn now. */
@@ -63,56 +65,15 @@ export function WallTool({ top = 8 }: { top?: number }) {
 function ActiveWallTool({ top }: { top: number }) {
   const [preview, setPreview] = useState<Preview | null>(null)
   const [chainEnd, setChainEnd] = useState<FloorPoint | null>(null)
-  const tool = useMemo((): PlanTool => {
-    const state: ToolState = { pressAt: null, chainEnd: null, lastTap: null }
-    const setChain = (p: FloorPoint | null) => {
-      state.chainEnd = p
-      setChainEnd(p)
-    }
-    // The chain goes on from its last wall's end only while a wall still ends there (an undo may have taken it away).
-    const liveChainEnd = () => (state.chainEnd && jointsAt(doc(), state.chainEnd).length > 0 ? state.chainEnd : null)
-    const onTap = (at: FloorPoint) => {
-      const time = performance.now()
-      const last = state.lastTap
-      const mpp = useEditorStore.getState().planView.metresPerPixel
-      if (last && time - last.time <= DOUBLE_TAP_MS && Math.hypot(at.x - last.at.x, at.z - last.at.z) / mpp <= DOUBLE_TAP_PX) {
-        state.lastTap = null
-        useEditorStore.getState().setWallMode(false)
-        return
-      }
-      state.lastTap = { at, time }
-      const from = liveChainEnd()
-      if (!from) return setChain(null)
-      const end = snapWallPoint(at, from, wallEnds(doc()), angleStep())
-      if (addWall(from, end) !== null) setChain(end)
-    }
-    return {
-      press(at) {
-        state.pressAt = at
-      },
-      drag(at) {
-        if (state.pressAt) setPreview(draggedWall(state.pressAt, at))
-      },
-      release(at, tap) {
-        const from = state.pressAt
-        state.pressAt = null
-        setPreview(null)
-        if (tap) return onTap(at)
-        state.lastTap = null
-        if (!from) return
-        const w = draggedWall(from, at)
-        if (addWall(w.start, w.end) !== null) setChain(w.end)
-      },
-      cancel() {
-        state.pressAt = null
-        setPreview(null)
-      },
-    }
-  }, [])
-  // StrictMode-safe: set in an effect, cleared by its cleanup (only while it is still this tool).
+  // Made once per mount and kept (a lazy state, never discarded as a memo may be): the chain lives in it.
+  const [tool] = useState(() => makeTool(setPreview, setChainEnd))
+  // StrictMode-safe: set in an effect, cleared by its cleanup (only while it is still this tool), which also disposes it so that a gesture
+  // still under way when wall mode ends adds nothing (PlanControls cancels such a gesture too).
   useEffect(() => {
+    tool.setDisposed(false)
     setPlanTool(tool)
     return () => {
+      tool.setDisposed(true)
       if (planTool() === tool) setPlanTool(null)
     }
   }, [tool])
@@ -129,6 +90,62 @@ function ActiveWallTool({ top }: { top: number }) {
       </div>
     </>
   )
+}
+
+/** The wall tool's gesture handling and its state (see `WallTool`); `setPreview` and `setChainEnd` show what it is doing. */
+/** The plan tool, and how its owner disposes of it (a gesture under way then draws nothing) or takes it back into use (StrictMode). */
+type WallPlanTool = PlanTool & { setDisposed(disposed: boolean): void }
+
+function makeTool(setPreview: (p: Preview | null) => void, setChainEnd: (p: FloorPoint | null) => void): WallPlanTool {
+  const state: ToolState = { pressAt: null, chainEnd: null, lastTap: null, disposed: false }
+  const setChain = (p: FloorPoint | null) => {
+    state.chainEnd = p
+    setChainEnd(p)
+  }
+  // The chain goes on from its last wall's end only while a wall still ends there (an undo may have taken it away).
+  const liveChainEnd = () => (state.chainEnd && jointsAt(doc(), state.chainEnd).length > 0 ? state.chainEnd : null)
+  const onTap = (at: FloorPoint) => {
+    const time = performance.now()
+    const last = state.lastTap
+    const mpp = useEditorStore.getState().planView.metresPerPixel
+    if (last && time - last.time <= DOUBLE_TAP_MS && Math.hypot(at.x - last.at.x, at.z - last.at.z) / mpp <= DOUBLE_TAP_PX) {
+      state.lastTap = null
+      useEditorStore.getState().setWallMode(false)
+      return
+    }
+    state.lastTap = { at, time }
+    const from = liveChainEnd()
+    if (!from) return setChain(null)
+    const end = snapWallPoint(at, from, wallEnds(doc()), angleStep())
+    if (addWall(from, end) !== null) setChain(end)
+  }
+  return {
+    setDisposed(disposed) {
+      state.disposed = disposed
+      if (disposed) state.pressAt = null
+    },
+    press(at) {
+      if (!state.disposed) state.pressAt = at
+    },
+    drag(at) {
+      if (state.pressAt && !state.disposed) setPreview(draggedWall(state.pressAt, at))
+    },
+    release(at, tap) {
+      const from = state.pressAt
+      state.pressAt = null
+      if (state.disposed) return
+      setPreview(null)
+      if (tap) return onTap(at)
+      state.lastTap = null
+      if (!from) return
+      const w = draggedWall(from, at)
+      if (addWall(w.start, w.end) !== null) setChain(w.end)
+    },
+    cancel() {
+      state.pressAt = null
+      if (!state.disposed) setPreview(null)
+    },
+  }
 }
 
 /** Over the plan: the wall being drawn (a thick dashed line, its length written beside it) and the end a tap would continue from. */

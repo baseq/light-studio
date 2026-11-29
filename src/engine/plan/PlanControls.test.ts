@@ -241,6 +241,22 @@ describe('PlanGesture with a plan tool (wall mode)', () => {
     expect(calls.at(-1)).toEqual(['cancel'])
   })
 
+  it('a gesture whose tool is no longer the plan’s (wall mode ended mid-drag) is cancelled: no more drags, no release', () => {
+    down(1, 100, 100)
+    move(1, 150, 100)
+    setPlanTool(null)
+    move(1, 200, 100)
+    up(1, 200, 100)
+    expect(calls).toEqual([['press', at(100, 100)], ['drag', at(150, 100)], ['cancel']])
+    // A tap begun before the tool went away is cancelled too, not claimed as the tool's.
+    setPlanTool({ press: (p) => calls.push(['press', p]), drag: () => {}, release: (p, tap) => calls.push(['release', p, tap]), cancel: () => calls.push(['cancel']) })
+    calls = []
+    down(2, 300, 300)
+    setPlanTool(null)
+    up(2, 300, 300)
+    expect(calls).toEqual([['press', at(300, 300)], ['cancel']])
+  })
+
   it('a read-only scene leaves the plan as it is without a tool', () => {
     S().setReadOnly(true)
     down(1, 200, 600)

@@ -191,4 +191,33 @@ describe('WallTool', () => {
     drag({ x: 0, z: 0 }, { x: 4, z: 0 })
     expect(walls()).toEqual([])
   })
+
+  describe('a drag in progress when wall mode ends adds no wall and no undo step', () => {
+    const ways: [string, () => void][] = [
+      ['Done', () => fireEvent.click(screen.getByRole('button', { name: 'Done' }))],
+      ['leaving the Set stage', () => E().setStage('light')],
+      ['switching to 3D', () => E().setEditorProjection('perspective')],
+      ['loading a scene', () => S().load(createEmptyScene('Other', 2))],
+      ['Escape-like setWallMode(false)', () => E().setWallMode(false)],
+    ]
+    it.each(ways)('%s', (_name, end) => {
+      act(() => E().setWallMode(true))
+      render(<WallTool />)
+      const stale = tool()
+      act(() => {
+        stale.press({ x: 0, z: 0 })
+        stale.drag({ x: 2, z: 0 })
+      })
+      act(() => end())
+      expect(E().wallMode).toBe(false)
+      act(() => {
+        stale.drag({ x: 3, z: 0 })
+        stale.release({ x: 3, z: 0 }, false)
+        stale.release({ x: 3, z: 1 }, true)
+      })
+      expect(walls()).toEqual([])
+      expect(S().canUndo).toBe(false)
+      expect(screen.queryByTestId('wall-preview')).toBeNull()
+    })
+  })
 })
