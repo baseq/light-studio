@@ -142,7 +142,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
         </div>
       </Field>
 
-      <Field title="Focus distance (m)" help="Measured from the camera's position.">
+      <Field title="Focus distance (m)" help="Measured from the camera's position, along the way it looks: Focus on target sets it to the target's distance along that axis.">
         <SliderField label="Focus distance" value={focusDistance} min={minFocus} max={FOCUS.max} step={0.01} unit="m" scale="log" disabled={readOnly} onChange={(focusDistance) => commit(id, { focusDistance })} />
         {/* The focus does not follow the target (spec 7.6): this sets it once, to the target's distance along the lens's axis. */}
         <div>

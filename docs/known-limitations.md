@@ -33,7 +33,7 @@
 
 - **What:** a camera's focus distance is measured from the camera's position, which is the lens. The focus marks on a cine lens are measured from the film plane (the sensor), so a mark reads longer than the distance from the lens by roughly the focal length.
 - **How large:** about 5 cm at 50 mm, which is 1.7% at 3 m; more at a long focal length and a short distance (135 mm focused at 1 m differs by 13.5%).
-- **Shown:** the inspector says "Measured from the camera's position." under Focus distance.
+- **Shown:** the inspector says "Measured from the camera's position, along the way it looks: Focus on target sets it to the target's distance along that axis." under Focus distance.
 - **Why:** the lens model in `src/core/optics/lens.ts` uses the distance from the lens, and the camera node's origin is the lens, so the frustum's focus plane is exactly where the focus distance says.
 - **Status:** accepted on 2026-11-12.
 

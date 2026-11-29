@@ -276,10 +276,10 @@ describe('focus distance never goes below the lens minimum', () => {
     expect(S().doc.shots.shot?.overrides.C).toEqual({ focalLength: 300, focusDistance: minFocusM(300) })
     expect(cam()).toMatchObject({ focalLength: 50, focusDistance: 0.3 })
   })
-  it('says where focus is measured from', () => {
+  it('says where focus is measured from, and what Focus on target sets (review M-5)', () => {
     load()
     render(<InspectorPanel />)
-    expect(screen.getByText("Measured from the camera's position.")).toBeInTheDocument()
+    expect(screen.getByText("Measured from the camera's position, along the way it looks: Focus on target sets it to the target's distance along that axis.")).toBeInTheDocument()
   })
 })
 
