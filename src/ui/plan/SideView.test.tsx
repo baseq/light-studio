@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import { forwardOf } from '../../core/scene/aim'
 import { addNode, setTarget } from '../../core/scene/edit'
-import { createBoard, createCamera, createEmptyScene, createLight } from '../../core/schema/factory'
+import { createBoard, createCamera, createFrame, createEmptyScene, createLight } from '../../core/schema/factory'
 import { registerObject } from '../../engine/objectRegistry'
 import { endTargetPreview, notePlanFrame } from '../../engine/plan/planScene'
 import { setLiveViews } from '../../engine/views/viewState'
@@ -19,9 +19,9 @@ const RECT = { x: 0, y: 0, width: 1000, height: 700 }
 const unregister: (() => void)[] = []
 
 /** A spot 'n' at (0, 2.4, 0) aimed at (2.9, 1.6, 0), its object placed as SceneNodes would, selected, in the plan. */
-function rig(kind: 'light' | 'camera' | 'board' = 'light', target: { x: number; y: number; z: number } | null = { x: 2.9, y: 1.6, z: 0 }) {
+function rig(kind: 'light' | 'camera' | 'board' | 'frame' = 'light', target: { x: number; y: number; z: number } | null = { x: 2.9, y: 1.6, z: 0 }) {
   S().apply((d) => {
-    const base = kind === 'light' ? createLight('spot', 'Key') : kind === 'board' ? createBoard('Bounce board 1') : createCamera('Cam')
+    const base = kind === 'light' ? createLight('spot', 'Key') : kind === 'board' ? createBoard('Bounce board 1') : kind === 'frame' ? createFrame('Diffusion frame 1') : createCamera('Cam')
     addNode(d, { ...base, id: 'n', transform: { position: { x: 0, y: 2.4, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })
     if (target) setTarget(d, null, 'n', target)
   })
@@ -204,5 +204,14 @@ describe('SideView: bounce boards (M3 Task 5c)', () => {
     expect(screen.getByRole('slider', { name: 'Height of Bounce board 1' })).toBeTruthy()
     expect(screen.getByRole('slider', { name: 'Height of Bounce board 1’s target' })).toBeTruthy()
     expect(screen.getByTestId('side-tilt').textContent).toMatch(/^tilt \d+° down$/)
+  })
+})
+
+describe('SideView: diffusion frames (M3 Task 5c-2)', () => {
+  it('shows an aimed frame’s height and its target’s as handles', () => {
+    rig('frame')
+    render(<SideView />)
+    expect(screen.getByRole('slider', { name: 'Height of Diffusion frame 1' })).toBeTruthy()
+    expect(screen.getByRole('slider', { name: 'Height of Diffusion frame 1’s target' })).toBeTruthy()
   })
 })

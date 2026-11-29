@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blocked, computeBounce, floorIlluminance, floorPatch, illuminanceAt, type BounceInput, type BounceLight, type BounceSurface, type Occluder } from './bounce';
+import { blocked, computeBounce, floorIlluminance, floorPatch, frameCoverage, illuminanceAt, type BounceInput, type BounceLight, type BounceSurface, type Diffuser, type Occluder } from './bounce';
 import { spotCandela } from './photometry';
 import { gelTransmission } from './gels';
 import type { Gel } from './gels';
@@ -22,7 +22,7 @@ function wallFace(reflectance = 0.85, normal = Z): BounceSurface {
 const wallBox: Occluder = { nodeId: 'wall', centre: { x: 0, y: 1.25, z: -0.05 }, axes: [X, UP, Z], half: { x: 2, y: 1.25, z: 0.05 } };
 
 function input(over: Partial<BounceInput> = {}): BounceInput {
-  return { lights: [spot(1000)], surfaces: [wallFace()], occluders: [wallBox], floor: null, bounce: true, budget: 12, ...over };
+  return { lights: [spot(1000)], surfaces: [wallFace()], occluders: [wallBox], frames: [], floor: null, bounce: true, budget: 12, ...over };
 }
 
 describe('the bounce pass', () => {
@@ -169,3 +169,71 @@ describe('visibility', () => {
     expect(blocked({ x: -3, y: 0, z: 3 }, { x: 3, y: 0, z: 3 }, [turned])).toBe(false);
   });
 });
+
+describe('diffusion frames (M3 Task 5c-2)', () => {
+  /** A frame `w` by `h` metres at `centre`, facing +Z (toward a light on +Z), of transmission `t`. */
+  const frame = (centre = { x: 0, y: 1, z: 1 }, w = 4, h = 4, t = 0.5): Diffuser => ({ id: 'f', nodeId: 'f', transmission: t, centre, normal: Z, xAxis: X, width: w, height: h })
+
+  it('coverage: a frame covering the whole cone gives 1, one off to the side 0, one covering half about 0.5', () => {
+    const light = spot(1000)
+    // 1 m in front of the spot (40 degree cone: its beam is 0.73 m across there).
+    expect(frameCoverage(light, frame())).toBeCloseTo(1, 9)
+    expect(frameCoverage(light, frame({ x: 3, y: 1, z: 1 }, 1, 1))).toBe(0)
+    // Its left edge on the axis: half the beam.
+    expect(Math.abs(frameCoverage(light, frame({ x: 2, y: 1, z: 1 }, 4, 4)) - 0.5)).toBeLessThan(0.02)
+    // Behind the light: nothing.
+    expect(frameCoverage(light, frame({ x: 0, y: 1, z: 3 }))).toBe(0)
+  })
+
+  it('coverage of a bulb is the frame’s solid angle as a share of a hemisphere; of a sun, all of it', () => {
+    const bulb: BounceLight = { ...spot(1000), lightType: 'point' }
+    const f = frameCoverage(bulb, frame({ x: 0, y: 1, z: 1 }, 2, 2))
+    // A 2 m square 1 m away, on its axis, subtends 4 asin(1/2) = 2 pi / 3 sr: a third of the hemisphere.
+    expect(f).toBeCloseTo(1 / 3, 9)
+    const sun: BounceLight = { ...spot(1000), lightType: 'sun', position: { x: 0, y: 10, z: 10 } }
+    expect(frameCoverage(sun, frame())).toBe(1)
+  })
+
+  it('a diffused light keeps (1 - f) of its output; the frame becomes a source of E x T / pi facing away from the light', () => {
+    const half = frame({ x: 2, y: 1, z: 1 }, 4, 4, 0.5)
+    const f = frameCoverage(spot(1000), half)
+    const { sources, keep } = computeBounce(input({ surfaces: [], occluders: [], frames: [half] }))
+    expect(keep.spot).toBeCloseTo(1 - f, 12)
+    const s = sources.find((x) => x.kind === 'frame')!
+    expect(s.normal).toEqual({ x: 0, y: 0, z: -1 })
+    expect(s.width * s.height).toBe(16)
+    expect(s.luminance).toBeCloseTo((s.irradiance * 0.5) / Math.PI, 9)
+    // The irradiance on the frame: the flux it covers spread over it.
+    expect(s.irradiance).toBeGreaterThan(0)
+    expect(s.irradiance).toBeCloseTo((f * spot(1000).intensity) / 16, 9)
+  })
+
+  it('a small frame in the middle of the beam passes E x T / pi, E about the illuminance at its centre', () => {
+    const light = { ...spot(1000), coneDeg: 160, penumbra: 0, intensity: 1000 / spotCandela(1, 160, 0) }
+    const small = frame({ x: 0, y: 1, z: 1 }, 0.2, 0.2, 0.8)
+    const { sources, keep } = computeBounce(input({ lights: [light], surfaces: [], occluders: [], frames: [small] }))
+    const s = sources.find((x) => x.kind === 'frame')!
+    // 1000 cd at 1 m on axis; the frame's mean, a little less towards its edges (within 2%).
+    expect(s.irradiance / 1000).toBeGreaterThan(0.98)
+    expect(s.irradiance / 1000).toBeLessThanOrEqual(1)
+    expect(s.luminance).toBeCloseTo((s.irradiance * 0.8) / Math.PI, 9)
+    expect(keep.spot).toBeGreaterThan(0.95)
+  })
+
+  it('keeps frames before any bounce source, then the strongest bounces; a frame diffuses with bounce light off too', () => {
+    const tiny = frame({ x: 0, y: 1, z: 1 }, 0.05, 0.05)
+    const { sources } = computeBounce(input({ frames: [tiny], budget: 1 }))
+    expect(sources.map((s) => s.kind)).toEqual(['frame'])
+    const both = computeBounce(input({ frames: [tiny], budget: 2 })).sources
+    expect(both.map((s) => s.kind)).toEqual(['frame', 'bounce'])
+    expect(both[1]!.flux).toBeGreaterThan(both[0]!.flux)
+    expect(computeBounce(input({ frames: [tiny], bounce: false })).sources.map((s) => s.kind)).toEqual(['frame'])
+  })
+
+  it('a sun keeps all its output (a frame shades only what is under it, which a shadowless area light cannot show)', () => {
+    const sun: BounceLight = { ...spot(1000), id: 'sun', lightType: 'sun', position: { x: 0, y: 10, z: 10 } }
+    const r = computeBounce(input({ lights: [sun], surfaces: [], occluders: [], frames: [frame()] }))
+    expect(r.keep.sun).toBeUndefined()
+    expect(r.sources.some((s) => s.kind === 'frame')).toBe(true)
+  })
+})

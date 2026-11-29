@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   boundsFloorBox,
+  diffusionFan,
+  FAN_SPREAD_DEG,
   planBoundsRect,
   segmentDistance,
   boxGap,
@@ -317,5 +319,25 @@ describe('the bounds on the plan (M3 Task 5b)', () => {
     const v = fitPlan([boundsFloorBox({ width: 20, depth: 20, height: 8 })], rect)
     expect(v.centre).toEqual({ x: 0, z: 0 })
     expect(v.metresPerPixel).toBeCloseTo(20 / (600 - 2 * 48), 12)
+  })
+})
+
+describe('a diffused beam (M3 Task 5c-2)', () => {
+  it('the fan beyond a frame spreads from its edges at 60° each side of its normal, out to the given length', () => {
+    // A frame from (-1, 0) to (1, 0), the light to the north: its light goes south (+z).
+    const fan = diffusionFan({ x: -1, z: 0 }, { x: 1, z: 0 }, { x: 0, z: 1 }, 2)
+    expect(fan[0]).toEqual({ x: -1, z: 0 })
+    expect(fan[1]).toEqual({ x: 1, z: 0 })
+    const right = fan[2]!
+    expect(right.x).toBeCloseTo(1 + 2 * Math.sin(Math.PI / 3), 12)
+    expect(right.z).toBeCloseTo(2 * Math.cos(Math.PI / 3), 12)
+    expect(fan[fan.length - 1]!.x).toBeCloseTo(-1 - 2 * Math.sin(Math.PI / 3), 12)
+    // The far edge is an arc of points between them, each `length` from the nearer edge or straight ahead of the middle.
+    for (const p of fan.slice(3, -1)) expect(p.z).toBeGreaterThan(1)
+    expect(FAN_SPREAD_DEG).toBe(60)
+  })
+  it('the side the frame is passed through does not matter: the normal says which way the fan goes', () => {
+    const fan = diffusionFan({ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: -1 }, 1)
+    for (const p of fan.slice(2)) expect(p.z).toBeLessThan(0)
   })
 })

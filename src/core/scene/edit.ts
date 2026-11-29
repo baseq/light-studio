@@ -85,16 +85,16 @@ function copyNode(node: SceneNode): SceneNode {
   return copy;
 }
 
-/** The kinds of node that have a target: lights, cameras and (M3 Task 5c) bounce boards, which are turned to face something. */
+/** The kinds of node that have a target: lights, cameras and (M3 Task 5c) bounce boards and diffusion frames, turned to face something. */
 export type TargetedNode = Extract<SceneNode, { target: unknown }>;
 
 export function hasTarget(node: SceneNode): node is TargetedNode {
-  return node.kind === 'light' || node.kind === 'camera' || node.kind === 'board';
+  return node.kind === 'light' || node.kind === 'camera' || node.kind === 'board' || node.kind === 'frame';
 }
 
-/** Whether a node can be aimed at a target: a light (not a sun or moon, which keep their sky placement), a camera or a bounce board. */
+/** Whether a node can be aimed at a target: a light (not a sun or moon, which keep their sky placement), a camera, a board or a frame. */
 export function isAimable(node: SceneNode): boolean {
-  return (node.kind === 'light' && node.lightType !== 'sun') || node.kind === 'camera' || node.kind === 'board';
+  return (node.kind === 'light' && node.lightType !== 'sun') || node.kind === 'camera' || node.kind === 'board' || node.kind === 'frame';
 }
 
 /** A sun or moon stands far off in the sky: the scene's bounds do not hold it. */

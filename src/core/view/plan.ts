@@ -261,3 +261,30 @@ export function planBoundsRect(v: PlanView, rect: Rect, b: Bounds): { left: numb
   const se = planToScreen(v, rect, { x: box.maxX, z: box.maxZ })
   return { left: nw.x, top: nw.y, right: se.x, bottom: se.y }
 }
+
+/** How far each side of a diffusion frame's normal its light spreads on the plan (degrees). */
+export const FAN_SPREAD_DEG = 60
+
+/**
+ * The softer fan a light spreads into beyond a diffusion frame (M3 Task 5c-2), as a polygon on the floor: the frame's edge from `a` to `b`,
+ * then out from `b` at 60 degrees from the frame's normal `out` (unit, away from the light) for `length` metres, round an arc ahead of the
+ * frame, and back in to `a` from 60 degrees the other side.
+ */
+export function diffusionFan(a: PlanPoint, b: PlanPoint, out: PlanPoint, length: number): PlanPoint[] {
+  const along = Math.hypot(b.x - a.x, b.z - a.z) || 1
+  // The frame's own direction from a to b, and the way out turned toward it (at b) or away from it (at a).
+  const u = { x: (b.x - a.x) / along, z: (b.z - a.z) / along }
+  const spread = (FAN_SPREAD_DEG * Math.PI) / 180
+  const dir = (s: number) => ({ x: out.x * Math.cos(spread * s) + u.x * Math.sin(spread * s), z: out.z * Math.cos(spread * s) + u.z * Math.sin(spread * s) })
+  const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }
+  const arc: PlanPoint[] = []
+  for (let i = 1; i < 6; i++) {
+    const d = dir(1 - (2 * i) / 6)
+    // From the nearer end of the frame (the middle for straight ahead).
+    const from = i < 3 ? b : i > 3 ? a : mid
+    arc.push({ x: from.x + d.x * length, z: from.z + d.z * length })
+  }
+  const db = dir(1)
+  const da = dir(-1)
+  return [{ ...a }, { ...b }, { x: b.x + db.x * length, z: b.z + db.z * length }, ...arc, { x: a.x + da.x * length, z: a.z + da.z * length }]
+}

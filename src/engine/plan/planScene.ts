@@ -7,7 +7,9 @@ import { resolveNode } from '../../core/scene/resolve'
 import { clampFloorToBounds, clampToBounds } from '../../core/scene/bounds'
 import { boardSurface, panelMetres, type BoardSurface } from '../../core/scene/modifiers'
 import { jointsAt, moveCorner, wallLength, wallTransform } from '../../core/scene/walls'
-import type { FloorPoint, LightType, SceneNode, Vec3 } from '../../core/schema/types'
+import type { FloorPoint, LightNode, LightType, SceneNode, Transform, Vec3 } from '../../core/schema/types'
+import { frameCoverage, type Diffuser } from '../../core/light/bounce'
+import { frameDiffuser } from '../../core/light/bounceSurfaces'
 import { boxOfPoints, convexHull, planToScreen, screenToPlan, segmentDistance, yawFromHandle, type FloorBox, type PlanPoint } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
@@ -267,6 +269,11 @@ export type PlanSymbol =
       /** Whether it can be aimed (not a sun or moon), and where it is aimed in the world (null: free). */
       aimable: boolean
       target: Vec3 | null
+      /**
+       * The diffusion frame its beam passes through (M3 Task 5c-2; the one covering most of it), seen from above: its ends, its middle, and
+       * its normal on the floor away from the light (unit); null when none.
+       */
+      diffuser: { frameId: string; a: PlanPoint; b: PlanPoint; centre: PlanPoint; out: PlanPoint } | null
     }
   | { kind: 'camera'; id: string; name: string; at: PlanPoint; yaw: number; active: boolean; fovRad: number; focusDistance: number; height: number; aimable: true; target: Vec3 | null }
   | {
@@ -284,6 +291,19 @@ export type PlanSymbol =
       aimable: true
       target: Vec3 | null
     }
+  | {
+      /** A diffusion frame (M3 Task 5c-2): its cloth seen edge-on from above, a line from `a` to `b`. */
+      kind: 'frame'
+      id: string
+      name: string
+      at: PlanPoint
+      yaw: number
+      height: number
+      a: PlanPoint
+      b: PlanPoint
+      aimable: true
+      target: Vec3 | null
+    }
 
 /** The ends of a panel (its local X, `side` metres wide) seen from above. */
 function panelEnds(object: THREE.Object3D, side: number): { a: PlanPoint; b: PlanPoint } {
@@ -292,23 +312,65 @@ function panelEnds(object: THREE.Object3D, side: number): { a: PlanPoint; b: Pla
   return { a: { x: c.x - x.x, z: c.z - x.z }, b: { x: c.x + x.x, z: c.z + x.z } }
 }
 
-/** The shown lights, cameras and bounce boards. */
+const wp = new THREE.Vector3()
+const wq = new THREE.Quaternion()
+const ws = new THREE.Vector3()
+
+/** An object's transform in the world. */
+function worldTransformOf(object: THREE.Object3D): Transform {
+  object.updateWorldMatrix(true, false)
+  object.matrixWorld.decompose(wp, wq, ws)
+  return { position: { x: wp.x, y: wp.y, z: wp.z }, rotation: { x: wq.x, y: wq.y, z: wq.z, w: wq.w }, scale: { x: ws.x, y: ws.y, z: ws.z } }
+}
+
+/** A frame covering less of a beam than this is not drawn as cutting it. */
+const MIN_PLAN_COVERAGE = 0.05
+
+/** The frame (of `frames`) a light's beam passes through most, as the plan draws it, or null. */
+function diffuserOf(node: LightNode, object: THREE.Object3D, frames: { id: string; rect: Diffuser; a: PlanPoint; b: PlanPoint }[]): Extract<PlanSymbol, { kind: 'light' }>['diffuser'] {
+  if (node.lightType === 'sun' || frames.length === 0) return null
+  const p = worldPositionOf(object)
+  const d = new THREE.Vector3(0, 0, -1).transformDirection(object.matrixWorld)
+  const light = { lightType: node.lightType, position: p, direction: { x: d.x, y: d.y, z: d.z }, coneDeg: node.coneDeg, penumbra: node.penumbra }
+  let best: (typeof frames)[number] | null = null
+  let bestF = MIN_PLAN_COVERAGE
+  for (const fr of frames) {
+    const f = frameCoverage({ ...light, id: node.id, intensity: 1, colorKelvin: 5600, gel: { kind: 'none' }, width: node.width, height: node.height }, fr.rect)
+    if (f > bestF) [best, bestF] = [fr, f]
+  }
+  if (!best) return null
+  const c = best.rect.centre
+  // Its normal on the floor, turned away from the light.
+  let ox = best.rect.normal.x
+  let oz = best.rect.normal.z
+  if (ox * (c.x - p.x) + oz * (c.z - p.z) < 0) [ox, oz] = [-ox, -oz]
+  const len = Math.hypot(ox, oz)
+  const outDir = len > 1e-6 ? { x: ox / len, z: oz / len } : { x: (c.x - p.x) / (Math.hypot(c.x - p.x, c.z - p.z) || 1), z: (c.z - p.z) / (Math.hypot(c.x - p.x, c.z - p.z) || 1) }
+  return { frameId: best.id, a: best.a, b: best.b, centre: { x: c.x, z: c.z }, out: outDir }
+}
+
+/** The shown lights, cameras, bounce boards and diffusion frames. */
 export function planSymbols(): PlanSymbol[] {
   const activeCameraId = useDocumentStore.getState().doc.activeCameraId
   const out: PlanSymbol[] = []
-  for (const { node, object } of shownNodes()) {
-    if (node.kind !== 'light' && node.kind !== 'camera' && node.kind !== 'board') continue
+  const shown = shownNodes()
+  const frames = shown.flatMap(({ node, object }) => (node.kind === 'frame' ? [{ id: node.id, rect: frameDiffuser(node, worldTransformOf(object)), ...panelEnds(object, panelMetres(node.size)) }] : []))
+  for (const { node, object } of shown) {
+    if (node.kind !== 'light' && node.kind !== 'camera' && node.kind !== 'board' && node.kind !== 'frame') continue
     const p = worldPositionOf(object)
     const at = { x: p.x, z: p.z }
     const yaw = yawOf(object)
     const t = liveTargetOf(node.id, node)
     const target = t ? parentToWorld(object, t) : null
-    if (node.kind === 'board') {
+    if (node.kind === 'frame') {
+      const { a, b } = panelEnds(object, panelMetres(node.size))
+      out.push({ kind: 'frame', id: node.id, name: node.name, at, yaw, height: p.y, a, b, aimable: true, target })
+    } else if (node.kind === 'board') {
       const { a, b } = panelEnds(object, panelMetres(node.size))
       out.push({ kind: 'board', id: node.id, name: node.name, at, yaw, height: p.y, a, b, surface: node.surface, colour: boardSurface(node.surface).color, aimable: true, target })
     } else if (node.kind === 'light') {
       const aim = new THREE.Vector3(0, 0, -1).transformDirection(object.matrixWorld)
-      out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node), lightType: node.lightType, coneDeg: node.coneDeg, height: p.y, aim: { x: aim.x, y: aim.y, z: aim.z }, gelColour: node.gel.kind === 'none' ? null : linearToSrgbHex(gelTint(node.colorKelvin, node.gel)), aimable: isAimable(node), target })
+      out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node), lightType: node.lightType, coneDeg: node.coneDeg, height: p.y, aim: { x: aim.x, y: aim.y, z: aim.z }, gelColour: node.gel.kind === 'none' ? null : linearToSrgbHex(gelTint(node.colorKelvin, node.gel)), aimable: isAimable(node), target, diffuser: diffuserOf(node, object, frames) })
     }
     else out.push({ kind: 'camera', id: node.id, name: node.name, at, yaw, active: node.id === activeCameraId, fovRad: (horizontalFovDeg(node.sensorWidth, node.focalLength) * Math.PI) / 180, focusDistance: node.focusDistance, height: p.y, aimable: true, target })
   }
@@ -319,7 +381,7 @@ export function planSymbols(): PlanSymbol[] {
 export const SYMBOL_HIT_PX = 22
 
 /**
- * What a press at a page point of the plan picks, as a tap would select it: the light, camera or bounce board whose symbol (a board's line)
+ * What a press at a page point of the plan picks, as a tap would select it: the light, camera, board or frame whose symbol (a panel's line)
  * is nearest within `SYMBOL_HIT_PX`, else the topmost shown object under it, else the nearest edge-on object's line within `SYMBOL_HIT_PX`;
  * and the floor point under it (exactly, at y = 0).
  */
@@ -333,7 +395,7 @@ export function pickPlan(clientX: number, clientY: number): { nodeId: string | n
   let bestPx = SYMBOL_HIT_PX
   for (const s of planSymbols()) {
     const p = planToScreen(view, rect, s.at)
-    const d = s.kind === 'board' ? segmentDistance(f, s.a, s.b) / view.metresPerPixel : Math.hypot(p.x - clientX, p.y - clientY)
+    const d = s.kind === 'board' || s.kind === 'frame' ? segmentDistance(f, s.a, s.b) / view.metresPerPixel : Math.hypot(p.x - clientX, p.y - clientY)
     if (d <= bestPx) {
       best = s.id
       bestPx = d

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createBoard, createProp, createWall } from '../schema/factory';
+import { createBoard, createFrame, createProp, createWall } from '../schema/factory';
 import { wallTransform } from '../scene/walls';
 import type { Transform } from '../schema/types';
-import { boardOccluder, boardSurfaces, boxFaces, MODEL_REFLECTANCE, modelSurfaces, propOccluder, propSurfaces, PROP_REFLECTANCE_SHARE, wallSurfaces } from './bounceSurfaces';
+import { boardOccluder, boardSurfaces, boxFaces, frameDiffuser, MODEL_REFLECTANCE, modelSurfaces, propOccluder, propSurfaces, PROP_REFLECTANCE_SHARE, wallSurfaces } from './bounceSurfaces';
 import { srgbHexToLinear } from './gels';
 
 const at = (x: number, y: number, z: number, scale = { x: 1, y: 1, z: 1 }): Transform => ({ position: { x, y, z }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale });
@@ -84,3 +84,15 @@ describe('bouncing surfaces', () => {
     expect(boardOccluder(flag, at(0, 1.3, 0))?.half.x).toBeCloseTo(0.61, 12);
   });
 });
+
+describe('diffusion frames (M3 Task 5c-2)', () => {
+  it('a frame diffuses through its cloth, its size, facing its -Z, at its material’s transmission (¼ 0.8, ½ 0.65, full 0.5)', () => {
+    const frame = createFrame('Diffusion frame 1')
+    const d = frameDiffuser(frame, at(0, 1.3, 0))
+    expect(d.transmission).toBe(0.5)
+    expect(d.width).toBeCloseTo(1.22, 12)
+    expect(d.normal).toEqual({ x: 0, y: 0, z: -1 })
+    expect(frameDiffuser({ ...frame, material: 'quarter', size: '8x8' }, at(0, 1.3, 0))).toMatchObject({ transmission: 0.8, width: 2.44 })
+    expect(frameDiffuser({ ...frame, material: 'half' }, at(0, 1.3, 0)).transmission).toBe(0.65)
+  })
+})

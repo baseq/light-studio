@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
 import { gelledLightRgb, gelTint, type Gel } from '../core/light/gels'
@@ -7,6 +7,7 @@ import { degToRad } from '../core/math/snap'
 import type { LightNode, LightType } from '../core/schema/types'
 import { cappedShadowMapSize } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
+import { removeDirectLight, setDirectLight } from './diffusion'
 import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
 import { useShadowCasterIds } from './shadowCasters'
@@ -77,6 +78,17 @@ function useShadow(light: THREE.DirectionalLight | THREE.SpotLight | THREE.Point
   }, [light, casts, size])
 }
 
+/**
+ * A light's intensity: `base` (its own units), times the share of its output a diffusion frame leaves it (M3 Task 5c-2: see diffusion.ts).
+ * Set on the light directly rather than as a prop, so the bounce pass can change the share without a render.
+ */
+function useIntensity(id: string, light: THREE.Light, base: number) {
+  useLayoutEffect(() => {
+    setDirectLight(id, light, base)
+    return () => removeDirectLight(id, light)
+  }, [id, light, base])
+}
+
 /** The shadow map size chosen on a light, held to the quality tier's cap (a point light halves it on top: `pointShadowMapSize`). */
 function useShadowMapSize(selected: number): number {
   return useEditorStore((s) => cappedShadowMapSize(s.qualityTier, selected))
@@ -92,14 +104,16 @@ const DOWN = new THREE.Vector3(0, -1, 0)
 function Sun({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new SunLight())
   useShadow(light, casts, useShadowMapSize(node.shadowMapSize))
+  // A frame does not dim the sun (it shades only what is under it): see bounce.ts.
   return <primitive object={light} position={ORIGIN} color={colour} intensity={node.intensity} />
 }
 
 function Spot({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new THREE.SpotLight())
   useShadow(light, casts, useShadowMapSize(node.shadowMapSize))
+  useIntensity(node.id, light, spotCandela(node.intensity, node.coneDeg, node.penumbra))
   return (
-    <primitive object={light} position={ORIGIN} color={colour} intensity={spotCandela(node.intensity, node.coneDeg, node.penumbra)} angle={degToRad(node.coneDeg / 2)} penumbra={node.penumbra} decay={2} distance={0}>
+    <primitive object={light} position={ORIGIN} color={colour} angle={degToRad(node.coneDeg / 2)} penumbra={node.penumbra} decay={2} distance={0}>
       <primitive object={light.target} position={AIM} />
     </primitive>
   )
@@ -108,13 +122,15 @@ function Spot({ node, colour, casts }: { node: LightNode; colour: THREE.Color; c
 function Point({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new THREE.PointLight())
   useShadow(light, casts, pointShadowMapSize(useShadowMapSize(node.shadowMapSize)))
-  return <primitive object={light} color={colour} intensity={pointCandela(node.intensity)} decay={2} distance={0} />
+  useIntensity(node.id, light, pointCandela(node.intensity))
+  return <primitive object={light} color={colour} decay={2} distance={0} />
 }
 
 function Softbox({ node, colour }: { node: LightNode; colour: THREE.Color }) {
   initAreaLights()
   const light = useThreeLight(() => new THREE.RectAreaLight())
-  return <primitive object={light} color={colour} intensity={softboxNits(node.intensity, node.width, node.height)} width={node.width} height={node.height} />
+  useIntensity(node.id, light, softboxNits(node.intensity, node.width, node.height))
+  return <primitive object={light} color={colour} width={node.width} height={node.height} />
 }
 
 const BODY_RADIUS = 0.075

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { GEL_IDS } from '../light/gels';
 import { MAX_EV, MIN_EV } from '../optics/exposure';
 import { BOUNDS_LIMITS } from '../scene/bounds';
-import { BOARD_SURFACE_IDS, PANEL_SIZE_IDS } from '../scene/modifiers';
+import { BOARD_SURFACE_IDS, FRAME_MATERIAL_IDS, PANEL_SIZE_IDS } from '../scene/modifiers';
 import { WALL_HEIGHT_RANGE, WALL_THICKNESS_RANGE } from '../scene/walls';
 
 export const SCENE_VERSION = 9;
@@ -156,8 +156,20 @@ const BoardNodeSchema = z.object({
   target: TargetSchema,
 });
 
+/**
+ * A diffusion frame (M3 Task 5c-2): a square frame of cloth (quarter, half or full grid) of a standard size on a stand, aimed like a light.
+ * A light shining through it becomes a large soft source the frame's size, and keeps the rest of its output; the frame casts no shadow.
+ */
+const FrameNodeSchema = z.object({
+  ...nodeBase,
+  kind: z.literal('frame'),
+  size: z.enum(PANEL_SIZE_IDS),
+  material: z.enum(FRAME_MATERIAL_IDS),
+  target: TargetSchema,
+});
+
 // Every light field is always present, so lights are told apart by `lightType`, not by a nested union.
-export const SceneNodeSchema = z.discriminatedUnion('kind', [PropNodeSchema, ModelNodeSchema, LightNodeSchema, CameraNodeSchema, WallNodeSchema, BoardNodeSchema]);
+export const SceneNodeSchema = z.discriminatedUnion('kind', [PropNodeSchema, ModelNodeSchema, LightNodeSchema, CameraNodeSchema, WallNodeSchema, BoardNodeSchema, FrameNodeSchema]);
 
 /** Field schemas by node kind, used to validate one field of an edit. */
 export const NODE_FIELD_SCHEMAS = {
@@ -167,6 +179,7 @@ export const NODE_FIELD_SCHEMAS = {
   camera: CameraNodeSchema.shape,
   wall: WallNodeSchema.shape,
   board: BoardNodeSchema.shape,
+  frame: FrameNodeSchema.shape,
 } as const;
 
 /** Override keys that only a light has. */
@@ -270,7 +283,7 @@ export const SceneDocumentSchema = z.object({
   bounds: BoundsSchema,
   /**
    * Whether surfaces bounce light (M3 Task 5c, scene version 9): an approximate single bounce from walls, the floor, objects and bounce
-   * boards, without bounce shadows (src/core/light/bounce.ts). Not overridable per shot.
+   * boards, without bounce shadows (src/core/light/bounce.ts). Diffusion frames diffuse either way. Not overridable per shot.
    */
   bounce: z.boolean(),
 });
@@ -287,6 +300,7 @@ export type LightType = z.infer<typeof LightTypeSchema>;
 export type CameraNode = z.infer<typeof CameraNodeSchema>;
 export type WallNode = z.infer<typeof WallNodeSchema>;
 export type BoardNode = z.infer<typeof BoardNodeSchema>;
+export type FrameNode = z.infer<typeof FrameNodeSchema>;
 /** A node placed by a transform of its own: every kind but a wall (whose transform is derived from its ends). */
 export type PlacedNode = Exclude<SceneNode, WallNode>;
 export type FloorPoint = z.infer<typeof FloorPointSchema>;

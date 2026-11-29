@@ -210,7 +210,7 @@ test('each stage’s rings: the add rings in the spec’s order, and the object 
   await freshNewLayout(page)
   const want = {
     Set: ['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'],
-    Light: ['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'],
+    Light: ['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'],
     Camera: ['Camera', 'Editor view', 'Camera view', 'Split view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'],
   }
   for (const [stage, items] of Object.entries(want)) {

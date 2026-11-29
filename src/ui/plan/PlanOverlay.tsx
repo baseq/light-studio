@@ -4,7 +4,7 @@ import { distanceToTarget } from '../../core/scene/aim'
 import { clampFloorToBounds } from '../../core/scene/bounds'
 import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
 import type { FloorPoint, WallNode } from '../../core/schema/types'
-import { boxGap, directionOfYaw, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, screenToPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
+import { boxGap, diffusionFan, directionOfYaw, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, screenToPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import { PLAN_COLOURS } from '../../engine/plan/planLook'
@@ -139,6 +139,8 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
           <CameraSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} />
         ) : s.kind === 'board' ? (
           <BoardSymbol key={s.id} s={s} local={local} rightEdge={rightEdge} />
+        ) : s.kind === 'frame' ? (
+          <FrameSymbol key={s.id} s={s} local={local} rightEdge={rightEdge} />
         ) : (
           <LightSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} />
         ),
@@ -213,16 +215,21 @@ function LightBeam({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' 
     )
   }
   const h = directionOfYaw(s.yaw)
-  const lengthPx = s.lightType === 'spot' ? BEAM_PX : AREA_PX
+  // Diffused (M3 Task 5c-2): drawn up to the frame (its distance along the heading), the fan beyond it.
+  const cut = s.diffuser
+  const toFrame = cut ? Math.max(0, (cut.centre.x - s.at.x) * directionOfYaw(s.yaw).x + (cut.centre.z - s.at.z) * directionOfYaw(s.yaw).z) / mpp : null
+  const lengthPx = toFrame !== null && toFrame > 0 ? toFrame : s.lightType === 'spot' ? BEAM_PX : AREA_PX
   const length = lengthPx * mpp
-  const label = { x: at.x + h.x * (lengthPx + 18), y: at.y + h.z * (lengthPx + 18) }
+  // Cut at a frame, the angle goes inside the beam (the frame's name is beyond it).
+  const labelPx = cut && toFrame !== null && toFrame > 0 ? Math.max(24, lengthPx - 28) : lengthPx + 18
+  const label = { x: at.x + h.x * labelPx, y: at.y + h.z * labelPx }
   if (s.lightType === 'spot') {
     const w = planWedge(s.at, s.yaw, (s.coneDeg * Math.PI) / 180, length)
     const l = local(w.left)
     const r = local(w.right)
     return (
       <g>
-        <path data-testid={`beam-${s.id}`} d={`M ${at.x} ${at.y} L ${l.x} ${l.y} A ${lengthPx} ${lengthPx} 0 0 1 ${r.x} ${r.y} Z`} {...props} />
+        <path data-testid={`beam-${s.id}`} data-cut={cut?.frameId} d={`M ${at.x} ${at.y} L ${l.x} ${l.y} A ${lengthPx} ${lengthPx} 0 0 1 ${r.x} ${r.y} Z`} {...props} />
         <AngleLabel testId={`beam-angle-${s.id}`} at={label} deg={spread} colour={LIGHT} />
       </g>
     )
@@ -234,7 +241,7 @@ function LightBeam({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' 
   const f = { x: at.x + h.x * lengthPx, y: at.y + h.z * lengthPx }
   return (
     <g>
-      <path data-testid={`beam-${s.id}`} d={`M ${at.x} ${at.y} L ${l.x} ${l.y} A ${lengthPx} ${lengthPx} 0 0 1 ${f.x} ${f.y} A ${lengthPx} ${lengthPx} 0 0 1 ${r.x} ${r.y} Z`} {...props} />
+      <path data-testid={`beam-${s.id}`} data-cut={cut?.frameId} d={`M ${at.x} ${at.y} L ${l.x} ${l.y} A ${lengthPx} ${lengthPx} 0 0 1 ${f.x} ${f.y} A ${lengthPx} ${lengthPx} 0 0 1 ${r.x} ${r.y} Z`} {...props} />
       <AngleLabel testId={`beam-angle-${s.id}`} at={label} deg={spread} colour={LIGHT} />
     </g>
   )
@@ -246,6 +253,7 @@ function LightSymbol({ s, view, local, rightEdge }: { s: Extract<PlanSymbol, { k
   return (
     <g opacity={s.enabled ? 1 : 0.45}>
       <LightBeam s={s} view={view} local={local} />
+      <DiffusionFan s={s} view={view} local={local} />
       <g data-testid={`light-${s.id}`} transform={`translate(${at.x} ${at.y})`}>
         {rays.map((a) => (
           <line key={a} x1={Math.cos(a) * 10} y1={Math.sin(a) * 10} x2={Math.cos(a) * 15} y2={Math.sin(a) * 15} stroke={LIGHT} strokeWidth={2} strokeLinecap="round" />
@@ -309,8 +317,41 @@ function BoardSymbol({ s, local, rightEdge }: { s: Extract<PlanSymbol, { kind: '
   )
 }
 
-/** The colour a light's, camera's or board's aim is drawn in. */
-const aimColour = (s: PlanSymbol) => (s.kind === 'light' || s.kind === 'board' ? LIGHT : s.active ? ACTIVE_CAMERA : CAMERA)
+/**
+ * A diffusion frame (M3 Task 5c-2) seen from above: its cloth edge-on, a white line of its width turned to its heading over a dashed dark
+ * outline, with its name.
+ */
+function FrameSymbol({ s, local, rightEdge }: { s: Extract<PlanSymbol, { kind: 'frame' }>; local: (p: PlanPoint) => Local; rightEdge: number }) {
+  const a = local(s.a)
+  const b = local(s.b)
+  const line = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, strokeLinecap: 'butt' as const }
+  return (
+    <g>
+      <line data-testid={`frame-outline-${s.id}`} {...line} stroke={INK} strokeWidth={BOARD_OUTLINE_PX} strokeDasharray="4 3" />
+      <line data-testid={`frame-${s.id}`} {...line} stroke="#ffffff" strokeWidth={BOARD_PX - 2} />
+      <Label at={local(s.at)} text={s.name} colour={INK} facing={directionOfYaw(s.yaw)} rightEdge={rightEdge} />
+    </g>
+  )
+}
+
+/** How far the fan beyond a diffusion frame is drawn: at least this many CSS px, and at least the frame's width; its fill is lighter than a beam's. */
+const FAN_PX = 90
+const FAN_OPACITY = 0.1
+
+/**
+ * Beyond a diffusion frame (M3 Task 5c-2) a diffused light spreads wider and softer: a lighter fan from the frame's edges, 60 degrees each
+ * side of its normal (`diffusionFan`).
+ */
+function DiffusionFan({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' }>; view: PlanView; local: (p: PlanPoint) => Local }) {
+  const d = s.diffuser
+  if (!d) return null
+  const reach = Math.max(FAN_PX * view.metresPerPixel, Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z))
+  const points = diffusionFan(d.a, d.b, d.out, reach).map((p) => local(p))
+  return <polygon data-testid={`fan-${s.id}`} points={points.map((p) => `${p.x},${p.y}`).join(' ')} fill={s.gelColour ?? LIGHT_FILL} fillOpacity={FAN_OPACITY} stroke={LIGHT} strokeOpacity={0.4} strokeWidth={1} strokeDasharray="2 3" />
+}
+
+/** The colour a light's, camera's, board's or frame's aim is drawn in. */
+const aimColour = (s: PlanSymbol) => (s.kind === 'camera' ? (s.active ? ACTIVE_CAMERA : CAMERA) : LIGHT)
 
 /**
  * Where a light or camera is aimed (spec 7.5, 7.6): an aimed one's target dot with a dashed line to it; a free one's short direction tick
@@ -496,7 +537,7 @@ function AddPoint({ at }: { at: Local }) {
 /** The selection: the outline of the selected object seen from above (its footprint), or a ring around a light's or camera's symbol. */
 function Selection({ id, symbols, local }: { id: string; symbols: PlanSymbol[]; local: (p: PlanPoint) => Local }) {
   const symbol = symbols.find((s) => s.id === id)
-  if (symbol?.kind === 'board') {
+  if (symbol?.kind === 'board' || symbol?.kind === 'frame') {
     // A board's panel: a wide band along its line.
     const a = local(symbol.a)
     const b = local(symbol.b)

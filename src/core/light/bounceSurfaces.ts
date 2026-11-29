@@ -1,7 +1,7 @@
 import { rotateVector } from '../scene/aim';
-import { boardSurface, BOARD_THICKNESS_M, panelMetres } from '../scene/modifiers';
-import type { BoardNode, PropNode, Quat, Transform, Vec3, WallNode } from '../schema/types';
-import type { BounceSurface, Occluder } from './bounce';
+import { boardSurface, BOARD_THICKNESS_M, frameTransmission, panelMetres } from '../scene/modifiers';
+import type { BoardNode, FrameNode, PropNode, Quat, Transform, Vec3, WallNode } from '../schema/types';
+import type { BounceSurface, Diffuser, Occluder } from './bounce';
 import { srgbHexToLinear } from './gels';
 import type { LinearRgb } from './kelvin';
 import { luminanceOf } from './luminance';
@@ -125,4 +125,11 @@ export function boardOccluder(node: BoardNode, world: Transform): Occluder | nul
   const m = panelMetres(node.size);
   const s = world.scale;
   return boxOccluder(node.id, world.position, world.rotation, { x: m * s.x, y: m * s.y, z: BOARD_THICKNESS_M });
+}
+
+/** A diffusion frame's cloth: its size in metres times the node's scale, facing its -Z (as it is aimed), letting through its material's share. */
+export function frameDiffuser(node: FrameNode, world: Transform): Diffuser {
+  const m = panelMetres(node.size);
+  const { position: p, rotation: q, scale: s } = world;
+  return { id: node.id, nodeId: node.id, transmission: frameTransmission(node.material), centre: p, normal: neg(rotateVector(q, AXES[2]!)), xAxis: rotateVector(q, AXES[0]!), width: m * Math.abs(s.x), height: m * Math.abs(s.y) };
 }

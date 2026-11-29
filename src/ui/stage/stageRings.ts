@@ -7,7 +7,7 @@ import type { PropShape, SceneNode, Vec3 } from '../../core/schema/types'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore, type GizmoMode, type Stage, type ViewLayout } from '../../store/editorStore'
 import { activeShot } from '../../store/resolvedNode'
-import { addBoard, addCamera, addLight, addProp, addReferenceSphere, aimAhead, deleteSelected, dropSelectedToFloor, duplicateSelected, lookThrough, REFERENCE_LABELS, SHAPE_LABELS } from '../actions'
+import { addBoard, addCamera, addFrame, addLight, addProp, addReferenceSphere, aimAhead, deleteSelected, dropSelectedToFloor, duplicateSelected, lookThrough, REFERENCE_LABELS, SHAPE_LABELS } from '../actions'
 import type { RingItem } from '../ring/ringLayout'
 
 const doc = () => useDocumentStore.getState()
@@ -55,8 +55,9 @@ export function addRingItems(stage: Stage, { canImport = false }: { canImport?: 
   if (stage === 'light')
     return [
       ...LIGHTS.map((p) => item(p.label, { disabled: readOnly })),
-      // Light modifiers (M3 Task 5c): a white bounce board and a black flag.
+      // Light modifiers (M3 Task 5c): a white bounce board, a black flag and a diffusion frame.
       ...MODIFIERS.map(([, label]) => item(label, { disabled: readOnly })),
+      item('Diffusion frame', { disabled: readOnly }),
       item('Snap', { on: e.snapEnabled }),
       item('Environment'),
       item('Layout view', { on: e.viewMode === 'layout' }),
@@ -95,7 +96,7 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingI
       item('Hide', { disabled: readOnly || !node.visible }),
       item('Settings'),
     ]
-  // A board (M3 Task 5c) has a standard size, not a scale; it is aimed like a light.
+  // A board or frame (M3 Task 5c) has a standard size, not a scale; it is aimed like a light.
   const sized = node.kind === 'prop' || node.kind === 'model'
   const sun = node.kind === 'light' && node.lightType === 'sun'
   const aimable = isAimable(node)
@@ -159,6 +160,8 @@ export function runRingItem(id: string, ctx: RingContext): void {
       return e.setWallMode(true)
     case 'Camera':
       return addCamera(at, { aimed: true })
+    case 'Diffusion frame':
+      return addFrame(at)
     case 'Layout view':
       e.setViewMode('layout')
       return e.setClay(false)

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { DEFAULT_FLOOR, type BounceInput, type BounceLight, type BounceSurface, type Occluder } from '../core/light/bounce'
-import { aabbOccluder, boardOccluder, boardSurfaces, boxOccluder, modelSurfaces, propOccluder, propSurfaces, wallSurfaces } from '../core/light/bounceSurfaces'
+import { DEFAULT_FLOOR, type BounceInput, type BounceLight, type BounceSurface, type Diffuser, type Occluder } from '../core/light/bounce'
+import { aabbOccluder, boardOccluder, boardSurfaces, boxOccluder, frameDiffuser, modelSurfaces, propOccluder, propSurfaces, wallSurfaces } from '../core/light/bounceSurfaces'
 import { resolveNode } from '../core/scene/resolve'
 import type { Transform, Vec3 } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
@@ -12,7 +12,7 @@ import { effectivelyVisible } from './scenePick'
 /**
  * What the bounce pass (src/core/light/bounce.ts) is given: the scene's lights, surfaces and occluders as they are drawn now, read from the
  * registered objects' world matrices (so a drag in progress, which moves an object before it is committed, is seen), with each node's
- * settings as seen in the active shot. Hidden objects take no part. `floor`: whether the Lit ground is there to bounce off.
+ * settings as seen in the active shot. Hidden objects take no part (a hidden frame diffuses nothing). `floor`: whether the Lit ground is there to bounce off.
  */
 export function gatherBounceInput(budget: number, floor: boolean): BounceInput {
   const doc = useDocumentStore.getState().doc
@@ -20,6 +20,7 @@ export function gatherBounceInput(budget: number, floor: boolean): BounceInput {
   const lights: BounceLight[] = []
   const surfaces: BounceSurface[] = []
   const occluders: Occluder[] = []
+  const frames: Diffuser[] = []
   const content = new THREE.Box3()
   for (const id of doc.nodeOrder) {
     const object = getObject(id)
@@ -56,6 +57,10 @@ export function gatherBounceInput(budget: number, floor: boolean): BounceInput {
         include(content, world.position)
         break
       }
+      case 'frame':
+        frames.push(frameDiffuser(node, world))
+        include(content, world.position)
+        break
       case 'camera':
         break
     }
@@ -65,6 +70,7 @@ export function gatherBounceInput(budget: number, floor: boolean): BounceInput {
     lights,
     surfaces,
     occluders,
+    frames,
     floor: floor ? { reflectance: DEFAULT_FLOOR.reflectance, color: { ...DEFAULT_FLOOR.color }, bounds: doc.bounds, content: box } : null,
     bounce: doc.bounce,
     budget,

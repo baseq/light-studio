@@ -4,8 +4,8 @@ import { Profiler } from 'react'
 import * as THREE from 'three'
 import userEvent from '@testing-library/user-event'
 import { addNode, setTransform, updateNode } from '../core/scene/edit'
-import { createBoard, createCamera, createEmptyScene, createLight, createProp, createWall } from '../core/schema/factory'
-import type { BoardNode, PropNode, WallNode, PlacedNode } from '../core/schema/types'
+import { createBoard, createCamera, createFrame, createEmptyScene, createLight, createProp, createWall } from '../core/schema/factory'
+import type { BoardNode, FrameNode, PropNode, WallNode, PlacedNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { InspectorPanel } from './InspectorPanel'
@@ -459,5 +459,29 @@ describe('a bounce board (M3 Task 5c)', () => {
     expect(board().target).toEqual({ x: 3, y: 1.3, z: -3 })
     S().undo()
     expect(board().target).toEqual({ x: 0, y: 1.3, z: -3 })
+  })
+})
+
+describe('a diffusion frame (M3 Task 5c-2)', () => {
+  const frame = () => S().doc.nodes.f as FrameNode
+  beforeEach(() => {
+    S().apply((d) => addNode(d, { ...createFrame('Diffusion frame 1'), id: 'f' }))
+    S().load(S().doc)
+    useEditorStore.getState().select('f')
+  })
+
+  it('shows its size and material (with what it lets through), no scale; choosing a material is one undo step', () => {
+    render(<InspectorPanel />)
+    const material = screen.getByRole('group', { name: 'Material' })
+    expect(Array.from(material.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['¼ grid', '½ grid', 'Full grid'])
+    expect(screen.getByRole('button', { name: 'Full grid' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Lets through 50% of the light, spread as a soft source the frame’s size')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Size' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Scale X')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '¼ grid' }))
+    expect(frame().material).toBe('quarter')
+    expect(screen.getByText('Lets through 80% of the light, spread as a soft source the frame’s size')).toBeInTheDocument()
+    S().undo()
+    expect(frame().material).toBe('full')
   })
 })

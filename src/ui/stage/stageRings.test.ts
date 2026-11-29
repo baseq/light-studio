@@ -1,5 +1,5 @@
 import { addNode, setActiveCamera } from '../../core/scene/edit'
-import { createBoard, createCamera, createEmptyScene, createLight, createModel, createProp, createWall } from '../../core/schema/factory'
+import { createBoard, createCamera, createFrame, createEmptyScene, createLight, createModel, createProp, createWall } from '../../core/schema/factory'
 import type { CameraPose } from '../../engine/cameraPose'
 import type { PlacedNode, SceneNode } from '../../core/schema/types'
 import type { ObstacleBox } from '../../engine/obstacleBoxes'
@@ -40,7 +40,7 @@ describe('add rings: each stage’s items in the order of the spec’s table (7.
     expect(labels(addRingItems('set'))).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'])
   })
   it('Light', () => {
-    expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'])
+    expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'])
   })
   it('Camera', () => {
     expect(labels(addRingItems('camera'))).toEqual(['Camera', 'Editor view', 'Camera view', 'Split view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'])
@@ -443,5 +443,22 @@ describe('bounce boards and flags (M3 Task 5c)', () => {
     const light = addRingItems('light')
     expect(item(light, 'Bounce board').disabled).toBe(true)
     expect(item(light, 'Flag').disabled).toBe(true)
+  })
+})
+
+describe('diffusion frames (M3 Task 5c-2)', () => {
+  it('“Diffusion frame” at a floor point: a full-grid 4x4 frame over it, aimed at the nearest object, selected, in one undo step', () => {
+    obstacles.boxes = [{ kind: 'prop', min: { x: 2, y: 0, z: 1 }, max: { x: 3, y: 1, z: 2 } }]
+    runRingItem('Diffusion frame', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
+    const f = nodes()[0]!
+    expect(f).toMatchObject({ kind: 'frame', name: 'Diffusion frame 1', material: 'full', size: '4x4' })
+    expect(f.transform.position).toEqual({ x: 1, y: 1.3, z: 2 })
+    expect(f.kind === 'frame' && f.target).toEqual({ x: 2.5, y: 1.6, z: 1.5 })
+    expect(E().selectedId).toBe(f.id)
+    S().undo()
+    expect(nodes()).toHaveLength(0)
+  })
+  it('a frame’s object ring is a board’s: no Scale, no Drop to floor, Aim', () => {
+    expect(labels(objectRingItems(createFrame('F'), false))).toEqual(['Move', 'Rotate', 'Aim', 'Duplicate', 'Delete', 'Hide', 'Settings'])
   })
 })

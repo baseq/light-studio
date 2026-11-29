@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { produce } from 'immer';
-import { createBoard, createEmptyScene, createProp } from '../schema/factory';
+import { createBoard, createEmptyScene, createFrame, createProp } from '../schema/factory';
 import { parseScene, serializeScene } from '../schema/parse';
-import type { BoardNode, SceneDocument } from '../schema/types';
+import type { BoardNode, FrameNode, SceneDocument } from '../schema/types';
 import { forwardOf } from './aim';
 import { addNode, duplicateNode, isAimable, reparent, setBounce, setTarget, setTransform, updateNode } from './edit';
 
@@ -68,5 +68,21 @@ describe('bounce light and bounce boards (M3 Task 5c)', () => {
     expect(() => produce(doc, (d) => updateNode(d, null, 'b', { surface: 'mirror' }))).toThrow(/surface/);
     expect(() => produce(doc, (d) => updateNode(d, null, 'b', { size: '6x6', surface: 'gold' }))).toThrow(/size/);
     expect(() => produce(doc, (d) => updateNode(d, null, 'b', { intensity: 5 }))).toThrow(/no editable field intensity/);
+  });
+});
+
+describe('diffusion frames (M3 Task 5c-2)', () => {
+  it('a new frame is a full-grid 4x4 on its stand, free; it is aimed like a board, and its size and material are fields', () => {
+    const doc = createEmptyScene('T', 1);
+    const frame = { ...createFrame('Diffusion frame 1'), id: 'f' };
+    expect(frame).toMatchObject({ kind: 'frame', size: '4x4', material: 'full', target: null });
+    expect(frame.transform.position).toEqual({ x: 0, y: 1.3, z: 0 });
+    addNode(doc, frame);
+    expect(isAimable(frame)).toBe(true);
+    const aimed = produce(doc, (d) => setTarget(d, null, 'f', { x: 0, y: 1.3, z: 3 }));
+    expect(forwardOf((aimed.nodes.f as FrameNode).transform.rotation).z).toBeCloseTo(1, 9);
+    const half = produce(aimed, (d) => updateNode(d, null, 'f', { material: 'half', size: '8x8' }));
+    expect(half.nodes.f).toMatchObject({ material: 'half', size: '8x8' });
+    expect(() => produce(doc, (d) => updateNode(d, null, 'f', { material: 'silk' }))).toThrow(/material/);
   });
 });

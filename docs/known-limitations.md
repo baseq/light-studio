@@ -193,3 +193,15 @@ to the scene's bounds), measured at nine points. Only the strongest sources by f
   the floor 30% (neutral; the Lit floor itself is drawn at 18%). A black flag reflects 4%, so it adds a little light rather than taking any
   away (real negative fill needs the ambient light it blocks, which the renderer does not shadow).
 - Readings: metering and false colour include bounce (they read rendered pixels); "Beam centre" is the direct light's figure alone.
+
+## Diffusion frames: the covered share of a beam becomes a soft source, without shadows
+
+A diffusion frame (¼, ½ or full grid) takes the share f of each light's beam that passes through it (sampled over the beam for a spot or
+soft box; the frame's solid angle over a hemisphere for a bulb) and gives it out again as a soft rectangular light the frame's size, facing
+away from the light, of luminance (the covered flux spread over the frame) x transmission / pi. The light itself keeps 1 - f of its output
+everywhere, not only beside the frame.
+
+- **No shadow from the diffused light.** The frame's light, like all bounce light, casts none, so a light fully covered by a frame leaves no
+  shadow at all rather than a soft one. A partly covered light keeps a hard but weaker shadow.
+- **The sun is not dimmed** by a frame (it would dim the whole scene); a frame under the sun still glows and lights what is below it.
+- Frames count against the same budget as bounce sources, and are kept first.

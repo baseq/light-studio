@@ -1,4 +1,4 @@
-// Light modifiers you place (M3 Task 5c): bounce boards (and the black flag). They are square panels of a standard size,
+// Light modifiers you place (M3 Task 5c): bounce boards (and the black flag) and diffusion frames. Both are square panels of a standard size,
 // aimed like a light (they face their target: their local -Z points at it), standing on a single pole. These tables are the only place their
 // sizes, surfaces and materials live.
 
@@ -26,6 +26,16 @@ export const BOARD_SURFACES = [
 export type BoardSurface = (typeof BOARD_SURFACES)[number]['id'];
 export const BOARD_SURFACE_IDS = BOARD_SURFACES.map((s) => s.id) as unknown as readonly [BoardSurface, ...BoardSurface[]];
 
+/** A diffusion frame's materials, in this order, with the share of the light each lets through. */
+export const FRAME_MATERIALS = [
+  { id: 'quarter', label: '¼ grid', transmission: 0.8 },
+  { id: 'half', label: '½ grid', transmission: 0.65 },
+  { id: 'full', label: 'Full grid', transmission: 0.5 },
+] as const;
+
+export type FrameMaterial = (typeof FRAME_MATERIALS)[number]['id'];
+export const FRAME_MATERIAL_IDS = FRAME_MATERIALS.map((m) => m.id) as unknown as readonly [FrameMaterial, ...FrameMaterial[]];
+
 /** A panel's side in metres (a 4×4 for an unknown size, which validation rejects). */
 export function panelMetres(size: PanelSize): number {
   return PANEL_SIZES.find((s) => s.id === size)?.metres ?? PANEL_SIZES[0].metres;
@@ -36,6 +46,11 @@ export function boardSurface(id: BoardSurface): (typeof BOARD_SURFACES)[number] 
   return BOARD_SURFACES.find((s) => s.id === id) ?? BOARD_SURFACES[0];
 }
 
-/** How thick a board is drawn (metres), and the height a new board's centre stands at. */
+/** A frame material's transmission (full grid's for an unknown id, which validation rejects). */
+export function frameTransmission(id: FrameMaterial): number {
+  return FRAME_MATERIALS.find((m) => m.id === id)?.transmission ?? FRAME_MATERIALS[2].transmission;
+}
+
+/** How thick a board is drawn (metres), and the height a new board or frame's centre stands at. */
 export const BOARD_THICKNESS_M = 0.02;
 export const PANEL_HEIGHT_M = 1.3;

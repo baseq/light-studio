@@ -6,12 +6,13 @@ import { computeBounce, type BounceSource } from '../core/light/bounce'
 import { QUALITY_TIERS } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
 import { gatherBounceInput } from './bounceInput'
+import { applyDiffusion, applyFrameGlow } from './diffusion'
 import { requestFrame } from './frames'
 import { LIT_LAYER } from './views/cineCamera'
 
 /**
  * Approximate bounce light (M3 Task 5c): the area lights the bounce pass (src/core/light/bounce.ts) derives from the scene's lights and
- * surfaces. They are not nodes: not saved, not picked (a light is never raycast), in no list of lights, and drawn by no helper. Like the
+ * surfaces, and the diffusion frames' soft sources (each diffused light keeping the rest of its output: diffusion.ts). They are not nodes: not saved, not picked (a light is never raycast), in no list of lights, and drawn by no helper. Like the
  * scene's lights they are on the Lit layer only, so Lit views see them, the editor view in Layout view and the plan do not.
  *
  * The pass runs only when something it depends on changed (`invalidateBounce`: every document change, a drag preview, a model loading, the
@@ -61,6 +62,24 @@ function place(light: THREE.RectAreaLight, s: BounceSource): void {
   light.updateMatrixWorld()
 }
 
+/** Each frame's glow: the luminance of its sources (one per light through it), summed, in their luminance-weighted colour. */
+function frameGlow(sources: readonly BounceSource[]): Record<string, { luminance: number; r: number; g: number; b: number }> {
+  const out: Record<string, { luminance: number; r: number; g: number; b: number }> = {}
+  for (const s of sources) {
+    if (s.kind !== 'frame') continue
+    const id = s.id.slice(0, s.id.lastIndexOf(':' + s.lightId))
+    const g = (out[id] ??= { luminance: 0, r: 0, g: 0, b: 0 })
+    const w = g.luminance + s.luminance
+    if (w > 0) {
+      g.r = (g.r * g.luminance + s.color.r * s.luminance) / w
+      g.g = (g.g * g.luminance + s.color.g * s.luminance) / w
+      g.b = (g.b * g.luminance + s.color.b * s.luminance) / w
+    }
+    g.luminance = w
+  }
+  return out
+}
+
 /** Mounted with the scene's lights (while some view is Lit). */
 export function BounceLights() {
   const budget = useEditorStore((s) => QUALITY_TIERS[s.qualityTier].bounceSources)
@@ -80,6 +99,8 @@ export function BounceLights() {
         ;(l as THREE.RectAreaLight).dispose()
       }
       last = []
+      applyDiffusion({})
+      applyFrameGlow({})
       dirty = true
     },
     [group],
@@ -87,8 +108,11 @@ export function BounceLights() {
   useFrame(() => {
     if (!dirty) return
     dirty = false
-    const { sources } = computeBounce(gatherBounceInput(budget, true))
+    const { sources, keep } = computeBounce(gatherBounceInput(budget, true))
     last = sources
+    // Each diffused light keeps the rest of its output (set on the light now, so this frame draws it so).
+    applyDiffusion(keep)
+    applyFrameGlow(frameGlow(sources))
     // A fixed pool: the tier's budget while there is anything to light, none otherwise.
     const size = sources.length > 0 ? budget : 0
     if (size > 0) initAreaLights()

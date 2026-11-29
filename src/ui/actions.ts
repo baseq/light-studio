@@ -5,7 +5,7 @@ import { LIGHT_PRESETS } from '../core/light/presets'
 import { clearOfBoxes, floorPointInView, aimAtTarget, freeCameraPosition } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/optics/exposure'
-import { createBoard, createCamera, createLight, createProp, createWall, newId } from '../core/schema/factory'
+import { createBoard, createCamera, createFrame, createLight, createProp, createWall, newId } from '../core/schema/factory'
 import { resolveNode } from '../core/scene/resolve'
 import { transformOf } from '../core/scene/walls'
 import { canAddCamera, canDuplicate } from '../core/scene/cameraLimit'
@@ -396,4 +396,21 @@ export function addBoard(surface: BoardSurface, at?: Vec3): void {
 export function setBounceLight(on: boolean): void {
   if (doc().readOnly || doc().doc.bounce === on) return
   doc().apply((draft) => setBounce(draft, on))
+}
+
+/**
+ * Adds a diffusion frame (M3 Task 5c-2), full grid, 4x4 ft, named "Diffusion frame 1" ..., its centre 1.3 m above `at` (a floor point, from a
+ * ring) or the origin, aimed at the nearest object as a light from a ring is, and selects it. One undo step.
+ */
+export function addFrame(at?: Vec3): void {
+  if (doc().readOnly) return
+  let created = ''
+  doc().apply((draft) => {
+    const frame = createFrame(nextName(draft.nodes, 'Diffusion frame'))
+    if (at) frame.transform = { ...frame.transform, position: { ...frame.transform.position, x: at.x, z: at.z } }
+    addNode(draft, frame)
+    aimNew(draft, frame.id, at ?? frame.transform.position)
+    created = frame.id
+  })
+  if (created) editor().select(created)
 }

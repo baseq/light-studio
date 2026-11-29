@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createBoard, createCamera, createEmptyScene, createLight, createModel, createProp, createWall, DEFAULT_ENVIRONMENT } from './factory';
+import { createBoard, createCamera, createEmptyScene, createFrame, createLight, createModel, createProp, createWall, DEFAULT_ENVIRONMENT } from './factory';
 import { IDENTITY_TRANSFORM } from './types';
 import { parseScene, serializeScene, V4_EXPOSURE_RANGE, type Migrations } from './parse';
 import { exposureScale } from '../optics/exposure';
@@ -938,6 +938,32 @@ describe('migration 8 to 9: bounce light and bounce boards', () => {
     d.nodeOrder.push('b');
     d.shots.s = { id: 's', name: 'S', notes: '', cameraId: null, overrides: { b: { intensity: 5 } } };
     d.shotOrder = ['s'];
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+});
+
+describe('version 9: diffusion frames (M3 Task 5c-2)', () => {
+  it('round-trips a frame, aimed or free, with its target overridden in a shot', () => {
+    const d = createEmptyScene('T', 1);
+    const aimed = { ...createFrame('Diffusion frame 1'), id: 'f', target: { x: 0, y: 1, z: 0 } };
+    const free = { ...createFrame('Diffusion frame 2'), id: 'g', size: '12x12' as const, material: 'quarter' as const };
+    for (const n of [aimed, free]) {
+      d.nodes[n.id] = n;
+      d.nodeOrder.push(n.id);
+    }
+    d.shots.s = { id: 's', name: 'S', notes: '', cameraId: null, overrides: { f: { target: null } } };
+    d.shotOrder = ['s'];
+    expect(parseScene(serializeScene(d))).toEqual({ ok: true, doc: d });
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['an unknown size', { size: '6x6' }],
+    ['an unknown material', { material: 'silk' }],
+    ['no target field', { target: undefined }],
+  ])('rejects a frame with %s', (_n, patch) => {
+    const d = createEmptyScene('T', 1);
+    d.nodes.f = { ...createFrame('Diffusion frame 1'), id: 'f', ...patch } as SceneNode;
+    d.nodeOrder.push('f');
     expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
   });
 });

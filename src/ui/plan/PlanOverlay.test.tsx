@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { gelTint, linearToSrgbHex } from '../../core/light/gels'
 import { forwardOf } from '../../core/scene/aim'
 import { addNode, setTarget, updateNode } from '../../core/scene/edit'
-import { createBoard, createCamera, createEmptyScene, createLight, createProp, createWall } from '../../core/schema/factory'
+import { createBoard, createCamera, createEmptyScene, createFrame, createLight, createProp, createWall } from '../../core/schema/factory'
 import { wallTransform } from '../../core/scene/walls'
 import { planToScreen } from '../../core/view/plan'
 import { registerObject } from '../../engine/objectRegistry'
@@ -650,5 +650,53 @@ describe('PlanOverlay: bounce boards (M3 Task 5c)', () => {
     expect(pickPlan(end.x, end.y).nodeId).toBe('b')
     const away = planToScreen(VIEW, RECT, { x: 0.55, z: 0.6 })
     expect(pickPlan(away.x, away.y).nodeId).toBeNull()
+  })
+})
+
+describe('PlanOverlay: diffusion frames (M3 Task 5c-2)', () => {
+  /** A Fresnel at (0, 1, 3) aimed north along -Z (level), and a 4x4 frame 1.5 m in front of it facing it, both placed as SceneNodes would. */
+  function rig(frameAt: [number, number, number] = [0, 1, 1.5]) {
+    S().apply((d) => {
+      addNode(d, { ...createLight('spot', 'Fresnel spot 1'), id: 'l', coneDeg: 30, transform: { position: { x: 0, y: 1, z: 3 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })
+      addNode(d, { ...createFrame('Diffusion frame 1'), id: 'f', transform: { position: { x: frameAt[0], y: frameAt[1], z: frameAt[2] }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })
+    })
+    // A frame facing -Z has its cloth across the beam.
+    place('l', [0, 1, 3])
+    place('f', frameAt)
+  }
+
+  it('draws a frame as a white line of its width with a dashed outline, and its name', () => {
+    rig()
+    render(<PlanOverlay />)
+    const line = screen.getByTestId('frame-f')
+    expect(line.getAttribute('stroke')).toBe('#ffffff')
+    expect(Math.abs(Number(line.getAttribute('x2')) - Number(line.getAttribute('x1')))).toBeCloseTo(122, 6)
+    expect(screen.getByTestId('frame-outline-f').getAttribute('stroke-dasharray')).toBeTruthy()
+    expect(screen.getByText('Diffusion frame 1')).toBeTruthy()
+  })
+
+  it('cuts the light’s beam at the frame and draws a wider, lighter fan beyond it, from its edges at 60° each side', () => {
+    rig()
+    render(<PlanOverlay />)
+    const beam = screen.getByTestId('beam-l')
+    expect(beam.getAttribute('data-cut')).toBe('f')
+    // The wedge reaches the frame (1.5 m, 150 px from the light), not the usual 80 px.
+    const [apex, left] = pathPoints(beam.getAttribute('d')!)
+    expect(Math.hypot(left!.x - apex!.x, left!.y - apex!.y)).toBeCloseTo(150, 6)
+    const fan = screen.getByTestId('fan-l')
+    expect(Number(fan.getAttribute('fill-opacity'))).toBeLessThan(Number(beam.getAttribute('fill-opacity')))
+    const pts = fan.getAttribute('points')!.split(' ').map((p) => p.split(',').map(Number) as [number, number])
+    const a = planToScreen(VIEW, RECT, { x: -0.61, z: 1.5 })
+    expect(pts[0]![0]).toBeCloseTo(a.x, 6)
+    expect(pts[0]![1]).toBeCloseTo(a.y, 6)
+    // Beyond the frame: on the far side from the light (north, up the screen).
+    for (const p of pts.slice(2)) expect(p[1]).toBeLessThan(a.y)
+  })
+
+  it('a frame off to the side of the beam leaves it whole, with no fan', () => {
+    rig([4, 1, 1.5])
+    render(<PlanOverlay />)
+    expect(screen.getByTestId('beam-l').getAttribute('data-cut')).toBeNull()
+    expect(screen.queryByTestId('fan-l')).toBeNull()
   })
 })

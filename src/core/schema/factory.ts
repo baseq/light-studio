@@ -4,7 +4,7 @@ import { DEFAULT_BOUNDS } from '../scene/bounds';
 import { PANEL_HEIGHT_M } from '../scene/modifiers';
 import { JOIN_EPSILON_M, WALL_DEFAULTS } from '../scene/walls';
 import { IDENTITY_TRANSFORM, SCENE_VERSION } from './types';
-import type { BoardNode, Bounds, CameraNode, Environment, FloorPoint, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument, WallNode } from './types';
+import type { BoardNode, Bounds, CameraNode, FrameNode, Environment, FloorPoint, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument, WallNode } from './types';
 
 /** The default exposure of a new scene in versions 2 and 3. */
 export const V2_DEFAULT_EXPOSURE_EV = 8;
@@ -174,6 +174,22 @@ export function createBoard(name: string): BoardNode {
     visible: true,
     size: '4x4',
     surface: 'white',
+    target: null,
+  };
+}
+
+/** A diffusion frame (M3 Task 5c-2): full grid, 4x4 ft, its centre 1.3 m above the floor at the origin, free (facing -Z). */
+export function createFrame(name: string): FrameNode {
+  const { rotation, scale } = IDENTITY_TRANSFORM;
+  return {
+    id: newId(),
+    kind: 'frame',
+    name,
+    parentId: null,
+    transform: { position: { x: 0, y: PANEL_HEIGHT_M, z: 0 }, rotation: { ...rotation }, scale: { ...scale } },
+    visible: true,
+    size: '4x4',
+    material: 'full',
     target: null,
   };
 }

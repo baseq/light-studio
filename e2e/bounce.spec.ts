@@ -216,3 +216,80 @@ test('speed: an orbit frame with 8 bounce sources, against bounce off (measured 
   console.log(note)
   expect(withBounce).toBeGreaterThan(0)
 })
+
+// ---- Diffusion frames (M3 Task 5c-2) ----
+
+/** A Fresnel low to the left of the box (its shadow falls to the right, +X), and a full-grid 12x12 frame between them, facing the light. */
+const SIDE_KEY = spot('key', 'Fresnel spot 1', { x: -3, y: 3.5, z: 0 }, { x: 0, y: 0.5, z: 0 })
+function frameNode(visible: boolean) {
+  const at = { x: -1.5, y: 2.2, z: 0 }
+  return { id: 'f', kind: 'frame', name: 'Diffusion frame 1', parentId: null, transform: { position: at, rotation: spot('x', 'x', at, SIDE_KEY.transform.position).transform.rotation, scale: ONE }, visible, size: '12x12', material: 'full', target: SIDE_KEY.transform.position }
+}
+/** The box's top, lit by the Fresnel (the frame is not between it and the editor camera). */
+const TOP = { x: 0.1, y: 1.001, z: 0.1 }
+
+/** Luminance along a line across the far edge of the box's shadow on the floor (x from 1.3 to 2.5 m at z = 0; the edge is near 1.9 m), one reading per 3 cm. */
+async function acrossShadowEdge(page: Page): Promise<number[]> {
+  await settled(page)
+  type Hook = { luminanceAtWorld(w: V): number | null }
+  return page.evaluate(() => {
+    const hook = (window as unknown as { __lightStudioE2E: Hook }).__lightStudioE2E
+    const out: number[] = []
+    for (let i = 0; i <= 40; i++) out.push(hook.luminanceAtWorld({ x: 1.3 + i * 0.03, y: 0.001, z: 0 }) ?? NaN)
+    return out
+  })
+}
+
+/** How many readings the edge's transition spans: those between 10% and 90% of the way from the darkest reading to the brightest. */
+function transitionWidth(v: number[]): number {
+  const lo = Math.min(...v)
+  const hi = Math.max(...v)
+  return v.filter((x) => x > lo + 0.1 * (hi - lo) && x < lo + 0.9 * (hi - lo)).length
+}
+
+test('a full-grid frame between a Fresnel and a box diffuses it: the lit side darker by about what it lets through, the shadow edge softer', async ({ page }) => {
+  await openSceneDocument(page, scene('Frame', [box('box'), SIDE_KEY, frameNode(false)]))
+  await activate(page, page.getByRole('button', { name: 'Lit', exact: true }))
+  await settled(page)
+  const before = await luminanceAtWorld(page, TOP)
+  requireFloatTargets(before === null)
+  const edgeBefore = await acrossShadowEdge(page)
+
+  // Shown: the frame takes most of the beam.
+  await activate(page, page.getByRole('treeitem', { name: 'Diffusion frame 1' }))
+  await activate(page, page.getByLabel('Visible', { exact: true }))
+  await expect.poll(async () => (await bounceSources(page)).some((s) => s.kind === 'frame' && s.lightId === 'key')).toBe(true)
+  const after = (await luminanceAtWorld(page, TOP))!
+  const edgeAfter = await acrossShadowEdge(page)
+  const ratio = after / before!
+  const note = `lit top ${before!.toFixed(1)} -> ${after.toFixed(1)} nits (x${ratio.toFixed(2)}); shadow edge ${transitionWidth(edgeBefore)} -> ${transitionWidth(edgeAfter)} readings`
+  test.info().annotations.push({ type: 'frame', description: note })
+  console.log(note)
+  // Darker, but not by more than full grid's transmission (0.5) predicts, with a margin of 0.15 for the light the frame spreads away.
+  expect(ratio).toBeLessThan(1)
+  expect(ratio).toBeGreaterThan(0.5 - 0.15)
+  expect(transitionWidth(edgeAfter)).toBeGreaterThanOrEqual(2 * Math.max(1, transitionWidth(edgeBefore)))
+})
+
+test('in the plan a frame is drawn with its name, cuts the beam with a fan beyond it, and can be dragged', async ({ page }) => {
+  await openSceneDocument(page, scene('Frame plan', [box('box'), SIDE_KEY, frameNode(true)]))
+  await page.goto('/?e2e&layout=new')
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+  await activate(page, page.getByRole('radiogroup', { name: 'View', exact: true }).getByRole('radio', { name: 'Plan', exact: true }))
+  await settled(page)
+  await expect(page.getByTestId('frame-f')).toHaveCount(1)
+  await expect(page.getByTestId('plan-overlay').getByText('Diffusion frame 1', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('beam-key')).toHaveAttribute('data-cut', 'f')
+  await expect(page.getByTestId('fan-key')).toHaveCount(1)
+
+  // Dragged by its line (off its middle): 1 m north (up the screen), one undo step.
+  const line = page.getByTestId('frame-f')
+  const zoom = await page.evaluate(() => (window as unknown as { __lightStudioE2E: { planZoom(): { metresPerPixel: number } } }).__lightStudioE2E.planZoom().metresPerPixel)
+  const svg = (await page.getByTestId('plan-overlay').boundingBox())!
+  const [x1, y1, x2, y2] = await Promise.all(['x1', 'y1', 'x2', 'y2'].map(async (k) => Number(await line.getAttribute(k))))
+  const from = { x: svg.x + (x1! * 3 + x2!) / 4, y: svg.y + (y1! * 3 + y2!) / 4 }
+  await dragWithoutHover(page, from, { x: from.x, y: from.y - 1 / zoom })
+  await expect.poll(async () => (await sceneNodes(page)).find((n) => n.id === 'f')!.position.z).toBeCloseTo(-1, 1)
+  await activate(page, page.getByRole('button', { name: 'Undo', exact: true }))
+  await expect.poll(async () => (await sceneNodes(page)).find((n) => n.id === 'f')!.position.z).toBeCloseTo(0, 6)
+})

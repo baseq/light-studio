@@ -65,10 +65,10 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
   const readOnly = useDocumentStore((s) => s.readOnly)
   const camerasFull = useDocumentStore((s) => !canAddCamera(s.doc))
   const selectedId = useEditorStore((s) => s.selectedId)
-  // A light or a camera has no size to scale, nor a bounce board (its size is a standard one); a wall is shaped by its corners (neither scaled nor turned).
+  // A light or a camera has no size to scale, nor a board or frame (its size is a standard one); a wall is shaped by its corners (neither scaled nor turned).
   const unscalable = useDocumentStore((s) => {
     const kind = selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? s.doc.nodes[selectedId]?.kind : undefined
-    return kind === 'light' || kind === 'camera' || kind === 'wall' || kind === 'board'
+    return kind === 'light' || kind === 'camera' || kind === 'wall' || kind === 'board' || kind === 'frame'
   })
   const unturnable = useDocumentStore((s) => {
     const n = selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? s.doc.nodes[selectedId] : undefined

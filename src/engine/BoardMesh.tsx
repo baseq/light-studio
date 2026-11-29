@@ -3,20 +3,20 @@ import * as THREE from 'three'
 import { rotateVector } from '../core/scene/aim'
 import { boardSurface, BOARD_THICKNESS_M, panelMetres } from '../core/scene/modifiers'
 import { parentToWorld } from '../core/scene/world'
-import type { BoardNode } from '../core/schema/types'
+import type { BoardNode, FrameNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { activeShot } from '../store/resolvedNode'
 import { invalidateShadows } from './ShadowFitter'
 
 /** The stand's pole: its radius (metres). */
-const POLE_RADIUS = 0.015
-const POLE_COLOUR = '#2b2b2b'
+export const POLE_RADIUS = 0.015
+export const POLE_COLOUR = '#2b2b2b'
 
 /**
  * Where a panel's stand goes, in the panel's own space: from its centre straight down (in the world) to the floor. Read from the stored
  * transform (and its parents'), so during a drag the pole moves with the panel and is put right when the drag is committed.
  */
-function usePole(node: BoardNode): { position: [number, number, number]; quaternion: [number, number, number, number]; length: number } | null {
+export function usePole(node: BoardNode | FrameNode): { position: [number, number, number]; quaternion: [number, number, number, number]; length: number } | null {
   const height = useDocumentStore((s) => (Object.hasOwn(s.doc.nodes, node.id) ? parentToWorld(s.doc, activeShot(), node.parentId, node.transform.position).y : 0))
   const q = node.transform.rotation
   return useMemo(() => {
