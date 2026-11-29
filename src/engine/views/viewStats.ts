@@ -104,6 +104,8 @@ export type CameraImageProbe = {
   readImage(x: number, y: number, width: number, height: number): Float32Array | null
   /** The false-colour signal of the image the last frame presented, at the camera's exposure: [signal, clipped, 0, 1] per pixel, rows from the top. */
   readSignal(x: number, y: number, width: number, height: number): Float32Array | null
+  /** The exposure multiplier `readSignal` applies: that of the camera the image was last presented for, with its settings as last presented. */
+  exposure(): number
   /** The display pass over a row of stored texels (see `CameraView.probeRow`). */
   displayRow(texels: readonly (readonly number[])[], exposure: number, output: 'display' | 'false-colour' | 'signal'): number[]
   /** The display pass's band lookup alone, for signals in percent (see `CameraView.probeBands`). */

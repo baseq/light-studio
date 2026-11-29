@@ -340,6 +340,8 @@ function drawCameraView(state: RootState, ctx: FrameContext, slot: CameraSlot, n
     // Nothing the camera sees changed: its kept image (and depth of field's layers) presented again, no scene render, no pass.
     setRect(gl, gate, bufferHeight, ratio)
     slot.dofPasses = 0
+    // The same camera with perhaps other exposure settings (an exposure-only change keeps the image): the reads follow what is presented.
+    slot.presentedNode = node
     slot.view.present(gl, slot.presented.image.texture, cameraExposureOf(node), slot.presented.layers, falseColourShown(ctx))
     return false
   }
@@ -776,6 +778,7 @@ function cameraImageProbe(get: () => RootState, slot: CameraSlot) {
       const p = slot.presented
       return p.image ? slot.view.readLinear(get().gl, p.image, p.layers, x, y, width, height) : null
     },
+    exposure,
     readSignal: (x: number, y: number, width: number, height: number) => {
       const p = slot.presented
       return p.image ? slot.view.readSignal(get().gl, p.image, p.layers, exposure(), x, y, width, height) : null

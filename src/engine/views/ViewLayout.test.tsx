@@ -16,7 +16,7 @@ import { setLegendRoom } from './legendRoom'
 import { registerObject } from '../objectRegistry'
 import { liveViews } from './viewState'
 import { DOF_RELEASE_DELAY_MS, ViewLayout } from './ViewLayout'
-import { cameraSlotStats, viewStats } from './viewStats'
+import { cameraImage, cameraSlotStats, viewStats } from './viewStats'
 import { cameraBudgets } from '../../core/view/quality'
 import { deviceClass } from '../deviceClass'
 
@@ -1035,6 +1035,24 @@ describe('the camera grid (M3 Task 6 fix round)', () => {
     expect(liveViews()!.tiles ?? null).toBeNull()
     expect(liveViews()!.device.gate).not.toBeNull()
     expect(cameraSlotStats()).toHaveLength(1)
+    await r.unmount()
+  })
+})
+
+describe('the tests’ reads of the camera view (fix round 2)', () => {
+  it('after a change of the camera’s exposure alone (a kept-image frame), the reads use the new exposure, as the picture does', async () => {
+    useEditorStore.setState({ viewLayout: 'camera', depthOfField: false })
+    const r = await mount(true)
+    await r.advanceFrames(2, 16)
+    const probe = cameraImage()!
+    const at = (iso: number) => cameraExposureScale(cameraEv100(2.8, 1 / 48, iso, 0))
+    expect(probe.exposure()).toBeCloseTo(at(800), 12)
+    // ISO alone: an editor-only frame, which presents the kept image at the new exposure.
+    const renders = viewStats.cameraRenders
+    await ReactThreeTestRenderer.act(async () => S().apply((d) => updateNode(d, null, 'C', { iso: 400 })))
+    await r.advanceFrames(1, 16)
+    expect(viewStats.cameraRenders).toBe(renders)
+    expect(probe.exposure()).toBeCloseTo(at(400), 12)
     await r.unmount()
   })
 })

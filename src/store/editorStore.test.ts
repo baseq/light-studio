@@ -356,6 +356,28 @@ describe('the Camera stage layout (M3 Task 6)', () => {
     E().setStage('set');
     expect(E().viewLayout).toBe('split');
   });
+  // Fix round 2, ruling R6-4: closing the camera view is not a layout choice.
+  it('Close camera view shows the editor alone for now; leaving and re-entering the Camera stage shows its own layout (the inset) again', () => {
+    E().setStage('camera');
+    E().closeCameraView();
+    expect(E().viewLayout).toBe('editor');
+    E().setStage('set');
+    E().setStage('camera');
+    expect(E().viewLayout).toBe('inset');
+    // A layout chosen before is kept through a close as well.
+    E().setViewLayout('split');
+    E().closeCameraView();
+    E().setStage('light');
+    E().setStage('camera');
+    expect(E().viewLayout).toBe('split');
+  });
+  it('an explicit choice of the editor view (the ring) is remembered: leaving and re-entering still gives the editor', () => {
+    E().setStage('camera');
+    E().setViewLayout('editor');
+    E().setStage('set');
+    E().setStage('camera');
+    expect(E().viewLayout).toBe('editor');
+  });
   it('Swap views toggles which view is large; it is editor state only, not saved, not undoable, and asks for a frame', () => {
     const doc = S().doc;
     E().toggleInsetSwapped();

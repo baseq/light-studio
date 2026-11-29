@@ -157,6 +157,11 @@ export type EditorState = {
   setViewMode(m: ViewMode): void;
   setClay(on: boolean): void;
   setViewLayout(l: ViewLayout): void;
+  /**
+   * "Close camera view" (ruling R6-4): the editor alone for now, without making it the stage's chosen layout, so entering the stage again
+   * shows the stage's own layout (the Camera stage's inset unless another was chosen there).
+   */
+  closeCameraView(): void;
   setDepthOfField(on: boolean): void;
   setQualityTier(t: QualityTier): void;
   setFalseColour(on: boolean): void;
@@ -223,6 +228,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setClay: (on) => set({ clay: on }),
   // A layout chosen in a stage is that stage's for the session (see setStage).
   setViewLayout: (l) => set((s) => ({ viewLayout: l, stageLayouts: { ...s.stageLayouts, [s.stage]: l } })),
+  closeCameraView: () => set({ viewLayout: 'editor' }),
   toggleInsetSwapped: () => set((s) => ({ insetSwapped: !s.insetSwapped })),
   setDepthOfField: (on) => set({ depthOfField: on }),
   setQualityTier: (t) => set({ qualityTier: t }),

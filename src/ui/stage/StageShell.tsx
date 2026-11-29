@@ -162,7 +162,8 @@ function CloseCameraView({ win, g, drawerOpen }: { win: Size; g: StageGeometry; 
       title="Close camera view"
       className="absolute z-10 size-11 rounded-full bg-card/90 p-0 shadow-md backdrop-blur-sm"
       style={{ left: shown.x + shown.width - 8 - 44 - beside, top: shown.y + 8 }}
-      onClick={() => useEditorStore.getState().setViewLayout('editor')}
+      // Temporary (ruling R6-4): not the stage's chosen layout, so the stage's own comes back when it is entered again.
+      onClick={() => useEditorStore.getState().closeCameraView()}
     >
       <X size={20} />
     </Button>

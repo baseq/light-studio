@@ -196,9 +196,23 @@ test('the Camera stage opens with the camera view large and the editor inset at 
   expect(close.x + close.width).toBeLessThanOrEqual(sb.x)
   expect(close.y).toBeGreaterThanOrEqual(w.camera!.y)
   expect(await framesRenderedDuring(page)).toBe(0)
-  // Swapped back; and a layout chosen in the Camera stage comes back when the stage is entered again.
   await swap(page, 'editor')
+})
+
+test('Close camera view is for now: Set, then Camera again, shows the inset again (ruling R6-4); an explicit Editor view from the ring is remembered', async ({ page }) => {
+  const s = dofScene({ x: 0, y: 1.6, z: 4.5 }, { x: 0, y: 0.4, z: 0 }, { focalLength: 35, fNumber: 16, focusDistance: 4.5 })
+  await openNew(page, s)
+  await cameraStage(page)
   await activate(page, page.getByRole('button', { name: 'Close camera view', exact: true }))
+  await expect.poll(async () => (await views(page)).camera).toBeNull()
+  await activate(page, stageRadio(page, 'Set'))
+  await activate(page, stageRadio(page, 'Camera'))
+  await expect.poll(async () => (await views(page)).arrangement).toBe('inset')
+  expect((await views(page)).inset).toBe('editor')
+  await expect(swapButton(page)).toBeVisible()
+  // Editor view chosen on the Camera ring: a choice, kept for the stage.
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  await activate(page, page.getByRole('menu', { name: 'Add', exact: true }).getByRole('menuitemcheckbox', { name: 'Editor view', exact: true }))
   await expect.poll(async () => (await views(page)).camera).toBeNull()
   await activate(page, stageRadio(page, 'Set'))
   await activate(page, stageRadio(page, 'Camera'))
