@@ -248,7 +248,12 @@ describe('the camera grid and the inset (M3 Task 6)', () => {
   })
   it('the guides follow the camera chosen for the view: the selected one, not the active one; with nothing selected, the first added', () => {
     act(() => {
-      S().apply((d) => void addNode(d, { ...createCamera('D'), id: 'D', frameGuide: '2.39:1' }))
+      S().apply((d) => {
+        addNode(d, { ...createCamera('D'), id: 'D', frameGuide: '2.39:1' })
+        // The active camera is a third one, E (4:3): neither the selected camera nor the first added.
+        addNode(d, { ...createCamera('E'), id: 'E', frameGuide: '4:3' })
+        d.activeCameraId = 'E'
+      })
       useEditorStore.setState({ selectedId: 'D' })
     })
     render(<FrameGuides />)

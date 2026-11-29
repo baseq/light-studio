@@ -201,6 +201,22 @@ describe('runRingItem: adding', () => {
     expect(fwd.z).toBeCloseTo(-2 / flat, 9)
     expect(S().doc.activeCameraId).toBe(c.id)
   })
+  it('a camera from a ring near a box is aimed at the box’s centre at the box’s own height (it is in frame), in the add’s one undo step', () => {
+    obstacles.boxes = [{ kind: 'prop', min: { x: 2, y: 0, z: 1 }, max: { x: 3, y: 1, z: 2 } }]
+    runRingItem('Camera', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
+    const c = nodes()[0]!
+    expect(c.kind === 'camera' && c.target).toEqual({ x: 2.5, y: 0.5, z: 1.5 })
+    // Its -Z points at that centre: tilted down from the camera's 1.6 m.
+    const p = c.transform.position
+    const to = { x: 2.5 - p.x, y: 0.5 - p.y, z: 1.5 - p.z }
+    const len = Math.hypot(to.x, to.y, to.z)
+    const fwd = forwardOf(c.transform.rotation)
+    expect(fwd.x).toBeCloseTo(to.x / len, 9)
+    expect(fwd.y).toBeCloseTo(to.y / len, 9)
+    expect(fwd.y).toBeLessThan(0)
+    S().undo()
+    expect(nodes()).toHaveLength(0)
+  })
   it('a light from a ring near a box is aimed at the box’s centre at 1.6 m, in the add’s one undo step; a sun is not aimed', () => {
     obstacles.boxes = [
       { kind: 'prop', min: { x: 2, y: 0, z: 1 }, max: { x: 3, y: 1, z: 2 } },

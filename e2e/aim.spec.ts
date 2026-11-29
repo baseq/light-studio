@@ -162,7 +162,8 @@ test('a camera from the Camera ring arrives aimed; Focus on target sets its focu
   await addFromAddButton(page, 'Camera')
   const id = await nodeIdNamed(page, 'Camera 1')
   const t = (await targetOf(page, id))!
-  expect(t.y).toBe(1.6)
+  // At the middle of the nearest box (both are 1 m cubes on the floor): a camera aims at its subject's own height (controller ruling, Task 7).
+  expect(t.y).toBe(0.5)
   await expect(page.getByTestId(`target-dot-${id}`)).toBeAttached()
   await activate(page, page.getByRole('button', { name: 'Focus on target', exact: true }))
   await savedToStorage(page)

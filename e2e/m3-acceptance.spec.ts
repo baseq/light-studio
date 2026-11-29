@@ -253,10 +253,11 @@ test('M3 journey: a room, a table, a chair and an actor laid out in the plan; th
   expect(views.arrangement).toBe('inset')
   const gate = views.gate!
   const inGate = (q: Point) => q.x >= gate.x && q.x <= gate.x + gate.width && q.y >= gate.y && q.y <= gate.y + gate.height
-  // The actor's front, at chest height, facing the camera.
+  // The actor's front, facing the camera, at the target's height: a camera from the ring aims at its nearest object's middle (the chair's,
+  // 0.5 m up), and dragging the target dot in the plan moves it across the floor, keeping that height. Focus on target focused there.
   const toCamera = { x: p.x - actor.x, z: p.z - actor.z }
   const along = Math.hypot(toCamera.x, toCamera.z)
-  const front = { x: actor.x + (toCamera.x / along) * ACTOR_RADIUS, y: 1.3, z: actor.z + (toCamera.z / along) * ACTOR_RADIUS }
+  const front = { x: actor.x + (toCamera.x / along) * ACTOR_RADIUS, y: target.y, z: actor.z + (toCamera.z / along) * ACTOR_RADIUS }
   const frontOnScreen = (await cameraScreenPointAtWorld(page, front))!
   expect(inGate(frontOnScreen), `the actor at ${JSON.stringify(frontOnScreen)} in the gate ${JSON.stringify(gate)}`).toBe(true)
   // In focus: its blur circle is under the circle of confusion of the camera's sensor, in the camera image's pixels.
@@ -285,9 +286,9 @@ test('M3 journey: a room, a table, a chair and an actor laid out in the plan; th
   for (let i = 0; i < px.data.length; i += 4) if (px.data[i]! > 1.6 * px.data[i + 1]! && px.data[i]! > 1.6 * px.data[i + 2]! && px.data[i]! > 40) red++
   test.info().annotations.push({ type: 'table', description: `${((100 * red) / (px.data.length / 4)).toFixed(0)}% red in its outline ${JSON.stringify(box)}` })
   expect(red / (px.data.length / 4), 'the table shows red in the camera view where it stands').toBeGreaterThan(0.3)
-  // The far (east) wall is behind them, in frame.
+  // The far (east) wall is behind them, in frame (1 m up: the camera looks down toward the chair-height target).
   const east = (await worldBox(page, wallIds[2]!))!
-  expect(inGate((await cameraScreenPointAtWorld(page, { x: (east.min.x + east.max.x) / 2, y: 1.5, z: 0 }))!)).toBe(true)
+  expect(inGate((await cameraScreenPointAtWorld(page, { x: (east.min.x + east.max.x) / 2, y: 1, z: 0 }))!)).toBe(true)
 
   // ---- A reload brings everything back ----
   await savedToStorage(page)

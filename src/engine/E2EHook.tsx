@@ -406,7 +406,7 @@ export function E2EHook() {
         const { selectedId, stage, drawer, editorProjection, viewLayout, insetSwapped, viewMode, clay, depthOfField, falseColour, gizmoMode } = useEditorStore.getState()
         return { selectedId, stage, drawer, projection: editorProjection, viewLayout, insetSwapped, viewMode, clay, depthOfField, falseColour, gizmoMode }
       },
-      /** The camera the single camera view shows (the active camera, or on the stage screen the one chosen for the view), or null. */
+      /** The camera the single camera view shows (the camera chosen for the view, viewCamera.ts), or null. */
       viewCameraId(): string | null {
         return activeCameraNode()?.id ?? null
       },

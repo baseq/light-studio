@@ -4,7 +4,7 @@ import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { useEffect, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { cameraEv100, cameraExposureScale, shutterSeconds } from '../../core/optics/exposure'
-import { addNode, updateNode } from '../../core/scene/edit'
+import { addNode, removeNode, updateNode } from '../../core/scene/edit'
 import { createCamera, createEmptyScene } from '../../core/schema/factory'
 import type { CameraNode, PlacedNode } from '../../core/schema/types'
 import { useDocumentStore } from '../../store/documentStore'
@@ -362,13 +362,14 @@ describe('depth of field', () => {
       await r.unmount()
     })
 
-    it('the active camera is deleted while pending: not pending', async () => {
+    it('the view’s camera is deleted while pending: not pending', async () => {
       useEditorStore.setState({ viewLayout: 'split', dofPending: false })
       blurred()
       const r = await mount()
       await r.advanceFrames(1, 16)
       expect(pending()).toBe(true)
-      await ReactThreeTestRenderer.act(async () => S().apply((d) => void (d.activeCameraId = null)))
+      // The only camera, the one the view shows, leaves the scene: the view has no camera.
+      await ReactThreeTestRenderer.act(async () => S().apply((d) => removeNode(d, 'C')))
       await r.advanceFrames(1, 16)
       expect(pending()).toBe(false)
       await r.unmount()

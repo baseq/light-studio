@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { horizontalFovDeg } from '../src/core/optics/lens.js'
+import { horizontalFovDeg, verticalFovDeg } from '../src/core/optics/lens.js'
 import { test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, colourPixelNear, deselect, displayFrames, fill, framesRenderedDuring, holdDrag, isOn, nodeIdOf, nodeNames, nodeTarget, objectRing, openObjects, pagePixels, press, readStoredScene, reddishNear, rendererMemory, runAtTier, screenPointAtWorld, screenPointOf, selectedName, selectNode, settled, tapAt, tapNode, tierTitle, tuckDrawer, turnToward, viewRects, type PageRect, type ViewRects } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
@@ -155,26 +155,31 @@ test('a new camera appears in full view, facing the objects, and its pickable vo
   test.info().annotations.push({ type: 'body-margins', description: JSON.stringify(Object.fromEntries(Object.entries(edges).map(([k, v]) => [k, Math.round(v)]))) })
   for (const v of Object.values(edges)) expect(v).toBeGreaterThanOrEqual(margin)
   expect(cam.position.y).toBe(1.6)
-  // It is not rolled, and, arriving from the Camera ring (spec 7.6), it is aimed at the middle of the object nearest to it at 1.6 m: straight
-  // ahead of it, and level (it stands at 1.6 m). The toolbar's camera was turned to the point the editor view turned around instead (the box
-  // in its field of view, tilted down toward it): the ring's aiming replaces that (see aim.spec for aiming).
+  // It is not rolled, and, arriving from the Camera ring, it is aimed at the middle of the object nearest to it (spec 7.6), at that middle's
+  // own height (the controller's ruling for cameras, so the object is in frame): straight ahead of it, tilted down toward it. The toolbar's
+  // camera was turned to the point the editor view turned around instead; the ring's aiming replaces that (see aim.spec for aiming).
   expect(cam.rotationDeg.z).toBeCloseTo(0, 2)
-  const objects = [{ x: 0, z: 0 }, { x: 1.2, z: 0 }]
+  const objects = [
+    { name: 'Box 1', x: 0, z: 0 },
+    { name: 'Sphere 1', x: 1.2, z: 0 },
+  ]
   const nearest = objects.reduce((a, o) => (Math.hypot(o.x - cam.position.x, o.z - cam.position.z) < Math.hypot(a.x - cam.position.x, a.z - cam.position.z) ? o : a))
+  const box = (await page.evaluate((id) => (window as unknown as { __lightStudioE2E: { nodeWorldBox(id: string): { min: Vec; max: Vec } | null } }).__lightStudioE2E.nodeWorldBox(id), await nodeIdOf(page, nearest.name)))!
+  const middle = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2, z: (box.min.z + box.max.z) / 2 }
   const target = (await nodeTarget(page, await nodeIdOf(page, 'Camera 1')))!
-  expect(target.x).toBeCloseTo(nearest.x, 3)
-  expect(target.y).toBeCloseTo(1.6, 3)
-  expect(target.z).toBeCloseTo(nearest.z, 3)
+  expect(target.x).toBeCloseTo(middle.x, 3)
+  expect(target.y).toBeCloseTo(middle.y, 3)
+  expect(target.z).toBeCloseTo(middle.z, 3)
   const ahead = toLocal(cam, target)
   expect(ahead.z).toBeLessThan(0)
   expect(Math.hypot(ahead.x, ahead.y) / -ahead.z).toBeLessThan(0.01)
-  expect(cam.rotationDeg.x).toBeCloseTo(0, 1)
-  // The object it is aimed at is inside its horizontal field of view (35 mm on a 36 x 24 mm sensor). Not the vertical one: aimed level at
-  // 1.6 m from about 1.2 m away, the object's middle (0.5 m up) is 44 degrees below the axis. (The other object can lie outside the
-  // horizontal one too: measured 60 degrees off the axis for the box when the sphere is the nearer.)
-  const aimedAt = toLocal(cam, { x: nearest.x, y: 0.5, z: nearest.z })
+  expect(cam.rotationDeg.x).toBeLessThan(0) // tilted down toward it
+  // The object it is aimed at is inside its field of view: within half the horizontal and half the vertical field of view of -Z (35 mm on
+  // a 36 x 24 mm sensor, from the core optics functions).
+  const aimedAt = toLocal(cam, middle)
   expect(aimedAt.z).toBeLessThan(0)
   expect((Math.atan2(Math.abs(aimedAt.x), -aimedAt.z) * 180) / Math.PI).toBeLessThan(horizontalFovDeg(36, 35) / 2)
+  expect((Math.atan2(Math.abs(aimedAt.y), -aimedAt.z) * 180) / Math.PI).toBeLessThan(verticalFovDeg(24, 35) / 2)
   // The size of the tap target on screen: the page-space bounds of the eight corners of the pickable volume.
   const corners = [-1, 1].flatMap((sx) => [-1, 1].flatMap((sy) => [PICK.zFront, PICK.zBack].map((z) => ({ x: sx * PICK.x, y: sy * PICK.y, z }))))
   const pts = await Promise.all(corners.map((c) => screenPointAtWorld(page, toWorld(cam, c))))

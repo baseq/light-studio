@@ -70,10 +70,11 @@ export function aimRotation(position: Vec3, target: Vec3, fallbackYaw = 0): Quat
 
 /**
  * Where a light or camera added at `at` (a floor point, or where it stands) aims first: the centre of the object nearest to it (measured on
- * the floor) at 1.6 m; on an empty floor, 3 m along `facingYaw` (the way it faces when added) at 1.6 m. Walls (`kind` 'wall') are left out:
- * the middle of a wall is not what a light added beside it is for.
+ * the floor) at 1.6 m, or for a camera (`atObjectHeight`) at that centre's own height, so the object is in its frame (controller ruling,
+ * M3 Task 7); on an empty floor, 3 m along `facingYaw` (the way it faces when added) at 1.6 m. Walls (`kind` 'wall') are left out: the
+ * middle of a wall is not what a light added beside it is for.
  */
-export function defaultTarget(at: Vec3, objects: readonly { centre: Vec3; kind?: string }[], facingYaw: number): Vec3 {
+export function defaultTarget(at: Vec3, objects: readonly { centre: Vec3; kind?: string }[], facingYaw: number, { atObjectHeight = false }: { atObjectHeight?: boolean } = {}): Vec3 {
   let best: Vec3 | null = null;
   let bestDistance = Infinity;
   for (const { centre, kind } of objects) {
@@ -84,7 +85,7 @@ export function defaultTarget(at: Vec3, objects: readonly { centre: Vec3; kind?:
       bestDistance = d;
     }
   }
-  if (best) return { x: best.x, y: DEFAULT_TARGET_HEIGHT_M, z: best.z };
+  if (best) return { x: best.x, y: atObjectHeight ? best.y : DEFAULT_TARGET_HEIGHT_M, z: best.z };
   return { x: at.x - Math.sin(facingYaw) * DEFAULT_TARGET_AHEAD_M, y: DEFAULT_TARGET_HEIGHT_M, z: at.z - Math.cos(facingYaw) * DEFAULT_TARGET_AHEAD_M };
 }
 

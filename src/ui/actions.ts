@@ -86,15 +86,16 @@ const FIRST_LIGHT_METER_TIMEOUT_MS = 2000
  */
 /**
  * Aims a light or camera just added (from a ring) at its default target (spec 7.6, `defaultTarget`): the centre of the prop or model (not wall) nearest
- * to `from` (where it was added: the ring's floor point, else where it stands), at 1.6 m, or 3 m ahead of it at 1.6 m on an empty floor.
- * Inside the add's own edit, so the add stays one undo step.
+ * to `from` (where it was added: the ring's floor point, else where it stands), at 1.6 m for a light and at the centre's own height for a
+ * camera (the middle of the object's bounding box, so the object is in frame), or 3 m ahead of it at 1.6 m on an empty floor. Inside the
+ * add's own edit, so the add stays one undo step.
  */
 function aimNew(draft: SceneDocument, id: string, from: Vec3): void {
   const node = draft.nodes[id]
   if (!node || !isAimable(node)) return
   // Walls are passed with their kind: `defaultTarget` leaves them out.
   const objects = (getObstacleBoxes() ?? []).map((b) => ({ kind: b.kind, centre: { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 } }))
-  setTarget(draft, null, id, defaultTarget(from, objects, yawOfRotation(transformOf(node).rotation)))
+  setTarget(draft, null, id, defaultTarget(from, objects, yawOfRotation(transformOf(node).rotation), { atObjectHeight: node.kind === 'camera' }))
 }
 
 export function addLight(presetId: string, at?: Vec3, { aimed = false }: { aimed?: boolean } = {}): void {

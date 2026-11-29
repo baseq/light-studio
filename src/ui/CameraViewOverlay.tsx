@@ -14,7 +14,7 @@ import { Button } from './components/ui/button'
 export function CameraViewOverlay() {
   const views = useSyncExternalStore(subscribeLiveViews, liveViews)
   const layout = useEditorStore((s) => s.viewLayout)
-  // The camera the camera view shows (the active camera, or on the stage screen the one chosen for the view); none: no camera to show.
+  // The camera the camera view shows (the camera chosen for the view, viewCamera.ts); none: no camera to show.
   const noCamera = useViewCameraId() === null
   const readOnly = useDocumentStore((s) => s.readOnly)
   if (!views || layout === 'editor') return null
