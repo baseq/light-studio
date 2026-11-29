@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import * as THREE from 'three'
 import { updateNode, setTransform, setVisible } from '../core/scene/edit'
 import { boundsInParent } from '../core/scene/bounds'
@@ -108,8 +109,14 @@ const POSITION_STEP = 0.01
  * slider drag is one undo step; a typed value outside the range is held to it. The number fields keep the names "Position X", "Y", "Z".
  */
 function PositionFields({ node, disabled, onCommit }: { node: Exclude<SceneNode, WallNode>; disabled: boolean; onCommit: (axis: number, v: number) => void }) {
-  const doc = useDocumentStore((s) => s.doc)
-  const range = boundsInParent(doc, activeShot(), node.parentId)
+  // Only the range is subscribed to (the bounds, and the parents' transforms for a child), not the whole document (review M7).
+  const [x0, y0, z0, x1, y1, z1] = useDocumentStore(
+    useShallow((s) => {
+      const r = boundsInParent(s.doc, activeShot(), node.parentId)
+      return [r.min.x, r.min.y, r.min.z, r.max.x, r.max.y, r.max.z]
+    }),
+  )
+  const range = { min: { x: x0!, y: y0!, z: z0! }, max: { x: x1!, y: y1!, z: z1! } }
   const p = node.transform.position
   return (
     <Row title="Position (m)">

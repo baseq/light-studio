@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { Profiler } from 'react'
 import * as THREE from 'three'
 import userEvent from '@testing-library/user-event'
 import { addNode, setTransform, updateNode } from '../core/scene/edit'
@@ -348,6 +349,23 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
     // A typed value inside is kept exactly (not snapped to the slider step).
     await commit('Position Z', '1.234')
     expect(pos().z).toBe(1.234)
+  })
+
+  it('re-renders for its own node and the bounds, not for an edit of another node (review M7)', () => {
+    room()
+    S().apply((d) => addNode(d, { ...createProp('box', 'Other'), id: 'o' }))
+    let commits = 0
+    render(
+      <Profiler id="inspector" onRender={() => void commits++}>
+        <InspectorPanel />
+      </Profiler>,
+    )
+    const before = commits
+    act(() => S().apply((d) => updateNode(d, null, 'o', { name: 'Renamed' })))
+    act(() => S().apply((d) => setTransform(d, null, 'o', { ...(d.nodes.o as PlacedNode).transform, position: { x: 1, y: 0.5, z: 1 } })))
+    expect(commits).toBe(before)
+    act(() => S().apply((d) => setTransform(d, null, 'p', { ...(d.nodes.p as PlacedNode).transform, position: { x: 1, y: 0.5, z: 1 } })))
+    expect(commits).toBeGreaterThan(before)
   })
 
   it('follows the bounds: the range changes when they do', () => {
