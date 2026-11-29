@@ -10,6 +10,7 @@ import {
   editorState,
   framesRenderedDuring,
   holdAt,
+  holdDrag,
   holdCount,
   openSceneDocument,
   pagePixels,
@@ -359,7 +360,6 @@ test('the camera grid: 3 cameras show 3 tiles; tapping tile 2 selects camera 2 w
   for (const id of ['camera', 'cam2', 'cam3']) {
     const edge = await guideEdge(page, id)
     test.info().annotations.push({ type: 'tile edge', description: `${id}: marker ${centroids[id]!.y.toFixed(2)}, guide ${edge.toFixed(2)}` })
-    console.log(`${test.info().project.name} tile ${id}: marker ${centroids[id]!.y.toFixed(2)}, guide ${edge.toFixed(2)}`)
     expect(Math.abs(centroids[id]!.y - edge)).toBeLessThanOrEqual(1.5)
   }
   // Tapping tile 2 selects camera 2 and opens its drawer; its tile is outlined; the saved active camera stays; the scene is not changed.
@@ -476,7 +476,38 @@ test('frame time of a 4-camera grid with the editor inset: one rendered frame af
   expect(stats.sceneRendersLastFrame).toBe(1)
   const text = `4-tile grid on ${testInfo.project.name}: frame after a change median ${median(full).toFixed(2)} ms, orbit frame median ${median(orbit).toFixed(2)} ms`
   testInfo.annotations.push({ type: 'grid-frame-ms', description: text })
-  console.log(text)
   await settled(page)
   expect(await framesRenderedDuring(page)).toBe(0)
+})
+
+test('a hold or right-click on a grid tile opens nothing and selects nothing; a finger that moves before the hold time in the editor inset pans the plan and opens no ring (review M3)', async ({ page }) => {
+  const s = dofScene({ x: -2, y: 1.6, z: 5 }, { x: 0, y: 0.5, z: 0 }, { focalLength: 35, fNumber: 16, focusDistance: 5 })
+  s.prop('box', { x: 0, y: 0.5, z: 0 }, { x: 1, y: 1, z: 1 }, '#d0d0d0')
+  addCamera(s, 'cam2', 'Camera 2', { x: 2, y: 1.6, z: 5 }, { x: 0, y: 0.5, z: 0 })
+  await openNew(page, s)
+  const v = await cameraStage(page)
+  expect(v.tiles).toHaveLength(2)
+  const t = v.tiles![1]!.rect
+  const holds = await holdCount(page)
+  await holdStill(page, { x: t.x + t.width / 2, y: t.y + t.height / 2 })
+  await settled(page)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  expect((await editorState(page)).selectedId).toBeNull()
+  expect(await holdCount(page)).toBe(holds)
+
+  // In the plan inset: a finger that moves 40 px within the first moments, then rests well past the hold time, pans and opens no ring.
+  await activate(page, viewRadio(page, 'Plan'))
+  await settled(page)
+  const e = (await views(page)).editor!
+  const before = await call<{ centre: { x: number; z: number } }>(page, 'planZoom')
+  const from = { x: e.x + 40, y: e.y + e.height - 40 }
+  const drag = await holdDrag(page, from)
+  for (let i = 1; i <= 4; i++) await drag.moveTo({ x: from.x + 10 * i, y: from.y })
+  const start = Date.now()
+  await expect.poll(() => Date.now() - start >= 700, { intervals: [50] }).toBe(true)
+  await drag.release()
+  await settled(page)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  expect(await holdCount(page)).toBe(holds)
+  expect((await call<{ centre: { x: number; z: number } }>(page, 'planZoom')).centre.x).toBeLessThan(before.centre.x - 0.01)
 })

@@ -123,3 +123,18 @@ export function setCameraImageProbe(probe: CameraImageProbe | null): void {
 export function cameraImage(): CameraImageProbe | null {
   return cameraImageProbe
 }
+
+/** One shown camera view's statistics (the single view, or a grid tile), for the tests. */
+export type CameraSlotStats = { cameraId: string | null; dofRan: boolean; dofTargets: number; imageBytes: number; dofBytes: number; imageWidth: number; imageHeight: number; samples: number }
+
+let slotStats: (() => CameraSlotStats[]) | null = null
+
+/** Set by the view renderer: each shown camera view's statistics. */
+export function setCameraSlotStats(fn: (() => CameraSlotStats[]) | null): void {
+  slotStats = fn
+}
+
+/** Each camera view shown by the last frame, in order (the grid's tiles), with what it holds; empty without a renderer. */
+export function cameraSlotStats(): CameraSlotStats[] {
+  return slotStats ? slotStats() : []
+}

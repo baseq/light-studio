@@ -101,3 +101,12 @@ export function cameraViewBudget(input: CameraBudgetInput): CameraBudget {
   const [dofWidth, dofHeight] = scaled(imageWidth, imageHeight, dofScale)
   return { samples, scale, imageWidth, imageHeight, imageBytes, dofScale, dofWidth, dofHeight, dofBytes: Math.ceil(fixed + dofWidth * dofHeight * perWorking) }
 }
+
+/**
+ * The budgets of one of `views` camera views shown at once (the camera grid, M3 Task 6): the single view's budgets shared equally, so the
+ * views together never hold more than one view may (on a touch device, the touch cap). With 0 or 1 view, the budgets as they are.
+ */
+export function sharedCameraBudgets(budgets: { imageBudgetBytes: number; dofBudgetBytes: number }, views: number): { imageBudgetBytes: number; dofBudgetBytes: number } {
+  const n = Math.max(1, Math.floor(views))
+  return { imageBudgetBytes: budgets.imageBudgetBytes / n, dofBudgetBytes: budgets.dofBudgetBytes / n }
+}

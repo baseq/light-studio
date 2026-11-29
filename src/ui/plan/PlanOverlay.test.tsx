@@ -741,3 +741,17 @@ describe('PlanOverlay: a light aimed down through a frame (review M7)', () => {
     expect(Number(beam.getAttribute('r'))).toBeCloseTo((1.5 * Math.tan((15 * Math.PI) / 180)) / 0.01, 6)
   })
 })
+
+describe('the inset (M3 Task 6, review M5)', () => {
+  it('follows the live views without a plan frame: a hole where the camera view is the inset over the plan, none once it is not', () => {
+    render(<PlanOverlay />)
+    const svg = () => screen.getByTestId('plan-overlay')
+    expect(svg().style.clipPath).toBe('')
+    const corner = { x: 16, y: 404, width: 240, height: 180 }
+    act(() => setLiveViews({ device: { editor: RECT, camera: corner, gate: null, legend: null, arrangement: 'inset', inset: 'camera' }, css: { editor: RECT, camera: corner, gate: null, legend: null }, arrangement: 'inset', inset: 'camera', pixelRatio: 1 }))
+    expect(svg().style.clipPath).toContain('evenodd')
+    expect(svg().style.clipPath).toContain('16px 404px')
+    act(() => setLiveViews({ device: { editor: RECT, camera: null, gate: null, legend: null, arrangement: 'single' }, css: { editor: RECT, camera: null, gate: null, legend: null }, arrangement: 'single', pixelRatio: 1 }))
+    expect(svg().style.clipPath).toBe('')
+  })
+})

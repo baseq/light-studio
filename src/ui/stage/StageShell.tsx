@@ -3,6 +3,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { useShallow } from 'zustand/react/shallow'
 import type { Vec3 } from '../../core/schema/types'
 import { setPlanFitInsets } from '../../engine/plan/planScene'
+import { HOLD_MS, HOLD_SLOP_PX } from '../../engine/hold'
+import { setCameraGridInsets } from '../../engine/views/gridInsets'
+import { useViewCameraId } from '../../engine/views/viewCamera'
 import { editorRectOnPage, liveViews, subscribeLiveViews, type LiveTile } from '../../engine/views/viewState'
 import type { Rect } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
@@ -63,16 +66,17 @@ const onResize = (cb: () => void) => {
 /** The window's size, followed as it changes (rotating a tablet). */
 const useWindowSize = (): Size => useSyncExternalStore(onResize, readSize)
 
-/** What the drawer shows: the selection; with nothing selected, the environment in the Light stage or the active camera in the Camera stage. */
+/** What the drawer shows: the selection; with nothing selected, the environment in the Light stage or the camera the view shows in the Camera stage. */
 type Entry = { kind: 'node'; id: string } | { kind: 'environment' } | { kind: 'camera'; id: string }
 
 function useDrawerEntry(): Entry | null {
   const selectedId = useEditorStore((s) => s.selectedId)
   const stage = useEditorStore((s) => s.stage)
-  const activeCameraId = useDocumentStore((s) => (s.doc.activeCameraId !== null && Object.hasOwn(s.doc.nodes, s.doc.activeCameraId) ? s.doc.activeCameraId : null))
+  // The camera the view shows (ruling R6-2): on the stage screen the one chosen for the view, which with nothing selected is the first added.
+  const viewCameraId = useViewCameraId()
   if (selectedId !== null) return { kind: 'node', id: selectedId }
   if (stage === 'light') return { kind: 'environment' }
-  if (stage === 'camera' && activeCameraId !== null) return { kind: 'camera', id: activeCameraId }
+  if (stage === 'camera' && viewCameraId !== null) return { kind: 'camera', id: viewCameraId }
   return null
 }
 
@@ -220,6 +224,8 @@ function CameraGrid() {
 function GridTile({ tile }: { tile: LiveTile }) {
   const name = useDocumentStore((s) => (Object.hasOwn(s.doc.nodes, tile.cameraId) ? s.doc.nodes[tile.cameraId]!.name : ''))
   const selected = useEditorStore((s) => s.selectedId === tile.cameraId)
+  // A tap only: a press held past the hold time, or one that moved past the hold's wobble allowance, selects nothing (review M3).
+  const press = useRef<{ x: number; y: number; at: number; moved: boolean } | null>(null)
   const r = tile.rect
   return (
     <button
@@ -239,7 +245,17 @@ function GridTile({ tile }: { tile: LiveTile }) {
         outlineOffset: -2,
       }}
       onContextMenu={(e) => e.preventDefault()}
-      onClick={() => useEditorStore.getState().select(tile.cameraId)}
+      onPointerDown={(e) => (press.current = { x: e.clientX, y: e.clientY, at: performance.now(), moved: false })}
+      onPointerMove={(e) => {
+        const p = press.current
+        if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > HOLD_SLOP_PX) p.moved = true
+      }}
+      onClick={() => {
+        const p = press.current
+        press.current = null
+        if (p && (p.moved || performance.now() - p.at >= HOLD_MS)) return
+        useEditorStore.getState().select(tile.cameraId)
+      }}
     >
       <span className="pointer-events-none absolute left-2 bottom-2 rounded bg-black/55 px-1.5 py-0.5 text-xs text-white">{name}</span>
     </button>
@@ -325,6 +341,9 @@ export function StageShell(props: ShellProps) {
   const coveredRight = open && g.mode === 'side' ? g.drawer.width : 0
   const coveredBottom = open && g.mode === 'sheet' ? g.drawer.height : 0
   useEffect(() => setPlanFitInsets({ top: g.bar, right: coveredRight, bottom: coveredBottom, left: 0 }), [g.bar, coveredRight, coveredBottom])
+  // The camera grid fits the same visible scene area (ruling R6-3): below the top bar and clear of an open drawer.
+  useEffect(() => setCameraGridInsets({ top: g.bar, right: coveredRight, bottom: coveredBottom, left: 0 }), [g.bar, coveredRight, coveredBottom])
+  useEffect(() => () => setCameraGridInsets(null), [])
   const addRight = 16 + (open && g.mode === 'side' ? g.drawer.width : 0)
   const addBottom = 16 + (open && g.mode === 'sheet' ? g.drawer.height : 0)
 

@@ -132,6 +132,11 @@ export type ViewRectsInput = {
    * shows a grid for that many cameras (`showsCameraGrid`), ignored elsewhere.
    */
   tileAspects?: readonly number[] | null
+  /**
+   * The visible scene area for a grid, as insets from the canvas's edges (CSS px): what the screen covers (its top bar, an open drawer).
+   * The grid's tiles lie inside it and, when the editor is the inset, clear of it (`gridArea`). Absent or null: the whole camera rectangle.
+   */
+  gridInsets?: GridInsets | null
   /** The viewport area (the canvas) in CSS pixels. */
   cssWidth: number
   cssHeight: number
@@ -161,6 +166,40 @@ export function falseColourLegendSize(bands: number): LegendSize {
 
 /** Where the legend sits: under the gate (a strip) or beside it (a column). */
 export type LegendRect = { rect: Rect; placement: 'below' | 'side' }
+
+/** How much of the canvas, from each edge, the screen covers (CSS px). */
+export type GridInsets = { top: number; right: number; bottom: number; left: number }
+
+/** The gap between the grid and the editor inset (CSS px). */
+export const GRID_INSET_GAP_PX = 8
+
+const gateArea = (area: Rect, aspects: readonly number[]) =>
+  gridCells(aspects.length, area).reduce((sum, cell, i) => {
+    const g = fitGate(cell, aspects[i]! > 0 ? aspects[i]! : 1)
+    return sum + g.width * g.height
+  }, 0)
+
+/**
+ * Where the camera grid lies (CSS px): the camera rectangle less what the screen covers (`insets`), and, when the editor inset (`editor`)
+ * lies over that, either the part above it or the part right of it (`GRID_INSET_GAP_PX` clear), whichever shows more picture for these
+ * tile aspects. Never empty: at least the camera rectangle's own corner.
+ */
+export function gridArea(camera: Rect, canvas: { width: number; height: number }, insets: GridInsets | null, editor: Rect | null, aspects: readonly number[]): Rect {
+  const i = insets ?? { top: 0, right: 0, bottom: 0, left: 0 }
+  const x0 = Math.max(camera.x, i.left)
+  const y0 = Math.max(camera.y, i.top)
+  const x1 = Math.min(camera.x + camera.width, canvas.width - i.right)
+  const y1 = Math.min(camera.y + camera.height, canvas.height - i.bottom)
+  const area = { x: x0, y: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0) }
+  if (!editor || area.width <= 0 || area.height <= 0) return area
+  const overlap = editor.x < x1 && x0 < editor.x + editor.width && editor.y < y1 && y0 < editor.y + editor.height
+  if (!overlap) return area
+  const aboveBottom = Math.min(y1, editor.y - GRID_INSET_GAP_PX)
+  const above = { x: x0, y: y0, width: area.width, height: Math.max(0, aboveBottom - y0) }
+  const rightLeft = Math.max(x0, editor.x + editor.width + GRID_INSET_GAP_PX)
+  const right = { x: rightLeft, y: y0, width: Math.max(0, x1 - rightLeft), height: area.height }
+  return gateArea(above, aspects) >= gateArea(right, aspects) ? above : right
+}
 
 /** One camera of the grid: its cell and the sensor gate inside it (device pixels). */
 export type Tile = { rect: Rect; gate: Rect }
@@ -214,11 +253,17 @@ export function viewRects(input: ViewRectsInput): ViewRects {
   const base = { arrangement: css.arrangement, ...(css.inset ? { inset: css.inset } : {}), editor, camera }
   const aspects = input.tileAspects ?? null
   if (camera && aspects && showsCameraGrid(input.layout, swapped, aspects.length)) {
-    // One legend for the whole grid: a strip under it.
-    const strip = input.legend ? Math.min(camera.height, Math.ceil(input.legend.strip * input.pixelRatio)) : 0
-    const area = { ...camera, height: camera.height - strip }
+    // Inside the visible scene area, clear of the editor inset (CSS px, then device px); one legend for the whole grid: a strip under it.
+    const visible = toDevicePixels(
+      gridArea(css.camera!, { width: input.cssWidth, height: input.cssHeight }, input.gridInsets ?? null, css.inset === 'editor' ? css.editor : null, aspects),
+      input.pixelRatio,
+      input.bufferWidth,
+      input.bufferHeight,
+    )
+    const strip = input.legend ? Math.min(visible.height, Math.ceil(input.legend.strip * input.pixelRatio)) : 0
+    const area = { ...visible, height: visible.height - strip }
     const tiles = gridCells(aspects.length, area).map((rect, i) => ({ rect, gate: fitGate(rect, aspects[i]! > 0 ? aspects[i]! : 1) }))
-    const legend: LegendRect | null = input.legend ? { rect: { x: camera.x, y: area.y + area.height, width: camera.width, height: strip }, placement: 'below' } : null
+    const legend: LegendRect | null = input.legend ? { rect: { x: area.x, y: area.y + area.height, width: area.width, height: strip }, placement: 'below' } : null
     return { ...base, gate: null, legend, tiles }
   }
   const aspect = input.sensorAspect
@@ -226,4 +271,9 @@ export function viewRects(input: ViewRectsInput): ViewRects {
   if (!input.legend) return { ...base, gate: fitGate(camera, aspect), legend: null }
   const fitted = fitGateAndLegend(camera, aspect, input.legend, input.pixelRatio)
   return { ...base, gate: fitted.gate, legend: fitted.legend }
+}
+
+/** The cameras the camera grid shows (all of them, in order) when it shows one for this many cameras (`showsCameraGrid`); null otherwise. */
+export function gridCameras<T>(cameras: readonly T[], layout: ViewLayout, swapped: boolean): readonly T[] | null {
+  return showsCameraGrid(layout, swapped, cameras.length) ? cameras : null
 }

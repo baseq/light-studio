@@ -5,6 +5,7 @@ import { createCamera, createEmptyScene, createProp } from '../../core/schema/fa
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
 import { setLiveViews } from '../../engine/views/viewState'
+import { cameraGridInsets } from '../../engine/views/gridInsets'
 import { ringArea, stageGeometry } from './geometry'
 import { StageShell } from './StageShell'
 
@@ -336,15 +337,21 @@ describe('closing the camera view', () => {
     expect(E().viewLayout).toBe('editor')
     expect(close()).toBeNull()
   })
-  it('is there in every stage and in the camera layout, and not in the editor layout', () => {
+  // Fix round 1, ruling R6-1: each stage keeps its own layout, so a camera view chosen in one stage is not shown in the others.
+  it('is there in any stage whose layout shows the camera view, and not in the editor layout', () => {
     split()
     shell()
     expect(close()).toBeNull()
     act(() => E().setViewLayout('camera'))
-    for (const stage of ['Set', 'Light', 'Camera']) {
+    expect(close()).not.toBeNull()
+    for (const stage of ['Light', 'Camera']) {
       fireEvent.click(screen.getByRole('radio', { name: stage }))
-      expect(close()).not.toBeNull()
+      // Light: the editor alone (its own layout); Camera: the inset (its own).
+      if (stage === 'Light') expect(close()).toBeNull()
+      else expect(close()).not.toBeNull()
     }
+    fireEvent.click(screen.getByRole('radio', { name: 'Set' }))
+    expect(close()).not.toBeNull()
   })
 })
 
@@ -468,5 +475,86 @@ describe('the Camera stage layout (M3 Task 6)', () => {
     const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
     screen.getByRole('button', { name: 'Select Camera 1' }).dispatchEvent(menu)
     expect(menu.defaultPrevented).toBe(true)
+  })
+})
+
+// Fix round 1, ruling R6-2.
+describe('the Camera stage drawer with nothing selected', () => {
+  it('shows the camera the view shows (the first added), not the saved active camera', () => {
+    S().apply((d) => {
+      addNode(d, { ...createCamera('Camera 1'), id: 'c1' })
+      addNode(d, { ...createCamera('Camera 2'), id: 'c2' })
+      setActiveCamera(d, 'c2')
+    })
+    shell()
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Stage' })).getByRole('radio', { name: 'Camera' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Camera settings' }))
+    expect(within(drawer()!).getByRole('heading').textContent).toBe('Camera 1')
+  })
+})
+
+// Fix round 1, ruling R6-3: the camera grid fits the visible scene area.
+describe('the visible scene area for the camera grid', () => {
+  it('is published to the engine: below the top bar, clear of the open drawer; cleared when the screen goes', () => {
+    setWindow(1194, 834)
+    const g = stageGeometry(1194, 834)
+    const { unmount } = shell()
+    expect(cameraGridInsets()).toEqual({ top: g.bar, right: 0, bottom: 0, left: 0 })
+    act(() => E().select('b'))
+    expect(cameraGridInsets()).toEqual({ top: g.bar, right: g.drawer.width, bottom: 0, left: 0 })
+    unmount()
+    expect(cameraGridInsets()).toBeNull()
+  })
+})
+
+describe('a grid tile takes taps only (review M3)', () => {
+  const tiles = () =>
+    act(() =>
+      setLiveViews({
+        device: {} as never,
+        css: { editor: null, camera: { x: 0, y: 0, width: 1024, height: 768 }, gate: null, legend: null },
+        arrangement: 'single',
+        tiles: [
+          { cameraId: 'c1', rect: { x: 0, y: 0, width: 512, height: 768 }, gate: { x: 0, y: 0, width: 512, height: 768 } },
+          { cameraId: 'c2', rect: { x: 512, y: 0, width: 512, height: 768 }, gate: { x: 512, y: 0, width: 512, height: 768 } },
+        ],
+        pixelRatio: 1,
+      }),
+    )
+  beforeEach(() => {
+    S().apply((d) => {
+      addNode(d, { ...createCamera('Camera 1'), id: 'c1' })
+      addNode(d, { ...createCamera('Camera 2'), id: 'c2' })
+    })
+    act(() => E().setViewLayout('camera'))
+  })
+  afterEach(() => {
+    setLiveViews(null)
+    vi.useRealTimers()
+  })
+  it('a press held past the hold time, then released, selects nothing', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] })
+    shell()
+    tiles()
+    const tile = screen.getByRole('button', { name: 'Select Camera 2' })
+    fireEvent.pointerDown(tile, { clientX: 700, clientY: 300, pointerId: 1 })
+    vi.advanceTimersByTime(600)
+    fireEvent.pointerUp(tile, { clientX: 700, clientY: 300, pointerId: 1 })
+    fireEvent.click(tile, { clientX: 700, clientY: 300 })
+    expect(E().selectedId).toBeNull()
+  })
+  it('a press that moves (a drag), then released, selects nothing; a quick still tap selects', () => {
+    shell()
+    tiles()
+    const tile = screen.getByRole('button', { name: 'Select Camera 2' })
+    fireEvent.pointerDown(tile, { clientX: 700, clientY: 300, pointerId: 1 })
+    fireEvent.pointerMove(tile, { clientX: 760, clientY: 300, pointerId: 1 })
+    fireEvent.pointerUp(tile, { clientX: 760, clientY: 300, pointerId: 1 })
+    fireEvent.click(tile, { clientX: 760, clientY: 300 })
+    expect(E().selectedId).toBeNull()
+    fireEvent.pointerDown(tile, { clientX: 700, clientY: 300, pointerId: 2 })
+    fireEvent.pointerUp(tile, { clientX: 701, clientY: 300, pointerId: 2 })
+    fireEvent.click(tile, { clientX: 701, clientY: 300 })
+    expect(E().selectedId).toBe('c2')
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { cameraViewBudget, dofBytesPerWorkingPixel, MIB } from './cameraBudget'
-import { QUALITY_TIERS, cameraBudgets, type DeviceClass, type QualityTier } from './quality'
+import { cameraViewBudget, dofBytesPerWorkingPixel, MIB, sharedCameraBudgets } from './cameraBudget'
+import { QUALITY_TIERS, TOUCH_BUDGET_CAP, cameraBudgets, type DeviceClass, type QualityTier } from './quality'
 
 // Medium's budgets (128 MiB and 64 MiB, those of M2 before the tiers) unless a test names a tier.
 const IMAGE_BUDGET_BYTES = QUALITY_TIERS.medium.imageBudgetBytes
@@ -110,4 +110,37 @@ describe('the camera view memory budget', () => {
   it('without MSAA support it does not ask for samples', () => {
     expect(cameraViewBudget({ gateWidth: 603, gateHeight: 402, depthOfField: true, dofHalfResolution: false, maxSamples: 0, ...budgets }).samples).toBe(0)
   })
+})
+
+describe('the camera grid shares one budget (M3 Task 6, review I1)', () => {
+  // The review's cases: a touch device at Medium (the touch cap: 128 MiB image, 64 MiB depth of field), half-resolution depth of field, 4x MSAA offered.
+  const touch = cameraBudgets('high', 'touch')
+  const total = (gates: { width: number; height: number }[]) => {
+    const shared = sharedCameraBudgets(touch, gates.length)
+    return gates.reduce((sum, g) => {
+      const b = cameraViewBudget({ gateWidth: g.width, gateHeight: g.height, depthOfField: true, dofHalfResolution: true, maxSamples: 4, ...shared })
+      return sum + b.imageBytes + b.dofBytes
+    }, 0)
+  }
+  it('divides the image and depth-of-field budgets by the number of views shown', () => {
+    expect(sharedCameraBudgets({ imageBudgetBytes: 120, dofBudgetBytes: 60 }, 4)).toEqual({ imageBudgetBytes: 30, dofBudgetBytes: 15 })
+    expect(sharedCameraBudgets({ imageBudgetBytes: 120, dofBudgetBytes: 60 }, 1)).toEqual({ imageBudgetBytes: 120, dofBudgetBytes: 60 })
+    expect(sharedCameraBudgets({ imageBudgetBytes: 120, dofBudgetBytes: 60 }, 0)).toEqual({ imageBudgetBytes: 120, dofBudgetBytes: 60 })
+  })
+  for (const [name, w, h] of [['iPad Pro 12.9', 2732, 2048], ['iPad 11', 2388, 1668]] as const) {
+    it(`${name} (${w} x ${h}): 2, 3 or 4 tiles never use more than the single view's cap (192 MiB)`, () => {
+      const single = total([{ width: w, height: Math.round(w / 1.5) }])
+      const cap = TOUCH_BUDGET_CAP.imageBudgetBytes + TOUCH_BUDGET_CAP.dofBudgetBytes
+      expect(single).toBeLessThanOrEqual(cap)
+      for (const n of [2, 3, 4]) {
+        // The cells of the grid over the whole buffer, a 3:2 gate in each.
+        const cols = 2
+        const rows = n > 2 ? 2 : 1
+        const cell = { width: w / cols, height: h / rows }
+        const gate = cell.width / cell.height > 1.5 ? { width: Math.round(cell.height * 1.5), height: Math.round(cell.height) } : { width: Math.round(cell.width), height: Math.round(cell.width / 1.5) }
+        const bytes = total(Array.from({ length: n }, () => gate))
+        expect(bytes, `${n} tiles: ${(bytes / MIB).toFixed(1)} MiB`).toBeLessThanOrEqual(cap)
+      }
+    })
+  }
 })

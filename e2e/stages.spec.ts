@@ -455,7 +455,7 @@ test('deleting the only light falls back to Layout view (the scene stays visible
   expect(await viewItem('Lit view')).toBe('true')
 })
 
-test('Look through from a camera’s ring shows the camera view; its close button returns to the editor view alone', async ({ page }) => {
+test('Look through from a camera’s ring shows the camera view, in the Camera stage only; its close button returns to the editor view alone', async ({ page }) => {
   await freshNewLayout(page)
   await activate(page, stageRadio(page, 'Camera'))
   await addFromAddButton(page, 'Camera')
@@ -477,11 +477,14 @@ test('Look through from a camera’s ring shows the camera view; its close butto
   expect(b.x).toBeGreaterThanOrEqual(canvas.x + c.x)
   expect(b.x + b.width).toBeLessThanOrEqual(canvas.x + c.x + c.width + 0.5)
   expect(b.x + b.width).toBeGreaterThan(canvas.x + c.x + c.width - 80)
-  // It is there in every stage.
-  for (const stage of ['Set', 'Light', 'Camera']) {
+  // The camera view belongs to the Camera stage (ruling R6-1): Set and Light show their own layout (the editor alone), and coming back to
+  // the Camera stage shows it again.
+  for (const stage of ['Set', 'Light']) {
     await activate(page, stageRadio(page, stage))
-    await expect(close).toBeVisible()
+    await expect(close).toHaveCount(0)
   }
+  await activate(page, stageRadio(page, 'Camera'))
+  await expect(close).toBeVisible()
   await activate(page, close)
   await expect(close).toHaveCount(0)
   await expect.poll(async () => (await views()).camera).toBeNull()

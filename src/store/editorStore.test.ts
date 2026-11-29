@@ -324,25 +324,36 @@ describe('wall mode (M3 Task 5)', () => {
 });
 
 describe('the Camera stage layout (M3 Task 6)', () => {
-  it('entering the Camera stage shows the inset (the camera view large, the editor small), from any layout', () => {
+  it('entering the Camera stage shows the inset (the camera view large, the editor small)', () => {
     expect(E().insetSwapped).toBe(false);
     E().setStage('camera');
     expect(E().viewLayout).toBe('inset');
-    E().setStage('set');
-    // Leaving the stage keeps the layout (the close button returns to the editor alone).
-    expect(E().viewLayout).toBe('inset');
   });
-  it('unless the user chose another layout in that stage this session: that layout comes back', () => {
+  // Fix round 1, ruling R6-1: the inset belongs to the Camera stage; each stage keeps its own layout.
+  it('leaving the Camera stage restores the other stage’s own layout: the editor alone for Set and Light by default', () => {
+    E().setStage('camera');
+    E().setStage('set');
+    expect(E().viewLayout).toBe('editor');
+    E().setStage('camera');
+    expect(E().viewLayout).toBe('inset');
+    E().setStage('light');
+    expect(E().viewLayout).toBe('editor');
+  });
+  it('each stage restores the layout the user last chose in it this session', () => {
     E().setStage('camera');
     E().setViewLayout('split');
     E().setStage('light');
-    E().setViewLayout('editor');
+    E().setViewLayout('camera');
+    E().setStage('set');
+    expect(E().viewLayout).toBe('editor');
     E().setStage('camera');
     expect(E().viewLayout).toBe('split');
-    // A layout chosen in another stage is not a choice for the Camera stage.
+    E().setStage('light');
+    expect(E().viewLayout).toBe('camera');
     E().setStage('set');
-    E().setViewLayout('camera');
+    E().setViewLayout('split');
     E().setStage('camera');
+    E().setStage('set');
     expect(E().viewLayout).toBe('split');
   });
   it('Swap views toggles which view is large; it is editor state only, not saved, not undoable, and asks for a frame', () => {

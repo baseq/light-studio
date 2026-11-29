@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitGate, gridCells, INSET_MARGIN_PX, INSET_WIDTH_FRACTION, layoutRects, showsCameraGrid, SIDE_BY_SIDE_MIN_WIDTH, toDevicePixels, viewRects, type Rect } from './viewRects'
+import { fitGate, gridCameras, gridCells, INSET_MARGIN_PX, INSET_WIDTH_FRACTION, layoutRects, showsCameraGrid, SIDE_BY_SIDE_MIN_WIDTH, toDevicePixels, viewRects, type Rect } from './viewRects'
 
 const area = (r: Rect) => r.width * r.height
 
@@ -286,9 +286,9 @@ describe('the camera grid (owner C1-9): 2 cameras side by side, 3 or 4 in 2 x 2,
       expect(t.gate).toEqual(fitGate(cells[i]!, [1.5, 16 / 9, 2.39][i]!))
     })
   })
-  it('in the inset the grid fills the large camera view and the editor stays the small one', () => {
+  it('in the inset the grid is the large camera view, clear of the editor inset (here above it: 474 - 8 px), and the editor stays the small one', () => {
     const r = viewRects({ layout: 'inset', cssWidth: 1180, cssHeight: 700, pixelRatio: 1, bufferWidth: 1180, bufferHeight: 700, sensorAspect: 1.5, tileAspects: [1.5, 1.5] })
-    expect(r.tiles!.map((t) => t.rect)).toEqual(gridCells(2, { x: 0, y: 0, width: 1180, height: 700 }))
+    expect(r.tiles!.map((t) => t.rect)).toEqual(gridCells(2, { x: 0, y: 0, width: 1180, height: 466 }))
     expect(r.editor).toEqual({ x: 16, y: 474, width: 354, height: 210 })
   })
   it('one tile aspect, or the small camera of a swapped inset, is no grid', () => {
@@ -302,5 +302,64 @@ describe('the camera grid (owner C1-9): 2 cameras side by side, 3 or 4 in 2 x 2,
     const r = viewRects({ layout: 'camera', cssWidth: 1180, cssHeight: 700, pixelRatio: 1, bufferWidth: 1180, bufferHeight: 700, sensorAspect: 1.5, tileAspects: [1.5, 1.5, 1.5, 1.5], legend })
     expect(r.legend).toEqual({ rect: { x: 0, y: 640, width: 1180, height: 60 }, placement: 'below' })
     expect(r.tiles!.map((t) => t.rect)).toEqual(gridCells(4, { x: 0, y: 0, width: 1180, height: 640 }))
+  })
+})
+
+describe('the grid fits the visible scene area (M3 Task 6 fix round, R6-3): below the top bar, clear of an open drawer and of the editor inset', () => {
+  const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  // The stage screen's geometry on the iPad Pro 11 (ratio 2): the top bar is 70 px (one row) in landscape and 132 px (two rows) in portrait; the
+  // side drawer 380 px and 334 px wide (40% of the width, held to 320..380).
+  const cases = [
+    { name: 'landscape, drawer closed', w: 1194, h: 834, insets: { top: 70, right: 0, bottom: 0, left: 0 } },
+    { name: 'landscape, drawer open', w: 1194, h: 834, insets: { top: 70, right: 380, bottom: 0, left: 0 } },
+    { name: 'portrait, drawer closed', w: 834, h: 1194, insets: { top: 132, right: 0, bottom: 0, left: 0 } },
+    { name: 'portrait, drawer open', w: 834, h: 1194, insets: { top: 132, right: 334, bottom: 0, left: 0 } },
+  ]
+  for (const c of cases) {
+    for (const layout of ['camera', 'inset'] as const) {
+      it(`${c.name}, ${layout} layout: every tile inside the visible area${layout === 'inset' ? ' and clear of the editor inset' : ''}`, () => {
+        const ratio = 2
+        const r = viewRects({ layout, cssWidth: c.w, cssHeight: c.h, pixelRatio: ratio, bufferWidth: c.w * ratio, bufferHeight: c.h * ratio, sensorAspect: 1.5, tileAspects: [1.5, 1.5, 16 / 9], gridInsets: c.insets })
+        expect(r.tiles).toHaveLength(3)
+        for (const t of r.tiles!) {
+          expect(t.rect.y).toBeGreaterThanOrEqual(Math.round(c.insets.top * ratio))
+          expect(t.rect.x + t.rect.width).toBeLessThanOrEqual(Math.round((c.w - c.insets.right) * ratio))
+          expect(t.rect.y + t.rect.height).toBeLessThanOrEqual(c.h * ratio)
+          if (layout === 'inset') expect(overlaps(t.rect, r.editor!)).toBe(false)
+          expect(t.gate.width).toBeGreaterThan(100)
+        }
+      })
+    }
+  }
+  it('pinned: landscape, drawer closed, inset layout: the grid takes the area right of the inset (more picture than above it), 8 px clear', () => {
+    const r = viewRects({ layout: 'inset', cssWidth: 1194, cssHeight: 834, pixelRatio: 2, bufferWidth: 2388, bufferHeight: 1668, sensorAspect: 1.5, tileAspects: [1.5, 1.5, 1.5], gridInsets: { top: 70, right: 0, bottom: 0, left: 0 } })
+    // The inset ends at 16 + 0.3 x 1194 = 374.2 CSS px; 8 px clear: 382.2, 764 device px. The bar: 140 device px.
+    expect(r.tiles![0]!.rect.x).toBe(764)
+    expect(r.tiles![0]!.rect.y).toBe(140)
+    expect(r.tiles![1]!.rect.x + r.tiles![1]!.rect.width).toBe(2388)
+    expect(r.tiles![2]!.rect.y + r.tiles![2]!.rect.height).toBe(1668)
+  })
+  it('pinned: portrait, drawer closed, inset layout: the grid takes the area above the inset when that holds more picture', () => {
+    const r = viewRects({ layout: 'inset', cssWidth: 834, cssHeight: 1194, pixelRatio: 2, bufferWidth: 1668, bufferHeight: 2388, sensorAspect: 1.5, tileAspects: [1.5, 1.5, 1.5], gridInsets: { top: 132, right: 0, bottom: 0, left: 0 } })
+    // The inset's top: 1194 - 16 - 358.2 = 819.8 CSS px; 8 px clear: 811.8, 1624 device px.
+    expect(r.tiles![0]!.rect.x).toBe(0)
+    expect(r.tiles![0]!.rect.y).toBe(264)
+    expect(r.tiles![2]!.rect.y + r.tiles![2]!.rect.height).toBe(1624)
+  })
+  it('without insets the grid fills the camera rectangle as before', () => {
+    const a = viewRects({ layout: 'camera', cssWidth: 1180, cssHeight: 700, pixelRatio: 1, bufferWidth: 1180, bufferHeight: 700, sensorAspect: 1.5, tileAspects: [1.5, 1.5] })
+    const b = viewRects({ layout: 'camera', cssWidth: 1180, cssHeight: 700, pixelRatio: 1, bufferWidth: 1180, bufferHeight: 700, sensorAspect: 1.5, tileAspects: [1.5, 1.5], gridInsets: null })
+    expect(b.tiles).toEqual(a.tiles)
+    expect(a.tiles!.map((t) => t.rect)).toEqual(gridCells(2, { x: 0, y: 0, width: 1180, height: 700 }))
+  })
+})
+
+describe('the cameras a grid shows (review M2)', () => {
+  it('all of them, in order, from 2 to 4; none with 1, or with 5 or more (an older or imported scene): the single view instead', () => {
+    expect(gridCameras(['a', 'b', 'c'], 'camera', false)).toEqual(['a', 'b', 'c'])
+    expect(gridCameras(['a'], 'camera', false)).toBeNull()
+    expect(gridCameras(['a', 'b', 'c', 'd', 'e'], 'camera', false)).toBeNull()
+    expect(gridCameras(['a', 'b', 'c', 'd', 'e'], 'inset', false)).toBeNull()
+    expect(gridCameras(['a', 'b'], 'inset', true)).toBeNull()
   })
 })

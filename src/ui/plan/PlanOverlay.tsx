@@ -99,7 +99,8 @@ const consumeOverlayTouchMoves = (el: SVGSVGElement | null) => (el ? consumeTouc
 
 function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) {
   useSyncExternalStore(subscribePlanFrames, planFrameCount)
-  useSyncExternalStore(subscribeLiveViews, liveViews)
+  // The views as drawn (the inset's hole and the small editor's labels follow them, not only plan frames).
+  const views = useSyncExternalStore(subscribeLiveViews, liveViews)
   const view = useEditorStore((s) => s.planView)
   const selectedId = useEditorStore((s) => s.selectedId)
   const addPoint = useEditorStore((s) => s.addPoint)
@@ -122,7 +123,7 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
   const targetDragging = planTargetDragging()
   // The inset (M3 Task 6): in the small editor view the distance labels are left out (no room); where the camera view is the inset over the
   // plan, nothing of the plan is drawn over it, nor takes its presses (a hole in the overlay).
-  const small = liveViews()?.inset === 'editor'
+  const small = views?.inset === 'editor'
   const over = planCameraInset()
   const hole = over
     ? (() => {

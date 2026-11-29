@@ -16,7 +16,9 @@ import { setLegendRoom } from './legendRoom'
 import { registerObject } from '../objectRegistry'
 import { liveViews } from './viewState'
 import { DOF_RELEASE_DELAY_MS, ViewLayout } from './ViewLayout'
-import { viewStats } from './viewStats'
+import { cameraSlotStats, viewStats } from './viewStats'
+import { cameraBudgets } from '../../core/view/quality'
+import { deviceClass } from '../deviceClass'
 
 /** A CSS-pixel viewport as three.js turns it into device pixels: the same by floor (setRenderTarget) and by round (setViewport), or NaN. */
 const asDevice = (v: number[], ratio: number): number[] => v.map((x) => (Math.floor(x * ratio) === Math.round(x * ratio) ? Math.floor(x * ratio) : Number.NaN))
@@ -75,7 +77,7 @@ function stubRenderTargets(renderer: THREE.WebGLRenderer) {
   renderer.getRenderTarget = () => current
 }
 
-async function mount(withRequester = false, extra: ReactNode = null) {
+async function mount(withRequester = false, extra: ReactNode = null, size = { width: 800, height: 600 }) {
   const r = await ReactThreeTestRenderer.create(
     <>
       <ViewLayout />
@@ -85,8 +87,8 @@ async function mount(withRequester = false, extra: ReactNode = null) {
       {extra}
     </>,
     {
-      width: 800,
-      height: 600,
+      width: size.width,
+      height: size.height,
       onCreated: (state) => {
         stubRenderTargets(state.gl)
         // Counted, and passed on to whatever invalidate is there (FrameRequester's, when it is mounted and got here first).
@@ -965,6 +967,74 @@ describe('false colour', () => {
     await ReactThreeTestRenderer.act(async () => useEditorStore.getState().setViewLayout('editor'))
     await r.advanceFrames(1, 16)
     expect(liveViews()!.css.legend).toBeNull()
+    await r.unmount()
+  })
+})
+
+describe('the camera grid (M3 Task 6 fix round)', () => {
+  const blur = { focalLength: 135, fNumber: 1.4, focusDistance: 2 }
+  /** The stage screen with cameras C and C2 (both blurred), C3.. as asked, each with an object; the camera layout shows them as a grid. */
+  async function mountGrid(extra = 1, size?: { width: number; height: number }) {
+    const ids = Array.from({ length: extra }, (_, i) => `C${i + 2}`)
+    S().apply((d) => {
+      Object.assign(d.nodes.C!, blur)
+      for (const id of ids) addNode(d, { ...createCamera(id), id, ...blur })
+    })
+    useEditorStore.setState({ stageScreen: true, viewLayout: 'camera' })
+    const r = await mount(false, ids.map((id) => <CameraNodeObject key={id} id={id} />), size)
+    await r.advanceFrames(1, 16)
+    await new Promise((res) => setTimeout(res, 40))
+    await r.advanceFrames(1, 16)
+    return r
+  }
+
+  it('a tile whose depth of field is skipped frees its targets after DOF_RELEASE_DELAY_MS, while another tile runs it (review I3)', async () => {
+    const r = await mountGrid()
+    expect(liveViews()!.tiles!.map((t) => t.cameraId)).toEqual(['C', 'C2'])
+    expect(cameraSlotStats().map((s) => s.dofRan)).toEqual([true, true])
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      // C: 8 mm at f/32, so its blur is under a pixel: skipped. C2 (drawn after it) still runs.
+      await ReactThreeTestRenderer.act(async () => S().apply((d) => void Object.assign(d.nodes.C!, { focalLength: 8, fNumber: 32 })))
+      await r.advanceFrames(1, 16)
+      const [c, c2] = cameraSlotStats()
+      expect(c!.dofRan).toBe(false)
+      expect(c2!.dofRan).toBe(true)
+      expect(c!.dofTargets).toBeGreaterThan(0)
+      vi.advanceTimersByTime(DOF_RELEASE_DELAY_MS)
+      expect(cameraSlotStats()[0]!.dofTargets).toBe(0)
+      expect(cameraSlotStats()[1]!.dofTargets).toBeGreaterThan(0)
+      // The frame's statistics are the shown tiles' together.
+      expect(viewStats.dofTargets).toBe(cameraSlotStats()[1]!.dofTargets)
+    } finally {
+      vi.useRealTimers()
+    }
+    await r.unmount()
+  })
+
+  it('the tiles share one view’s budget: together they never hold more than a single view may (review I1)', async () => {
+    // Low (64 MiB for the image) on a large canvas: alone, each 1200 x 800 tile would take 4x MSAA (57.6 MiB) and the four 230 MiB.
+    useEditorStore.setState({ qualityTier: 'low' })
+    const r = await mountGrid(3, { width: 2400, height: 1600 })
+    const stats = cameraSlotStats()
+    expect(stats).toHaveLength(4)
+    const budgets = cameraBudgets(useEditorStore.getState().qualityTier, deviceClass())
+    for (const s of stats) {
+      expect(s.imageBytes).toBeLessThanOrEqual(budgets.imageBudgetBytes / 4)
+      expect(s.dofBytes).toBeLessThanOrEqual(budgets.dofBudgetBytes / 4)
+    }
+    expect(viewStats.estimatedImageBytes).toBe(stats.reduce((n, s) => n + s.imageBytes, 0))
+    expect(viewStats.estimatedDofBytes).toBe(stats.reduce((n, s) => n + s.dofBytes, 0))
+    expect(viewStats.estimatedImageBytes).toBeLessThanOrEqual(budgets.imageBudgetBytes)
+    expect(viewStats.estimatedDofBytes).toBeLessThanOrEqual(budgets.dofBudgetBytes)
+    await r.unmount()
+  })
+
+  it('a scene with 5 cameras (an older or imported file) shows the single view, not a grid of the first 4 (review M2)', async () => {
+    const r = await mountGrid(4)
+    expect(liveViews()!.tiles ?? null).toBeNull()
+    expect(liveViews()!.device.gate).not.toBeNull()
+    expect(cameraSlotStats()).toHaveLength(1)
     await r.unmount()
   })
 })
