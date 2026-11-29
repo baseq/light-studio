@@ -145,7 +145,7 @@ export const TARGET_FRAME_MS = 40
  * Medium 16 to 28, Low 18 to 53 (the GPU's frames carry a fixed 4 to 5 ms that does not scale with the gate, which inflates the small
  * gates' ratios); on the software renderer High 13 to 33 (growing with the gate), Medium about 9, Low about 8. Each tier takes the larger of
  * the two renderers' upper-middle values, so the prediction errs slow. A ratio, not an absolute: a tablet GPU may weigh the camera view's
- * passes against the test's gather differently (docs/manual-checks/m2-tablet.md, parts A and C).
+ * passes against the test's gather differently (docs/manual-checks/m3-tablet.md, part J).
  */
 export const FRAME_PER_GATHER_MPX: Readonly<Record<QualityTier, number>> = { high: 31, medium: 22, low: 31 }
 

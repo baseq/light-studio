@@ -142,6 +142,28 @@ Judge these by eye: is the light where a gaffer would expect it?
    - Expected: it opens offline with the scene as you left it, and you can keep working (add a box, wait for "Saved").
 4. Turn Airplane mode off.
 
+## J. Speed, memory and touch interruptions (carried over from the M2 list)
+
+The M2 list's timing test, per-tier feel and memory steps were never run on a tablet. These are the same checks on the stage screen. Use the PC's address (plain HTTP) unless a step says otherwise.
+
+1. **The start-up timing test.** Clear the site's data (Before you start, step 3), open the app, and wait two or three seconds after the scene appears without touching anything. Go to the **Camera** stage, open its ring and pick **Quality**.
+   - Write down: the heading ("Quality: Auto (High)", "(Medium)" or "(Low)"), the first choice's text ("Automatic (tested: …)"), and the line "Tested: N ms per test pass → Tier", with any reason in brackets.
+   - Expected: no "(the device reports 4 GB of memory or less)": Safari never reports memory. "(few frames measured)" or "(unsteady timings)" means the test was unsure; write it down.
+2. **Re-test five times.** In the same sheet, tap **Re-test** five times, waiting for "Testing…" to go away each time. Write down all five readings and tiers.
+   - Expected: the same tier every time, and every N within ±25% of the middle reading. If not, report all five readings.
+3. **Feel at each tier.** Build a scene with a cube, a box beside it, one Fresnel spot and one camera aimed at the cube (50 mm, Aperture 1.4, Auto ISO). Turn **Depth of field** on (Camera ring). For each tier (Quality → High, Medium, Low), first in **Inset view** and then in **Camera view**:
+   - drag the box for a few seconds (in the editor window, or in Light or Set), then select the camera and drag its **Focus distance** slider.
+   - Write down for each tier and layout: **smooth**, **behind** or **jerky**. The tier the test chose should be smooth in Camera view. If it is jerky, the test should have chosen lower; if the tier above it is also smooth, it could have chosen higher. Report N (J1) with the tier that felt right.
+4. **Switch tiers ten times.** In Camera view, switch Quality High → Medium → Low → High … ten switches in all.
+   - Expected: nothing moves, changes size or changes brightness; only edges get softer and the blur grainier at lower tiers. Mark Fail if the framing jumps, the brightness changes, or the page reloads.
+5. **Memory.** Quality High, Camera view, the grid of four cameras (F3). Add Fresnel spots until there are four lights with Cast shadows on, each with Shadow quality Very high. Turn the iPad to portrait and back, then turn Depth of field off and on ten times.
+   - Expected: the page never reloads by itself. Write down when it did, if it did.
+6. Set Quality back to **Automatic**.
+7. **A drag the system interrupts.** In Light (3D), select the box and start dragging its X arrow; with the finger still down, pull down Notification Centre (or do a four-finger swipe), come back and lift the finger. Then drag again, and orbit.
+   - Expected: the box stops where the finger was, one Undo puts it back, and the next drag and orbit behave normally. If it seems stuck, one touch on the 3D view must end it. Write down which happened.
+8. **Pencil or trackpad with a resting palm.** Rest your palm on the 3D view and drag a gizmo arrow with the Apple Pencil (or the trackpad); then the other way round.
+   - Expected: the drag works both ways, and the palm does not open a ring.
+
 ## Results
 
 | | iPad | Android tablet (if any) |
@@ -163,6 +185,9 @@ Judge these by eye: is the light where a gaffer would expect it?
 | F3, four-camera grid while dragging: smooth / behind / jerky | | |
 | H4, Bounce light on: smooth / behind / jerky | | |
 | H4, Bounce light off: smooth / behind / jerky | | |
+| J1, timing test heading, choice text and "Tested:" line | | |
+| J2, five Re-test readings and tiers | | |
+| J3, each tier in Inset view and Camera view: smooth / behind / jerky | | |
 
 **Pass / Fail**
 
@@ -206,6 +231,13 @@ Judge these by eye: is the light where a gaffer would expect it?
 | I1 | | | |
 | I2 | | | |
 | I3 | | | |
+| J1 | | | |
+| J2 | | | |
+| J3 | | | |
+| J4 | | | |
+| J5 | | | |
+| J7 | | | |
+| J8 | | | |
 
 Anything else odd: ______________
 
