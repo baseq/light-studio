@@ -573,7 +573,8 @@ test('adding the first light is one undo step including its exposure', async ({ 
   await press(page, 'Add')
   await press(page, 'Sun')
   await expect(page.getByRole('treeitem', { name: 'Sun 2', exact: true })).toBeVisible()
-  expect(await exposureEv(page)).toBe(again)
+  // Polled: the stored scene may be mid-write right after the add (read as {} -> NaN); a changed exposure still fails at the timeout.
+  await expect.poll(() => exposureEv(page)).toBe(again)
 })
 
 test('the environment panel opens by tap, closes on Escape and on a tap outside, and its controls are at least 44 px', async ({ page }) => {
