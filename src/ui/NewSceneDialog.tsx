@@ -1,9 +1,9 @@
-import { useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useId, useState } from 'react'
 import { BOUNDS_PRESETS, type BoundsPresetId } from '../core/scene/bounds'
 import type { Bounds } from '../core/schema/types'
 import { BoundsSliders } from './BoundsFields'
-import { Button } from './components/ui/button'
+import { Button, buttonVariants } from './components/ui/button'
+import { cn } from './lib/utils'
 import { Modal } from './Modal'
 
 const DEFAULT_PRESET: BoundsPresetId = 'stage'
@@ -16,28 +16,32 @@ const DEFAULT_PRESET: BoundsPresetId = 'stage'
 export function NewSceneDialog({ onCreate, onCancel }: { onCreate: (bounds: Bounds) => void; onCancel: () => void }) {
   const [bounds, setBounds] = useState<Bounds>(() => ({ ...BOUNDS_PRESETS.find((p) => p.id === DEFAULT_PRESET)!.bounds }))
   // The preset chosen is the one whose sizes the fields hold (none once they are edited to sizes of their own).
+  const labelId = useId()
+  const groupName = useId()
   const preset = BOUNDS_PRESETS.find((p) => p.bounds.width === bounds.width && p.bounds.depth === bounds.depth && p.bounds.height === bounds.height)?.id ?? null
-  // At page level: the scene menu sits in the new layout's floating pill, whose blur would make a fixed dialog inside it the pill's size.
-  return createPortal(
+  return (
     <Modal title="New scene" onCancel={onCancel}>
       <div className="flex flex-col gap-3">
-        <div role="radiogroup" aria-label="Size" className="grid grid-cols-2 gap-1">
-          {BOUNDS_PRESETS.map((p) => {
-            const on = preset === p.id
-            return (
-              <Button
-                key={p.id}
-                role="radio"
-                aria-checked={on}
-                variant={on ? 'active' : 'default'}
-                className="h-auto min-h-11 flex-col items-start py-1"
-                onClick={() => setBounds({ ...p.bounds })}
-              >
-                <span>{p.label}</span>
-                <span className="text-xs opacity-70">{`${p.bounds.width} × ${p.bounds.depth} × ${p.bounds.height} m`}</span>
-              </Button>
-            )
-          })}
+        {/* Native radios, so the arrow keys move between the sizes; each 44 px tall, its whole box the input's target (review M5). */}
+        <div role="radiogroup" aria-labelledby={labelId} className="flex flex-col gap-1">
+          <span id={labelId} className="text-xs font-medium text-muted-foreground">
+            Size
+          </span>
+          <div className="grid grid-cols-2 gap-1">
+            {BOUNDS_PRESETS.map((p) => {
+              const on = preset === p.id
+              return (
+                <label
+                  key={p.id}
+                  className={cn(buttonVariants({ variant: on ? 'active' : 'default' }), 'relative h-auto cursor-pointer flex-col items-start py-1 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring')}
+                >
+                  <input type="radio" name={groupName} value={p.id} checked={on} onChange={() => setBounds({ ...p.bounds })} className="absolute inset-0 m-0 size-full cursor-pointer opacity-0" />
+                  <span>{p.label}</span>
+                  <span className="text-xs opacity-70">{`${p.bounds.width} × ${p.bounds.depth} × ${p.bounds.height} m`}</span>
+                </label>
+              )
+            })}
+          </div>
         </div>
         <BoundsSliders
           value={bounds}
@@ -52,7 +56,6 @@ export function NewSceneDialog({ onCreate, onCancel }: { onCreate: (bounds: Boun
           </Button>
         </div>
       </div>
-    </Modal>,
-    document.body,
+    </Modal>
   )
 }

@@ -31,7 +31,7 @@ test('a Small room is 6 x 6 x 3 m: drawn in the plan, a box dragged past its edg
   await press(page, 'New scene')
   const dialog = page.getByRole('dialog', { name: 'New scene', exact: true })
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('radio', { name: /^Sound stage/ })).toHaveAttribute('aria-checked', 'true')
+  await expect(dialog.getByRole('radio', { name: /^Sound stage/ })).toBeChecked()
   await activate(page, dialog.getByRole('radio', { name: /^Small room/ }))
   await expect(dialog.getByLabel('Width value', { exact: true })).toHaveValue('6')
   await expect(dialog.getByLabel('Height value', { exact: true })).toHaveValue('3')
