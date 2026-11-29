@@ -116,13 +116,30 @@ export function clampFloorToBounds(p: FloorPoint, b: Bounds): FloorPoint {
   return { x: Math.min(b.width / 2, Math.max(-b.width / 2, p.x)), z: Math.min(b.depth / 2, Math.max(-b.depth / 2, p.z)) };
 }
 
+/** Two world coordinates closer than this (metres) are the same: an axis a move left alone (float noise aside). */
+const SAME_AXIS_M = 1e-9;
+
 /**
- * A point of `parentId`'s space (a node's position or target) moved into the bounds, in the world: unchanged (the very same numbers) when
- * it is inside already, else the nearest world point inside, back in the parent's space.
+ * How a point is held inside the bounds. `before`: where it was in the world; an axis whose coordinate the move did not change is not held
+ * (a model resting below y = 0 on its own geometry, dragged along the floor, stays resting). `holdY` false: the height is not held either
+ * (a floor placement, To floor or a model import, which may put the origin below the floor so the geometry rests on it).
  */
-export function clampLocalToBounds(doc: SceneDocument, shotId: string | null, parentId: string | null, p: Vec3): Vec3 {
+export type HoldOptions = { before?: Vec3 | null; holdY?: boolean };
+
+/** A world point held inside the bounds (see `HoldOptions`): each axis at the nearest value inside, except those left alone. */
+export function holdWorldInBounds(world: Vec3, b: Bounds, { before = null, holdY = true }: HoldOptions = {}): Vec3 {
+  const inside = clampToBounds(world, b);
+  const kept = (k: 'x' | 'y' | 'z') => (k === 'y' && !holdY) || (before !== null && Math.abs(world[k] - before[k]) <= SAME_AXIS_M);
+  return { x: kept('x') ? world.x : inside.x, y: kept('y') ? world.y : inside.y, z: kept('z') ? world.z : inside.z };
+}
+
+/**
+ * A point of `parentId`'s space (a node's position or target) moved into the bounds, in the world (see `holdWorldInBounds`): unchanged
+ * (the very same object) when nothing is held, else the held world point, back in the parent's space.
+ */
+export function clampLocalToBounds(doc: SceneDocument, shotId: string | null, parentId: string | null, p: Vec3, opts: HoldOptions = {}): Vec3 {
   const world = parentToWorld(doc, shotId, parentId, p);
-  const inside = clampToBounds(world, doc.bounds);
+  const inside = holdWorldInBounds(world, doc.bounds, opts);
   if (inside.x === world.x && inside.y === world.y && inside.z === world.z) return p;
   return parentId === null ? inside : worldToParent(doc, shotId, parentId, inside);
 }

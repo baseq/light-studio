@@ -5,6 +5,7 @@ import { MIN_SCALE } from '../math/snap';
 import { SENSOR_PRESETS } from '../optics/sensors';
 import { aimRotation, sameRotation, yawOfRotation } from './aim';
 import { BOUNDS_DIMENSIONS, clampFloorToBounds, clampLocalToBounds, clampWallMove, minBoundsFor } from './bounds';
+import { parentToWorld } from './world';
 import { resolveNode } from './resolve';
 import { descendantsOf, isAncestor } from './tree';
 import { JOIN_EPSILON_M, moveWall, wallLength, wallTransform } from './walls';
@@ -99,7 +100,14 @@ function targetOf(node: SceneNode): Vec3 | null {
   return isAimable(node) && (node.kind === 'light' || node.kind === 'camera') ? node.target : null;
 }
 
-export function addNode(doc: SceneDocument, node: SceneNode): void {
+/**
+ * How a placement is held inside the bounds. `onFloor`: a floor placement (To floor, a model import), whose height is where the object's
+ * geometry rests on the floor: the origin may then be below y = 0, so the height is not held (x and z are).
+ */
+export type PlaceOptions = { onFloor?: boolean };
+
+/** Adds a node, placed inside the bounds (see `PlaceOptions`; a wall's ends on the floor and its height up to the bounds' height). */
+export function addNode(doc: SceneDocument, node: SceneNode, { onFloor = false }: PlaceOptions = {}): void {
   requireFreeKey(doc.nodes, node.id, 'node');
   requireName(node.name);
   if (node.parentId !== null && requireNode(doc, node.parentId).kind === 'wall') throw new Error('A wall cannot be a parent');
@@ -113,9 +121,10 @@ export function addNode(doc: SceneDocument, node: SceneNode): void {
   if (added.kind === 'wall') {
     added.start = clampFloorToBounds(added.start, doc.bounds);
     added.end = clampFloorToBounds(added.end, doc.bounds);
+    added.height = Math.min(added.height, doc.bounds.height);
     requireWallShape(added);
   } else if (!inSky(added)) {
-    added.transform.position = clampLocalToBounds(doc, null, added.parentId, added.transform.position);
+    added.transform.position = clampLocalToBounds(doc, null, added.parentId, added.transform.position, { holdY: !onFloor });
   }
   doc.nodes[node.id] = added;
   doc.nodeOrder.push(node.id);
@@ -192,6 +201,8 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
   const shot = shotId === null ? null : requireShot(doc, shotId);
   const writes: Record<string, unknown> = {};
   const overrideWrites: Record<string, unknown> = {};
+  // A wall is no taller than the bounds (M3 Task 5b).
+  if (node.kind === 'wall' && typeof clean.height === 'number') clean.height = Math.min(clean.height, doc.bounds.height);
   if (node.kind === 'wall') requireWallShape({ start: (clean.start as WallNode['start'] | undefined) ?? node.start, end: (clean.end as WallNode['end'] | undefined) ?? node.end });
   for (const [key, value] of Object.entries(withSensorRule(node, clean))) (shot && node.kind !== 'wall' && isOverridable(key) ? overrideWrites : writes)[key] = value;
   Object.assign(node, writes);
@@ -208,15 +219,19 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
  * kept and the target cleared, so the node becomes free. Target and position are taken as seen in the shot.
  *
  * A move is held inside the scene's bounds (M3 Task 5b): a position that changes is put at the nearest point inside them, in the world (a
- * sun or moon is exempt). A transform that keeps the position (a turn, a scale) leaves it as it is, even outside.
+ * sun or moon is exempt). A transform that keeps the position (a turn, a scale) leaves it as it is, even outside, and so does a move for each
+ * axis it leaves alone (in the world). `onFloor` (To floor): the height is where the geometry rests on the floor, not held (see `PlaceOptions`).
  */
-export function setTransform(doc: SceneDocument, shotId: string | null, id: string, t: Transform): void {
+export function setTransform(doc: SceneDocument, shotId: string | null, id: string, t: Transform, { onFloor = false }: PlaceOptions = {}): void {
   const seen = resolveNode(doc, shotId, id);
   if (seen.kind !== 'wall' && !inSky(seen)) {
     // Checked before it is held, so an infinite position is refused rather than put at the edge.
     requireTransform(t);
     const was = seen.transform.position;
-    if (t.position.x !== was.x || t.position.y !== was.y || t.position.z !== was.z) t = { ...t, position: clampLocalToBounds(doc, shotId, seen.parentId, t.position) };
+    if (t.position.x !== was.x || t.position.y !== was.y || t.position.z !== was.z) {
+      const before = parentToWorld(doc, shotId, seen.parentId, was);
+      t = { ...t, position: clampLocalToBounds(doc, shotId, seen.parentId, t.position, { before, holdY: !onFloor }) };
+    }
   }
   if (seen.kind === 'wall') {
     // A wall moves along the floor only (spec 7.5): by the change of its centre. Its height, turn and size are its own fields.
@@ -300,6 +315,9 @@ export function reparent(doc: SceneDocument, id: string, parentId: string | null
   }
 }
 
+/** How far Duplicate puts the copy from the original, along X (metres). */
+const DUPLICATE_OFFSET_M = 0.5;
+
 export function duplicateNode(doc: SceneDocument, id: string, makeId: () => string): string {
   const root = requireNode(doc, id);
   const sourceIds = [id, ...descendantsOf(doc, id)];
@@ -315,15 +333,28 @@ export function duplicateNode(doc: SceneDocument, id: string, makeId: () => stri
     copy.id = idMap.get(sid) as string;
     if (sid === id) {
       copy.name = `${root.name} copy`;
-      // Offset by 0.5 m along +X, no further than the edge of the bounds.
+      // Offset by 0.5 m along +X; next to the edge of the bounds (where that would be held) along -X instead, so the copy does not land on
+      // the original; held inside them either way.
       if (copy.kind === 'wall') {
-        const { dx } = clampWallMove(copy, 0.5, 0, doc.bounds);
+        const ahead = clampWallMove(copy, DUPLICATE_OFFSET_M, 0, doc.bounds).dx;
+        const dx = ahead === DUPLICATE_OFFSET_M ? ahead : clampWallMove(copy, -DUPLICATE_OFFSET_M, 0, doc.bounds).dx;
         copy.start.x += dx;
         copy.end.x += dx;
         return copy;
       }
-      copy.transform.position.x += 0.5;
-      if (!inSky(copy)) copy.transform.position = clampLocalToBounds(doc, null, copy.parentId, copy.transform.position);
+      if (!inSky(copy)) {
+        const p = copy.transform.position;
+        const before = parentToWorld(doc, null, copy.parentId, p);
+        const at = (dx: number) => {
+          const moved = { ...p, x: p.x + dx };
+          const held = clampLocalToBounds(doc, null, copy.parentId, moved, { before });
+          return { held, free: held === moved };
+        };
+        const ahead = at(DUPLICATE_OFFSET_M);
+        copy.transform.position = ahead.free ? ahead.held : at(-DUPLICATE_OFFSET_M).held;
+      } else {
+        copy.transform.position.x += DUPLICATE_OFFSET_M;
+      }
       // An aimed copy stays aimed at the same target from where it stands.
       const target = targetOf(copy);
       if (target) copy.transform.rotation = aimRotation(copy.transform.position, target, yawOfRotation(copy.transform.rotation));
@@ -335,6 +366,14 @@ export function duplicateNode(doc: SceneDocument, id: string, makeId: () => stri
   for (const copy of copies) {
     doc.nodes[copy.id] = copy;
     doc.nodeOrder.push(copy.id);
+  }
+  // The copied children moved with their copied parent: each is held inside the bounds (the axes the move left alone are not).
+  for (const sid of sourceIds.slice(1)) {
+    const copy = doc.nodes[idMap.get(sid) as string];
+    const original = requireNode(doc, sid);
+    if (!copy || copy.kind === 'wall' || original.kind === 'wall' || inSky(copy)) continue;
+    const before = parentToWorld(doc, null, original.parentId, original.transform.position);
+    copy.transform.position = clampLocalToBounds(doc, null, copy.parentId, copy.transform.position, { before });
   }
   return idMap.get(id) as string;
 }

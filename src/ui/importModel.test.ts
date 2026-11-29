@@ -163,6 +163,18 @@ it('with a floor point (from a ring), stands the model over it, resting on the f
   expect(p.z).toBe(-2)
 })
 
+it('rests a model whose geometry sits above its origin on the floor: the origin goes below y = 0 (M3 Task 5b, review M1)', async () => {
+  const { deps } = setup()
+  const parsed = new THREE.Group()
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1))
+  mesh.position.y = 0.7 // spans y 0.2 .. 1.2 above the origin
+  parsed.add(mesh)
+  deps.parseModel = async () => parsed
+  const r = await importModelFile(good(), deps)
+  if (!r.ok) throw new Error(r.message)
+  expect((S().doc.nodes[r.nodeId] as PlacedNode).transform.position.y).toBeCloseTo(-0.2, 5)
+})
+
 it('importing the same file twice stores one blob and makes two nodes', async () => {
   const { deps, assets } = setup()
   const a = await importModelFile(good(), deps)

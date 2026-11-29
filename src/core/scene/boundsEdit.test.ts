@@ -3,7 +3,7 @@ import { produce } from 'immer';
 import { createEmptyScene, createLight, createProp, createWall } from '../schema/factory';
 import type { LightNode, PlacedNode, SceneDocument, SceneNode, Transform, Vec3, WallNode } from '../schema/types';
 import { aimRotation, sameRotation } from './aim';
-import { addNode, duplicateNode, setBounds, setTarget, setTransform } from './edit';
+import { addNode, duplicateNode, setBounds, setTarget, setTransform, updateNode } from './edit';
 import { resolveNode } from './resolve';
 import { moveCorner, moveWall, wallLength } from './walls';
 
@@ -149,19 +149,12 @@ describe('adding and duplicating stay inside the bounds', () => {
     expect(placed(d, 'sun').transform.position).toEqual({ x: 40, y: 40, z: 40 });
   });
 
-  it("Duplicate's offset stops at the edge", () => {
-    const d = room(box('b', { x: 2.8, y: 0.5, z: 0 }));
-    const copy = duplicateNode(d, 'b', () => 'copy');
-    expect(placed(d, copy).transform.position).toEqual({ x: 3, y: 0.5, z: 0 });
-  });
-
-  it("a wall's duplicate is moved no further than the edge, its length kept", () => {
-    const d = room({ ...createWall({ x: 2, z: 0 }, { x: 2.8, z: 0 }, 'W')!, id: 'w' });
-    duplicateNode(d, 'w', () => 'copy');
-    const c = d.nodes.copy as WallNode;
-    expect(c.start.x).toBeCloseTo(2.2, 12);
-    expect(c.end.x).toBeCloseTo(3, 12);
-  });
+  it("Duplicate's offset is held inside the bounds when it fits neither way", () => {
+    // A 2 m wide room (x from -1 to 1) with a box at 0.8 and at -0.8: +0.5 is held, so the copy goes 0.5 the other way.
+    const d = createEmptyScene('T', 1, { width: 2, depth: 2, height: 2 })
+    addNode(d, box('b', { x: 0.8, y: 0.5, z: 0 }))
+    expect(placed(d, duplicateNode(d, 'b', () => 'copy')).transform.position.x).toBeCloseTo(0.3, 12)
+  })
 });
 
 describe('setBounds', () => {
@@ -185,3 +178,61 @@ describe('setBounds', () => {
     expect(d.bounds).toEqual(ROOM);
   });
 });
+
+describe('fix round 1: floor placement, axes not moved, Duplicate at the edge and of a group, wall height', () => {
+  it('a floor placement (To floor, a model import) may put the origin below the floor: its geometry sits above it (review M1)', () => {
+    const d = room(box('b', { x: 0, y: 1, z: 0 }))
+    setTransform(d, null, 'b', moved(placed(d, 'b').transform, { x: 0, y: -0.2, z: 0 }), { onFloor: true })
+    expect(placed(d, 'b').transform.position.y).toBe(-0.2)
+    // x and z are still held.
+    setTransform(d, null, 'b', moved(placed(d, 'b').transform, { x: 9, y: -0.3, z: 0 }), { onFloor: true })
+    expect(placed(d, 'b').transform.position).toEqual({ x: 3, y: -0.3, z: 0 })
+    const m = box('m', { x: 0, y: -0.4, z: 0 })
+    addNode(d, m, { onFloor: true })
+    expect(placed(d, 'm').transform.position.y).toBe(-0.4)
+  })
+
+  it('an axis a move does not change is not held: a floor-placed model dragged along the floor stays where it rests', () => {
+    const d = room(box('b'))
+    setTransform(d, null, 'b', moved(placed(d, 'b').transform, { x: 0, y: -0.2, z: 0 }), { onFloor: true })
+    setTransform(d, null, 'b', moved(placed(d, 'b').transform, { x: 1, y: -0.2, z: 5 }))
+    expect(placed(d, 'b').transform.position).toEqual({ x: 1, y: -0.2, z: 3 })
+    // A move that changes y holds it.
+    setTransform(d, null, 'b', moved(placed(d, 'b').transform, { x: 1, y: -1, z: 3 }))
+    expect(placed(d, 'b').transform.position.y).toBe(0)
+  })
+
+  it('Duplicate next to an edge offsets the other way, so the copy does not land on the original (review M3)', () => {
+    const d = room(box('b', { x: 2.8, y: 0.5, z: 0 }))
+    const copy = duplicateNode(d, 'b', () => 'copy')
+    expect(placed(d, copy).transform.position).toEqual({ x: 2.3, y: 0.5, z: 0 })
+    const w = { ...createWall({ x: 2, z: 0 }, { x: 2.8, z: 0 }, 'W')!, id: 'w' }
+    addNode(d, w)
+    duplicateNode(d, 'w', () => 'wcopy')
+    const c = d.nodes.wcopy as WallNode
+    expect(c.start.x).toBeCloseTo(1.5, 12)
+    expect(c.end.x).toBeCloseTo(2.3, 12)
+  })
+
+  it("a duplicated group's children stay inside the bounds", () => {
+    // A group at x = 1.5 with a child 1.4 m to its right (x = 2.9): the copy goes to x = 2, the child would be at 3.4.
+    const d = room(box('g', { x: 1.5, y: 0.5, z: 0 }), box('c', { x: 1.4, y: 0, z: 0 }, 'g'))
+    const ids = ['gc', 'cc']
+    duplicateNode(d, 'g', () => ids.shift()!)
+    expect(placed(d, 'gc').transform.position.x).toBe(2)
+    expect(placed(d, 'cc').parentId).toBe('gc')
+    expect(placed(d, 'cc').transform.position.x).toBeCloseTo(1, 12)
+  })
+
+  it('holds a wall height to the bounds height: drawn, and edited (review M4)', () => {
+    const d = createEmptyScene('T', 1, { width: 6, depth: 6, height: 2 })
+    addNode(d, { ...createWall({ x: 0, z: 0 }, { x: 2, z: 0 }, 'W')!, id: 'w' })
+    expect((d.nodes.w as WallNode).height).toBe(2)
+    const tall = createEmptyScene('T', 1, ROOM)
+    addNode(tall, { ...createWall({ x: 0, z: 0 }, { x: 2, z: 0 }, 'W')!, id: 'w' })
+    updateNode(tall, null, 'w', { height: 2.9 })
+    expect((tall.nodes.w as WallNode).height).toBe(2.9)
+    updateNode(tall, null, 'w', { height: 8 })
+    expect((tall.nodes.w as WallNode).height).toBe(3)
+  })
+})

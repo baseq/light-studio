@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { MIN_SCALE } from '../core/math/snap'
-import { clampToBounds, clampWallMove } from '../core/scene/bounds'
+import { clampWallMove, holdWorldInBounds } from '../core/scene/bounds'
+import { parentToWorld } from '../core/scene/world'
 import { resolveNode } from '../core/scene/resolve'
 import { transformOf, wallTransform } from '../core/scene/walls'
 import { setTransform } from '../core/scene/edit'
@@ -50,8 +51,9 @@ const world = new THREE.Vector3()
 
 /**
  * Holds an object being dragged (by the gizmo, in the plan, by the side view's height handle) inside the scene's bounds, as `setTransform`
- * will store it when the drag is committed: its origin at the nearest point inside them in the world (moved in its parent's space); a wall
- * moved only as far as keeps both its ends inside. A sun or moon is left where it is.
+ * will store it when the drag is committed: its origin at the nearest point inside them in the world (moved in its parent's space), except
+ * along the axes the drag has left where the document has them; a wall moved only as far as keeps both its ends inside. A sun or moon is
+ * left where it is.
  */
 export function holdInBounds(id: string, object: THREE.Object3D): void {
   const doc = useDocumentStore.getState().doc
@@ -67,7 +69,9 @@ export function holdInBounds(id: string, object: THREE.Object3D): void {
   }
   object.updateWorldMatrix(true, false)
   world.setFromMatrixPosition(object.matrixWorld)
-  const inside = clampToBounds({ x: world.x, y: world.y, z: world.z }, doc.bounds)
+  const seen = resolveNode(doc, activeShot(), id)
+  const before = seen.kind === 'wall' ? null : parentToWorld(doc, activeShot(), seen.parentId, seen.transform.position)
+  const inside = holdWorldInBounds({ x: world.x, y: world.y, z: world.z }, doc.bounds, { before })
   if (inside.x === world.x && inside.y === world.y && inside.z === world.z) return
   world.set(inside.x, inside.y, inside.z)
   if (object.parent) object.parent.worldToLocal(world)

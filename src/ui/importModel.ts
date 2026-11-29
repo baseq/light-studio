@@ -101,7 +101,8 @@ export async function importModelFile(file: File, deps: ImportDeps, at?: Vec3): 
   docs.apply((d) => {
     // `ext` names the loader family (glTF), not the file extension: a self-contained .gltf is recorded as 'glb' too (see AssetEntrySchema).
     addAsset(d, { id, kind: 'model', name: file.name, ext: 'glb', bytes: file.size })
-    addNode(d, node)
+    // Rested on the floor by its geometry: the origin may be below y = 0 (a floor placement, not held there).
+    addNode(d, node, { onFloor: true })
   })
   useEditorStore.getState().select(node.id)
   return { ok: true, nodeId: node.id }

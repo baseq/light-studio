@@ -302,7 +302,8 @@ export function dropSelectedToFloor(current: Transform): void {
   world.y += dy
   const local = object.parent ? object.parent.worldToLocal(world) : world
   const next: Transform = { ...current, position: { x: local.x, y: local.y, z: local.z } }
-  doc().apply((draft) => setTransform(draft, activeShot(), id, next))
+  // A floor placement: the geometry rests on the floor, so the origin may be below y = 0 (not held there).
+  doc().apply((draft) => setTransform(draft, activeShot(), id, next, { onFloor: true }))
 }
 
 export const REFERENCE_LABELS = { chrome: 'Chrome ball', grey18: 'Grey ball' } as const

@@ -134,6 +134,15 @@ describe('holdInBounds: a drag shows the object held inside the bounds, as the c
     expect(o.position.toArray()).toEqual([40, 40, 40])
   })
 
+  it('does not hold an axis the drag leaves alone: a model resting below y = 0 dragged along the floor keeps its height (review M1)', () => {
+    room()
+    S().apply((d) => setTransform(d, null, p.id, { ...(d.nodes[p.id] as PlacedNode).transform, position: { x: 0, y: -0.2, z: 0 } }, { onFloor: true }))
+    const o = new THREE.Object3D()
+    o.position.set(9, -0.2, 1)
+    holdInBounds(p.id, o)
+    expect(o.position.toArray()).toEqual([3, -0.2, 1])
+  })
+
   it('holds a wall dragged by its middle so both its ends stay inside', () => {
     room()
     const w = createWall({ x: -1, z: 0 }, { x: 1, z: 0 }, 'W')!

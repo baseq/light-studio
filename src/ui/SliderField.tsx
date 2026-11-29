@@ -60,8 +60,8 @@ export function SliderField(props: {
   exactTyped?: boolean
   /** The number field's accessible name (default `<label> value`). */
   fieldLabel?: string
-  /** A typed value outside the range is held to it, instead of refused. */
-  clampTyped?: boolean
+  /** A typed value outside the range is held to it, instead of refused ('max': only one above the range; one below is refused). */
+  clampTyped?: boolean | 'max'
   /** False: a drag only calls `onChange` (no document gesture), for a field that edits no document (a dialog's). */
   gestures?: boolean
   onChange(value: number): void
@@ -93,7 +93,7 @@ export function SliderField(props: {
   // A typed value is kept as typed on a log scale (3 significant figures is only how a drag position is shown); a linear field snaps to its step.
   const parse = (text: string): number | null => {
     const parsed = parseFiniteNumber(text)
-    const n = parsed !== null && clampTyped ? Math.min(max, Math.max(min, parsed)) : parsed
+    const n = parsed === null || !clampTyped ? parsed : clampTyped === 'max' ? Math.min(max, parsed) : Math.min(max, Math.max(min, parsed))
     if (n === null || n < min || n > max) return null
     return scale === 'log' || exactTyped ? n : normalise(n, range)
   }

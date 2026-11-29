@@ -388,4 +388,13 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
     expect(screen.getByLabelText('Height slider')).toHaveAttribute('max', '3')
     expect(screen.getByLabelText('Height')).toHaveValue('2.5')
   })
+
+  it("a wall height typed above the bounds' height is held to it (review M4)", async () => {
+    room()
+    S().apply((d) => addNode(d, { ...createWall({ x: 0, z: 0 }, { x: 2, z: 0 }, 'Wall 1')!, id: 'w' }))
+    useEditorStore.getState().select('w')
+    render(<InspectorPanel />)
+    await commit('Height', '8')
+    expect((S().doc.nodes.w as WallNode).height).toBe(3)
+  })
 })

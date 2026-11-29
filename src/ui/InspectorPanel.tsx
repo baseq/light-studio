@@ -192,6 +192,8 @@ function WallInspector({ node }: { node: WallNode }) {
           max={Math.min(WALL_HEIGHT_RANGE.max, boundsHeight)}
           step={POSITION_STEP}
           exactTyped
+          // Above the bounds' height it is held to it (as core holds it); below a wall's least height it is refused.
+          clampTyped="max"
           disabled={readOnly}
           onChange={(height) => set({ height })}
         />
