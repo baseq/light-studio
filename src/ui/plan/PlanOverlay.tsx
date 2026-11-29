@@ -102,6 +102,9 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
   }
   const symbols = planSymbols()
   const dragging = planDragging()
+  // Where the plan in view ends on the right (an open drawer covers the rest), in the overlay's own pixels: names stay left of it.
+  const area = visible ? visible(rect) : rect
+  const rightEdge = area.x + area.width - rect.x
   const targetDragging = planTargetDragging()
   return (
     // touch-action on the svg box itself: Chromium does not take it from the handle (an SVG shape), and would turn a finger on the handle into
@@ -117,7 +120,7 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
       {symbols.map((s) => (
         <Aim key={`aim-${s.id}`} s={s} local={local} />
       ))}
-      {symbols.map((s) => (s.kind === 'camera' ? <CameraSymbol key={s.id} s={s} view={view} local={local} /> : <LightSymbol key={s.id} s={s} view={view} local={local} />))}
+      {symbols.map((s) => (s.kind === 'camera' ? <CameraSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} /> : <LightSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} />))}
       {dragging !== null && <DragDistance id={dragging} local={local} />}
       {symbols.map((s) => ((s.id === dragging || s.id === targetDragging) && s.target ? <TargetDistance key={`distance-${s.id}`} s={s} local={local} /> : null))}
       {selectedId !== null && !readOnly && dragging === null && targetDragging === null && <RotateHandle id={selectedId} symbols={symbols} view={view} rect={rect} local={local} />}
@@ -127,12 +130,16 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
   )
 }
 
+/** About how wide a name is drawn (CSS px per character at 12 px, semibold): enough to tell whether it fits. */
+const LABEL_CHAR_PX = 7.2
+
 /**
  * A name beside a symbol, with a paper-coloured halo so it reads over the grid and objects: to its right, or to its left when the symbol
- * faces right (`facing`, its heading on the screen), so the name never covers its beam or wedge and the angle written there.
+ * faces right (`facing`, its heading on the screen), so the name never covers its beam or wedge and the angle written there, or when it
+ * would run past `rightEdge` (where the plan in view ends: an open drawer covers the rest).
  */
-function Label({ at, text, colour, facing }: { at: Local; text: string; colour: string; facing?: PlanPoint }) {
-  const left = facing !== undefined && facing.x > 0.3
+function Label({ at, text, colour, facing, rightEdge = Infinity }: { at: Local; text: string; colour: string; facing?: PlanPoint; rightEdge?: number }) {
+  const left = (facing !== undefined && facing.x > 0.3) || at.x + 16 + text.length * LABEL_CHAR_PX > rightEdge
   return (
     <text x={left ? at.x - 16 : at.x + 16} y={at.y + 4} textAnchor={left ? 'end' : 'start'} fontSize={12} fontWeight={600} fill={colour} stroke={PAPER} strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
       {text}
@@ -209,7 +216,7 @@ function LightBeam({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' 
   )
 }
 
-function LightSymbol({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' }>; view: PlanView; local: (p: PlanPoint) => Local }) {
+function LightSymbol({ s, view, local, rightEdge }: { s: Extract<PlanSymbol, { kind: 'light' }>; view: PlanView; local: (p: PlanPoint) => Local; rightEdge: number }) {
   const at = local(s.at)
   const rays = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4)
   return (
@@ -221,12 +228,12 @@ function LightSymbol({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light
         ))}
         <circle r={7} fill={LIGHT_FILL} stroke={LIGHT} strokeWidth={2} />
       </g>
-      <Label at={at} text={s.name} colour={INK} facing={beamAlongFloor(s) ? directionOfYaw(s.yaw) : undefined} />
+      <Label at={at} text={s.name} colour={INK} facing={beamAlongFloor(s) ? directionOfYaw(s.yaw) : undefined} rightEdge={rightEdge} />
     </g>
   )
 }
 
-function CameraSymbol({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'camera' }>; view: PlanView; local: (p: PlanPoint) => Local }) {
+function CameraSymbol({ s, view, local, rightEdge }: { s: Extract<PlanSymbol, { kind: 'camera' }>; view: PlanView; local: (p: PlanPoint) => Local; rightEdge: number }) {
   const colour = s.active ? ACTIVE_CAMERA : CAMERA
   const at = local(s.at)
   const mpp = view.metresPerPixel
@@ -251,7 +258,7 @@ function CameraSymbol({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'came
         <path d="M 4 -4 L 11 -7 L 11 7 L 4 4 Z" fill={colour} stroke={INK} strokeWidth={1} strokeLinejoin="round" />
       </g>
       <AngleLabel testId={`fov-angle-${s.id}`} at={{ x: at.x + h.x * FOV_LABEL_PX, y: at.y + h.z * FOV_LABEL_PX }} deg={(s.fovRad * 180) / Math.PI} colour={colour} />
-      <Label at={at} text={s.name} colour={INK} facing={h} />
+      <Label at={at} text={s.name} colour={INK} facing={h} rightEdge={rightEdge} />
     </g>
   )
 }

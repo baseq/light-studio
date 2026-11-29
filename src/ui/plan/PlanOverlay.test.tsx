@@ -389,3 +389,33 @@ describe('PlanOverlay: aiming (M3 Task 4)', () => {
     expect(screen.getByTestId('target-distance')).toHaveTextContent(`${Math.hypot(3, 0.4, 4).toFixed(2)} m`)
   })
 })
+
+describe('PlanOverlay: names stay in the visible plan (fix round 1)', () => {
+  // The drawer covers the right 300 px of the 800 px editor view: the plan in view ends at x 500.
+  const visible = (r: { x: number; y: number; width: number; height: number }) => ({ ...r, width: r.width - 300 })
+
+  it('a name that would run past the visible plan’s right edge goes to the left of its symbol', () => {
+    S().apply((d) => addNode(d, { ...createLight('point', 'Fresnel spot 1'), id: 'l' }))
+    // A bulb (no beam, so no facing) 40 px left of the edge: drawn x 460.
+    place('l', [(460 - 400) * 0.01, 2, 0])
+    render(<PlanOverlay visible={visible} />)
+    const name = screen.getByText('Fresnel spot 1')
+    expect(name.getAttribute('text-anchor')).toBe('end')
+    expect(Number(name.getAttribute('x'))).toBeLessThan(460)
+  })
+
+  it('a name with room to its right stays there', () => {
+    S().apply((d) => addNode(d, { ...createLight('point', 'Fresnel spot 1'), id: 'l' }))
+    place('l', [(200 - 400) * 0.01, 2, 0])
+    render(<PlanOverlay visible={visible} />)
+    expect(screen.getByText('Fresnel spot 1').getAttribute('text-anchor')).toBe('start')
+  })
+
+  it('a camera near the edge too', () => {
+    S().apply((d) => addNode(d, { ...createCamera('Camera 1'), id: 'c' }))
+    // Facing north (its name would go right), 30 px left of the edge.
+    place('c', [(470 - 400) * 0.01, 1.6, 0])
+    render(<PlanOverlay visible={visible} />)
+    expect(screen.getByText('Camera 1').getAttribute('text-anchor')).toBe('end')
+  })
+})
