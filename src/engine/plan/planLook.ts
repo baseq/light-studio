@@ -29,6 +29,12 @@ export const PLAN_COLOURS = {
   outline: [0x26 / 255, 0x26 / 255, 0x26 / 255],
 } as const
 
+/**
+ * How steeply the fill darkens as a surface turns away from straight up: grey = mix(side, top, facing^PLAN_SHADE_POWER). Flat tops (a box,
+ * a cylinder) stay the top grey; a ball darkens towards its rim (halfway out already a third of the way to the side grey), so a sphere and a
+ * cylinder, both circles from above, read differently.
+ */
+export const PLAN_SHADE_POWER = 3
 /** How far the outline reaches out of an object, in CSS px. */
 export const OUTLINE_PX = 2.5
 /** Where the plan camera looks down from, and how deep it sees (metres): from 1 km above the floor to 1 km below it. */
@@ -58,13 +64,13 @@ const MESH_MAIN = /* glsl */ `
   #include <project_vertex>
 `
 
-/** The fill pass: flat grey, lighter where the surface faces the plan camera (up). */
+/** The fill pass: flat grey, lighter where the surface faces the plan camera (up), darkening steeply as it turns away (`PLAN_SHADE_POWER`). */
 function fillMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     name: 'plan-fill',
     toneMapped: false,
     side: THREE.DoubleSide,
-    uniforms: { uTop: { value: vec3(PLAN_COLOURS.top) }, uSide: { value: vec3(PLAN_COLOURS.side) } },
+    uniforms: { uTop: { value: vec3(PLAN_COLOURS.top) }, uSide: { value: vec3(PLAN_COLOURS.side) }, uPower: { value: PLAN_SHADE_POWER } },
     vertexShader: /* glsl */ `
       ${MESH_PARS}
       varying vec3 vViewNormal;
@@ -75,10 +81,11 @@ function fillMaterial(): THREE.ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform vec3 uTop;
       uniform vec3 uSide;
+      uniform float uPower;
       varying vec3 vViewNormal;
       void main() {
         float facing = abs(normalize(vViewNormal).z);
-        gl_FragColor = vec4(mix(uSide, uTop, facing), 1.0);
+        gl_FragColor = vec4(mix(uSide, uTop, pow(facing, uPower)), 1.0);
       }`,
   })
 }

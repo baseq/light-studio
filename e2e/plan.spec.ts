@@ -8,6 +8,7 @@ import {
   editorState,
   fill,
   fingers,
+  pixelColour,
   framesRenderedDuring,
   freshNewLayout,
   holdAt,
@@ -411,4 +412,26 @@ test('a tap on empty floor, then Add, adds the object where the floor was tapped
   const l = await positionOf(page, 'Fresnel spot 1')
   expect(l.x).toBeCloseTo(floor2.x, 6)
   expect(l.z).toBeCloseTo(floor2.z, 6)
+})
+
+test('a sphere and a cylinder, both circles from above, read differently: the ball darkens towards its rim, the cylinder’s flat top does not', async ({ page }) => {
+  await freshNewLayout(page)
+  for (const [item, name, x] of [['Sphere', 'Sphere 1', -1], ['Cylinder', 'Cylinder 1', 1]] as const) {
+    await addFromAddButton(page, item)
+    await fill(page, 'Position X', String(x))
+    await fill(page, 'Position Z', '0')
+    await expect.poll(async () => (await positionOf(page, name)).x).toBe(x)
+  }
+  await tapEmptyScene(page)
+  await activate(page, viewRadio(page, 'Plan'))
+  await settled(page)
+  const grey = async (w: World) => (await pixelColour(page, await planPoint(page, w)))[1]
+  // Both have a 0.5 m radius: compare the middle with a point 0.35 m out (70% of the radius).
+  const ballMiddle = await grey({ x: -1, y: 0, z: 0 })
+  const ballOut = await grey({ x: -0.65, y: 0, z: 0 })
+  const canMiddle = await grey({ x: 1, y: 0, z: 0 })
+  const canOut = await grey({ x: 1.35, y: 0, z: 0 })
+  expect(ballMiddle - ballOut).toBeGreaterThanOrEqual(20)
+  expect(Math.abs(canMiddle - canOut)).toBeLessThanOrEqual(2)
+  expect(Math.abs(ballMiddle - canMiddle)).toBeLessThanOrEqual(3)
 })
