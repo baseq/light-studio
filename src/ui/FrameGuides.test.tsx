@@ -206,3 +206,54 @@ describe('false-colour legend', () => {
     }
   })
 })
+
+describe('the camera grid and the inset (M3 Task 6)', () => {
+  it('each tile has its own camera’s guides over its own gate', () => {
+    act(() =>
+      S().apply((d) => {
+        addNode(d, { ...createCamera('D'), id: 'D', frameGuide: '2.39:1', sensorWidth: 32, sensorHeight: 18 })
+      }),
+    )
+    const left = { x: 0, y: 0, width: 800, height: 1000 }
+    const right = { x: 800, y: 0, width: 800, height: 1000 }
+    const g1 = { x: 0, y: 233, width: 800, height: 533 }
+    const g2 = { x: 800, y: 275, width: 800, height: 450 }
+    act(() =>
+      setLiveViews(
+        liveViewsOf(
+          { arrangement: 'single', editor: null, camera: { x: 0, y: 0, width: 1600, height: 1000 }, gate: null, tiles: [{ rect: left, gate: g1 }, { rect: right, gate: g2 }] },
+          RATIO,
+          null,
+          ['C', 'D'],
+        ),
+      ),
+    )
+    render(<FrameGuides />)
+    const tiles = screen.getAllByTestId('tile-guides')
+    expect(tiles.map((t) => t.dataset.cameraId)).toEqual(['C', 'D'])
+    expect(box(within(tiles[0]!).getByTestId('frame-guide-delivery'))).toEqual(css(frameGuideRects(g1, 36, 24, '16:9').delivery))
+    expect(box(within(tiles[1]!).getByTestId('frame-guide-delivery'))).toEqual(css(frameGuideRects(g2, 32, 18, '2.39:1').delivery))
+  })
+  it('where the editor view is the inset over the camera view, the guides leave a hole for it', () => {
+    act(() =>
+      setLiveViews(
+        liveViewsOf({ arrangement: 'inset', inset: 'editor', editor: { x: 32, y: 600, width: 480, height: 300 }, camera: { x: 0, y: 0, width: 1600, height: 1000 }, gate: GATE }, RATIO, 'C'),
+      ),
+    )
+    render(<FrameGuides />)
+    const clip = screen.getByTestId('frame-guides').style.clipPath
+    expect(clip).toContain('evenodd')
+    expect(clip).toContain('16px 300px')
+    expect(clip).toContain('256px 450px')
+  })
+  it('the camera view shows the camera chosen for the view on the stage screen: the selected one, not the active one', () => {
+    act(() => {
+      S().apply((d) => void addNode(d, { ...createCamera('D'), id: 'D', frameGuide: '2.39:1' }))
+      useEditorStore.setState({ stageScreen: true, selectedId: 'D' })
+    })
+    render(<FrameGuides />)
+    expect(box(screen.getByTestId('frame-guide-delivery'))).toEqual(css(frameGuideRects(GATE, 36, 24, '2.39:1').delivery))
+    act(() => useEditorStore.setState({ stageScreen: false }))
+    expect(box(screen.getByTestId('frame-guide-delivery'))).toEqual(css(frameGuideRects(GATE, 36, 24, '16:9').delivery))
+  })
+})

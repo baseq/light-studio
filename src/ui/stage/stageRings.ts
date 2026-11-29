@@ -33,6 +33,8 @@ const VIEW_LAYOUTS: [ViewLayout, string][] = [
   ['editor', 'Editor view'],
   ['camera', 'Camera view'],
   ['split', 'Split view'],
+  // The Camera stage's own layout (M3 Task 6): the camera view large, the editor in a corner (Swap views exchanges them).
+  ['inset', 'Inset view'],
 ]
 const GIZMO: Record<string, GizmoMode> = { Move: 'translate', Rotate: 'rotate', Scale: 'scale' }
 
@@ -215,6 +217,8 @@ export function runRingItem(id: string, ctx: RingContext): void {
     case 'Settings':
       return e.select(nodeId)
     case 'Look through':
+      // The stage screen's camera view shows the selected camera (owner C1-11): the camera looked through is selected, so it is the one shown.
+      if (!doc().readOnly) selectOnly(nodeId)
       return lookThrough(nodeId)
     case 'Aim':
       return aimAhead(nodeId)

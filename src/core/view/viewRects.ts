@@ -3,8 +3,11 @@
  * Rectangles are counted from the top left of the viewport area (the canvas), x to the right and y down.
  */
 
-/** Editor: the editor view alone. Camera: the active camera's view alone. Split: both. */
-export type ViewLayout = 'editor' | 'camera' | 'split'
+/**
+ * Editor: the editor view alone. Camera: the camera view alone. Split: both, halves. Inset (M3 Task 6, the Camera stage): one view fills the
+ * area and the other sits small in its bottom left corner (the camera view large unless swapped).
+ */
+export type ViewLayout = 'editor' | 'camera' | 'split' | 'inset'
 
 export type Rect = { x: number; y: number; width: number; height: number }
 
@@ -16,19 +19,36 @@ export type LayoutRects = {
   editor: Rect | null
   /** The camera view (with its bars), or null when the layout has none. */
   camera: Rect | null
-  arrangement: 'single' | 'side-by-side' | 'stacked'
+  arrangement: 'single' | 'side-by-side' | 'stacked' | 'inset'
+  /** In the inset arrangement: which view is the small one, drawn last, over the large one (absent otherwise). */
+  inset?: 'editor' | 'camera'
 }
+
+/** The inset's distance from the area's left and bottom edges (CSS px). */
+export const INSET_MARGIN_PX = 16
+/** The inset's width as a fraction of the area's; its height the same fraction of the area's height (the large view's aspect). */
+export const INSET_WIDTH_FRACTION = 0.3
 
 /**
  * The views' rectangles in CSS pixels for a viewport area `width` by `height`. Split divides it in halves: side by side (editor left,
- * camera right) when the area is at least `SIDE_BY_SIDE_MIN_WIDTH` wide, otherwise stacked with the camera view on top.
+ * camera right) when the area is at least `SIDE_BY_SIDE_MIN_WIDTH` wide, otherwise stacked with the camera view on top. Inset: the large
+ * view fills the area, the small one is `INSET_WIDTH_FRACTION` of the area's width and of its height (the large view's aspect),
+ * `INSET_MARGIN_PX` in from the left and bottom edges; the camera view is the large one unless `swapped`.
  */
-export function layoutRects(layout: ViewLayout, width: number, height: number): LayoutRects {
+export function layoutRects(layout: ViewLayout, width: number, height: number, swapped = false): LayoutRects {
   const w = Math.max(0, width)
   const h = Math.max(0, height)
   const all = { x: 0, y: 0, width: w, height: h }
   if (layout === 'editor') return { editor: all, camera: null, arrangement: 'single' }
   if (layout === 'camera') return { editor: null, camera: all, arrangement: 'single' }
+  if (layout === 'inset') {
+    const sw = w * INSET_WIDTH_FRACTION
+    const sh = h * INSET_WIDTH_FRACTION
+    const x = Math.min(INSET_MARGIN_PX, Math.max(0, w - sw))
+    const y = Math.max(0, h - INSET_MARGIN_PX - sh)
+    const small = { x, y, width: sw, height: sh }
+    return swapped ? { editor: all, camera: small, arrangement: 'inset', inset: 'camera' } : { editor: small, camera: all, arrangement: 'inset', inset: 'editor' }
+  }
   if (w >= SIDE_BY_SIDE_MIN_WIDTH) {
     const half = w / 2
     return { editor: { x: 0, y: 0, width: half, height: h }, camera: { x: half, y: 0, width: w - half, height: h }, arrangement: 'side-by-side' }
@@ -49,6 +69,37 @@ export function toDevicePixels(rect: Rect, pixelRatio: number, bufferWidth: numb
   const x1 = edge(rect.x + rect.width, bufferWidth)
   const y1 = edge(rect.y + rect.height, bufferHeight)
   return { x: x0, y: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0) }
+}
+
+/** The fewest and most cameras the camera grid shows (owner C1-9; the scene holds at most 4 cameras). */
+export const GRID_MIN_CAMERAS = 2
+export const GRID_MAX_CAMERAS = 4
+
+/**
+ * Whether the camera view shows a grid of every camera rather than one (owner C1-9): when it is shown on its own (the camera layout) or as
+ * the large view of the inset, and the scene has 2 to 4 cameras. The inset's small camera view and split always show one camera.
+ */
+export function showsCameraGrid(layout: ViewLayout, swapped: boolean, cameras: number): boolean {
+  if (cameras < GRID_MIN_CAMERAS || cameras > GRID_MAX_CAMERAS) return false
+  return layout === 'camera' || (layout === 'inset' && !swapped)
+}
+
+/**
+ * The grid's cells in a rectangle (whole pixels), row by row from the top left: 2 cameras side by side (halves), 3 or 4 in 2 x 2 (with 3,
+ * the bottom right cell stays empty). Cells share their edges exactly: no gap, no overlap.
+ */
+export function gridCells(count: number, rect: Rect): Rect[] {
+  const cols = count >= 2 ? 2 : 1
+  const rows = count >= 3 ? 2 : 1
+  const xs = cols === 1 ? [rect.x, rect.x + rect.width] : [rect.x, rect.x + Math.round(rect.width / 2), rect.x + rect.width]
+  const ys = rows === 1 ? [rect.y, rect.y + rect.height] : [rect.y, rect.y + Math.round(rect.height / 2), rect.y + rect.height]
+  const cells: Rect[] = []
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols && cells.length < count; c++) {
+      cells.push({ x: xs[c]!, y: ys[r]!, width: xs[c + 1]! - xs[c]!, height: ys[r + 1]! - ys[r]! })
+    }
+  }
+  return cells
 }
 
 /**
@@ -74,6 +125,13 @@ export function fitGate(rect: Rect, aspect: number): Rect {
 
 export type ViewRectsInput = {
   layout: ViewLayout
+  /** The inset layout with the editor large and the camera view small (absent: not swapped). */
+  swapped?: boolean
+  /**
+   * The sensor aspects of the cameras a camera grid shows, in its order (absent or null: one camera). Used where the layout's camera view
+   * shows a grid for that many cameras (`showsCameraGrid`), ignored elsewhere.
+   */
+  tileAspects?: readonly number[] | null
   /** The viewport area (the canvas) in CSS pixels. */
   cssWidth: number
   cssHeight: number
@@ -104,12 +162,19 @@ export function falseColourLegendSize(bands: number): LegendSize {
 /** Where the legend sits: under the gate (a strip) or beside it (a column). */
 export type LegendRect = { rect: Rect; placement: 'below' | 'side' }
 
+/** One camera of the grid: its cell and the sensor gate inside it (device pixels). */
+export type Tile = { rect: Rect; gate: Rect }
+
 export type ViewRects = {
   arrangement: LayoutRects['arrangement']
+  /** In the inset arrangement: which view is the small one (absent otherwise). */
+  inset?: 'editor' | 'camera'
+  /** The camera grid's tiles, one per camera in order, filling the camera rectangle (absent: one camera, in `gate`). */
+  tiles?: Tile[]
   /** In device pixels, from the top left of the drawing buffer. */
   editor: Rect | null
   camera: Rect | null
-  /** The sensor gate inside the camera rectangle; null without a camera rectangle or without an active camera. */
+  /** The sensor gate inside the camera rectangle; null without a camera rectangle, without an active camera, or with a grid (`tiles`). */
   gate: Rect | null
   /** The false-colour legend inside the camera rectangle, never over the gate; null when none is asked for or there is no gate (absent: none). */
   legend?: LegendRect | null
@@ -141,13 +206,24 @@ export function fitGateAndLegend(camera: Rect, aspect: number, legend: LegendSiz
 
 /** Every rectangle a frame is drawn in, in device pixels. */
 export function viewRects(input: ViewRectsInput): ViewRects {
-  const css = layoutRects(input.layout, input.cssWidth, input.cssHeight)
+  const swapped = input.swapped === true
+  const css = layoutRects(input.layout, input.cssWidth, input.cssHeight, swapped)
   const device = (r: Rect | null) => (r ? toDevicePixels(r, input.pixelRatio, input.bufferWidth, input.bufferHeight) : null)
   const editor = device(css.editor)
   const camera = device(css.camera)
+  const base = { arrangement: css.arrangement, ...(css.inset ? { inset: css.inset } : {}), editor, camera }
+  const aspects = input.tileAspects ?? null
+  if (camera && aspects && showsCameraGrid(input.layout, swapped, aspects.length)) {
+    // One legend for the whole grid: a strip under it.
+    const strip = input.legend ? Math.min(camera.height, Math.ceil(input.legend.strip * input.pixelRatio)) : 0
+    const area = { ...camera, height: camera.height - strip }
+    const tiles = gridCells(aspects.length, area).map((rect, i) => ({ rect, gate: fitGate(rect, aspects[i]! > 0 ? aspects[i]! : 1) }))
+    const legend: LegendRect | null = input.legend ? { rect: { x: camera.x, y: area.y + area.height, width: camera.width, height: strip }, placement: 'below' } : null
+    return { ...base, gate: null, legend, tiles }
+  }
   const aspect = input.sensorAspect
-  if (!camera || aspect === null || !(aspect > 0)) return { arrangement: css.arrangement, editor, camera, gate: null, legend: null }
-  if (!input.legend) return { arrangement: css.arrangement, editor, camera, gate: fitGate(camera, aspect), legend: null }
+  if (!camera || aspect === null || !(aspect > 0)) return { ...base, gate: null, legend: null }
+  if (!input.legend) return { ...base, gate: fitGate(camera, aspect), legend: null }
   const fitted = fitGateAndLegend(camera, aspect, input.legend, input.pixelRatio)
-  return { arrangement: css.arrangement, editor, camera, gate: fitted.gate, legend: fitted.legend }
+  return { ...base, gate: fitted.gate, legend: fitted.legend }
 }

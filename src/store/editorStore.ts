@@ -55,6 +55,20 @@ export type EditorState = {
   clay: boolean;
   /** Which views the viewport shows: the editor view, the active camera's view, or both. Not saved, not undoable. */
   viewLayout: ViewLayout;
+  /** In the inset layout (M3 Task 6): the editor view is the large one and the camera view the small one ("Swap views"). Not saved, not undoable. */
+  insetSwapped: boolean;
+  toggleInsetSwapped(): void;
+  /**
+   * The layout the user last chose while in the Camera stage this session (null: none yet). Entering the Camera stage shows it, or the inset
+   * layout when there is none. Not saved, not undoable.
+   */
+  cameraStageLayout: ViewLayout | null;
+  /**
+   * Whether the new layout's stage screen is shown (set by it while mounted): there the camera view shows a grid of every camera in the camera
+   * layout and as the inset's large view (2 to 4 cameras), and split and the small inset show the camera chosen for the view
+   * (src/core/view/viewCamera.ts) rather than the active camera. Not saved, not undoable.
+   */
+  stageScreen: boolean;
   /** Depth of field in the camera view (on by default). Not saved, not undoable. */
   depthOfField: boolean;
   /**
@@ -162,6 +176,9 @@ export const EDITOR_DEFAULTS = {
   viewMode: 'layout',
   clay: false,
   viewLayout: 'editor',
+  insetSwapped: false,
+  cameraStageLayout: null,
+  stageScreen: false,
   depthOfField: true,
   blurLimited: false,
   depthOfFieldUnavailable: false,
@@ -201,7 +218,9 @@ export const useEditorStore = create<EditorState>()((set) => ({
     set({ viewMode: m });
   },
   setClay: (on) => set({ clay: on }),
-  setViewLayout: (l) => set({ viewLayout: l }),
+  // A layout chosen in the Camera stage is that stage's for the session (see setStage).
+  setViewLayout: (l) => set((s) => (s.stage === 'camera' ? { viewLayout: l, cameraStageLayout: l } : { viewLayout: l })),
+  toggleInsetSwapped: () => set((s) => ({ insetSwapped: !s.insetSwapped })),
   setDepthOfField: (on) => set({ depthOfField: on }),
   setQualityTier: (t) => set({ qualityTier: t }),
   setFalseColour: (on) => set({ falseColour: on }),
@@ -210,7 +229,13 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setCentreCross: (on) => set({ centreCross: on }),
   openRing: (ring) => set({ ring }),
   closeRing: () => set({ ring: null }),
-  setStage: (stage) => set(stage === 'set' ? { stage } : { stage, wallMode: false }),
+  // The Camera stage opens with the camera view large and the editor inset, unless the user chose another layout there this session.
+  setStage: (stage) =>
+    set((s) => {
+      if (stage === 'set') return { stage };
+      if (stage === 'camera' && s.stage !== 'camera') return { stage, wallMode: false, viewLayout: s.cameraStageLayout ?? 'inset' };
+      return { stage, wallMode: false };
+    }),
   setDrawer: (drawer) => set({ drawer }),
   setPlanView: (planView) => set({ planView }),
   setAddPoint: (addPoint) => set({ addPoint }),
@@ -224,7 +249,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
  * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), the open ring, and the new layout's
  * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only).
  */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint', 'wallMode'] as const satisfies readonly (keyof EditorState)[];
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint', 'wallMode', 'cameraStageLayout'] as const satisfies readonly (keyof EditorState)[];
 
 /**
  * Editor state that only the editor view shows: changing it needs a frame of the editor view alone, in which the camera view presents the

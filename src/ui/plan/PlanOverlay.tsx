@@ -19,6 +19,7 @@ import {
   planDragging,
   planEdgeOnSegments,
   planFrameCount,
+  planCameraInset,
   planRect,
   planSymbols,
   planTargetDragging,
@@ -119,10 +120,23 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
   const area = visible ? visible(rect) : rect
   const rightEdge = area.x + area.width - rect.x
   const targetDragging = planTargetDragging()
+  // The inset (M3 Task 6): in the small editor view the distance labels are left out (no room); where the camera view is the inset over the
+  // plan, nothing of the plan is drawn over it, nor takes its presses (a hole in the overlay).
+  const small = liveViews()?.inset === 'editor'
+  const over = planCameraInset()
+  const hole = over
+    ? (() => {
+        const x0 = over.x - rect.x
+        const y0 = over.y - rect.y
+        const x1 = x0 + over.width
+        const y1 = y0 + over.height
+        return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x0}px ${y0}px, ${x1}px ${y0}px, ${x1}px ${y1}px, ${x0}px ${y1}px, ${x0}px ${y0}px)`
+      })()
+    : undefined
   return (
     // touch-action on the svg box itself: Chromium does not take it from the handle (an SVG shape), and would turn a finger on the handle into
     // a page pan (pointercancel).
-    <svg ref={consumeOverlayTouchMoves} className="pointer-events-none absolute z-[5] select-none" style={{ left: rect.x, top: rect.y, touchAction: 'none' }} width={rect.width} height={rect.height} data-testid="plan-overlay">
+    <svg ref={consumeOverlayTouchMoves} className="pointer-events-none absolute z-[5] select-none" style={{ left: rect.x, top: rect.y, touchAction: 'none', clipPath: hole }} width={rect.width} height={rect.height} data-testid="plan-overlay">
       <Bounds view={view} rect={rect} />
       {planEdgeOnSegments().map(({ id, a, b }) => {
         const p = local(a)
@@ -145,8 +159,8 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
           <LightSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} />
         ),
       )}
-      {dragging !== null && <DragDistance id={dragging} local={local} />}
-      {symbols.map((s) => ((s.id === dragging || s.id === targetDragging) && s.target ? <TargetDistance key={`distance-${s.id}`} s={s} local={local} /> : null))}
+      {dragging !== null && !small && <DragDistance id={dragging} local={local} />}
+      {!small && symbols.map((s) => ((s.id === dragging || s.id === targetDragging) && s.target ? <TargetDistance key={`distance-${s.id}`} s={s} local={local} /> : null))}
       {/* A wall is turned by its corners, not a rotate handle. */}
       {selectedId !== null && !selectedWall && !readOnly && dragging === null && targetDragging === null && <RotateHandle id={selectedId} symbols={symbols} view={view} rect={rect} local={local} />}
       {selectedWall && !readOnly && !wallMode && dragging === null && <WallCorners wall={selectedWall} view={view} rect={rect} local={local} />}

@@ -76,3 +76,49 @@ describe("the editor view's rectangle on the page (where a ring may lie)", () =>
     expect(editorRectOnPage(canvasRect)).toBeNull()
   })
 })
+
+describe('the inset layout (M3 Task 6): input goes to the editor rectangle wherever it is', () => {
+  // The 800 x 600 canvas at ratio 2: one view fills it, the other is the inset at (16, 404), 240 x 180 CSS px.
+  const inset = (small: 'editor' | 'camera') => {
+    const full = { x: 0, y: 0, width: 1600, height: 1200 }
+    const corner = { x: 32, y: 808, width: 480, height: 360 }
+    return liveViewsOf({ arrangement: 'inset', inset: small, editor: small === 'editor' ? corner : full, camera: small === 'editor' ? full : corner, gate: null }, 2)
+  }
+  function state() {
+    const camera = new THREE.PerspectiveCamera(50, 2, 0.1, 100)
+    camera.updateMatrixWorld()
+    const raycaster = new THREE.Raycaster()
+    ;(raycaster as { camera: THREE.Camera | undefined }).camera = undefined
+    const canvas = { getBoundingClientRect: () => canvasRect } as unknown as HTMLCanvasElement
+    return { camera, raycaster, pointer: new THREE.Vector2(), gl: { domElement: canvas }, size: { width: 800, height: 600 } } as unknown as RootState
+  }
+  const store = { getState: () => ({}) } as unknown as RootStore
+  const event = (clientX: number, clientY: number) => ({ clientX, clientY }) as unknown as PointerEvent
+
+  it('a pointer in the inset, when the editor is the inset, reaches the editor in its own coordinates', () => {
+    setLiveViews(inset('editor'))
+    // The inset's centre on the page: canvas (100, 50) + (16 + 120, 404 + 90).
+    expect(editorPointer(236, 544, canvasRect)).toEqual({ x: 0, y: 0 })
+    expect(inEditorView(236, 544, canvasRect)).toBe(true)
+    const s = state()
+    createEditorEvents(store).compute!(event(236, 544), s)
+    expect(s.pointer.toArray()).toEqual([0, 0])
+    expect(s.raycaster.camera).toBe(s.camera)
+    // The large camera view around it is not the editor.
+    expect(inEditorView(600, 200, canvasRect)).toBe(false)
+    expect(editorRectOnPage(canvasRect)).toEqual({ x: 116, y: 454, width: 240, height: 180 })
+  })
+  it('a pointer in the inset, when the camera view is the inset, is ignored: the camera view covers the editor there', () => {
+    setLiveViews(inset('camera'))
+    expect(inEditorView(236, 544, canvasRect)).toBe(false)
+    const s = state()
+    createEditorEvents(store).compute!(event(236, 544), s)
+    expect(s.raycaster.camera).toBeUndefined()
+    // Elsewhere the large editor view takes it.
+    expect(inEditorView(600, 200, canvasRect)).toBe(true)
+    const t = state()
+    createEditorEvents(store).compute!(event(500, 350), t)
+    expect(t.pointer.toArray()).toEqual([0, 0])
+    expect(t.raycaster.camera).toBe(t.camera)
+  })
+})

@@ -5,16 +5,29 @@ import type { CameraNode } from '../core/schema/types'
 import { frameGuideRects, guideLineWidth } from '../core/view/frameGuides'
 import type { Rect } from '../core/view/viewRects'
 import { setLegendRoom } from '../engine/views/legendRoom'
-import { liveViews, subscribeLiveViews } from '../engine/views/viewState'
-import { useDocumentStore } from '../store/documentStore'
+import { useViewCameraId } from '../engine/views/viewCamera'
+import { liveViews, subscribeLiveViews, type LiveViews } from '../engine/views/viewState'
 import { useEditorStore } from '../store/editorStore'
 import { useResolvedNode } from '../store/resolvedNode'
 
-/** The active camera node as resolved for the active shot, or null. */
-function useActiveCamera(): CameraNode | null {
-  const id = useDocumentStore((s) => s.doc.activeCameraId)
+/** A camera node as resolved for the active shot, or null. */
+function useCameraNode(id: string | null): CameraNode | null {
   const node = useResolvedNode(id ?? '')
   return node?.kind === 'camera' ? (node as CameraNode) : null
+}
+
+/**
+ * A CSS clip path for an overlay that spans the canvas, with a hole where the editor view is the inset drawn over the camera view (the
+ * overlay must not cover it, nor take its presses); undefined otherwise.
+ */
+export function editorInsetHole(views: LiveViews | null): string | undefined {
+  const e = views && views.inset === 'editor' ? views.css.editor : null
+  if (!e) return undefined
+  const x0 = e.x
+  const y0 = e.y
+  const x1 = e.x + e.width
+  const y1 = e.y + e.height
+  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x0}px ${y0}px, ${x1}px ${y0}px, ${x1}px ${y1}px, ${x0}px ${y1}px, ${x0}px ${y0}px)`
 }
 
 /** A device-pixel rectangle as CSS placement at a pixel ratio. */
@@ -28,18 +41,40 @@ const DARK = 'rgba(0, 0, 0, 0.6)'
  * maths, in device pixels converted to CSS): a thin outline of the gate itself (a black picture stays distinguishable from the black bars);
  * for a camera whose frame guide is not the whole gate, the delivery frame (deliveryFrame) outlined, with the rest of the gate dimmed; and,
  * each with its toggle, action safe, title safe and a centre cross. Lines are whole device pixels thick (1 CSS px at whole pixel ratios),
- * on whole device pixels. Takes no pointer events.
+ * on whole device pixels. Takes no pointer events. With the camera grid (M3 Task 6), each tile has its own camera's guides; where the editor
+ * view is the inset over the camera view, nothing is drawn over it.
  */
 export function FrameGuides() {
   const views = useSyncExternalStore(subscribeLiveViews, liveViews)
   const layout = useEditorStore((s) => s.viewLayout)
+  const node = useCameraNode(useViewCameraId())
+  if (!views || layout === 'editor') return null
+  const tiles = views.deviceTiles ?? null
+  const gate = views.device.gate
+  if (!tiles && (!gate || gate.width <= 0 || gate.height <= 0 || !node)) return null
+  return (
+    <div aria-hidden="true" data-testid="frame-guides" className="pointer-events-none absolute inset-0 overflow-hidden" style={{ clipPath: editorInsetHole(views) }}>
+      {tiles ? tiles.map((t, i) => <TileGuides key={`${i}:${t.cameraId}`} cameraId={t.cameraId} gate={t.gate} ratio={views.pixelRatio} />) : <GateGuides gate={gate!} node={node!} ratio={views.pixelRatio} />}
+    </div>
+  )
+}
+
+/** One tile's guides, with its camera's frame guide. */
+function TileGuides({ cameraId, gate, ratio }: { cameraId: string; gate: Rect; ratio: number }) {
+  const node = useCameraNode(cameraId)
+  if (!node || gate.width <= 0 || gate.height <= 0) return null
+  return (
+    <div data-testid="tile-guides" data-camera-id={cameraId}>
+      <GateGuides gate={gate} node={node} ratio={ratio} />
+    </div>
+  )
+}
+
+/** The guides of one camera over its gate (device pixels at `ratio`). */
+function GateGuides({ gate, node, ratio }: { gate: Rect; node: CameraNode; ratio: number }) {
   const actionSafe = useEditorStore((s) => s.actionSafe)
   const titleSafe = useEditorStore((s) => s.titleSafe)
   const centreCross = useEditorStore((s) => s.centreCross)
-  const node = useActiveCamera()
-  const gate = views?.device.gate
-  if (!views || layout === 'editor' || !gate || gate.width <= 0 || gate.height <= 0 || !node) return null
-  const ratio = views.pixelRatio
   // Lines are whole pixels of the screen (whose ratio can differ from the renderer's, which is held to at most 2).
   const screen = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : ratio
   const lineCss = guideLineWidth(screen) / screen
@@ -69,7 +104,7 @@ export function FrameGuides() {
   const cy = Math.round(g.centre.y - line / 2)
   const crossBar = (r: Rect): CSSProperties => ({ ...place(r, ratio), background: 'white', boxShadow: `0 0 0 ${lineCss}px ${DARK}` })
   return (
-    <div aria-hidden="true" data-testid="frame-guides" className="pointer-events-none absolute inset-0 overflow-hidden">
+    <>
       {dims.map((r, i) => (
         <div key={i} data-testid="frame-guide-dim" style={{ ...place(r, ratio), background: 'rgba(0, 0, 0, 0.6)' }} />
       ))}
@@ -84,7 +119,7 @@ export function FrameGuides() {
           <div style={crossBar({ x: arm, y: 0, width: line, height: 2 * arm + line })} />
         </div>
       )}
-    </div>
+    </>
   )
 }
 
@@ -162,10 +197,17 @@ export function FalseColourLegend() {
   const on = useEditorStore((s) => s.falseColour)
   const camera = views?.css.camera
   if (!shown || !views || !camera) return null
-  const rect = views.css.legend
+  // Where the editor view is the inset over the camera view (bottom left), a strip under the gate is drawn (and measured) right of it.
+  const inset = views.inset === 'editor' ? views.css.editor : null
+  const clear = inset ? inset.x + inset.width + 8 - camera.x : 0
+  const legend = views.css.legend
+  const rect =
+    legend && inset && clear > 0 && legend.y < inset.y + inset.height && legend.y + legend.height > inset.y
+      ? { ...legend, x: Math.max(legend.x, camera.x + clear), width: legend.x + legend.width - Math.max(legend.x, camera.x + clear) }
+      : legend
   return (
     <>
-      <LegendMeasure width={camera.width} />
+      <LegendMeasure width={Math.max(1, camera.width - clear)} />
       {on && rect && (
         <section aria-label="False colour legend" className="pointer-events-none absolute flex flex-col justify-center" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
           <LegendContent side={views.device.legend?.placement === 'side'} />

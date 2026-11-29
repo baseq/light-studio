@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitGate, layoutRects, SIDE_BY_SIDE_MIN_WIDTH, toDevicePixels, viewRects, type Rect } from './viewRects'
+import { fitGate, gridCells, INSET_MARGIN_PX, INSET_WIDTH_FRACTION, layoutRects, showsCameraGrid, SIDE_BY_SIDE_MIN_WIDTH, toDevicePixels, viewRects, type Rect } from './viewRects'
 
 const area = (r: Rect) => r.width * r.height
 
@@ -190,5 +190,117 @@ describe('viewRects with the false-colour legend (it never covers the gate)', ()
         }
       }
     }
+  })
+})
+
+describe('the inset layout (M3 Task 6): one view large, the other small at the bottom left', () => {
+  it('1180 x 700: the camera view fills the area; the editor is 354 px wide (30%), of the large view’s aspect, 16 px in from the left and bottom', () => {
+    expect(INSET_MARGIN_PX).toBe(16)
+    expect(INSET_WIDTH_FRACTION).toBe(0.3)
+    expect(layoutRects('inset', 1180, 700)).toEqual({
+      camera: { x: 0, y: 0, width: 1180, height: 700 },
+      editor: { x: 16, y: 700 - 16 - 210, width: 354, height: 210 },
+      arrangement: 'inset',
+      inset: 'editor',
+    })
+  })
+  it('swapped: the editor fills the area and the camera view is the small one, in the same place', () => {
+    expect(layoutRects('inset', 1180, 700, true)).toEqual({
+      editor: { x: 0, y: 0, width: 1180, height: 700 },
+      camera: { x: 16, y: 474, width: 354, height: 210 },
+      arrangement: 'inset',
+      inset: 'camera',
+    })
+    // The flag means nothing to the other layouts.
+    expect(layoutRects('split', 1180, 700, true)).toEqual(layoutRects('split', 1180, 700))
+  })
+  it('a tiny area gives an inset inside it, never negative', () => {
+    const r = layoutRects('inset', 10, 10)
+    expect(r.editor!.x).toBeGreaterThanOrEqual(0)
+    expect(r.editor!.y).toBeGreaterThanOrEqual(0)
+    expect(r.editor!.width).toBeGreaterThanOrEqual(0)
+  })
+  it('in device pixels: the large view is the whole buffer, the small one rounds its edges (no gap or overlap at the margins) and lies inside', () => {
+    for (const dpr of [1, 1.25, 1.5, 1.75, 2, 2.25, 2.625, 3]) {
+      for (const [w, h] of [[1180, 700], [1194, 834], [834, 1194], [1138, 712], [1171.5, 913.3]] as const) {
+        const bw = Math.floor(w * dpr)
+        const bh = Math.floor(h * dpr)
+        for (const swapped of [false, true]) {
+          const r = viewRects({ layout: 'inset', swapped, cssWidth: w, cssHeight: h, pixelRatio: dpr, bufferWidth: bw, bufferHeight: bh, sensorAspect: 1.5 })
+          const large = swapped ? r.editor! : r.camera!
+          const small = swapped ? r.camera! : r.editor!
+          expect(r.arrangement).toBe('inset')
+          expect(r.inset).toBe(swapped ? 'camera' : 'editor')
+          expect(large).toEqual({ x: 0, y: 0, width: bw, height: bh })
+          const css = layoutRects('inset', w, h, swapped)
+          const s = swapped ? css.camera! : css.editor!
+          expect(small.x).toBe(Math.round(16 * dpr))
+          expect(small.x + small.width).toBe(Math.round((s.x + s.width) * dpr))
+          expect(small.y).toBe(Math.round(s.y * dpr))
+          expect(small.y + small.height).toBe(Math.min(bh, Math.round((h - 16) * dpr)))
+          expect(small.x + small.width).toBeLessThanOrEqual(bw)
+          expect(small.y + small.height).toBeLessThanOrEqual(bh)
+          // The gate is in the camera rectangle, wherever it is.
+          expect(r.gate!.x).toBeGreaterThanOrEqual(r.camera!.x)
+          expect(r.gate!.y + r.gate!.height).toBeLessThanOrEqual(r.camera!.y + r.camera!.height)
+        }
+      }
+    }
+  })
+})
+
+describe('the camera grid (owner C1-9): 2 cameras side by side, 3 or 4 in 2 x 2, each tile letterboxed to its camera', () => {
+  it('shows only for the camera layout or the large camera view of the inset, with 2 to 4 cameras', () => {
+    expect(showsCameraGrid('camera', false, 1)).toBe(false)
+    expect(showsCameraGrid('camera', false, 2)).toBe(true)
+    expect(showsCameraGrid('camera', true, 4)).toBe(true)
+    expect(showsCameraGrid('camera', false, 5)).toBe(false)
+    expect(showsCameraGrid('inset', false, 3)).toBe(true)
+    // The small camera rectangle of the inset shows one camera, never a grid; split and editor neither.
+    expect(showsCameraGrid('inset', true, 3)).toBe(false)
+    expect(showsCameraGrid('split', false, 3)).toBe(false)
+    expect(showsCameraGrid('editor', false, 3)).toBe(false)
+  })
+  it('cells: halves side by side for 2; a 2 x 2 grid for 3 (three cells) and 4, sharing edges exactly', () => {
+    const area = { x: 0, y: 0, width: 1181, height: 701 }
+    expect(gridCells(2, area)).toEqual([
+      { x: 0, y: 0, width: 591, height: 701 },
+      { x: 591, y: 0, width: 590, height: 701 },
+    ])
+    const four = gridCells(4, area)
+    expect(four).toEqual([
+      { x: 0, y: 0, width: 591, height: 351 },
+      { x: 591, y: 0, width: 590, height: 351 },
+      { x: 0, y: 351, width: 591, height: 350 },
+      { x: 591, y: 351, width: 590, height: 350 },
+    ])
+    expect(gridCells(3, area)).toEqual(four.slice(0, 3))
+  })
+  it('viewRects: a tile per camera, each with its own gate of its camera’s aspect inside it; no single gate', () => {
+    const r = viewRects({ layout: 'camera', cssWidth: 1180, cssHeight: 700, pixelRatio: 2, bufferWidth: 2360, bufferHeight: 1400, sensorAspect: 1.5, tileAspects: [1.5, 16 / 9, 2.39] })
+    expect(r.gate).toBeNull()
+    expect(r.tiles).toHaveLength(3)
+    const cells = gridCells(3, r.camera!)
+    r.tiles!.forEach((t, i) => {
+      expect(t.rect).toEqual(cells[i])
+      expect(t.gate).toEqual(fitGate(cells[i]!, [1.5, 16 / 9, 2.39][i]!))
+    })
+  })
+  it('in the inset the grid fills the large camera view and the editor stays the small one', () => {
+    const r = viewRects({ layout: 'inset', cssWidth: 1180, cssHeight: 700, pixelRatio: 1, bufferWidth: 1180, bufferHeight: 700, sensorAspect: 1.5, tileAspects: [1.5, 1.5] })
+    expect(r.tiles!.map((t) => t.rect)).toEqual(gridCells(2, { x: 0, y: 0, width: 1180, height: 700 }))
+    expect(r.editor).toEqual({ x: 16, y: 474, width: 354, height: 210 })
+  })
+  it('one tile aspect, or the small camera of a swapped inset, is no grid', () => {
+    expect(viewRects({ layout: 'camera', cssWidth: 800, cssHeight: 600, pixelRatio: 1, bufferWidth: 800, bufferHeight: 600, sensorAspect: 1.5, tileAspects: [1.5] }).tiles).toBeUndefined()
+    const swapped = viewRects({ layout: 'inset', swapped: true, cssWidth: 800, cssHeight: 600, pixelRatio: 1, bufferWidth: 800, bufferHeight: 600, sensorAspect: 1.5, tileAspects: [1.5, 1.5] })
+    expect(swapped.tiles).toBeUndefined()
+    expect(swapped.gate).not.toBeNull()
+  })
+  it('with the false-colour legend: one strip under the whole grid, the tiles above it', () => {
+    const legend = { side: { width: 180, height: 200 }, strip: 60 }
+    const r = viewRects({ layout: 'camera', cssWidth: 1180, cssHeight: 700, pixelRatio: 1, bufferWidth: 1180, bufferHeight: 700, sensorAspect: 1.5, tileAspects: [1.5, 1.5, 1.5, 1.5], legend })
+    expect(r.legend).toEqual({ rect: { x: 0, y: 640, width: 1180, height: 60 }, placement: 'below' })
+    expect(r.tiles!.map((t) => t.rect)).toEqual(gridCells(4, { x: 0, y: 0, width: 1180, height: 640 }))
   })
 })

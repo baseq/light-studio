@@ -22,7 +22,7 @@ import { requestFrame } from '../frames'
 import { getObject } from '../objectRegistry'
 import { effectivelyVisible, pickScene } from '../scenePick'
 import { invalidateShadows } from '../ShadowFitter'
-import { editorRectOnPage } from '../views/viewState'
+import { cameraInsetOnPage, editorRectOnPage } from '../views/viewState'
 
 /**
  * What the plan view (M3 Task 3) needs of the scene, shared by its renderer, its controls, the hold detector's pick and the overlay: where
@@ -51,6 +51,11 @@ export const planShown = (): boolean => useEditorStore.getState().editorProjecti
 export function planRect(): Rect | null {
   const c = canvas?.getBoundingClientRect() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
   return editorRectOnPage(c)
+}
+
+/** The camera view's rectangle on the page (CSS px) when it is the inset drawn over the plan (M3 Task 6); null otherwise. */
+export function planCameraInset(): Rect | null {
+  return cameraInsetOnPage(canvas?.getBoundingClientRect() ?? { left: 0, top: 0 })
 }
 
 /** How much of the canvas, from each edge, the screen covers (its top bar, an open drawer): a fit fits the scene into the rest of the plan. */

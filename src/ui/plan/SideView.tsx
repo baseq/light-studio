@@ -51,12 +51,14 @@ type Drag = { pointerId: number; fromY: number; start: number; layout: SideViewL
  * At the bottom right of the visible scene (`visible`, given the editor rectangle; the whole editor rectangle without it), 36% of the
  * editor view wide, above the Add button; at the bottom left when the selected symbol or its target dot would be under it there
  * (`sideViewPlace`). Presses on its background reach the plan under it: only its handles and its text take them. Drawn from the objects as
- * the last plan frame drew them, so it follows drags in the plan too.
+ * the last plan frame drew them, so it follows drags in the plan too. Hidden while the editor view is the small view of the inset.
  */
 export function SideView({ visible }: { visible?: (editor: Rect) => Rect }) {
   const plan = useEditorStore((s) => s.editorProjection === 'plan')
   const selectedId = useEditorStore((s) => s.selectedId)
-  return plan && selectedId !== null ? <SideViewOf id={selectedId} visible={visible ?? null} /> : null
+  // Not in the small editor view of the inset (M3 Task 6): there is no room; it returns when the editor is large.
+  const inset = useSyncExternalStore(subscribeLiveViews, () => liveViews()?.inset === 'editor')
+  return plan && !inset && selectedId !== null ? <SideViewOf id={selectedId} visible={visible ?? null} /> : null
 }
 
 function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => Rect) | null }) {

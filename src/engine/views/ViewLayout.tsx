@@ -2,8 +2,9 @@ import { useFrame, useThree, type RootState } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import type { CameraNode } from '../../core/schema/types'
+import { resolveNode } from '../../core/scene/resolve'
 import { FALSE_COLOUR_BANDS } from '../../core/optics/falseColour'
-import { falseColourLegendSize, viewRects, type Rect, type ViewRects } from '../../core/view/viewRects'
+import { falseColourLegendSize, GRID_MAX_CAMERAS, showsCameraGrid, viewRects, type Rect, type ViewRects } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore, type QualityTier } from '../../store/editorStore'
 import { cameraViewBudget, type CameraBudget } from '../../core/view/cameraBudget'
@@ -14,8 +15,8 @@ import { nearestContentM } from '../effects/nearestContent'
 import { hideCameraHelpersAround } from '../cameraHelpers'
 import { markCameraViewDirty, takeFrameCause } from '../frames'
 import { dofQuality, tierSettings } from '../quality'
-import { useResolvedNode } from '../../store/resolvedNode'
-import { activeCameraExposure, activeCameraNode, prepareCineCamera, setActiveCameraNode } from './activeCamera'
+import { liveShotId, useResolvedNode } from '../../store/resolvedNode'
+import { activeCameraNode, cameraExposureOf, gridCameraNodes, prepareCineCameraFor, setActiveCameraNode, setGridCameraNodes } from './activeCamera'
 import { createCameraView, type CameraView } from './cameraView'
 import { cssForDevicePx } from './deviceRect'
 import { fitEditorCamera, showLitLayer, takeAspectFromRenderer } from './cineCamera'
@@ -23,34 +24,45 @@ import { createSavedLook, enterCameraLook, leaveCameraLook, type SavedLook } fro
 import { legendRoom } from './legendRoom'
 import { createSavedPlanLook, drawPlan, type SavedPlanLook } from '../plan/planLook'
 import { notePlanFrame, planCamera } from '../plan/planScene'
-import { liveViews, liveViewsOf, sameRects, setLiveViews } from './viewState'
+import { useGridCameraIds, useViewCameraId } from './viewCamera'
+import { liveViews, liveViewsOf, sameCameras, sameRects, setLiveViews } from './viewState'
 import { forcedDofWorkingScale, forcedImageScale, setCameraImageProbe, setPresentProbe, setRenderNow, viewStats } from './viewStats'
 
 /** Runs after every other frame callback (controls, shadow fitting, frame counting) and, being positive, replaces react-three-fiber's own render. */
 const RENDER_PRIORITY = 1
 
-/** Keeps the active camera node, resolved for the active shot, where the render loop reads it. */
-function ActiveCameraNode() {
-  const id = useDocumentStore((s) => s.doc.activeCameraId)
+/**
+ * Keeps the cameras the camera views show, resolved for the active shot, where the render loop reads them: the camera of the single camera
+ * view (see `useViewCameraId`), and the cameras of the grid (the stage screen's, in the order they were added).
+ */
+function ViewCameraNodes() {
+  const id = useViewCameraId()
   const resolved = useResolvedNode(id ?? '')
   const node = resolved?.kind === 'camera' ? (resolved as CameraNode) : null
   useLayoutEffect(() => {
     setActiveCameraNode(node)
     return () => setActiveCameraNode(null)
   }, [node])
+  const ids = useGridCameraIds()
+  const doc = useDocumentStore((s) => s.doc)
+  const shot = useEditorStore((s) => s.activeShotId)
+  const grid = useMemo(() => {
+    const live = liveShotId(doc, shot)
+    return ids.map((i) => resolveNode(doc, live, i)).filter((n): n is CameraNode => n.kind === 'camera')
+  }, [ids, doc, shot])
+  useLayoutEffect(() => {
+    setGridCameraNodes(grid)
+    return () => setGridCameraNodes([])
+  }, [grid])
   return null
 }
 
-/** Everything one frame needs that is made once: nothing is allocated while drawing. */
-type FrameContext = {
+/**
+ * Everything one camera view needs that is made once (the single camera view, or one tile of the camera grid): its image, depth of field,
+ * memory budget and what it last presented. Nothing is allocated while drawing.
+ */
+type CameraSlot = {
   view: CameraView
-  saved: SavedLook
-  clearColour: THREE.Color
-  /** The inputs the rectangles were last computed from, so they are recomputed (and published) only when one changes. */
-  key: number[]
-  rects: ViewRects | null
-  shadowPasses: number
-  sceneRenders: number
   /** Depth of field, made the first time it runs. */
   dof: DepthOfField | null
   /** The nearest content in the camera's view this frame (m), measured while the camera look is on; Infinity when not measured. */
@@ -59,8 +71,10 @@ type FrameContext = {
   plan: DofPlan
   planInput: DofPlanInput
   run: DofRun
-  /** What the last camera-view frame presented, for the browser tests' reads (one object, updated in place). */
+  /** What the last frame of this view presented, for the browser tests' reads (one object, updated in place). */
   presented: { image: THREE.WebGLRenderTarget | null; layers: DofLayers | null }
+  /** The camera the presented image is of: a frame that shows another camera here draws it again. */
+  presentedCameraId: string | null
   /** The memory budget for the current gate, and what it was computed from. */
   budget: CameraBudget | null
   budgetKey: number[]
@@ -73,14 +87,64 @@ type FrameContext = {
   dofStarted: boolean
   /** The sample count depth of field's first frame was deferred for (its programs then compiled on the next). */
   dofSamples: number
-  /** Whether this frame may present the kept camera image (taken at the frame's start: asked for by editor-only sources alone). */
+  /** Depth of field is needed here but not presented yet (its first frame deferred). */
+  pending: boolean
+  /** The last frame here had blur circles larger than depth of field draws. */
+  limited: boolean
+}
+
+/** Everything one frame needs that is made once: nothing is allocated while drawing. */
+type FrameContext = {
+  /** The camera views: the first is the single camera view (and the grid's first tile); more are made for the grid's other tiles. */
+  slots: CameraSlot[]
+  saved: SavedLook
+  clearColour: THREE.Color
+  /** The inputs the rectangles were last computed from, so they are recomputed (and published) only when one changes. */
+  key: number[]
+  rects: ViewRects | null
+  /** The cameras the grid's tiles show this frame (reused). */
+  tileNodes: CameraNode[]
+  tileIds: string[]
+  shadowPasses: number
+  sceneRenders: number
+  /** Whether this frame may present the kept camera images (taken at the frame's start: asked for by editor-only sources alone). */
   keepCamera: boolean
-  /** The rectangles the kept camera image was drawn for: a frame with other rectangles draws it again. */
+  /** The rectangles the kept camera images were drawn for: a frame with other rectangles draws them again. */
   keptRects: ViewRects | null
   /** The editor camera's world position this frame (reused). */
   eye: THREE.Vector3
   /** What the plan's look changed on the scene, to put back (reused). */
   planSaved: SavedPlanLook
+}
+
+function createSlot(gl: THREE.WebGLRenderer): CameraSlot {
+  return {
+    view: createCameraView(gl),
+    dof: null,
+    nearestM: Infinity,
+    plan: { run: false, reason: null, largestPx: 0, maxDiameterPx: 0, limited: false },
+    planInput: { enabled: true, available: true, lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, nearestM: Infinity, imageWidthPx: 1, maxFraction: dofQuality('high').maxBlurFraction },
+    run: { lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, near: 0.05, far: 500, maxDiameterPx: 8, largestReachPx: 4.5, workingWidth: 1, workingHeight: 1, quality: dofQuality('high') },
+    presented: { image: null, layers: null },
+    presentedCameraId: null,
+    budget: null,
+    budgetKey: [],
+    releaseTimer: null,
+    dofStarted: false,
+    dofSamples: 0,
+    pending: false,
+    limited: false,
+  }
+}
+
+function disposeSlot(slot: CameraSlot): void {
+  slot.view.dispose()
+  cancelDepthOfFieldRelease(slot)
+  slot.dof?.dispose()
+  slot.dof = null
+  slot.presented.image = null
+  slot.presented.layers = null
+  slot.presentedCameraId = null
 }
 
 const BLACK = new THREE.Color(0x000000)
@@ -90,10 +154,10 @@ const LEGEND_FALLBACK = falseColourLegendSize(FALSE_COLOUR_BANDS.length)
 /** The frame key's legend room while no legend is shown. */
 const NO_LEGEND = { side: { width: 0, height: 0 }, strip: 0 }
 
-/** Whether the camera view shows false colour this frame: asked for, a camera view shown, and a display pass to do it (not 'direct'). */
+/** Whether the camera views show false colour this frame: asked for, a camera view shown, and a display pass to do it (not 'direct'). */
 function falseColourShown(ctx: FrameContext): boolean {
   const e = useEditorStore.getState()
-  return e.falseColour && e.viewLayout !== 'editor' && ctx.view.format.kind === 'half-float'
+  return e.falseColour && e.viewLayout !== 'editor' && ctx.slots[0]!.view.format.kind === 'half-float'
 }
 
 /**
@@ -111,7 +175,7 @@ function setRect(gl: THREE.WebGLRenderer, r: Rect, bufferHeight: number, ratio: 
 
 /**
  * The orbit controls pan by the canvas element's height (three-stdlib's OrbitControls divides by `clientHeight`), but the editor view may be
- * shorter (stacked split): scale their pan speed so the scene under the finger follows the finger. Rotation is per pixel and unaffected.
+ * shorter (stacked split, the inset): scale their pan speed so the scene under the finger follows the finger. Rotation is per pixel and unaffected.
  */
 function matchPanToEditor(controls: RootState['controls'], elementHeight: number, editorHeight: number): void {
   const c = controls as { panSpeed?: number } | null
@@ -130,21 +194,39 @@ function renderScene(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.
   if (due && !gl.shadowMap.needsUpdate) ctx.shadowPasses++
 }
 
+/** The grid's cameras this frame (into `ctx.tileNodes`, at most GRID_MAX_CAMERAS); returns how many there are. */
+function takeGridCameras(ctx: FrameContext): number {
+  const nodes = gridCameraNodes()
+  const n = Math.min(nodes.length, GRID_MAX_CAMERAS)
+  ctx.tileNodes.length = n
+  ctx.tileIds.length = n
+  for (let i = 0; i < n; i++) {
+    ctx.tileNodes[i] = nodes[i]!
+    ctx.tileIds[i] = nodes[i]!.id
+  }
+  return n
+}
+
 function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | null): ViewRects {
   const { gl, size } = state
-  const layout = useEditorStore.getState().viewLayout
+  const e = useEditorStore.getState()
+  const layout = e.viewLayout
+  const swapped = e.insetSwapped
   const ratio = gl.getPixelRatio()
   const bufferWidth = gl.domElement.width
   const bufferHeight = gl.domElement.height
   const aspect = node ? node.sensorWidth / node.sensorHeight : -1
-  const layoutCode = layout === 'editor' ? 0 : layout === 'camera' ? 1 : 2
+  const layoutCode = layout === 'editor' ? 0 : layout === 'camera' ? 1 : layout === 'split' ? 2 : 3
   // The legend takes room beside or under the gate (never over it) while false colour is shown.
   const legend = falseColourShown(ctx) ? 1 : 0
   // The room only matters while the legend is shown: while it is off a re-measure must not make new rectangles (or a camera redraw).
   const room = legend ? legendRoom() ?? LEGEND_FALLBACK : NO_LEGEND
+  // The camera grid (the stage screen, 2 to 4 cameras, the camera view on its own or large in the inset): each tile's camera aspect.
+  const count = takeGridCameras(ctx)
+  const grid = showsCameraGrid(layout, swapped, count)
   const k = ctx.key
-  if (
-    ctx.rects &&
+  let same =
+    ctx.rects !== null &&
     k[0] === layoutCode &&
     k[1] === size.width &&
     k[2] === size.height &&
@@ -155,13 +237,19 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
     k[7] === legend &&
     k[8] === room.strip &&
     k[9] === room.side.width &&
-    k[10] === room.side.height
-  )
-    return ctx.rects
-  k[7] = legend
-  k[8] = room.strip
-  k[9] = room.side.width
-  k[10] = room.side.height
+    k[10] === room.side.height &&
+    k[11] === (swapped ? 1 : 0) &&
+    k[12] === (grid ? count : 0)
+  for (let i = 0; same && grid && i < count; i++) same = k[13 + i] === ctx.tileNodes[i]!.sensorWidth / ctx.tileNodes[i]!.sensorHeight
+  const live = liveViews()
+  const cameraId = node ? node.id : null
+  const tileIds = grid ? ctx.tileIds : NO_IDS
+  if (same) {
+    // The same rectangles, but perhaps other cameras in them: the overlays follow the cameras shown.
+    if (live && !sameCameras(live, cameraId, tileIds)) setLiveViews(liveViewsOf(ctx.rects!, ratio, cameraId, tileIds.slice()))
+    return ctx.rects!
+  }
+  k.length = 13
   k[0] = layoutCode
   k[1] = size.width
   k[2] = size.height
@@ -169,16 +257,57 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
   k[4] = bufferWidth
   k[5] = bufferHeight
   k[6] = aspect
-  const rects = viewRects({ layout, cssWidth: size.width, cssHeight: size.height, pixelRatio: ratio, bufferWidth, bufferHeight, sensorAspect: node ? aspect : null, legend: legend ? room : null })
+  k[7] = legend
+  k[8] = room.strip
+  k[9] = room.side.width
+  k[10] = room.side.height
+  k[11] = swapped ? 1 : 0
+  k[12] = grid ? count : 0
+  const tileAspects = grid ? ctx.tileNodes.map((t) => t.sensorWidth / t.sensorHeight) : null
+  if (tileAspects) tileAspects.forEach((a, i) => (k[13 + i] = a))
+  const rects = viewRects({ layout, swapped, cssWidth: size.width, cssHeight: size.height, pixelRatio: ratio, bufferWidth, bufferHeight, sensorAspect: node ? aspect : null, legend: legend ? room : null, tileAspects })
   ctx.rects = rects
-  const live = liveViews()
-  if (!live || live.pixelRatio !== ratio || !sameRects(live.device, rects)) setLiveViews(liveViewsOf(rects, ratio))
+  if (!live || live.pixelRatio !== ratio || !sameRects(live.device, rects) || !sameCameras(live, cameraId, tileIds)) setLiveViews(liveViewsOf(rects, ratio, cameraId, tileIds.slice()))
   return rects
 }
 
+const NO_IDS: string[] = []
+
+/** The camera view's slot `i`, made the first time a frame needs it (the grid's tiles beyond the first). */
+function slotAt(gl: THREE.WebGLRenderer, ctx: FrameContext, i: number): CameraSlot {
+  while (ctx.slots.length <= i) ctx.slots.push(createSlot(gl))
+  return ctx.slots[i]!
+}
+
 /**
- * Draws one frame: the editor view into its rectangle, then the camera view into its own (black bars, the image in the sensor gate).
- * Scene renders: at most two (metering is done outside frames). The renderer's state is put back as it was found.
+ * Draws one camera view: the bars are cleared by the caller; the image of `node` into `gate` (or its kept image when `keep`). Returns
+ * whether the scene was rendered for it.
+ */
+function drawCameraView(state: RootState, ctx: FrameContext, slot: CameraSlot, node: CameraNode | null, gate: Rect | null, keep: boolean, bufferHeight: number, ratio: number, toneMapping: THREE.ToneMapping): boolean {
+  const { gl } = state
+  if (keep && gate && node && slot.presented.image !== null && slot.presentedCameraId === node.id) {
+    // Nothing the camera sees changed: its kept image (and depth of field's layers) presented again, no scene render, no pass.
+    setRect(gl, gate, bufferHeight, ratio)
+    viewStats.dofPassesLastFrame = 0
+    slot.view.present(gl, slot.presented.image.texture, cameraExposureOf(node), slot.presented.layers, falseColourShown(ctx))
+    return false
+  }
+  const cine = nonEmpty(gate) && node ? prepareCineCameraFor(node) : null
+  if (cine && gate && node) {
+    renderCameraView(state, ctx, slot, node, cine, gate, bufferHeight, ratio, toneMapping)
+    return true
+  }
+  // Nothing drawn (no camera object to draw with yet): the bars alone. What was presented before is another picture, which a later
+  // editor-only frame must not present again, nor the tests' reads take for this one.
+  forgetPresented(slot)
+  cancelPendingDof(slot)
+  return false
+}
+
+/**
+ * Draws one frame: the editor view into its rectangle, and the camera view into its own (black bars, the image in the sensor gate), or a
+ * grid of every camera, each in its tile. In the inset layout the small view is drawn last, over the large one. Scene renders: one per
+ * camera view and one for the editor (metering is done outside frames). The renderer's state is put back as it was found.
  */
 function renderViews(state: RootState, ctx: FrameContext): void {
   const { gl, scene, camera, size } = state
@@ -195,43 +324,30 @@ function renderViews(state: RootState, ctx: FrameContext): void {
   gl.getClearColor(ctx.clearColour)
   ctx.shadowPasses = 0
   ctx.sceneRenders = 0
-  // Kept only when this frame was asked for by editor-only sources alone (taken at its start), the camera view was drawn before for the
-  // same rectangles, and its image is still there. Anything else draws it again: the default is to draw.
-  const keep = ctx.keepCamera && ctx.presented.image !== null && ctx.keptRects === rects
+  // Kept only when this frame was asked for by editor-only sources alone (taken at its start), the camera views were drawn before for the
+  // same rectangles, and each one's image is still there, of the same camera. Anything else draws them again: the default is to draw.
+  const keep = ctx.keepCamera && ctx.keptRects === rects
   ctx.keepCamera = false
   let cameraRenders = 0
   let drewPlan = false
-  // Each rectangle is cleared explicitly; three.js would otherwise clear the whole canvas before every render.
-  gl.autoClear = false
-  gl.setScissorTest(true)
-  try {
-    // No camera view shown: its image and depth of field hold no memory.
-    if (!nonEmpty(rects.camera) || !nonEmpty(rects.gate)) releaseCameraView(ctx)
-    // The camera view first, so its passes run before the editor view is drawn (and a frame never ends on a bare clear).
-    if (nonEmpty(rects.camera)) {
-      gl.setRenderTarget(null)
-      setRect(gl, rects.camera, bufferHeight, ratio)
-      gl.setClearColor(BLACK, 1)
-      gl.clear() // the bars
-      if (keep && rects.gate) {
-        // Nothing the camera sees changed: its kept image (and depth of field's layers) presented again, no scene render, no pass.
-        setRect(gl, rects.gate, bufferHeight, ratio)
-        viewStats.dofPassesLastFrame = 0
-        ctx.view.present(gl, ctx.presented.image!.texture, activeCameraExposure(), ctx.presented.layers, falseColourShown(ctx))
-      } else {
-        const cine = nonEmpty(rects.gate) ? prepareCineCamera() : null
-        if (cine && rects.gate) {
-          renderCameraView(state, ctx, cine, rects.gate, bufferHeight, ratio, toneMapping)
-          cameraRenders = 1
-          ctx.keptRects = rects
-        } else {
-          // Nothing drawn (no camera object to draw with yet): the bars alone. What was presented before is another picture, which a later
-          // editor-only frame must not present again, nor the tests' reads take for this one.
-          forgetPresented(ctx)
-          cancelPendingDof(ctx)
-        }
+  const tiles = rects.tiles ?? null
+  // The camera views shown this frame (the grid's tiles, or the single view when it has a gate to draw in).
+  const used = !nonEmpty(rects.camera) ? 0 : tiles ? tiles.length : nonEmpty(rects.gate) ? 1 : 0
+
+  const drawCamera = () => {
+    if (!nonEmpty(rects.camera)) return
+    gl.setRenderTarget(null)
+    setRect(gl, rects.camera, bufferHeight, ratio)
+    gl.setClearColor(BLACK, 1)
+    gl.clear() // the bars
+    if (tiles) {
+      for (let i = 0; i < tiles.length; i++) {
+        if (drawCameraView(state, ctx, slotAt(gl, ctx, i), ctx.tileNodes[i] ?? null, tiles[i]!.gate, keep, bufferHeight, ratio, toneMapping)) cameraRenders++
       }
-    }
+    } else if (drawCameraView(state, ctx, ctx.slots[0]!, node, nonEmpty(rects.gate) ? rects.gate : null, keep, bufferHeight, ratio, toneMapping)) cameraRenders++
+    ctx.keptRects = rects
+  }
+  const drawEditor = () => {
     // The plan (M3): the editor rectangle drawn from straight above in the plan's look (see planLook.ts), with the plan camera.
     const plan = useEditorStore.getState().editorProjection === 'plan' ? planCamera() : null
     if (nonEmpty(rects.editor) && plan) {
@@ -255,6 +371,23 @@ function renderViews(state: RootState, ctx: FrameContext): void {
       viewStats.camerasHiddenAroundEditor = hideCameraHelpersAround(editorCamera.getWorldPosition(ctx.eye))
       renderScene(gl, scene, camera, ctx)
     }
+  }
+
+  // Each rectangle is cleared explicitly; three.js would otherwise clear the whole canvas before every render.
+  gl.autoClear = false
+  gl.setScissorTest(true)
+  try {
+    // Camera views not shown: their images and depth of field hold no memory.
+    for (let i = used; i < ctx.slots.length; i++) releaseCameraView(ctx.slots[i]!, i === 0)
+    // The camera view first, so its passes run before the editor view is drawn (and a frame never ends on a bare clear); in the inset with
+    // the camera view small, the editor (large) first and the camera view over it.
+    if (rects.inset === 'camera') {
+      drawEditor()
+      drawCamera()
+    } else {
+      drawCamera()
+      drawEditor()
+    }
   } finally {
     gl.setRenderTarget(null)
     gl.setScissorTest(false)
@@ -265,6 +398,15 @@ function renderViews(state: RootState, ctx: FrameContext): void {
     gl.toneMappingExposure = exposure
     gl.setClearColor(ctx.clearColour, clearAlpha)
   }
+  // What the camera views report for the controls' status: pending or limited when any shown one is.
+  let pending = false
+  let limited = false
+  for (let i = 0; i < used; i++) {
+    pending ||= ctx.slots[i]!.pending
+    limited ||= ctx.slots[i]!.limited
+  }
+  setDofPending(pending)
+  if (used > 0 && useEditorStore.getState().blurLimited !== limited) useEditorStore.setState({ blurLimited: limited })
   viewStats.frames++
   if (drewPlan) notePlanFrame()
   viewStats.sceneRendersLastFrame = ctx.sceneRenders
@@ -280,29 +422,34 @@ function noteFrameCause(ctx: FrameContext): void {
   ctx.keepCamera = takeFrameCause()
 }
 
-/** Forgets what the camera view last presented: no later frame presents it again (its targets are kept for reuse). */
-function forgetPresented(ctx: FrameContext): void {
-  ctx.presented.image = null
-  ctx.presented.layers = null
-  ctx.keptRects = null
+/** Forgets what a camera view last presented: no later frame presents it again (its targets are kept for reuse). */
+function forgetPresented(slot: CameraSlot): void {
+  slot.presented.image = null
+  slot.presented.layers = null
+  slot.presentedCameraId = null
 }
 
 /**
  * Depth of field's deferred first frame will not run for this view (it is gone, or has nothing to draw with): not pending, so "Rendering
  * depth of field…" does not stay up; and since its programs were never compiled, its next first frame is deferred again.
  */
-function cancelPendingDof(ctx: FrameContext): void {
-  if (!useEditorStore.getState().dofPending) return
-  ctx.dofStarted = false
-  setDofPending(false)
+function cancelPendingDof(slot: CameraSlot): void {
+  if (!slot.pending) return
+  slot.dofStarted = false
+  slot.pending = false
 }
 
-/** Frees the camera view's image and depth of field (nothing shows them); depth of field is no longer pending. */
-function releaseCameraView(ctx: FrameContext): void {
-  releaseDepthOfField(ctx)
-  ctx.view.release()
-  forgetPresented(ctx)
-  cancelPendingDof(ctx)
+/**
+ * Frees a camera view's image and depth of field (nothing shows them); depth of field is no longer pending there. The first view's (`main`)
+ * also clears the image statistics.
+ */
+function releaseCameraView(slot: CameraSlot, main: boolean): void {
+  releaseDepthOfField(slot)
+  slot.view.release()
+  forgetPresented(slot)
+  cancelPendingDof(slot)
+  slot.limited = false
+  if (!main) return
   viewStats.cameraImageWidth = 0
   viewStats.cameraImageHeight = 0
   viewStats.estimatedImageBytes = 0
@@ -317,12 +464,12 @@ const TIER_CODE: Record<QualityTier, number> = { high: 0, medium: 1, low: 2 }
  * The image's and depth of field's sizes for a gate, within the budgets of the quality tier on this device class (a touch device never
  * goes beyond Medium's): recomputed only when the gate, the setting, the tier or the class changes (no allocation per frame).
  */
-function budgetFor(ctx: FrameContext, gate: Rect, dofOn: boolean, tier: QualityTier, floatTargets: boolean, device: DeviceClass): CameraBudget {
-  const k = ctx.budgetKey
+function budgetFor(slot: CameraSlot, gate: Rect, dofOn: boolean, tier: QualityTier, floatTargets: boolean, device: DeviceClass): CameraBudget {
+  const k = slot.budgetKey
   const forced = forcedImageScale()
   const forcedDof = forcedDofWorkingScale()
   const deviceCode = device === 'touch' ? 1 : 0
-  if (ctx.budget && k[0] === gate.width && k[1] === gate.height && k[2] === (dofOn ? 1 : 0) && k[3] === TIER_CODE[tier] && k[4] === (forced ?? 0) && k[5] === (forcedDof ?? 0) && k[6] === deviceCode) return ctx.budget
+  if (slot.budget && k[0] === gate.width && k[1] === gate.height && k[2] === (dofOn ? 1 : 0) && k[3] === TIER_CODE[tier] && k[4] === (forced ?? 0) && k[5] === (forcedDof ?? 0) && k[6] === deviceCode) return slot.budget
   k[0] = gate.width
   k[1] = gate.height
   k[2] = dofOn ? 1 : 0
@@ -330,7 +477,7 @@ function budgetFor(ctx: FrameContext, gate: Rect, dofOn: boolean, tier: QualityT
   k[4] = forced ?? 0
   k[5] = forcedDof ?? 0
   k[6] = deviceCode
-  const maxSamples = ctx.view.format.kind === 'half-float' ? ctx.view.format.samples : 0
+  const maxSamples = slot.view.format.kind === 'half-float' ? slot.view.format.samples : 0
   const half = tierSettings(tier).dof.halfResolution
   const { imageBudgetBytes, dofBudgetBytes } = cameraBudgets(tier, device)
   let b = cameraViewBudget({ gateWidth: gate.width, gateHeight: gate.height, depthOfField: dofOn, dofHalfResolution: half, maxSamples, floatTargets, imageBudgetBytes, dofBudgetBytes })
@@ -345,25 +492,26 @@ function budgetFor(ctx: FrameContext, gate: Rect, dofOn: boolean, tier: QualityT
     // Test only: a forced working scale for depth of field (the budget's choice for a large image).
     b = { ...b, dofScale: forcedDof, dofWidth: Math.max(1, Math.round(b.imageWidth * forcedDof)), dofHeight: Math.max(1, Math.round(b.imageHeight * forcedDof)) }
   }
-  ctx.budget = b
+  slot.budget = b
   return b
 }
 
 /**
- * The camera view: the scene through the active camera, in the camera's look (Lit, real materials, no editor objects), into the offscreen
- * image of scene-linear radiance (no exposure, no tone mapping; its size and MSAA from the memory budget), then presented into the gate
- * rectangle (scaled up when the image is smaller), with depth of field composited when it ran.
+ * A camera view: the scene through `node`, in the camera's look (Lit, real materials, no editor objects), into the offscreen image of
+ * scene-linear radiance (no exposure, no tone mapping; its size and MSAA from the memory budget), then presented into the gate rectangle
+ * (scaled up when the image is smaller), with depth of field composited when it ran.
  */
-function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.PerspectiveCamera, gate: Rect, bufferHeight: number, ratio: number, editorToneMapping: THREE.ToneMapping): void {
+function renderCameraView(state: RootState, ctx: FrameContext, slot: CameraSlot, node: CameraNode, cine: THREE.PerspectiveCamera, gate: Rect, bufferHeight: number, ratio: number, editorToneMapping: THREE.ToneMapping): void {
   const { gl, scene } = state
-  const node = activeCameraNode()
   const editor = useEditorStore.getState()
-  const dofOn = editor.depthOfField && ctx.view.format.kind === 'half-float'
-  const budget = budgetFor(ctx, gate, dofOn, editor.qualityTier, gl.extensions.has('EXT_color_buffer_float'), deviceClass())
-  // The editor view is drawn after this one, with the viewer's exposure: whatever is changed here is put back before returning.
+  const dofOn = editor.depthOfField && slot.view.format.kind === 'half-float'
+  const budget = budgetFor(slot, gate, dofOn, editor.qualityTier, gl.extensions.has('EXT_color_buffer_float'), deviceClass())
+  // The editor view may be drawn after this one, with the viewer's exposure: whatever is changed here is put back before returning.
   const editorExposure = gl.toneMappingExposure
-  const image = ctx.view.image(budget.imageWidth, budget.imageHeight, budget.samples)
-  viewStats.imageAllocations = ctx.view.allocations
+  const image = slot.view.image(budget.imageWidth, budget.imageHeight, budget.samples)
+  let allocations = 0
+  for (const s of ctx.slots) allocations += s.view.allocations
+  viewStats.imageAllocations = allocations
   viewStats.cameraImageWidth = image ? image.width : 0
   viewStats.cameraImageHeight = image ? image.height : 0
   viewStats.imageScale = image ? image.width / gate.width : 0
@@ -380,12 +528,12 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
       renderScene(gl, scene, cine, ctx)
       gl.setRenderTarget(null)
       // Measured here, while editor objects are hidden and world matrices are current; only when depth of field is on (off costs nothing).
-      ctx.nearestM = dofOn && node ? nearestContentM(scene, cine, node.sensorWidth, node.sensorHeight, node.focalLength) : Infinity
+      slot.nearestM = dofOn ? nearestContentM(scene, cine, node.sensorWidth, node.sensorHeight, node.focalLength) : Infinity
     } else {
       // No half-float target here: drawn straight into the gate, exposed and tone-mapped by the renderer as the editor view is.
       setRect(gl, gate, bufferHeight, ratio)
       gl.toneMapping = editorToneMapping
-      gl.toneMappingExposure = activeCameraExposure()
+      gl.toneMappingExposure = cameraExposureOf(node)
       gl.setClearColor(BLACK, 1)
       gl.clear()
       renderScene(gl, scene, cine, ctx)
@@ -397,18 +545,18 @@ function renderCameraView(state: RootState, ctx: FrameContext, cine: THREE.Persp
     gl.toneMappingExposure = editorExposure
   }
   if (!image) {
-    noteDepthOfField(ctx, null, 'unavailable')
-    setDofPending(false)
+    noteDepthOfField(slot, null, 'unavailable')
+    slot.pending = false
     return
   }
-  if (!node) releaseDepthOfField(ctx)
-  const layers = node ? depthOfField(gl, ctx, image, node, cine, dofOn, budget, state.invalidate) : null
-  ctx.presented.image = image
-  ctx.presented.layers = layers
+  const layers = depthOfField(gl, slot, image, node, cine, dofOn, budget, state.invalidate)
+  slot.presented.image = image
+  slot.presented.layers = layers
+  slot.presentedCameraId = node.id
   setRect(gl, gate, bufferHeight, ratio)
-  ctx.view.present(gl, image.texture, activeCameraExposure(), layers, falseColourShown(ctx))
+  slot.view.present(gl, image.texture, cameraExposureOf(node), layers, falseColourShown(ctx))
   // Presented with depth of field, or without it because it is skipped or off: nothing pending. Deferred: pending (set when deferred).
-  if (layers || viewStats.dofSkipReason !== 'first-frame') setDofPending(false)
+  if (layers || viewStats.dofSkipReason !== 'first-frame') slot.pending = false
 }
 
 /**
@@ -430,44 +578,44 @@ function setDofPending(pending: boolean): void {
  * field is off, unavailable, or could not change any pixel by a whole pixel, in which case no pass runs. Its targets are freed when it is
  * off, and when it has been skipped for DOF_RELEASE_DELAY_MS.
  */
-function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.WebGLRenderTarget, node: CameraNode, cine: THREE.PerspectiveCamera, on: boolean, budget: CameraBudget, requestFrame: () => void): DofLayers | null {
-  const input = ctx.planInput
+function depthOfField(gl: THREE.WebGLRenderer, slot: CameraSlot, image: THREE.WebGLRenderTarget, node: CameraNode, cine: THREE.PerspectiveCamera, on: boolean, budget: CameraBudget, requestFrame: () => void): DofLayers | null {
+  const input = slot.planInput
   const lens = input.lens
   lens.focalLength = node.focalLength
   lens.fNumber = node.fNumber
   lens.focusDistance = node.focusDistance
   lens.sensorWidth = node.sensorWidth
   input.enabled = on
-  input.nearestM = ctx.nearestM
+  input.nearestM = slot.nearestM
   input.imageWidthPx = image.width
   const quality = dofQuality(useEditorStore.getState().qualityTier)
   input.maxFraction = quality.maxBlurFraction
-  const plan = planDepthOfField(input, ctx.plan)
-  viewStats.dofNearestM = ctx.nearestM
+  const plan = planDepthOfField(input, slot.plan)
+  viewStats.dofNearestM = slot.nearestM
   viewStats.dofLargestPx = plan.largestPx
   viewStats.dofMaxDiameterPx = plan.maxDiameterPx
   if (!plan.run) {
-    if (plan.reason === 'off') releaseDepthOfField(ctx)
-    else scheduleDepthOfFieldRelease(ctx)
-    noteDepthOfField(ctx, null, plan.reason)
+    if (plan.reason === 'off') releaseDepthOfField(slot)
+    else scheduleDepthOfFieldRelease(slot)
+    noteDepthOfField(slot, null, plan.reason)
     return null
   }
-  cancelDepthOfFieldRelease(ctx)
-  ctx.dof ??= createDepthOfField(gl)
-  if (!ctx.dofStarted || ctx.dofSamples !== quality.samples) {
+  cancelDepthOfFieldRelease(slot)
+  slot.dof ??= createDepthOfField(gl)
+  if (!slot.dofStarted || slot.dofSamples !== quality.samples) {
     // The first frame that would run depth of field compiles its programs (and allocates its targets): it presents the plain image now and
     // asks for exactly one more frame, once the page has painted (with its "Rendering depth of field…"), which runs it, so a camera view
     // appears without waiting for that. A new quality tier's first frame does the same (its gather programs are new).
-    ctx.dofStarted = true
-    ctx.dofSamples = quality.samples
+    slot.dofStarted = true
+    slot.dofSamples = quality.samples
     viewStats.dofRan = false
     viewStats.dofPassesLastFrame = 0
     viewStats.dofSkipReason = 'first-frame'
-    setDofPending(true)
+    slot.pending = true
     afterNextPaint(requestFrame)
     return null
   }
-  const run = ctx.run
+  const run = slot.run
   run.lens = lens
   run.near = cine.near
   run.far = cine.far
@@ -476,74 +624,78 @@ function depthOfField(gl: THREE.WebGLRenderer, ctx: FrameContext, image: THREE.W
   run.workingWidth = Math.min(budget.dofWidth, image.width)
   run.workingHeight = Math.min(budget.dofHeight, image.height)
   run.quality = quality
-  const layers = ctx.dof.apply(gl, image, run)
+  const layers = slot.dof.apply(gl, image, run)
   viewStats.dofWorkingWidth = run.workingWidth
   viewStats.dofWorkingHeight = run.workingHeight
   viewStats.estimatedDofBytes = budget.dofBytes
-  noteDepthOfField(ctx, plan.limited, null)
+  noteDepthOfField(slot, plan.limited, null)
   return layers
 }
 
 /** Frees depth of field's targets now. */
-function releaseDepthOfField(ctx: FrameContext): void {
-  cancelDepthOfFieldRelease(ctx)
-  ctx.dof?.release()
+function releaseDepthOfField(slot: CameraSlot): void {
+  cancelDepthOfFieldRelease(slot)
+  slot.dof?.release()
   viewStats.dofTargets = 0
   viewStats.estimatedDofBytes = 0
 }
 
 /** Frees depth of field's targets once it has stayed skipped for DOF_RELEASE_DELAY_MS (no frame needs to be drawn for it). */
-function scheduleDepthOfFieldRelease(ctx: FrameContext): void {
-  if (ctx.releaseTimer !== null || !ctx.dof || ctx.dof.targets() === 0) return
-  ctx.releaseTimer = setTimeout(() => {
-    ctx.releaseTimer = null
-    if (!viewStats.dofRan) releaseDepthOfField(ctx)
+function scheduleDepthOfFieldRelease(slot: CameraSlot): void {
+  if (slot.releaseTimer !== null || !slot.dof || slot.dof.targets() === 0) return
+  slot.releaseTimer = setTimeout(() => {
+    slot.releaseTimer = null
+    if (!viewStats.dofRan) releaseDepthOfField(slot)
   }, DOF_RELEASE_DELAY_MS)
 }
 
-function cancelDepthOfFieldRelease(ctx: FrameContext): void {
-  if (ctx.releaseTimer === null) return
-  clearTimeout(ctx.releaseTimer)
-  ctx.releaseTimer = null
+function cancelDepthOfFieldRelease(slot: CameraSlot): void {
+  if (slot.releaseTimer === null) return
+  clearTimeout(slot.releaseTimer)
+  slot.releaseTimer = null
 }
 
-/** Records what depth of field did this frame; tells the editor store when "Blur limited" changes (a DOM note shows it). */
-function noteDepthOfField(ctx: FrameContext, limited: boolean | null, reason: string | null): void {
+/** Records what depth of field did this frame in a view ("Blur limited" is told to the editor store once the frame is drawn). */
+function noteDepthOfField(slot: CameraSlot, limited: boolean | null, reason: string | null): void {
   const ran = limited !== null
   viewStats.dofRan = ran
-  viewStats.dofPassesLastFrame = ran && ctx.dof ? ctx.dof.passes : 0
+  viewStats.dofPassesLastFrame = ran && slot.dof ? slot.dof.passes : 0
   viewStats.dofSkipReason = reason
-  viewStats.dofTargets = ctx.dof ? ctx.dof.targets() : 0
+  viewStats.dofTargets = slot.dof ? slot.dof.targets() : 0
   viewStats.blurLimited = limited === true
-  if (useEditorStore.getState().blurLimited !== viewStats.blurLimited) useEditorStore.setState({ blurLimited: viewStats.blurLimited })
+  slot.limited = limited === true
 }
 
-/** The browser tests' reads of the camera view's image and blur circles (outside frames; they read pixels back). */
-function cameraImageProbe(get: () => RootState, ctx: FrameContext) {
-  const dof = () => (ctx.dof ??= createDepthOfField(get().gl))
+/** The browser tests' reads of the (first) camera view's image and blur circles (outside frames; they read pixels back). */
+function cameraImageProbe(get: () => RootState, slot: CameraSlot) {
+  const dof = () => (slot.dof ??= createDepthOfField(get().gl))
+  const exposure = () => {
+    const node = activeCameraNode()
+    return node ? cameraExposureOf(node) : 1
+  }
   return {
-    blurCircleAt: (x: number, y: number) => (viewStats.dofRan && ctx.dof ? ctx.dof.blurCircleAt(x, y) : null),
+    blurCircleAt: (x: number, y: number) => (viewStats.dofRan && slot.dof ? slot.dof.blurCircleAt(x, y) : null),
     probeBlurCircle: (lens: { focalLength: number; fNumber: number; focusDistance: number; sensorWidth: number }, objectM: number, imageWidthPx: number, maxDiameterPx: number) =>
       dof().probeBlurCircle(lens, objectM, imageWidthPx, maxDiameterPx),
     probeHash: (colourHalfBits: number[], depth: number[]) => dof().probeHash(colourHalfBits, depth),
     readImage: (x: number, y: number, width: number, height: number) => {
-      const p = ctx.presented
-      return p.image ? ctx.view.readLinear(get().gl, p.image, p.layers, x, y, width, height) : null
+      const p = slot.presented
+      return p.image ? slot.view.readLinear(get().gl, p.image, p.layers, x, y, width, height) : null
     },
     readSignal: (x: number, y: number, width: number, height: number) => {
-      const p = ctx.presented
-      return p.image ? ctx.view.readSignal(get().gl, p.image, p.layers, activeCameraExposure(), x, y, width, height) : null
+      const p = slot.presented
+      return p.image ? slot.view.readSignal(get().gl, p.image, p.layers, exposure(), x, y, width, height) : null
     },
-    displayRow: (texels: readonly (readonly number[])[], exposure: number, output: 'display' | 'false-colour' | 'signal') => ctx.view.probeRow(get().gl, texels, exposure, output),
-    bands: (signals: readonly number[]) => ctx.view.probeBands(get().gl, signals),
-    forgetDepthOfField: () => ctx.dof?.invalidate(),
-    dofAllocation: () => ctx.dof?.allocation() ?? [],
+    displayRow: (texels: readonly (readonly number[])[], exposure: number, output: 'display' | 'false-colour' | 'signal') => slot.view.probeRow(get().gl, texels, exposure, output),
+    bands: (signals: readonly number[]) => slot.view.probeBands(get().gl, signals),
+    forgetDepthOfField: () => slot.dof?.invalidate(),
+    dofAllocation: () => slot.dof?.allocation() ?? [],
   }
 }
 
 /**
- * Owns the frame: draws the editor view, the camera view, or both, on the one canvas, according to the editor's `viewLayout`, and keeps the
- * rectangles it drew in published for pointer input, overlays and tests. Mounted once inside the canvas.
+ * Owns the frame: draws the editor view, the camera view (or the camera grid), or both, on the one canvas, according to the editor's
+ * `viewLayout`, and keeps the rectangles it drew in published for pointer input, overlays and tests. Mounted once inside the canvas.
  */
 export function ViewLayout() {
   const gl = useThree((s) => s.gl)
@@ -552,24 +704,15 @@ export function ViewLayout() {
   const lit = useEditorStore((s) => s.viewMode === 'lit')
   const ctx = useMemo<FrameContext>(
     () => ({
-      view: createCameraView(gl),
+      slots: [createSlot(gl)],
       saved: createSavedLook(),
       clearColour: new THREE.Color(),
       key: [],
       rects: null,
+      tileNodes: [],
+      tileIds: [],
       shadowPasses: 0,
       sceneRenders: 0,
-      dof: null,
-      nearestM: Infinity,
-      plan: { run: false, reason: null, largestPx: 0, maxDiameterPx: 0, limited: false },
-      planInput: { enabled: true, available: true, lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, nearestM: Infinity, imageWidthPx: 1, maxFraction: dofQuality('high').maxBlurFraction },
-      run: { lens: { focalLength: 50, fNumber: 2.8, focusDistance: 3, sensorWidth: 36 }, near: 0.05, far: 500, maxDiameterPx: 8, largestReachPx: 4.5, workingWidth: 1, workingHeight: 1, quality: dofQuality('high') },
-      presented: { image: null, layers: null },
-      budget: null,
-      budgetKey: [],
-      releaseTimer: null,
-      dofStarted: false,
-      dofSamples: 0,
       keepCamera: false,
       keptRects: null,
       eye: new THREE.Vector3(),
@@ -579,15 +722,11 @@ export function ViewLayout() {
   )
   useEffect(() => {
     // Without the linear image there is neither depth of field nor a display pass (so no false colour).
-    const direct = ctx.view.format.kind !== 'half-float'
+    const direct = ctx.slots[0]!.view.format.kind !== 'half-float'
     useEditorStore.setState({ depthOfFieldUnavailable: direct, falseColourUnavailable: direct })
+    // Disposed views free their GPU resources and stay usable (three remakes them on next use), as a StrictMode remount needs.
     return () => {
-      ctx.view.dispose()
-      cancelDepthOfFieldRelease(ctx)
-      ctx.dof?.dispose()
-      ctx.dof = null
-      ctx.presented.image = null
-      ctx.presented.layers = null
+      for (const slot of ctx.slots) disposeSlot(slot)
     }
   }, [ctx])
   // The editor camera's aspect is the editor rectangle's, set here each frame: react-three-fiber must not set it to the canvas's.
@@ -600,8 +739,9 @@ export function ViewLayout() {
       ctx.keepCamera = editorOnly
       renderViews(get(), ctx)
     })
-    setPresentProbe(ctx.view.format.kind === 'half-float' ? (texel, exposure) => ctx.view.probe(get().gl, texel, exposure) : null)
-    setCameraImageProbe(ctx.view.format.kind === 'half-float' ? cameraImageProbe(get, ctx) : null)
+    const first = ctx.slots[0]!
+    setPresentProbe(first.view.format.kind === 'half-float' ? (texel, exposure) => first.view.probe(get().gl, texel, exposure) : null)
+    setCameraImageProbe(first.view.format.kind === 'half-float' ? cameraImageProbe(get, first) : null)
     return () => {
       setRenderNow(null)
       setPresentProbe(null)
@@ -614,10 +754,12 @@ export function ViewLayout() {
   useEffect(() => {
     const canvas = gl.domElement
     const restored = () => {
-      ctx.dof?.invalidate()
-      // Every program is compiled again: the first frame shows the plain image, as at the start.
-      ctx.dofStarted = false
-      ctx.budget = null
+      for (const slot of ctx.slots) {
+        slot.dof?.invalidate()
+        // Every program is compiled again: the first frame shows the plain image, as at the start.
+        slot.dofStarted = false
+        slot.budget = null
+      }
       ctx.rects = null
       // The kept camera image went with the context: the next frame draws the camera view, whatever asked for it.
       markCameraViewDirty()
@@ -628,5 +770,5 @@ export function ViewLayout() {
   // Before anything else in the frame (the orbit controls update at -1): why it was asked for. Requests made during it count for the next.
   useFrame(() => noteFrameCause(ctx), -2)
   useFrame((state) => renderViews(state, ctx), RENDER_PRIORITY)
-  return <ActiveCameraNode />
+  return <ViewCameraNodes />
 }

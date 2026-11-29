@@ -67,6 +67,12 @@ async function at(page: Page, fx: number, fy: number): Promise<Point> {
   return { x: b.x + b.width * fx, y: b.y + b.height * fy }
 }
 
+/** A point of the editor view, as fractions of its rectangle (the Camera stage shows it as the inset at the bottom left, M3 Task 6). */
+async function inEditor(page: Page, fx: number, fy: number): Promise<Point> {
+  const e = (await page.evaluate(() => (window as unknown as { __lightStudioE2E: { viewRects(): { editor: { x: number; y: number; width: number; height: number } } } }).__lightStudioE2E.viewRects())).editor
+  return { x: e.x + e.width * fx, y: e.y + e.height * fy }
+}
+
 /** Closes an open ring with a tap outside it (on its backdrop), in the canvas's left middle. */
 async function closeRing(page: Page) {
   await tapAt(page, await at(page, 0.04, 0.5))
@@ -122,7 +128,9 @@ test('adds a box, a Fresnel and a camera through holds, each over the floor poin
 
   await tapEmptyScene(page)
   await activate(page, stageRadio(page, 'Camera'))
-  const cameraAt = await holdAndAdd(page, await at(page, 0.2, 0.62), 'Camera')
+  // In the editor, which the Camera stage shows as the inset (M3 Task 6).
+  await expect.poll(async () => (await page.evaluate(() => (window as unknown as { __lightStudioE2E: { viewRects(): { arrangement: string | null } } }).__lightStudioE2E.viewRects())).arrangement).toBe('inset')
+  const cameraAt = await holdAndAdd(page, await inEditor(page, 0.25, 0.85), 'Camera')
   expectAt((await nodeNamed(page, 'Camera 1')).position, { x: cameraAt.x, y: 1.6, z: cameraAt.z })
   expect((await editorState(page)).selectedId).toBe(await nodeIdNamed(page, 'Camera 1'))
 })
@@ -211,7 +219,7 @@ test('each stage’s rings: the add rings in the spec’s order, and the object 
   const want = {
     Set: ['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'],
     Light: ['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'],
-    Camera: ['Camera', 'Editor view', 'Camera view', 'Split view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'],
+    Camera: ['Camera', 'Editor view', 'Camera view', 'Split view', 'Inset view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'],
   }
   for (const [stage, items] of Object.entries(want)) {
     await activate(page, stageRadio(page, stage))
@@ -220,7 +228,8 @@ test('each stage’s rings: the add rings in the spec’s order, and the object 
     await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
     await expect(ringItems(ring(page, 'Add'))).toHaveText(items)
     await closeRing(page)
-    await holdAt(page, await at(page, 0.5, 0.72))
+    // The Camera stage opens with the editor inset at the bottom left (M3 Task 6): the hold goes there.
+    await holdAt(page, stage === 'Camera' ? await inEditor(page, 0.5, 0.7) : await at(page, 0.5, 0.72))
     await expect(ringItems(ring(page, 'Add'))).toHaveText(items)
     await closeRing(page)
   }
@@ -241,10 +250,10 @@ test('each stage’s rings: the add rings in the spec’s order, and the object 
   await settled(page)
   await holdAt(page, await screenPointOf(page, camera))
   await expect(ringItems(ring(page, 'Camera 1'))).toHaveText(['Move', 'Rotate', 'Aim', 'Duplicate', 'Delete', 'Hide', 'Settings', 'Look through'])
-  // Look through: the camera view joins the editor view.
+  // Look through: the camera view is already shown (the Camera stage's inset, M3 Task 6) and stays as it is.
   await activate(page, ring(page, 'Camera 1').getByRole('menuitemcheckbox', { name: 'Look through', exact: true }))
   await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await expect(ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Split view', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await expect(ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Inset view', exact: true })).toHaveAttribute('aria-checked', 'true')
   await closeRing(page)
 })
 

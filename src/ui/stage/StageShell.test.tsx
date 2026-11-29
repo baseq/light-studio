@@ -381,3 +381,92 @@ describe('wall mode (M3 Task 5)', () => {
     expect(screen.queryByText('Drawing walls · double-tap to finish')).toBeNull()
   })
 })
+
+describe('the Camera stage layout (M3 Task 6)', () => {
+  // 1024 x 768 at ratio 1: the camera view fills it; the editor inset 307.2 x 230.4 at (16, 521.6).
+  const full = { x: 0, y: 0, width: 1024, height: 768 }
+  const corner = { x: 16, y: 521.6, width: 307.2, height: 230.4 }
+  const inset = (small: 'editor' | 'camera', tiles: { cameraId: string; rect: typeof full; gate: typeof full }[] | null = null) => {
+    const editor = small === 'editor' ? corner : full
+    const camera = small === 'editor' ? full : corner
+    act(() => setLiveViews({ device: {} as never, css: { editor, camera, gate: null, legend: null }, arrangement: 'inset', inset: small, tiles, pixelRatio: 1 }))
+  }
+  afterEach(() => setLiveViews(null))
+
+  it('the shell tells the engine the stage screen is shown, while it is', () => {
+    const { unmount } = shell()
+    expect(E().stageScreen).toBe(true)
+    unmount()
+    expect(E().stageScreen).toBe(false)
+  })
+  it('entering the Camera stage shows the inset layout', () => {
+    shell()
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Stage' })).getByRole('radio', { name: 'Camera' }))
+    expect(E().viewLayout).toBe('inset')
+  })
+  it('"Swap views": a 44 px button on the inset’s top right corner, over whichever view is small; it exchanges them', () => {
+    act(() => E().setViewLayout('inset'))
+    inset('editor')
+    shell()
+    const swap = screen.getByRole('button', { name: 'Swap views' })
+    expect(parseFloat(swap.style.left)).toBeCloseTo(corner.x + corner.width - 8 - 44, 6)
+    expect(parseFloat(swap.style.top)).toBeCloseTo(corner.y + 8, 6)
+    expect(swap.className).toContain('size-11')
+    expect(screen.getByTestId('inset-frame').dataset.inset).toBe('editor')
+    fireEvent.click(swap)
+    expect(E().insetSwapped).toBe(true)
+    // The camera view as the inset: the close button sits left of Swap views, on the camera inset's top right.
+    inset('camera')
+    const close = screen.getByRole('button', { name: 'Close camera view' })
+    expect(parseFloat(close.style.left)).toBeCloseTo(corner.x + corner.width - 8 - 44 - 8 - 44, 6)
+    expect(parseFloat(close.style.top)).toBeCloseTo(corner.y + 8, 6)
+    expect(screen.getByTestId('inset-frame').dataset.inset).toBe('camera')
+  })
+  it('a hold in the small editor inset opens its ring at the finger, anywhere in the visible scene (the inset is too small for it)', () => {
+    act(() => E().setViewLayout('inset'))
+    inset('editor')
+    shell()
+    // Near the inset's top right corner: kept to the inset, the ring (over 300 px across) would be pushed far left and down.
+    openRing(null, { x: 310, y: 530 })
+    const m = screen.getByRole('menu', { name: 'Add' })
+    const centre = { x: parseFloat(m.style.left) + parseFloat(m.style.width) / 2, y: parseFloat(m.style.top) + parseFloat(m.style.height) / 2 }
+    expect(centre).toEqual({ x: 310, y: 530 })
+  })
+  it('the camera grid: a tile per camera; tapping one selects its camera and opens its drawer; the selected tile has a 2 px outline', () => {
+    S().apply((d) => {
+      addNode(d, { ...createCamera('Camera 1'), id: 'c1' })
+      addNode(d, { ...createCamera('Camera 2'), id: 'c2' })
+      setActiveCamera(d, 'c1')
+    })
+    act(() => E().setViewLayout('camera'))
+    const left = { x: 0, y: 0, width: 512, height: 768 }
+    const right = { x: 512, y: 0, width: 512, height: 768 }
+    act(() =>
+      setLiveViews({
+        device: {} as never,
+        css: { editor: null, camera: full, gate: null, legend: null },
+        arrangement: 'single',
+        tiles: [
+          { cameraId: 'c1', rect: left, gate: left },
+          { cameraId: 'c2', rect: right, gate: right },
+        ],
+        pixelRatio: 1,
+      }),
+    )
+    shell()
+    const tiles = screen.getAllByTestId('camera-tile')
+    expect(tiles.map((t) => t.getAttribute('aria-label'))).toEqual(['Select Camera 1', 'Select Camera 2'])
+    fireEvent.click(screen.getByRole('button', { name: 'Select Camera 2' }))
+    expect(E().selectedId).toBe('c2')
+    expect(E().drawer).toBe('open')
+    // The saved active camera is not changed, and no undo step is made.
+    expect(S().doc.activeCameraId).toBe('c1')
+    expect(screen.getByRole('button', { name: 'Select Camera 2' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Select Camera 2' }).style.outline).toMatch(/^2px solid/)
+    expect(screen.getByRole('button', { name: 'Select Camera 1' }).style.outline).not.toMatch(/2px/)
+    // A long press's menu is prevented on a tile.
+    const menu = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+    screen.getByRole('button', { name: 'Select Camera 1' }).dispatchEvent(menu)
+    expect(menu.defaultPrevented).toBe(true)
+  })
+})

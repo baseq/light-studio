@@ -10,7 +10,7 @@ import { getObject } from './objectRegistry'
 import { shadowFitCount } from './ShadowFitter'
 import { lastBounceSources } from './BounceLights'
 import { hasTarget } from '../core/scene/edit'
-import { prepareCineCamera } from './views/activeCamera'
+import { activeCameraNode, gridCameraNodes, prepareCineCamera, prepareCineCameraFor } from './views/activeCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
 import { liveViews } from './views/viewState'
 import { cameraImage, probePresent, renderFrameNow, setForcedDofScale, setForcedImageScale, viewStats } from './views/viewStats'
@@ -82,10 +82,31 @@ export function E2EHook() {
     let loseContext: WEBGL_lose_context | null = null
     const hook = {
       /** The editor view's and the camera view's rectangles (and the sensor gate inside the latter) on the page, in CSS pixels; null for a view the layout does not show. */
-      viewRects(): { editor: PageRect | null; camera: PageRect | null; gate: PageRect | null; arrangement: string | null; pixelRatio: number } {
+      viewRects(): {
+        editor: PageRect | null
+        camera: PageRect | null
+        gate: PageRect | null
+        arrangement: string | null
+        pixelRatio: number
+        inset: 'editor' | 'camera' | null
+        cameraId: string | null
+        tiles: { cameraId: string; rect: PageRect; gate: PageRect }[] | null
+      } {
         const strip = (r: (PageRect & { left: number; top: number }) | null) => (r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null)
         const views = liveViews()
-        return { editor: views ? strip(pageRect('editor')) : null, camera: strip(pageRect('camera')), gate: strip(pageRect('gate')), arrangement: views?.arrangement ?? null, pixelRatio: gl.getPixelRatio() }
+        const c = canvas.getBoundingClientRect()
+        const onPage = (r: PageRect) => ({ x: c.left + r.x, y: c.top + r.y, width: r.width, height: r.height })
+        return {
+          editor: views ? strip(pageRect('editor')) : null,
+          camera: strip(pageRect('camera')),
+          gate: strip(pageRect('gate')),
+          arrangement: views?.arrangement ?? null,
+          pixelRatio: gl.getPixelRatio(),
+          // The inset layout's small view, the camera the single camera view shows, and the camera grid's tiles (M3 Task 6).
+          inset: views?.inset ?? null,
+          cameraId: views?.cameraId ?? null,
+          tiles: views?.tiles ? views.tiles.map((t) => ({ cameraId: t.cameraId, rect: onPage(t.rect), gate: onPage(t.gate) })) : null,
+        }
       },
       /** The canvas's drawing buffer and CSS size: the views are sharp when the buffer is the CSS size times the pixel ratio. */
       canvasBuffer(): { width: number; height: number; cssWidth: number; cssHeight: number; pixelRatio: number } {
@@ -93,9 +114,14 @@ export function E2EHook() {
         return { width: canvas.width, height: canvas.height, cssWidth: c.width, cssHeight: c.height, pixelRatio: gl.getPixelRatio() }
       },
       /** Where a world point lands in the camera view, on the page, from the camera the camera view is rendered with; null without a camera view or camera. */
-      cameraScreenPointAtWorld(world: { x: number; y: number; z: number }): Point | null {
-        const gate = pageRect('gate')
-        const cine = prepareCineCamera()
+      cameraScreenPointAtWorld(world: { x: number; y: number; z: number }, cameraId?: string): Point | null {
+        // With `cameraId`: in that camera's tile of the grid (or the single camera view when it shows that camera).
+        const tile = cameraId !== undefined ? liveViews()?.tiles?.find((t) => t.cameraId === cameraId) : undefined
+        const node = cameraId === undefined ? null : (gridCameraNodes().find((n) => n.id === cameraId) ?? (activeCameraNode()?.id === cameraId ? activeCameraNode() : null))
+        if (cameraId !== undefined && !node) return null
+        const c = canvas.getBoundingClientRect()
+        const gate = tile ? { left: c.left + tile.gate.x, top: c.top + tile.gate.y, width: tile.gate.width, height: tile.gate.height } : pageRect('gate')
+        const cine = node ? prepareCineCameraFor(node) : prepareCineCamera()
         if (!gate || !cine) return null
         const v = new THREE.Vector3(world.x, world.y, world.z).project(cine)
         return { x: gate.left + ((v.x + 1) / 2) * gate.width, y: gate.top + ((1 - v.y) / 2) * gate.height }
@@ -376,9 +402,17 @@ export function E2EHook() {
         return Object.values(useDocumentStore.getState().doc.nodes).map((n) => ({ id: n.id, name: n.name, kind: n.kind, visible: n.visible, position: { ...transformOf(n).position }, color: n.kind === 'prop' || n.kind === 'wall' ? n.color : null }))
       },
       /** The selection, stage and drawer of the editor (the new layout's state). */
-      editorState(): { selectedId: string | null; stage: string; drawer: string; projection: string } {
-        const { selectedId, stage, drawer, editorProjection } = useEditorStore.getState()
-        return { selectedId, stage, drawer, projection: editorProjection }
+      editorState(): { selectedId: string | null; stage: string; drawer: string; projection: string; viewLayout: string; insetSwapped: boolean } {
+        const { selectedId, stage, drawer, editorProjection, viewLayout, insetSwapped } = useEditorStore.getState()
+        return { selectedId, stage, drawer, projection: editorProjection, viewLayout, insetSwapped }
+      },
+      /** The camera the single camera view shows (the active camera, or on the stage screen the one chosen for the view), or null. */
+      viewCameraId(): string | null {
+        return activeCameraNode()?.id ?? null
+      },
+      /** The scene's active camera, as saved. */
+      activeCameraId(): string | null {
+        return useDocumentStore.getState().doc.activeCameraId
       },
       /** The scene's nodes' stored rotations (quaternions), by id. */
       nodeRotation(nodeId: string): { x: number; y: number; z: number; w: number } | null {

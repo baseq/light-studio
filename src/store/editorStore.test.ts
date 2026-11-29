@@ -322,3 +322,37 @@ describe('wall mode (M3 Task 5)', () => {
     expect(OVERLAY_ONLY_KEYS).toContain('wallMode');
   });
 });
+
+describe('the Camera stage layout (M3 Task 6)', () => {
+  it('entering the Camera stage shows the inset (the camera view large, the editor small), from any layout', () => {
+    expect(E().insetSwapped).toBe(false);
+    E().setStage('camera');
+    expect(E().viewLayout).toBe('inset');
+    E().setStage('set');
+    // Leaving the stage keeps the layout (the close button returns to the editor alone).
+    expect(E().viewLayout).toBe('inset');
+  });
+  it('unless the user chose another layout in that stage this session: that layout comes back', () => {
+    E().setStage('camera');
+    E().setViewLayout('split');
+    E().setStage('light');
+    E().setViewLayout('editor');
+    E().setStage('camera');
+    expect(E().viewLayout).toBe('split');
+    // A layout chosen in another stage is not a choice for the Camera stage.
+    E().setStage('set');
+    E().setViewLayout('camera');
+    E().setStage('camera');
+    expect(E().viewLayout).toBe('split');
+  });
+  it('Swap views toggles which view is large; it is editor state only, not saved, not undoable, and asks for a frame', () => {
+    const doc = S().doc;
+    E().toggleInsetSwapped();
+    expect(E().insetSwapped).toBe(true);
+    E().toggleInsetSwapped();
+    expect(E().insetSwapped).toBe(false);
+    expect(S().doc).toBe(doc);
+    expect(S().canUndo).toBe(false);
+    expect(OVERLAY_ONLY_KEYS as readonly string[]).not.toContain('insetSwapped');
+  });
+});

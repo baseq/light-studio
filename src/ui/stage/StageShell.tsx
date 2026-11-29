@@ -1,16 +1,17 @@
-import { Plus, X } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { ArrowLeftRight, Plus, X } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { Vec3 } from '../../core/schema/types'
 import { setPlanFitInsets } from '../../engine/plan/planScene'
-import { editorRectOnPage, liveViews, subscribeLiveViews } from '../../engine/views/viewState'
+import { editorRectOnPage, liveViews, subscribeLiveViews, type LiveTile } from '../../engine/views/viewState'
+import type { Rect } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { useResolvedNode } from '../../store/resolvedNode'
 import { CameraViewOverlay } from '../CameraViewOverlay'
 import { Button } from '../components/ui/button'
 import { EnvironmentPanel, type BundledHdri } from '../EnvironmentPanel'
-import { FalseColourLegend, FrameGuides } from '../FrameGuides'
+import { editorInsetHole, FalseColourLegend, FrameGuides } from '../FrameGuides'
 import { HierarchyPanel } from '../HierarchyPanel'
 import type { ImportHdriResult } from '../importHdri'
 import type { ImportResult } from '../importModel'
@@ -117,8 +118,23 @@ type StageArea = (fromButton: boolean) => { x: number; y: number; width: number;
 function ringAreaFor(win: Size, g: StageGeometry, drawerOpen: boolean, fromButton: boolean) {
   // The viewport fills the window: its canvas is the window's rectangle.
   const canvas = { x: 0, y: 0, width: win.width, height: win.height }
-  const editor = fromButton ? canvas : (editorRectOnPage({ left: 0, top: 0, width: win.width, height: win.height }) ?? canvas)
+  // The editor as the inset (M3 Task 6) is too small for a ring: a hold there opens it at the finger, anywhere in the visible scene.
+  const small = liveViews()?.inset === 'editor'
+  const editor = fromButton || small ? canvas : (editorRectOnPage({ left: 0, top: 0, width: win.width, height: win.height }) ?? canvas)
   return ringArea(editor, g, drawerOpen)
+}
+
+/**
+ * The part of the plan in view for its overlay and side view: the visible scene (`ringArea`), and, where the camera view is the inset over
+ * the plan (bottom left), only what lies right of it (the scale bar and the side view are placed clear of it).
+ */
+function planVisible(editor: Rect, g: StageGeometry, drawerOpen: boolean): Rect {
+  const a = ringArea(editor, g, drawerOpen)
+  const views = liveViews()
+  const over = views?.inset === 'camera' ? views.css.camera : null
+  if (!over) return a
+  const left = Math.max(a.x, over.x + over.width)
+  return { ...a, x: left, width: Math.max(0, a.x + a.width - left) }
 }
 
 /**
@@ -131,19 +147,122 @@ function CloseCameraView({ win, g, drawerOpen }: { win: Size; g: StageGeometry; 
   const layout = useEditorStore((s) => s.viewLayout)
   const camera = views?.css.camera ?? null
   if (layout === 'editor' || !camera || win.width === 0) return null
-  // The canvas fills the window: the camera rectangle is in page coordinates.
+  // The canvas fills the window: the camera rectangle is in page coordinates. As the inset, the camera view's top right corner has Swap
+  // views: this sits left of it. With a grid, one button for the whole grid.
   const shown = ringArea(camera, g, drawerOpen)
   if (shown.width < 60 || shown.height < 60) return null
+  const beside = views?.inset === 'camera' ? 44 + 8 : 0
   return (
     <Button
       aria-label="Close camera view"
       title="Close camera view"
       className="absolute z-10 size-11 rounded-full bg-card/90 p-0 shadow-md backdrop-blur-sm"
-      style={{ left: shown.x + shown.width - 8 - 44, top: shown.y + 8 }}
+      style={{ left: shown.x + shown.width - 8 - 44 - beside, top: shown.y + 8 }}
       onClick={() => useEditorStore.getState().setViewLayout('editor')}
     >
       <X size={20} />
     </Button>
+  )
+}
+
+/**
+ * The inset layout's frame (M3 Task 6): an outline around the small view, whichever it is, and "Swap views", a 44 px button on its top right
+ * corner, which exchanges the large and the small view.
+ */
+function InsetFrame() {
+  const views = useSyncExternalStore(subscribeLiveViews, liveViews)
+  const small = views?.inset ? (views.inset === 'editor' ? views.css.editor : views.css.camera) : null
+  if (!small || small.width < 60 || small.height < 60) return null
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        data-testid="inset-frame"
+        data-inset={views!.inset!}
+        className="pointer-events-none absolute z-[6] rounded-[2px]"
+        style={{ left: small.x, top: small.y, width: small.width, height: small.height, boxShadow: '0 0 0 2px rgba(255, 255, 255, 0.85), 0 6px 18px 2px rgba(0, 0, 0, 0.45)' }}
+      />
+      <Button
+        aria-label="Swap views"
+        title="Swap views"
+        className="absolute z-10 size-11 rounded-full bg-card/90 p-0 shadow-md backdrop-blur-sm"
+        style={{ left: small.x + small.width - 8 - 44, top: small.y + 8 }}
+        onClick={() => useEditorStore.getState().toggleInsetSwapped()}
+      >
+        <ArrowLeftRight size={20} />
+      </Button>
+    </>
+  )
+}
+
+/** The highlight around the selected camera's tile (2 px). */
+const TILE_SELECTED = '#3b82f6'
+
+/**
+ * The camera grid's tiles (owner C1-9): a tap on a tile selects its camera (which opens its drawer). The tiles take taps only: no ring, hold
+ * or drag (they are page buttons over the canvas, so the canvas's gestures never see them; the long-press menu is prevented). The selected
+ * camera's tile has a 2 px outline. Where the editor view is the inset over the grid, the tiles leave it its presses (a hole).
+ */
+function CameraGrid() {
+  const views = useSyncExternalStore(subscribeLiveViews, liveViews)
+  const layout = useEditorStore((s) => s.viewLayout)
+  const tiles = views?.tiles ?? null
+  if (!views || layout === 'editor' || !tiles) return null
+  return (
+    <div data-testid="camera-grid" className="pointer-events-none absolute inset-0" style={{ clipPath: editorInsetHole(views) }}>
+      {tiles.map((t, i) => (
+        <GridTile key={`${i}:${t.cameraId}`} tile={t} />
+      ))}
+    </div>
+  )
+}
+
+function GridTile({ tile }: { tile: LiveTile }) {
+  const name = useDocumentStore((s) => (Object.hasOwn(s.doc.nodes, tile.cameraId) ? s.doc.nodes[tile.cameraId]!.name : ''))
+  const selected = useEditorStore((s) => s.selectedId === tile.cameraId)
+  const r = tile.rect
+  return (
+    <button
+      type="button"
+      aria-label={`Select ${name}`}
+      aria-pressed={selected}
+      data-testid="camera-tile"
+      data-camera-id={tile.cameraId}
+      className="pointer-events-auto absolute select-none bg-transparent p-0 focus-visible:outline-none"
+      style={{
+        left: r.x,
+        top: r.y,
+        width: r.width,
+        height: r.height,
+        WebkitTouchCallout: 'none',
+        outline: selected ? `2px solid ${TILE_SELECTED}` : 'none',
+        outlineOffset: -2,
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={() => useEditorStore.getState().select(tile.cameraId)}
+    >
+      <span className="pointer-events-none absolute left-2 bottom-2 rounded bg-black/55 px-1.5 py-0.5 text-xs text-white">{name}</span>
+    </button>
+  )
+}
+
+/**
+ * The camera view's status ("Rendering depth of field…", "Blur limited"), as the classic toolbar shows it, on the camera view's top left
+ * corner, wherever the camera view is.
+ */
+function CameraStatus({ g }: { g: StageGeometry }) {
+  const views = useSyncExternalStore(subscribeLiveViews, liveViews)
+  const layout = useEditorStore((s) => s.viewLayout)
+  const dof = useEditorStore((s) => s.depthOfField && !s.depthOfFieldUnavailable)
+  const pending = useEditorStore((s) => s.dofPending)
+  const limited = useEditorStore((s) => s.blurLimited)
+  const camera = views?.css.camera ?? null
+  const text = !dof || layout === 'editor' || !camera ? '' : pending ? 'Rendering depth of field…' : limited ? 'Blur limited' : ''
+  if (!text || !camera) return null
+  return (
+    <div role="status" data-testid="camera-status" className="pointer-events-none absolute z-[7] rounded bg-black/60 px-2 py-1 text-xs text-white" style={{ left: camera.x + 8, top: Math.max(camera.y, g.bar) + 8 }}>
+      {text}
+    </div>
   )
 }
 
@@ -164,6 +283,11 @@ function useEntryTitle(entry: Entry | null): string {
  */
 export function StageShell(props: ShellProps) {
   useShortcuts({ stages: true })
+  // The stage screen's camera views: the grid and the camera chosen for the view (M3 Task 6), while it is shown.
+  useLayoutEffect(() => {
+    useEditorStore.setState({ stageScreen: true })
+    return () => useEditorStore.setState({ stageScreen: false })
+  }, [])
   const win = useWindowSize()
   const g = stageGeometry(win.width, win.height)
   const twoRows = g.twoRows
@@ -208,12 +332,15 @@ export function StageShell(props: ShellProps) {
     <div className="relative h-dvh w-full overflow-hidden bg-background" data-layout="stages">
       <main className="absolute inset-0">
         {props.viewport}
-        <PlanOverlay visible={(editor) => ringArea(editor, g, open)} />
-        <SideView visible={(editor) => ringArea(editor, g, open)} />
+        <PlanOverlay visible={(editor) => planVisible(editor, g, open)} />
+        <SideView visible={(editor) => planVisible(editor, g, open)} />
         <WallTool top={g.bar + (props.banner ? 52 : 8)} />
         <FrameGuides />
         <FalseColourLegend />
         <CameraViewOverlay />
+        <CameraGrid />
+        <CameraStatus g={g} />
+        <InsetFrame />
         <CloseCameraView win={win} g={g} drawerOpen={open} />
       </main>
 

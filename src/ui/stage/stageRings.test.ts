@@ -43,7 +43,7 @@ describe('add rings: each stage’s items in the order of the spec’s table (7.
     expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'])
   })
   it('Camera', () => {
-    expect(labels(addRingItems('camera'))).toEqual(['Camera', 'Editor view', 'Camera view', 'Split view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'])
+    expect(labels(addRingItems('camera'))).toEqual(['Camera', 'Editor view', 'Camera view', 'Split view', 'Inset view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'])
   })
   it('item ids are the labels, unique within a ring', () => {
     for (const stage of ['set', 'light', 'camera'] as const) {
@@ -73,7 +73,10 @@ describe('add rings: each stage’s items in the order of the spec’s table (7.
     expect(item(addRingItems('light'), 'Clay view').on).toBe(true)
     expect(item(addRingItems('light'), 'Lit view').on).toBe(false)
     const cam = addRingItems('camera')
-    expect([item(cam, 'Editor view').on, item(cam, 'Camera view').on, item(cam, 'Split view').on]).toEqual([false, false, true])
+    expect([item(cam, 'Editor view').on, item(cam, 'Camera view').on, item(cam, 'Split view').on, item(cam, 'Inset view').on]).toEqual([false, false, true, false])
+    useEditorStore.setState({ viewLayout: 'inset' })
+    expect(item(addRingItems('camera'), 'Inset view').on).toBe(true)
+    useEditorStore.setState({ viewLayout: 'split' })
     expect([item(cam, 'Depth of field').on, item(cam, 'False colour').on]).toEqual([true, false])
   })
   it('Snap (Set and Light) shows whether snapping is on', () => {
@@ -232,7 +235,9 @@ describe('runRingItem: views and settings (editor state, no undo step)', () => {
     expect(E()).toMatchObject({ viewMode: 'lit', clay: false })
     expect(S().canUndo).toBe(false)
   })
-  it('Editor, Camera and Split view; Depth of field and False colour toggle', () => {
+  it('Editor, Camera, Split and Inset view; Depth of field and False colour toggle', () => {
+    runRingItem('Inset view', none)
+    expect(E().viewLayout).toBe('inset')
     runRingItem('Split view', none)
     expect(E().viewLayout).toBe('split')
     runRingItem('Camera view', none)
@@ -326,6 +331,14 @@ describe('runRingItem: on an object', () => {
     runRingItem('Look through', on('c'))
     expect(S().doc.activeCameraId).toBe('c')
     expect(E().viewLayout).toBe('split')
+  })
+  // M3 Task 6: the stage screen's camera view shows the selected camera (owner C1-11), so the camera looked through is selected too.
+  it('Look through selects the camera (without opening the drawer), so the camera view shows it', () => {
+    add({ ...createCamera('C1'), id: 'c1' })
+    add({ ...createCamera('C2'), id: 'c2' })
+    runRingItem('Look through', on('c2'))
+    expect(E()).toMatchObject({ selectedId: 'c2', drawer: 'closed' })
+    expect(S().doc.activeCameraId).toBe('c2')
   })
   it('does nothing for a node that is gone', () => {
     expect(() => runRingItem('Delete', on('nope'))).not.toThrow()
