@@ -971,7 +971,7 @@ export async function setSnap(page: Page, on: boolean): Promise<void> {
 }
 
 /**
- * Turns "Bounce light" (M3 Task 5c, on in every new and migrated scene) off in the classic layout's Environment panel, and closes it: for
+ * Turns "Bounce light" (M3 Task 5c, on in every new scene; a migrated one has it off) off in the classic layout's Environment panel, and closes it: for
  * tests that measure the direct light alone (its photometric accuracy, a colour on a surface), which the floor's and walls' bounce would add to.
  */
 export async function bounceOff(page: Page): Promise<void> {

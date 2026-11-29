@@ -98,9 +98,9 @@ const MIGRATIONS: Migrations = {
     }
     return { ...doc, bounds };
   },
-  // 8 -> 9: bounce light (M3 Task 5c). Surfaces bounce light from now on (`bounce: true`); bounce boards are a new node kind, of which a scene
-  // saved before has none. Nothing else changes.
-  8: (old) => ({ ...(old as Record<string, unknown>), bounce: true }),
+  // 8 -> 9: bounce light (M3 Task 5c). A scene saved before keeps the look it had: bounce light off (`bounce: false`; a new scene has it on).
+  // Bounce boards and diffusion frames are new node kinds, of which it has none. Nothing else changes.
+  8: (old) => ({ ...(old as Record<string, unknown>), bounce: false }),
 };
 
 /** Where a sun saved before version 3 is moved by the migration: see migration 2. A malformed transform is left for validation to reject. */

@@ -306,6 +306,7 @@ describe('migration 2 to 3: a sun shines from where it is placed', () => {
     // Everything else is unchanged: the rotations, scales, other nodes, other overrides and the rest of the sun.
     const expected = structuredClone(before) as SceneDocument;
     expected.version = 9; // through migrations 3 to 4 to 9 as well: exposure raised, no active camera
+    expected.bounce = false; // migration 8 to 9: an existing scene keeps the look it had
     expected.environment.exposureEv = before.environment.exposureEv + Math.log2(1.2 / 0.694);
     expected.activeCameraId = null;
     (expected.nodes.sun as PlacedNode).transform.position = sun.position;
@@ -459,7 +460,7 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     void version; void activeCameraId;
     const { version: v, environment: e, ...restBefore } = before;
     void v;
-    expect(rest).toEqual(restBefore);
+    expect(rest).toEqual({ ...restBefore, bounce: false }); // migration 8 to 9: an existing scene keeps the look it had
     expect({ ...environment, exposureEv: 11.25 }).toEqual(e);
   });
 
@@ -541,7 +542,7 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
       environment: { source: { kind: 'none' }, illuminanceLux: 0, rotationDeg: 0, showBackground: true, exposureEv: 8 + SHIFT },
       activeCameraId: null,
       bounds: DEFAULT_BOUNDS,
-      bounce: true,
+      bounce: false,
     });
   });
 });
@@ -580,6 +581,7 @@ describe('migration 4 to 5: gels', () => {
     expect(r.doc.version).toBe(9);
     const expected = structuredClone(before) as unknown as SceneDocument;
     expected.version = 9;
+    expected.bounce = false;
     for (const id of ['l', 'sun']) (expected.nodes[id] as LightNode).gel = { kind: 'none' };
     for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
     expect(r.doc).toEqual(expected);
@@ -663,6 +665,7 @@ describe('migration 5 to 6: targets', () => {
     expect(r.doc.version).toBe(9);
     const expected = structuredClone(before) as unknown as SceneDocument;
     expected.version = 9;
+    expected.bounce = false;
     for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
     expect(r.doc).toEqual(expected);
     // Props, models and the shots' overrides are untouched.
@@ -687,6 +690,7 @@ describe('migration 5 to 6: targets', () => {
     if (!r.ok) throw new Error(r.message);
     const expected = structuredClone(v4doc) as unknown as SceneDocument;
     expected.version = 9;
+    expected.bounce = false;
     for (const id of ['l', 'sun']) (expected.nodes[id] as LightNode).gel = { kind: 'none' };
     for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
     expect(r.doc).toEqual(expected);
@@ -736,7 +740,7 @@ describe('migration 6 to 7: walls', () => {
     const before = v6();
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc).toEqual({ ...before, version: 9, bounce: true });
+    expect(r.doc).toEqual({ ...before, version: 9, bounce: false });
   });
 
   it('a version 4 scene still opens through every migration', () => {
@@ -840,7 +844,7 @@ describe('migration 7 to 8: bounds', () => {
     const before = v7(withCameras());
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc).toEqual({ ...before, version: 9, bounds: DEFAULT_BOUNDS, bounce: true });
+    expect(r.doc).toEqual({ ...before, version: 9, bounds: DEFAULT_BOUNDS, bounce: false });
   });
 
   it('a version 4 scene still opens through every migration, its bounds fitted to it', () => {
@@ -876,14 +880,14 @@ describe('migration 8 to 9: bounce light and bounce boards', () => {
     return { ...rest, version: 8 };
   }
 
-  it('sets bounce on and changes nothing else', () => {
+  it('sets bounce off (an existing scene looks as it did) and changes nothing else', () => {
     const before = v8(withCameras());
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc).toEqual({ ...before, version: 9, bounce: true });
+    expect(r.doc).toEqual({ ...before, version: 9, bounce: false });
   });
 
-  it('a version 4 scene still opens through every migration, with bounce on', () => {
+  it('a version 4 scene still opens through every migration, with bounce off', () => {
     const d = v8(withCameras()) as unknown as Record<string, unknown>;
     const { bounds, ...v7 } = d;
     void bounds;
@@ -898,7 +902,7 @@ describe('migration 8 to 9: bounce light and bounce boards', () => {
     const r = parseScene(JSON.stringify({ ...v7, nodes, version: 4 }));
     if (!r.ok) throw new Error(r.message);
     expect(r.doc.version).toBe(9);
-    expect(r.doc.bounce).toBe(true);
+    expect(r.doc.bounce).toBe(false);
     expect(r.doc.bounds).toEqual(DEFAULT_BOUNDS);
   });
 
