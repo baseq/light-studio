@@ -155,8 +155,8 @@
 
 ## Touch is tested in emulation only
 
-- **What:** the browser tests run the iPad and Android tablet as emulated touch screens in desktop Chromium. Two touch defects were found and fixed in M2 this way (a tap right after a flick was lost in Chromium; the first gizmo drag after selecting started from a stale position), but Safari on a real iPad, and the feel of the camera view at each quality tier on a real tablet, have not been checked.
-- **Status:** open on 2026-11-26: `docs/manual-checks/m2-tablet.md` (parts C and D) is the check, on the owner's devices.
+- **What:** the browser tests run the iPad and Android tablet as emulated touch screens in desktop Chromium (there is no WebKit test project, by the owner's decision). Two touch defects were found and fixed in M2 this way (a tap right after a flick was lost in Chromium; the first gizmo drag after selecting started from a stale position), but Safari on a real iPad, and the feel of the camera view at each quality tier on a real tablet, have not been checked. M3's press-and-hold, rings, drawer swipe and plan gestures were checked by the owner on the iPad at two checkpoints during the build.
+- **Status:** open on 2026-11-29: `docs/manual-checks/m2-tablet.md` (parts C and D) and `docs/manual-checks/m3-tablet.md` (the stage screen) are the checks, on the owner's devices.
 
 ## A button tapped while another finger is down does nothing (Chromium)
 
@@ -194,6 +194,8 @@ There is **one bounce only**, and bounce light **casts no shadows**.
 - **Fixed reflectances.** A painted prop and a wall reflect their colour's luminance (the albedo they are drawn with), an imported model 25%
   (neutral), the floor 18% (neutral, as the Lit floor is drawn). A black flag reflects 4%, so it adds a little light rather than taking any
   away (real negative fill needs the ambient light it blocks, which the renderer does not shadow).
+- **A budget per quality tier.** Only the strongest sources by flux are drawn: 12 at High, 8 at Medium, 4 at Low (frames' sources counted
+  first). A scene with many lit faces loses its weakest fill first, more of it at a lower tier.
 - Readings: metering and false colour include bounce (they read rendered pixels); "Beam centre" is the direct light's figure alone.
 
 ## Diffusion frames: the covered share of a beam becomes a soft source, without shadows
@@ -209,5 +211,26 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
   none, gives the rest. The shadow comes from one point at the frame, so its penumbra is a blur, not a true area light's. A partly covered
   light also keeps a hard but weaker shadow of its own. When the number of frame shadows changes (a frame comes into or out of a beam), the
   renderer rebuilds its programs once.
+- **A frame's shadow is one blurred spot.** It is cast from a single point just behind the frame and blurred by the frame's size, not
+  traced from the whole frame: its edge is a uniform blur rather than a true area light's penumbra, and it is blocked by anything between
+  that point and the frame (a wall right behind a large frame).
+- **A short hitch when a frame enters or leaves a beam.** The number of frame shadows changes then, and the renderer rebuilds its programs
+  once (a fraction of a second on a desktop GPU, longer on a tablet); a drag that moves a frame across a beam's edge can stutter once there.
 - **The sun is not dimmed** by a frame (it would dim the whole scene); a frame under the sun still glows and lights what is below it.
 - Frames count against the same budget as bounce sources, and are kept first.
+
+## Wall corners are joined only by extending the walls
+
+- **What:** walls drawn as a chain, or whose ends were snapped together, share a corner. Each wall is a box of its own; where two meet, each
+  is extended by half its thickness past the shared corner, which closes the gap at a right angle. The corners are not mitred: at angles
+  other than 90 degrees a small notch or overlap shows on the outside of the corner, and the two walls' faces meet with a visible seam.
+- **How large:** at most about half the wall's thickness (5 cm with the default 10 cm walls), on the outer side of the corner.
+- **Status:** accepted on 2026-11-28 (M3 Task 5).
+
+## Placement and distances treat objects as upright boxes
+
+- **What:** where the app keeps a new camera or reference ball clear of the objects, and where the plan shows the distance to the nearest
+  object while dragging, each object counts as the box around it aligned with the floor's axes (its world bounding box). A diagonal wall, or
+  a box turned 45 degrees, therefore takes up its whole bounding square: a new camera or ball is kept out of the empty corners of that square,
+  and the plan's distance label can read less than the real gap to a turned object (up to about 40% of the object's width less).
+- **Status:** accepted on 2026-11-28 (M3 Tasks 3 and 5).

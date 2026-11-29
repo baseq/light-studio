@@ -102,7 +102,7 @@ The original schema is the starting point, with these changes:
 - `LightNode`: add `width`/`height` for area lights; `unit` is explicit per type (see section 10); barn-door parameters for spots.
 - `CameraNode`: add near/far, aspect-guide choice.
 - New `ActorNode`: body asset id, root transform, height scale, pose (per-bone local rotations for the standard skeleton), pins (see 11.4).
-- New `ShotNode`: id, name, camera id, notes, per-shot overrides (section 12), captured thumbnail. The override mechanism exists in the document model from M0, even though the shot list UI arrives in M3.
+- New `ShotNode`: id, name, camera id, notes, per-shot overrides (section 12), captured thumbnail. The override mechanism exists in the document model from M0, even though the shot list UI arrives in M4 (M3 at first; renumbered when the tablet-first layout became M3).
 - New `PropNode` for built-in primitives and reference spheres.
 - **Hierarchy [call].** Every node has an optional `parentId`, so nodes can be grouped (furniture sets, a light on a stand). A prop can also be attached to an actor's bone (for example a hand), and then follows the pose. Transforms are stored local to the parent.
 - Per-node `clayOverride` is removed; clay is a global view mode in editor state [call].
@@ -227,10 +227,11 @@ Each ends in something usable and is checked on a tablet-sized touch viewport.
 | M0 | Skeleton | Primitives on a metric grid, select, move/rotate/scale with snapping, undo/redo, save and reload, installable offline |
 | M1 | Assets and lights | GLB import, all light types in physical units and Kelvin, shadows, HDRI, clay mode, reference spheres |
 | M2 | Camera and monitoring | Cine camera, frame guides, depth of field, false colour, split view, quality tiers |
-| M3 | Shots and export | Shot list, 4K stills, PDF storyboard, scene bundle export/import |
-| M4 | Actors | Cast, pose library, constrained posing, pins, collision, proof suite |
+| M3 | Tablet-first layout | One stage screen on every device (Set, Light and Camera stages; press-and-hold rings; a settings drawer), a floor-plan editor, aimed lights and cameras, walls, scene boundaries, gels, bounce light and diffusion, the Camera stage's inset and camera grid (`2026-11-26-m3-tablet-first-layout-design.md`; decisions in section 21) |
+| M4 | Shots and export | Shot list, 4K stills, PDF storyboard, printable plan symbols, scene bundle export/import |
+| M5 | Actors | Cast, pose library, constrained posing, pins, collision, proof suite |
 
-The actor asset pipeline (11.1, 11.2) is offline Blender work with licence checks and can start in parallel with M0 [call]. A tablet performance spike happens before M2.
+The actor asset pipeline (11.1, 11.2) is offline Blender work with licence checks and can start in parallel with M0 [call]. A tablet performance spike happens before M2. M3 was inserted after M2 (owner, 2026-11-26): shots and export moved to M4 and actors to M5.
 
 ## 14. Left to the builder
 
@@ -347,7 +348,7 @@ Views and the camera view
 
 Depth of field
 - **The far blur reconstructs continuously** (linear taps and blended prefiltered levels), and the largest blur drawn is chosen by image quality at real tablet gate widths: 16% of the image width at High and Medium, 12% at Low, with "Blur limited" shown (2026-11-13). Reason: the first version's nearest-texel levels drew blocky, stair-stepped blur on large gates. Cost if wrong: very strong defocus (long lenses wide open, very close objects) looks less blurred than the lens makes it.
-- **The faint line at mixed-blur silhouettes is accepted for M2** (about 4% of the edge's contrast in the measured scene; 2026-11-13). Reason: it is inherent to a gather blur; the exact fix, lens-sampled accumulation, belongs with M3's stills export. Cost if wrong: a faint line along a less blurred object in front of a much more blurred, varying background.
+- **The faint line at mixed-blur silhouettes is accepted for M2** (about 4% of the edge's contrast in the measured scene; 2026-11-13). Reason: it is inherent to a gather blur; the exact fix, lens-sampled accumulation, belongs with the stills export (M4 since the renumbering in section 13). Cost if wrong: a faint line along a less blurred object in front of a much more blurred, varying background.
 - **"Rendering depth of field…"** shows while the blur's programs compile; the camera view meanwhile presents the image without blur, and the browser tests wait for the blurred frame (2026-11-13). Reason: compiling took seconds on the software renderer, and an unexplained sharp frame looked like a fault. Cost if wrong: a brief note on first use and after a quality change.
 
 Memory and quality tiers (section 19, decision 7)
@@ -380,3 +381,39 @@ Testing
 Found by the M2 acceptance test (2026-11-26, awaiting the controller's ruling)
 - **After Set from view, the camera's own body covered the editor view** (fixed 2026-11-26, ruling R9-1). The editor camera was inside the camera's helper, and its lens, drawn in the active camera's orange, filled 50 to 64% of the editor view in Split until the view was orbited away. Now a camera's helper is not drawn in the editor view (nor tappable there) while the editor camera is inside its pick volume plus 0.3 m, decided in each drawn frame; it stays selectable in the hierarchy. Cost if wrong: a camera looked at from closer than 0.3 m disappears.
 - **Auto's whole-frame average does not put an 18% grey ball's lit face on green** in the acceptance scene: it reads 0.52 to 0.57 stop under (see known limitations, "Auto ISO meters the whole frame").
+
+## 21. Decisions and corrections made while building M3 (all [call] unless marked as the owner's)
+
+Recorded from the M3 ledger (`.superpowers/sdd/2026-11-26-m3-tablet-first-layout/progress.md`): the owner's choices and the controller's rulings. The M3 design (`2026-11-26-m3-tablet-first-layout-design.md`) holds the plan; each entry here gives a decision taken while building it, its reason, and the cost if it is wrong.
+
+The layout and the switch-over
+- **One stage screen, the only layout** (owner, 2026-11-26 and 2026-11-29). The classic toolbar and side panels are removed; old links with `?layout=new` (or any other `layout` value) open the stage screen, and a layout choice stored on a device is ignored. Reason: one layout on every device (the M3 design, section 2); friends have links with `?layout=new` in them. Cost if wrong: a desktop user who preferred the toolbar has only the rings, the Add button and the keyboard shortcuts.
+- **The owner's iPad check runs alongside the switch-over**, against `docs/manual-checks/m3-tablet.md`, and gates the merge to `main` (owner, 2026-11-29). Reason: `main` never carries a half-old layout. Cost if wrong: the switch-over is reverted on the branch.
+- **Everything the toolbar offered stays reachable by touch.** Snap, Move step and Rotate step are behind a "Snap" item on the Set and Light rings (2026-11-27); Action safe, Title safe and Centre cross are under the frame guide in the camera's drawer (Camera ring, Frame guides; 2026-11-29); the quality settings are headed with the tier in use ("Quality: Auto (High)"), as the toolbar's control was named (2026-11-29). Keyboard shortcuts (W, E, R, Delete, Ctrl+Z, Ctrl+Shift+Z, Ctrl+D, Escape, and 1, 2, 3 for the stages) keep working. Cost if wrong: one more ring item or drawer row.
+- **The Add button's ring opens beside the button**, clear of it and inside the visible scene; a hold's ring opens at the finger (owner checkpoint 1, 2026-11-27). Reason: in Split view the ring appeared in the editor half, far from the button. Cost if wrong: none.
+- **A moving finger never becomes a hold, and a hold on a gizmo handle opens a ring without moving the object** (owner checkpoint 1). The long-press callout and text selection are suppressed. Cost if wrong: none found on the iPad.
+- **Lit view falls back to Layout view when the scene has no light left** (the last light deleted or hidden, no environment); undoing the delete brings Lit back (owner, 2026-11-27). Reason: removing every light left a black screen. Cost if wrong: the owner may prefer a view bound to the stage.
+- **"Close camera view"** is a 44 px button on the camera view's corner in every stage. Closing is temporary in the Camera stage (entering it again shows its layout), while a layout chosen on the Camera ring is kept for the session (owner, 2026-11-27 and 2026-11-29). Reason: there was no way back from Look through, and then a closed camera view never came back. Cost if wrong: one rule.
+
+The plan, aiming and walls
+- **The Plan / 3D choice is one for all stages** (owner checkpoint 2, 2026-11-28; replaces the per-stage memory in the M3 design's 7.2). Reason: the owner adds lights and cameras in the plan. Cost if wrong: a per-stage choice comes back.
+- **The plan shows where each light shines** (a spot's wedge or floor pool, a soft box's half disc, a bulb's circle, with the spread angle) and a camera's field of view as a wedge; a tap on empty floor marks with a cross where the Add button adds next (owner, 2026-11-28). Reason: lighting is planned by beam, and the Add button's placement was a guess. A sphere and a cylinder are shaded differently, so they read apart from above. Cost if wrong: none.
+- **Lights, cameras, boards and frames added from a ring arrive aimed** at the nearest object's centre at 1.6 m (or 3 m ahead on an empty floor), as the M3 design's 7.6 says; turning one directly (its rotation fields, the 3D rotate gizmo, the plan's rotate handle) frees it, and Aim gives it a target ahead of it again. A sun or moon is never aimed. Cost if wrong: a light added for a low object points over it until its target is dragged down in the side view.
+- **Walls are drawn in the plan**, own the plan's presses while drawing (no ring opens), are not aim candidates, and are joined at shared corners by extending each wall by half its thickness (2026-11-28; not mitred, see known limitations). Cost if wrong: a notch at corners that are not square.
+
+Scene versions (every published scene keeps opening and looking the same)
+- **Version 5: gels** (owner, 2026-11-28): named gels (CTO, CTB, plus and minus green, colours) and a custom colour, dimming realistically (a CTO or CTB by its transmission). **Version 6:** targets (the plan's version 5 moved up by one). **Version 7:** walls. **Version 8:** scene boundaries. **Version 9:** bounce light, boards and frames. Reason: M3 was published to the owner's devices between the steps, so each change needed a version of its own. Cost if wrong: none (one migration each).
+- **Scene boundaries** (owner, checkpoint 1): a scene has a width, depth and height, chosen when it is created (Small room, Studio, Sound stage, Outdoor; Sound stage, 20 × 20 × 8 m, by default) and changed in the Environment drawer; position fields are sliders with number fields from edge to edge, and every move stops at the edge (a sun is exempt). A move holds only the axes it changes. An older scene gets boundaries fitted to its content plus 1 m. Reason: the owner asked for bounded sliders instead of free numbers. Cost if wrong: an object outside a boundary on purpose stays outside only on the axes not moved.
+
+Light
+- **Bounce light, approach A** (owner, 2026-11-28): fast and approximate, for the iPad. One bounce: each bouncing surface (walls, the floor, flat prop faces, models as a coarse fill, bounce boards) becomes a soft area light of the light it receives × its reflectance × its colour; the strongest 12, 8 or 4 are kept by quality tier; they cast no shadows. Bounce boards (white poly, silver, gold, black flag) and diffusion frames (¼, ½ and full grid) are objects of their own, drawn in the plan with the beam cut at the frame. Bounce light is on in a new scene and off in a migrated one (so it looks the same). An exact path-traced still render (approach C) is a possible later milestone. Reason: real time on the iPad. Cost if wrong: see the known limitations (no bounce shadows, one bounce, one blurred frame shadow).
+- **A light fully behind a frame still casts a soft shadow** (2026-11-28), through a shadow-casting soft light at the frame. Reason: previs credibility. Cost if wrong: the renderer rebuilds its programs once when a frame enters or leaves a beam.
+- **A white 4 × 4 board at 1 m gives a fill about 2.9 stops under the key** (2026-11-28): accepted after deriving it (half the key caught, 85% reflectance, about 30% passed on). Cost if wrong: one constant, after the owner's eye.
+
+The Camera stage
+- **At most four cameras** (owner, 2026-11-27): the Camera item and Duplicate say so when the scene is full. Reason: each camera may get a tile of its own on screen. Cost if wrong: a scene with more angles needs a second scene.
+- **The Camera view with two to four cameras is a grid of every camera**; a tap on a tile selects its camera, and the tiles share one memory budget (owner, C1-9). **The single camera view shows the selected camera, else the one nearest the selected object, else the first added**, without changing the saved active camera (owner, C1-11). The Camera stage opens with the camera view large and the editor (Plan or 3D) inset at the bottom left; "Swap views" exchanges them, and the inset stays editable, so a tap on it selects rather than swaps (2026-11-29). Cost if wrong: the owner may want a tap on the inset to swap; trivial to add.
+
+Delivery
+- **Published on GitHub Pages** (owner, 2026-11-28): `https://baseq.github.io/light-studio/`, deployed from `main` by a workflow (typecheck, lint, unit tests, build) under the `/light-studio/` path; no licence for now; pushes only with the owner's OK. Reason: the owner and friends use it on their own devices, over HTTPS, so it installs and works offline. Cost if wrong: none.
+- **A start-up loader** shows until the scene has opened (owner, 2026-11-28). Reason: a blank page on a slow start looked broken. Cost if wrong: none.

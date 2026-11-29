@@ -1,0 +1,207 @@
+# M3 manual check on the iPad
+
+Run this on the owner's iPad (and, if there is one to hand, an Android tablet). The automated tests run in Chromium and emulate tablets: they cannot judge how a press-and-hold feels, whether a finger lands where the ring expects it, how Safari on iOS treats long presses, or how fast the views keep up on the device's GPU. This list covers those, the new stage screen end to end, and the published site.
+You do not need to read any code. Each step says what to do, what to write down, and what the result means. The M2 list (`m2-tablet.md`) still describes the camera's own workflow (focus pull, Auto ISO, false colour): this one does not repeat it, except where the screen around it changed.
+
+## Before you start
+
+1. **Two addresses.**
+   - **The development PC over Tailscale** (parts A to H): on the PC, in the project folder, run `npm run build && npm run preview -- --host`, and open `http://<the PC's Tailscale IP>:4173` on the iPad. Plain HTTP is fine for these parts.
+   - **The published site** (part I): `https://baseq.github.io/light-studio/`. It is HTTPS, so adding it to the home screen and using it offline can be checked there.
+2. **Files on the iPad** (Files app; AirDrop or cloud storage): `cube.glb` from `e2e/fixtures/`.
+3. **How to clear the site's data** (parts A and I start empty): Settings → Apps → Safari → Advanced → Website Data, find the address, swipe it left and Delete. Close the tab.
+4. Use landscape unless a step says otherwise. In each step, write down what it asks for in the results at the end, and anything odd. "Mark Fail" means the step's result is wrong, not just slow.
+
+Words used below:
+- The **top bar** floats over the scene: on the left the **scene pill** (the scene's name, which opens the scene menu, then Undo, Redo and the save status); in the middle the **stage switch** (Set · Light · Camera); on the right the **Plan / 3D** switch and **Objects** (the object list).
+- The **Add button** is the round "+" at the bottom right. It opens the **ring** of the stage you are in: the same ring as a **hold** (press and keep your finger still for about half a second) on empty floor.
+- A hold on an object opens its **object ring** (Move, Rotate, Aim, Scale, Duplicate, Delete, Drop to floor, Hide, Settings; Look through for a camera).
+- The **drawer** is the settings panel that slides in from the right when something is selected (a sheet from the bottom on a narrow portrait screen). Its **handle** is the tab left on the screen's edge when you tuck it away.
+
+## A. Opening the app, and old links
+
+1. **No address options.** Clear the site's data and open the PC's address with nothing after the port.
+   - Expected: the start-up loader, then the stage screen (top bar, the scene, the Add button). There is no row of toolbar buttons and no side panels. The stage switch shows **Set**.
+2. **An old link.** Open the same address with `?layout=new` at the end, then with `?layout=classic`.
+   - Expected: both open the same stage screen, with no error message. (Friends have links with `?layout=new` in them: they must keep working.)
+3. **The scene menu.** Tap the scene pill.
+   - Expected: New scene, Open…, Rename, Delete scene. There is no "Use the classic layout" (or "new layout") entry any more.
+
+## B. Holds and rings in each stage
+
+1. **Set.** In the Set stage, in 3D, hold a finger still on empty floor.
+   - Expected: after about half a second a ring opens centred on your finger (shifted inwards if you were near an edge), and the view does not move. Items: Box, Sphere, Cylinder, Plane, Wall, Import model, Grey ball, Chrome ball, Snap.
+   - Slide your finger onto **Box** and lift: a box appears on the floor where you held. Write down whether slide-and-lift worked first time.
+   - Hold again, lift without moving, then tap **Sphere** on the ring that stays open: a sphere appears where you held.
+   - Start a one-finger drag straight away (without holding first): the view orbits, and no ring opens however long you then keep your finger down.
+   - Hold for a long time (two seconds) and lift: no text gets selected anywhere and no iOS callout (copy, look up) appears. Mark Fail if one does.
+2. **Light.** Tap **Light** in the stage switch. Hold on empty floor.
+   - Expected items: Sun, Moon, Fresnel spot, Large soft box, Small LED panel, Practical bulb, Bounce board, Flag, Diffusion frame, Snap, Environment, Layout view, Lit view, Clay view.
+   - Pick **Fresnel spot**. It appears over the spot you held, already aimed at the nearest object (its beam points at it), and the view switches to Lit.
+3. **Camera.** Tap **Camera**. The view becomes the Camera stage's layout (the camera view large, the editor small in the bottom left corner; with no camera yet the large view says "No camera"). Tap the Add button.
+   - Expected items: Camera, Editor view, Camera view, Split view, Inset view, Depth of field, False colour, Frame guides, Quality. Pick **Camera**: it is added aimed at the nearest object.
+4. **The Add button.** In each stage tap the "+" button instead of holding.
+   - Expected: the same ring, opening beside the button (above and to the left of it), wholly on screen, never under the drawer.
+5. **Object rings.** Tap empty floor (to deselect), then hold on the box.
+   - Expected: its object ring, named "Box 1". Pick **Duplicate**: a copy appears and is selected. Tap Undo once: the copy goes.
+   - Hold on the Fresnel spot: its ring has Aim (greyed out, since it is aimed already) and no Scale. Hold on the camera: it has Look through.
+6. **A hold on the gizmo.** Select the box (tap it) and hold a finger still on one of its gizmo arrows.
+   - Expected: a ring opens, and the box does not move while you hold. Lift and close the ring (tap outside it): Undo is not offered for a move that did not happen.
+
+## C. The drawer
+
+1. **Opens on selection.** Tap the box. The drawer slides in from the right with the box's settings (Name, Position as sliders with number fields, Rotation, Scale, Colour…).
+   - Change the colour: the box changes at once. Tap Undo: it changes back.
+2. **Tuck it away.** Swipe the drawer to the right with one finger (start on its heading, not on a slider). Then tap its handle on the right edge of the screen. Then tap the "›" tab on the drawer's left edge (Tuck settings away).
+   - Expected: the swipe tucks it away and leaves the box selected (the gizmo stays); the handle brings it back; the button tucks it again. Write down whether the swipe felt natural, and whether it ever moved a slider instead.
+3. **Sliders in the drawer.** Drag a Position slider slowly from end to end.
+   - Expected: the box moves with your finger and stops at the scene's edge (it cannot leave the boundaries); the drawer does not scroll sideways or swipe away while you drag. One Undo puts the box back.
+4. **With nothing selected.** Tap empty floor. In the Light stage, open the ring and pick **Environment**: the drawer shows the environment (sky, sun, exposure, Bounce light). In the Camera stage, tap the drawer's handle ("Camera settings"): it shows the camera the view shows.
+5. **Portrait.** Turn the iPad to portrait and select the box.
+   - Expected: the drawer (or, on a narrow screen, a sheet from the bottom) does not cover the top bar or the Add button, the ring still opens beside the Add button, and every button is a comfortable target.
+
+## D. The plan
+
+1. **Into the plan.** In the Set stage tap **Plan** (top right). Then tap **3D**, then **Plan** again.
+   - Expected: an overhead view of the scene, the grid in metres, a scale bar. Objects are where they are in 3D. The choice of Plan or 3D is the same in every stage.
+2. **Dragging.** Drag the box with one finger.
+   - Expected: it follows your finger on the floor (snapped to 0.1 m with Snap on), with the distance to the nearest object shown while you drag. One Undo puts it back. A drag that starts on empty floor pans the plan instead.
+3. **Pinch and pan.** Pinch to zoom in and out; move two fingers together to pan.
+   - Expected: smooth, centred between your fingers, no jumps when a finger lifts. Write down: smooth, a little behind, or jerky.
+4. **Rotate handle.** Select the box. Drag the small round handle beside it around the box.
+   - Expected: the box turns about the vertical, in 15° steps with Snap on.
+5. **Tap to place.** Tap an empty spot on the floor in the plan, then the Add button → Cylinder.
+   - Expected: a cross marks the tapped spot; the cylinder is added there and the cross goes.
+6. **Lights in the plan.** Each light shows where it shines: a spot as a wedge with its spread angle, a soft box as a half disc, a bulb as a circle. A camera shows its field of view as a wedge.
+
+## E. The wall tool, target dots and the side view
+
+1. **Walls.** In the Set stage open the ring and pick **Wall**. The plan comes up in wall mode.
+   - Press, drag and lift: one wall. Tap at another point: the chain continues from the last corner. Double-tap to finish (or tap Done).
+   - Draw a room of three walls. Expected: corners snap together and to 15° angles; a tap without dragging adds nothing; no ring opens while you draw, however slowly you press.
+   - Drag a corner shared by two walls: both walls follow, one Undo. Drag a wall's middle: that wall moves alone.
+   - Tap **3D**: the walls stand on the floor, 2.5 m high, casting shadows.
+2. **Target dots.** In the plan, select the Fresnel spot. Its target dot shows with a dashed line from the light.
+   - Drag the dot onto the cylinder: the light turns to follow it, and the distance to the target is shown while you drag. One Undo.
+   - Drag the light itself: it stays aimed at the dot.
+3. **The side view.** With the light still selected, the small side view (a profile along the line to the target) shows the floor, the light, the target, their heights and the tilt in degrees.
+   - Drag the light up and down there: its height changes, the tilt follows. Drag the target up and down: the aim follows.
+4. **Aim and focus.** Select the camera, drag its target dot onto the cylinder, and in the drawer tap **Focus on target**.
+   - Expected: the focus distance becomes the distance to the cylinder; in the Camera stage the cylinder is sharp.
+
+## F. The Camera stage
+
+1. **Inset and Swap views.** In the Camera stage, the camera view is large and the editor (Plan or 3D, whichever is chosen) is a small window at the bottom left. Tap the **Swap views** button (top right corner of the small window), then again.
+   - Expected: the two views change places and back. The small editor window is fully editable: a tap there selects, a drag there moves or orbits. The camera view never reacts to taps or drags (it is a display).
+2. **Close camera view, then come back.** Tap the **×** (Close camera view) at the top right of the camera view.
+   - Expected: the editor view alone. Tap **Set**, then **Camera** again: the inset layout comes back (closing was for now, not a choice). Choose **Camera view** on the ring, go to Set and back to Camera: the Camera view layout comes back (a choice on the ring is kept for the session).
+3. **The camera grid.** Add a second camera (ring → Camera), then choose **Camera view** on the ring.
+   - Expected: a grid of two tiles, one per camera, each with its name. Tap a tile: that camera is selected (outlined) and its settings open in the drawer. Add a third and a fourth camera: three and four tiles. The Camera item on the ring is then greyed out with "At most four cameras".
+   - Orbit the editor (Inset view or Split view) and drag an object with the grid of four showing. Write down: smooth, a little behind, or jerky.
+4. **Frame guides.** Pick **Frame guides** on the ring: the drawer opens on the camera's settings. Choose Frame guide → 2.39:1 and turn on Action safe, Title safe and Centre cross (under the frame guide).
+   - Expected: the guides show on the camera view, and on each tile of the grid.
+5. **Portrait and landscape.** Turn the iPad in the Camera stage, in the inset layout and in the grid.
+   - Expected: the views re-arrange and stay sharp; the inset never sits under the drawer or the top bar; the grid's tiles stay clear of the inset. The page does not reload.
+
+## G. Gels, scenes and boundaries
+
+1. **Gels.** Select the Fresnel spot. In the drawer choose Gel → Full CTB.
+   - Expected: the light turns blue and dimmer (the note says "Lets through 36% of the light"); the plan's beam is tinted. Choose Red: red light. Choose a custom colour: one Undo goes back to Red.
+2. **New scene presets.** Open the scene menu → New scene.
+   - Expected: a dialog with Small room, Studio, Sound stage (chosen) and Outdoor, and Width, Depth and Height as sliders with number fields. Choose Small room and Create.
+   - Add a box and drag it in the plan towards a wall of the boundary: it stops at the edge (the plan shows the boundary dashed, the outside tinted). Drag its Position X slider to the end: it stops there too.
+3. **Rename and Delete.** Scene menu → Rename: type a name and save. Scene menu → Delete scene: read the dialog and Cancel.
+   - Expected: both dialogs are fully on screen, above everything, in landscape and in portrait; the keyboard does not hide the name field or the buttons.
+
+## H. Bounce light, boards, flags and frames
+
+Judge these by eye: is the light where a gaffer would expect it?
+
+1. **A bounce board.** In a scene with a box (a subject) and the Fresnel spot lighting it from one side: Light ring → **Bounce board**. In the plan, put it on the subject's shadow side, facing it (drag its target dot onto the subject).
+   - Expected: with Bounce light on (Environment drawer) the shadow side gets brighter; turning Bounce light off removes that fill. White poly, Silver and Gold (Surface in the drawer) fill differently, gold warmer.
+2. **A flag.** Light ring → **Flag**, between the light and part of the scene.
+   - Expected: it casts a shadow and blocks the light behind it.
+3. **A diffusion frame.** Light ring → **Diffusion frame**, in front of the Fresnel spot.
+   - Expected: the light through it is softer and wider (in the plan, the beam reaches the frame and spreads beyond it); its shadow is soft.
+4. **Speed with Bounce light on.** With walls, the board, the flag and the frame in the scene and Bounce light on: orbit in 3D, drag the light in the plan, drag the board.
+   - Write down: smooth, a little behind, or jerky; and the same with Bounce light off.
+
+## I. The published site
+
+1. **Opens.** Open `https://baseq.github.io/light-studio/` in Safari.
+   - Expected: the loader, then the stage screen, as over the PC. Do a short version of B1, C1 and D2.
+2. **Add to home screen.** Share → Add to Home Screen. Open it from the home screen.
+   - Expected: it opens full screen (no Safari bars), with the Light Studio icon and name.
+3. **Offline.** Build a small scene in the home-screen app and wait for "Saved". Turn on Airplane mode, close the app fully (swipe it away) and open it again.
+   - Expected: it opens offline with the scene as you left it, and you can keep working (add a box, wait for "Saved").
+4. Turn Airplane mode off.
+
+## Results
+
+| | iPad | Android tablet (if any) |
+|---|---|---|
+| Device model and screen size | | |
+| OS version | | |
+| Browser and version | | |
+| Date | | |
+| Address used for parts A to H | | |
+
+**Notes**
+
+| | iPad | Android tablet |
+|---|---|---|
+| B1, slide-and-lift worked first time? | | |
+| C2, swipe to tuck: natural? ever moved a slider instead? | | |
+| D3, pinch and pan: smooth / behind / jerky | | |
+| F3, four-camera grid while dragging: smooth / behind / jerky | | |
+| H4, Bounce light on: smooth / behind / jerky | | |
+| H4, Bounce light off: smooth / behind / jerky | | |
+
+**Pass / Fail**
+
+| Step | iPad | Android tablet | Notes |
+|---|---|---|---|
+| A1 | | | |
+| A2 | | | |
+| A3 | | | |
+| B1 | | | |
+| B2 | | | |
+| B3 | | | |
+| B4 | | | |
+| B5 | | | |
+| B6 | | | |
+| C1 | | | |
+| C2 | | | |
+| C3 | | | |
+| C4 | | | |
+| C5 | | | |
+| D1 | | | |
+| D2 | | | |
+| D3 | | | |
+| D4 | | | |
+| D5 | | | |
+| D6 | | | |
+| E1 | | | |
+| E2 | | | |
+| E3 | | | |
+| E4 | | | |
+| F1 | | | |
+| F2 | | | |
+| F3 | | | |
+| F4 | | | |
+| F5 | | | |
+| G1 | | | |
+| G2 | | | |
+| G3 | | | |
+| H1 | | | |
+| H2 | | | |
+| H3 | | | |
+| I1 | | | |
+| I2 | | | |
+| I3 | | | |
+
+Anything else odd: ______________
+
+Checked by: ______________
+
+Send the filled-in copy (or a photo of it) back; findings come back as fixes before M3 is merged.

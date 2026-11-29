@@ -11,7 +11,7 @@ test('adding and removing 50 models returns GPU memory to baseline', async ({ pa
   await page.goto('/?e2e')
   // The browser hook is installed by the canvas once it is up: wait for it before the first read.
   await page.waitForFunction(() => '__lightStudioE2E' in window)
-  await expect(page.getByText('Empty scene')).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toEqual([]) // an empty scene
   const settled = async () => {
     let last = ''
     await expect
@@ -55,7 +55,7 @@ test('switching the environment 20 times returns GPU memory to baseline', async 
   await page.goto('/?e2e')
   // The browser hook is installed by the canvas once it is up: wait for it before the first read.
   await page.waitForFunction(() => '__lightStudioE2E' in window)
-  await expect(page.getByText('Empty scene')).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toEqual([]) // an empty scene
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled() // the scene has been entered (which sets the view)
   await press(page, 'Lit')
   const settled = async () => {
@@ -107,7 +107,7 @@ test('toggling clay 20 times with a model in the scene returns GPU memory to bas
   await page.goto('/?e2e')
   // The browser hook is installed by the canvas once it is up: wait for it before the first read.
   await page.waitForFunction(() => '__lightStudioE2E' in window)
-  await expect(page.getByText('Empty scene')).toBeVisible()
+  await expect.poll(() => nodeNames(page)).toEqual([]) // an empty scene
   await importModel(page, CUBE)
   await expect(page.getByLabel('Size', { exact: true })).toHaveText(SIZE)
   const settled = async () => {
