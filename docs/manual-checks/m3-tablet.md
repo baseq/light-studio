@@ -6,7 +6,7 @@ You do not need to read any code. Each step says what to do, what to write down,
 ## Before you start
 
 1. **Two addresses.**
-   - **The development PC over Tailscale** (parts A to H): on the PC, in the project folder, run `npm run build && npm run preview -- --host`, and open `http://<the PC's Tailscale IP>:4173` on the iPad. Plain HTTP is fine for these parts.
+   - **The development PC over Tailscale** (parts A to H, and J): on the PC, in the project folder, run `npm run build && npm run preview -- --host`, and open `http://<the PC's Tailscale IP>:4173` on the iPad. Plain HTTP is fine for these parts.
    - **The published site** (part I): `https://baseq.github.io/light-studio/`. It is HTTPS, so adding it to the home screen and using it offline can be checked there.
 2. **Files on the iPad** (Files app; AirDrop or cloud storage): `cube.glb` from `e2e/fixtures/`.
 3. **How to clear the site's data** (parts A and I start empty): Settings → Apps → Safari → Advanced → Website Data, find the address, swipe it left and Delete. Close the tab.
@@ -151,18 +151,19 @@ The M2 list's timing test, per-tier feel and memory steps were never run on a ta
    - Expected: no "(the device reports 4 GB of memory or less)": Safari never reports memory. "(few frames measured)" or "(unsteady timings)" means the test was unsure; write it down.
 2. **Re-test five times.** In the same sheet, tap **Re-test** five times, waiting for "Testing…" to go away each time. Write down all five readings and tiers.
    - Expected: the same tier every time, and every N within ±25% of the middle reading. If not, report all five readings.
-3. **Feel at each tier.** Build a scene with a cube, a box beside it, one Fresnel spot and one camera aimed at the cube (50 mm, Aperture 1.4, Auto ISO). Turn **Depth of field** on (Camera ring). For each tier (Quality → High, Medium, Low), first in **Inset view** and then in **Camera view**:
-   - drag the box for a few seconds (in the editor window, or in Light or Set), then select the camera and drag its **Focus distance** slider.
+3. **Feel at each tier.** Build a scene with `cube.glb`, a box beside it, one Fresnel spot and one camera aimed at the cube (50 mm, Aperture 1.4, then tap **Auto ISO**). Turn **Depth of field** on (Camera ring). For each tier (ring → Quality → High, Medium, Low; each choice closes the sheet):
+   - in **Inset view**: drag the box in the small editor window for a few seconds, then select the camera and drag its **Focus distance** slider;
+   - in **Camera view** (no editor is shown): select the camera and drag its **Focus distance** slider. Depth of field is recomputed on every change, so this is the heaviest case.
    - Write down for each tier and layout: **smooth**, **behind** or **jerky**. The tier the test chose should be smooth in Camera view. If it is jerky, the test should have chosen lower; if the tier above it is also smooth, it could have chosen higher. Report N (J1) with the tier that felt right.
-4. **Switch tiers ten times.** In Camera view, switch Quality High → Medium → Low → High … ten switches in all.
+4. **Switch tiers ten times.** In Camera view, switch Quality High → Medium → Low → High … ten switches in all (reopen ring → Quality for each, since a choice closes the sheet).
    - Expected: nothing moves, changes size or changes brightness; only edges get softer and the blur grainier at lower tiers. Mark Fail if the framing jumps, the brightness changes, or the page reloads.
-5. **Memory.** Quality High, Camera view, the grid of four cameras (F3). Add Fresnel spots until there are four lights with Cast shadows on, each with Shadow quality Very high. Turn the iPad to portrait and back, then turn Depth of field off and on ten times.
+5. **Memory.** Quality High. First with one camera in Camera view (the camera view full screen); then add cameras until there are four, so Camera view shows the grid of four (F3); this switch from one camera to the grid briefly uses the most memory. Add Fresnel spots until there are four lights with Cast shadows on, each with Shadow quality Very high. In each case turn the iPad to portrait and back, then turn Depth of field off and on ten times.
    - Expected: the page never reloads by itself. Write down when it did, if it did.
 6. Set Quality back to **Automatic**.
 7. **A drag the system interrupts.** In Light (3D), select the box and start dragging its X arrow; with the finger still down, pull down Notification Centre (or do a four-finger swipe), come back and lift the finger. Then drag again, and orbit.
    - Expected: the box stops where the finger was, one Undo puts it back, and the next drag and orbit behave normally. If it seems stuck, one touch on the 3D view must end it. Write down which happened.
 8. **Pencil or trackpad with a resting palm.** Rest your palm on the 3D view and drag a gizmo arrow with the Apple Pencil (or the trackpad); then the other way round.
-   - Expected: the drag works both ways, and the palm does not open a ring.
+   - Expected: the drag works both ways. Write down whether a palm resting still for half a second ever opens a ring (the app relies on iPadOS rejecting the palm).
 
 ## Results
 
@@ -172,7 +173,7 @@ The M2 list's timing test, per-tier feel and memory steps were never run on a ta
 | OS version | | |
 | Browser and version | | |
 | Date | | |
-| Address used for parts A to H | | |
+| Address used for parts A to H and J | | |
 
 **Notes**
 

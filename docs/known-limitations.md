@@ -162,7 +162,7 @@
 ## Touch is tested in emulation only
 
 - **What:** the browser tests run the iPad and Android tablet as emulated touch screens in desktop Chromium (there is no WebKit test project, by the owner's decision). Two touch defects were found and fixed in M2 this way (a tap right after a flick was lost in Chromium; the first gizmo drag after selecting started from a stale position), but Safari on a real iPad, and the feel of the camera view at each quality tier on a real tablet, have not been checked. M3's press-and-hold, rings, drawer swipe and plan gestures were checked by the owner on the iPad at two checkpoints during the build.
-- **Status:** open on 2026-11-29: `docs/manual-checks/m3-tablet.md` (the stage screen) is the check, on the owner's devices. It supersedes `m2-tablet.md`, whose camera-view feel at each tier (part C) and interrupted-drag steps (part D) it does not repeat.
+- **Status:** open on 2026-11-29: `docs/manual-checks/m3-tablet.md` (the stage screen) is the check, on the owner's devices. It supersedes `m2-tablet.md`; that list's timing test, camera-view feel at each tier and interrupted-drag steps are its part J.
 
 ## A button tapped while another finger is down does nothing (Chromium)
 
@@ -174,7 +174,7 @@
 
 - **What:** the editor's gizmo and orbit follow only the pointers of their own gesture, and end a gesture on its release or cancel. If the browser delivers neither (a release lost while the system takes the touch, for example a notification, Slide Over or a four-finger swipe mid-drag on an iPad), the gizmo stays in its drag: the move is not committed and the orbit stays off until the next finger press on the viewport, which commits the move once (at the last position seen) and re-enables the orbit; a pen or mouse press does not end it. A mouse whose release is lost keeps dragging the object, or rotating the view, on hover until the next click, as three-stdlib's controls always did.
 - **Workaround:** touch the viewport once with a finger (or click once with the mouse).
-- **Status:** accepted on 2026-11-26 (final review of the M2 fix wave); whether iPad Safari sends a cancel in those cases was part D of `docs/manual-checks/m2-tablet.md`, now superseded by `m3-tablet.md`, which does not repeat it. A cheap hardening for M3: treat a mouse move with no button held as a release, and end gestures when the page is hidden.
+- **Status:** accepted on 2026-11-26 (final review of the M2 fix wave); whether iPad Safari sends a cancel in those cases is step J7 of `docs/manual-checks/m3-tablet.md` (carried over from the superseded `m2-tablet.md`, part D). A cheap hardening for M3: treat a mouse move with no button held as a release, and end gestures when the page is hidden.
 
 ## Scenes kept in IndexedDB after the move to OPFS: rare cases
 
