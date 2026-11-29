@@ -1,5 +1,11 @@
 # M2 manual check on real tablets
 
+> **Superseded on 2026-11-29 by `m3-tablet.md`. Do not run this list.** It drives the toolbar, the Inspector and the Editor / Camera / Split
+> buttons, which M3 removed (the stage screen is now the only layout). It is kept as a record of the M2 check. On the stage screen: Add is
+> the stage's ring (a hold, or the "+" button); the toolbar's Depth of field, False colour, Quality and Editor, Camera and Split are items
+> on the Camera stage's ring; the Inspector is the drawer. Parts A (the start-up timing test) and C (feel, speed and memory at each quality
+> tier) have no step in `m3-tablet.md`: `docs/known-limitations.md` keeps the tier thresholds and the tablets' timings as unverified.
+
 Run this on a real iPad and a real Android tablet. The automated tests emulate tablets in a desktop browser: they cannot judge how a drag feels, how fast the camera view keeps up, what the device's GPU measures in the start-up timing test, or whether the tablet's browser reloads a page that uses too much memory. This list covers those, plus the camera workflow end to end.
 You do not need to read any code. Each step says what to do, what to write down, and what the result means. Do the M1 list (`m1-tablet.md`) first if you have not: this one assumes it passed.
 

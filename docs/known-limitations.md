@@ -61,7 +61,7 @@
 - **Noise:** the samples are turned per pixel, so a strongly blurred area shows a fine, still grain rather than rings. It is most visible in the faint outer edge of a blurred object over a dark background (where a few percent of the light is spread thin), and over the edge of a moderately blurred object beside a much more blurred one. A small bright source far out of focus makes a round, even disc whose edge is softened by about the samples' spacing.
 - **Thin blurred foreground objects:** a wire or edge 1 to 2 px wide, far in front of the focus, spreads its little light over a large disc; with a fixed number of samples its blur is a faint, grainy veil rather than an even one. Its average brightness is right.
 - **Large camera views:** depth of field works on an image of at most about 4 megapixels at High on a desktop, about 2 at High on a touch device, 3.2 at Medium and 1.4 at Low (the memory budgets, below). Blur circles under about 1 / scale pixels of the screen (under 2 px for a full-screen 12.9-inch tablet gate at Low) are drawn as the soft step of scaling that image up rather than at their own size. Pixels in focus are always taken from the full image.
-- **The first blurred frame comes a moment later:** when depth of field first runs (and after a quality change or a lost graphics context), its programs compile while the camera view shows the picture without blur; the blurred picture follows, and the controls say "Rendering depth of field…" meanwhile. Measured on the software renderer the tests once used: the plain picture in about 0.5 s and the blur 7 to 12 s later; on a GPU it is a fraction of a second. The tablets' times are on the owner's checklist (`docs/manual-checks/m2-tablet.md`, B4).
+- **The first blurred frame comes a moment later:** when depth of field first runs (and after a quality change or a lost graphics context), its programs compile while the camera view shows the picture without blur; the blurred picture follows, and the controls say "Rendering depth of field…" meanwhile. Measured on the software renderer the tests once used: the plain picture in about 0.5 s and the blur 7 to 12 s later; on a GPU it is a fraction of a second. The tablets' times were a step of the M2 checklist (`docs/manual-checks/m2-tablet.md`, B4), now superseded; `m3-tablet.md` does not measure them.
 - **Status:** accepted on 2026-11-12; the pending note on 2026-11-13. `e2e/dof.spec.ts` measures:
   - disc size: within 5% of the prediction;
   - a blurred straight edge's width (within 2%) and straightness;
@@ -119,7 +119,7 @@
 - **The start-up timing test:** at the first start (no stored result) the app times a fixed scene of its own (`BENCHMARK` in `src/core/view/quality.ts`): each measured frame times a shaded full-screen pass with one 32-tap gather, and the same with a chain of gathers (4 at first, doubled up to 64 until the chain takes at least 8 ms longer), each followed by its own one-pixel read. Their difference per gather cancels the read's fixed synchronisation (about 0.3 ms in desktop Chrome, 1 to 4 ms through ANGLE on Metal or Android's command buffer) and keeps Safari's 1 ms timer steps from deciding. The decision predicts a picture-changing camera-view frame (a drag, a focus pull: depth of field recomputes every pass) on the largest gate the screen can show at each tier (the whole screen at the tier's pixel ratio) as per-gather time × megapixels × a measured factor (31 at High, 22 at Medium, 31 at Low), and chooses the highest tier predicted within 40 ms. So the same device chooses a lower tier on a larger screen. On an 11-inch iPad (1194 × 834 at a ratio of 2) High needs at most about 0.32 ms a gather and Medium 0.81 ms; on a 12.9-inch iPad (1366 × 1024) 0.23 and 0.58 ms; on a 1440 × 900 monitor at a ratio of 1, 1.0 ms for High. The factors come from the ratio of such frames to the test's per-gather time measured on the GPU (a desktop Radeon through ANGLE on Vulkan) and on the software renderer, the larger of the two at each tier; a tablet GPU may weigh the camera view's passes against the test differently, and no real tablet has been measured. The GPU's camera-view frames also carry a fixed 4 to 5 ms (passes and work that do not grow with the gate), which the factors absorb for small gates. Only a result the measurement decided is stored; one with too few frames or unsteady timings (decided cautiously, one tier lower or from the slow quartile) applies for the session and the next start tests again. The Quality control shows the test's reading ("Tested: 0.42 ms per test pass → High") so it can be read off each device; the owner's iPad and Android tablet readings are to be checked against the camera view's feel at each tier (`docs/manual-checks/m2-tablet.md`, parts A and C). A device that reports 4 GB of memory or less (Chrome over HTTPS only) is not given High.
 - **Pixel ratio:** the canvas, the view rectangles, the frame guides' positions, the legend and the browser hook use the tier's ratio. The frame guides' line thickness stays whole pixels of the screen (`window.devicePixelRatio`), since the browser draws them at the screen's ratio, not the canvas's: at a ratio of 1.5 on a screen of 2 a guide's edge is still where the gate's edge is (within the browser tests' 1.5 CSS px), but the canvas's own pixels are drawn 1.33 screen pixels wide.
 - **Changing the test:** a change to the test itself (its scene, its passes, its loads) needs `BENCHMARK.version` raised, so stored results are measured again.
-- **Status:** accepted on 2026-11-13; the thresholds are still unverified on any tablet GPU at the end of M2 (2026-11-26) and are to be confirmed on the owner's devices with `docs/manual-checks/m2-tablet.md`.
+- **Status:** accepted on 2026-11-13; the thresholds are still unverified on any tablet GPU at the end of M3 (2026-11-29). They were to be confirmed with `docs/manual-checks/m2-tablet.md` (parts A and C), which `m3-tablet.md` superseded without repeating those parts.
 
 ## False colour bands the Rec. 709 video signal, not the picture
 
@@ -162,7 +162,7 @@
 ## Touch is tested in emulation only
 
 - **What:** the browser tests run the iPad and Android tablet as emulated touch screens in desktop Chromium (there is no WebKit test project, by the owner's decision). Two touch defects were found and fixed in M2 this way (a tap right after a flick was lost in Chromium; the first gizmo drag after selecting started from a stale position), but Safari on a real iPad, and the feel of the camera view at each quality tier on a real tablet, have not been checked. M3's press-and-hold, rings, drawer swipe and plan gestures were checked by the owner on the iPad at two checkpoints during the build.
-- **Status:** open on 2026-11-29: `docs/manual-checks/m2-tablet.md` (parts C and D) and `docs/manual-checks/m3-tablet.md` (the stage screen) are the checks, on the owner's devices.
+- **Status:** open on 2026-11-29: `docs/manual-checks/m3-tablet.md` (the stage screen) is the check, on the owner's devices. It supersedes `m2-tablet.md`, whose camera-view feel at each tier (part C) and interrupted-drag steps (part D) it does not repeat.
 
 ## A button tapped while another finger is down does nothing (Chromium)
 
@@ -174,7 +174,7 @@
 
 - **What:** the editor's gizmo and orbit follow only the pointers of their own gesture, and end a gesture on its release or cancel. If the browser delivers neither (a release lost while the system takes the touch, for example a notification, Slide Over or a four-finger swipe mid-drag on an iPad), the gizmo stays in its drag: the move is not committed and the orbit stays off until the next finger press on the viewport, which commits the move once (at the last position seen) and re-enables the orbit; a pen or mouse press does not end it. A mouse whose release is lost keeps dragging the object, or rotating the view, on hover until the next click, as three-stdlib's controls always did.
 - **Workaround:** touch the viewport once with a finger (or click once with the mouse).
-- **Status:** accepted on 2026-11-26 (final review of the M2 fix wave); whether iPad Safari sends a cancel in those cases is part of `docs/manual-checks/m2-tablet.md` (part D). A cheap hardening for M3: treat a mouse move with no button held as a release, and end gestures when the page is hidden.
+- **Status:** accepted on 2026-11-26 (final review of the M2 fix wave); whether iPad Safari sends a cancel in those cases was part D of `docs/manual-checks/m2-tablet.md`, now superseded by `m3-tablet.md`, which does not repeat it. A cheap hardening for M3: treat a mouse move with no button held as a release, and end gestures when the page is hidden.
 
 ## Scenes kept in IndexedDB after the move to OPFS: rare cases
 
@@ -229,6 +229,7 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
   is extended by half its thickness past the shared corner, which closes the gap at a right angle. The corners are not mitred: at angles
   other than 90 degrees a small notch or overlap shows on the outside of the corner, and the two walls' faces meet with a visible seam.
 - **How large:** at most about half the wall's thickness (5 cm with the default 10 cm walls), on the outer side of the corner.
+- **Flickering wall tops:** where two walls of different colours overlap at a corner, their tops lie in the same plane, so seen from above (the plan, or 3D looking down) the overlap can flicker between the two colours as the view moves.
 - **Status:** accepted on 2026-11-28 (M3 Task 5).
 
 ## Placement and distances treat objects as upright boxes
@@ -238,3 +239,15 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
   a box turned 45 degrees, therefore takes up its whole bounding square: a new camera or ball is kept out of the empty corners of that square,
   and the plan's distance label can read less than the real gap to a turned object (up to about 40% of the object's width less).
 - **Status:** accepted on 2026-11-28 (M3 Tasks 3 and 5).
+
+## Set from view keeps the camera inside the scene's boundaries
+
+- **What:** "Set from view" puts the camera where the editor view is. If the editor view is outside the scene's boundaries (zoomed far out, for example), the camera is placed at the nearest point inside them instead, without a message, so the camera then sees a closer view than the editor showed.
+- **Workaround:** move the editor view inside the boundaries before Set from view, or make the boundaries larger (scene menu → New scene, or the Boundaries in the Environment drawer).
+- **Status:** accepted on 2026-11-29 (M3 final review).
+
+## Switching from one camera view to the grid briefly uses more memory
+
+- **What:** when the Camera view changes from a single camera to the grid of cameras, the single view's depth-of-field memory is kept for up to about 2 seconds before it is released. Meanwhile a tablet can hold up to about 240 MiB for the camera views, more than its budget of 128 + 64 MiB for image and depth of field.
+- **Why it matters:** a browser that is very short of memory could reload the page in that moment. None has been seen in the tests; the owner's iPad check (`docs/manual-checks/m3-tablet.md`, F3 and F5) would show it.
+- **Status:** accepted on 2026-11-29 (M3 final review).

@@ -1,7 +1,7 @@
 # M3 manual check on the iPad
 
 Run this on the owner's iPad (and, if there is one to hand, an Android tablet). The automated tests run in Chromium and emulate tablets: they cannot judge how a press-and-hold feels, whether a finger lands where the ring expects it, how Safari on iOS treats long presses, or how fast the views keep up on the device's GPU. This list covers those, the new stage screen end to end, and the published site.
-You do not need to read any code. Each step says what to do, what to write down, and what the result means. The M2 list (`m2-tablet.md`) still describes the camera's own workflow (focus pull, Auto ISO, false colour): this one does not repeat it, except where the screen around it changed.
+You do not need to read any code. Each step says what to do, what to write down, and what the result means. This list supersedes the M2 list (`m2-tablet.md`), which drives the toolbar and panels M3 removed: do not run that one.
 
 ## Before you start
 
@@ -35,6 +35,9 @@ Words used below:
    - Hold again, lift without moving, then tap **Sphere** on the ring that stays open: a sphere appears where you held.
    - Start a one-finger drag straight away (without holding first): the view orbits, and no ring opens however long you then keep your finger down.
    - Hold for a long time (two seconds) and lift: no text gets selected anywhere and no iOS callout (copy, look up) appears. Mark Fail if one does.
+   - **Import a model.** Hold on empty floor again and pick **Import model**. The Files picker opens; pick `cube.glb` (from where you copied it).
+     - Expected: the picker opens from the ring, and the cube appears in the scene where you held.
+     - If the picker shows `cube.glb` greyed out (it cannot be picked), write that down with the folder it was in, and Mark Fail: the app cannot then import models on the iPad. Also write down if the picker does not open at all.
 2. **Light.** Tap **Light** in the stage switch. Hold on empty floor.
    - Expected items: Sun, Moon, Fresnel spot, Large soft box, Small LED panel, Practical bulb, Bounce board, Flag, Diffusion frame, Snap, Environment, Layout view, Lit view, Clay view.
    - Pick **Fresnel spot**. It appears over the spot you held, already aimed at the nearest object (its beam points at it), and the view switches to Lit.
@@ -95,11 +98,13 @@ Words used below:
    - Expected: the two views change places and back. The small editor window is fully editable: a tap there selects, a drag there moves or orbits. The camera view never reacts to taps or drags (it is a display).
 2. **Close camera view, then come back.** Tap the **×** (Close camera view) at the top right of the camera view.
    - Expected: the editor view alone. Tap **Set**, then **Camera** again: the inset layout comes back (closing was for now, not a choice). Choose **Camera view** on the ring, go to Set and back to Camera: the Camera view layout comes back (a choice on the ring is kept for the session).
+   - In the **Set** stage, hold on a camera and pick **Look through**: the camera view opens beside the editor. Tap its **×**, then **Light**, then **Set** again. Expected: the editor alone; the camera view stays closed in Set until you Look through again.
 3. **The camera grid.** Add a second camera (ring → Camera), then choose **Camera view** on the ring.
    - Expected: a grid of two tiles, one per camera, each with its name. Tap a tile: that camera is selected (outlined) and its settings open in the drawer. Add a third and a fourth camera: three and four tiles. The Camera item on the ring is then greyed out with "At most four cameras".
    - Orbit the editor (Inset view or Split view) and drag an object with the grid of four showing. Write down: smooth, a little behind, or jerky.
 4. **Frame guides.** Pick **Frame guides** on the ring: the drawer opens on the camera's settings. Choose Frame guide → 2.39:1 and turn on Action safe, Title safe and Centre cross (under the frame guide).
    - Expected: the guides show on the camera view, and on each tile of the grid.
+   - With two cameras, select the second one (tap it), then pick **Frame guides** on the ring. Expected: the camera view keeps showing the second camera, and the drawer opens on the second camera's settings.
 5. **Portrait and landscape.** Turn the iPad in the Camera stage, in the inset layout and in the grid.
    - Expected: the views re-arrange and stay sharp; the inset never sits under the drawer or the top bar; the grid's tiles stay clear of the inset. The page does not reload.
    - In landscape the top bar floats over the top of the camera picture (the large camera view starts at the top of the screen). Write down whether that hides anything you need to see, or whether you would rather the picture started below the top bar.
@@ -152,6 +157,7 @@ Judge these by eye: is the light where a gaffer would expect it?
 | | iPad | Android tablet |
 |---|---|---|
 | B1, slide-and-lift worked first time? | | |
+| B1, Import model: picker opened? `cube.glb` pickable or greyed out? cube appeared where held? | | |
 | C2, swipe to tuck: natural? ever moved a slider instead? | | |
 | D3, pinch and pan: smooth / behind / jerky | | |
 | F3, four-camera grid while dragging: smooth / behind / jerky | | |
