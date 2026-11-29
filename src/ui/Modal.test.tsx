@@ -49,3 +49,16 @@ it('stays open on Escape without a cancel action', async () => {
   await userEvent.keyboard('{Escape}')
   expect(dialog()).toBeInTheDocument()
 })
+
+it('renders at page level: inside a transformed, backdrop-filtered ancestor it is a child of document.body (review I-1)', () => {
+  render(
+    <div data-testid="pill" style={{ transform: 'translateX(1px)', backdropFilter: 'blur(4px)' }}>
+      <Modal title="Test dialog">
+        <button>Inside</button>
+      </Modal>
+    </div>,
+  )
+  const panel = screen.getByRole('dialog', { name: 'Test dialog' })
+  expect(screen.getByTestId('pill')).not.toContainElement(panel)
+  expect(panel.parentElement?.parentElement).toBe(document.body)
+})

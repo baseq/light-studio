@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, sceneMenuButton, activate, corruptStoredScene, failedWrites, failStorageWrites, fill, press, readStoredScene, storedNodes } from './helpers.js'
+import { test, expect, sceneMenuButton, activate, corruptStoredScene, failedWrites, failStorageWrites, fill, freshNewLayout, press, readStoredScene, storedNodes } from './helpers.js'
 
 const status = (page: Page, text: string) => page.getByText(text, { exact: true })
 
@@ -119,4 +119,25 @@ test('new, rename, open and delete scenes', async ({ page }) => {
   await press(page, 'Scene menu')
   await press(page, 'Open…')
   await expect(page.getByRole('button', { name: /^Open / })).toHaveCount(1)
+})
+
+test('in the new layout, the Rename and Delete dialogs open at page level, wholly inside the viewport (review I-1)', async ({ page }) => {
+  await freshNewLayout(page)
+  const viewport = page.viewportSize()!
+  for (const [item, title] of [['Rename', 'Rename scene'], ['Delete scene', 'Delete this scene?']] as const) {
+    await press(page, 'Scene menu')
+    await press(page, item)
+    const dialog = page.getByRole('dialog', { name: title, exact: true })
+    await expect(dialog).toBeVisible()
+    for (const box of [await dialog.boundingBox(), await dialog.getByRole('heading', { name: title, exact: true }).boundingBox()]) {
+      expect(box!.x).toBeGreaterThanOrEqual(0)
+      expect(box!.y).toBeGreaterThanOrEqual(0)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width)
+      expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height)
+    }
+    // At page level: the dialog's backdrop is a child of the body, not of the scene pill.
+    expect(await dialog.evaluate((el) => el.parentElement?.parentElement === document.body)).toBe(true)
+    await activate(page, dialog.getByRole('button', { name: 'Cancel', exact: true }))
+    await expect(dialog).toHaveCount(0)
+  }
 })

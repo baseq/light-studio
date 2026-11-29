@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])'
 
@@ -9,7 +10,9 @@ export function isModalOpen(): boolean {
 
 /**
  * A modal dialog: a dimmed backdrop with a centred panel. Buttons inside decide how it closes; with
- * `onCancel`, Escape cancels too. Focus moves into the panel, Tab stays inside it, and focus returns on close.
+ * `onCancel`, Escape cancels too. Focus moves into the panel, Tab stays inside it, and focus returns on close. Rendered at page level (a
+ * portal to `document.body`): inside a scrolling, transformed or backdrop-filtered container (the new layout's scene pill) a fixed
+ * dialog would take that container's box.
  */
 export function Modal({ title, children, onCancel }: { title: string; children: ReactNode; onCancel?: () => void }) {
   const headingId = useId()
@@ -56,7 +59,7 @@ export function Modal({ title, children, onCancel }: { title: string; children: 
     }
   }, [])
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
       <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={headingId} className="flex w-full max-w-md flex-col gap-3 rounded-lg border border-border bg-card p-4 shadow-xl outline-none">
         <h2 id={headingId} className="text-lg font-semibold">
@@ -64,6 +67,7 @@ export function Modal({ title, children, onCancel }: { title: string; children: 
         </h2>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
