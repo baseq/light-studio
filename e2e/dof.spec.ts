@@ -602,8 +602,11 @@ for (const tier of ['high', 'medium', 'low'] as const) test(`${tier} quality: a 
 })
 
 test('a moderately blurred object in front of a strongly blurred background keeps its own edge spread on both sides', async ({ page }, testInfo) => {
-  // At the canvas size this was measured at: the classic screen's canvas (its toolbar and side panels taken from the window). The stage
-  // screen's canvas fills the window, and on the tablets the full-window camera view measures 21 to 25% off (see the Task 7 report).
+  // At the canvas size this was written for (the classic screen's canvas: its toolbar and side panels taken from the window), where depth of
+  // field works on the full image. In the stage screen's full-window camera view a touch device's depth-of-field memory budget caps the
+  // working image (0.72 of a 2388 px image on the iPad project, 0.82 of 2136 px on the Android tablet), and the plate's blur, gathered there
+  // and resampled back, spreads by about half a device pixel more than the prediction, which ignores that resampling (21 to 25%: the
+  // budget's documented trade-off, docs/known-limitations.md).
   const classic: Record<string, { width: number; height: number }> = { desktop: { width: 880, height: 804 }, ipad: { width: 634, height: 738 }, 'android-tablet': { width: 578, height: 616 } }
   if (classic[testInfo.project.name]) await page.setViewportSize(classic[testInfo.project.name]!)
   const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 2 }
@@ -1031,7 +1034,9 @@ for (const covered of [false, true]) {
     // The same gate in device pixels everywhere (about 670 px): on the tablets (pixel ratio 2 and 2.25) half the window, so the test costs
     // there about what it does on desktop.
     // The canvas fills the window on the stage screen: these are the canvas sizes the classic screen left of a 1900 x 1000 window (its side
-    // panels and toolbar) and of a 950 x 500 one (its toolbar), so the gate is the size these were measured at.
+    // panels and toolbar) and of a 950 x 500 one (its toolbar), so the gate is the ~670 px it was written for. On a larger gate k (below)
+    // still rounds to 1, so the cuts sit at the same device-pixel offsets, relatively nearer the corner where two blurred edges cross: the
+    // gather's accepted limitation there (docs/known-limitations.md) reads 11 to 15% at 3 px instead of under 10%.
     await page.setViewportSize(testInfo.project.name === 'desktop' ? { width: 1340, height: 904 } : { width: 950, height: 404 })
     if (!(await open(page, s, 'Split view'))) return test.skip(true, 'no linear pipeline')
     expect((await stats(page)).dofRan).toBe(true)

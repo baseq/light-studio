@@ -246,14 +246,14 @@ describe('the camera grid and the inset (M3 Task 6)', () => {
     expect(clip).toContain('16px 300px')
     expect(clip).toContain('256px 450px')
   })
-  it('the camera view shows the camera chosen for the view on the stage screen: the selected one, not the active one', () => {
+  it('the guides follow the camera chosen for the view: the selected one, not the active one; with nothing selected, the first added', () => {
     act(() => {
       S().apply((d) => void addNode(d, { ...createCamera('D'), id: 'D', frameGuide: '2.39:1' }))
-      useEditorStore.setState({ stageScreen: true, selectedId: 'D' })
+      useEditorStore.setState({ selectedId: 'D' })
     })
     render(<FrameGuides />)
     expect(box(screen.getByTestId('frame-guide-delivery'))).toEqual(css(frameGuideRects(GATE, 36, 24, '2.39:1').delivery))
-    act(() => useEditorStore.setState({ stageScreen: false }))
+    act(() => useEditorStore.setState({ selectedId: null }))
     expect(box(screen.getByTestId('frame-guide-delivery'))).toEqual(css(frameGuideRects(GATE, 36, 24, '16:9').delivery))
   })
 })

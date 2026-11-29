@@ -10,7 +10,7 @@ import type { LightNode, LightType } from '../core/schema/types'
 import { resolveNode } from '../core/scene/resolve'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { InspectorPanel } from './InspectorPanel'
+import { SelectedSettings } from './testing/SelectedSettings'
 
 const S = () => useDocumentStore.getState()
 const light = () => S().doc.nodes.L as LightNode
@@ -41,13 +41,13 @@ const undoDepth = () => {
 
 it('shows lux for the sun and lumens for the others', () => {
   load('sun')
-  const { unmount } = render(<InspectorPanel />)
+  const { unmount } = render(<SelectedSettings />)
   expect(screen.getByLabelText('Illuminance (lux)')).toBeInTheDocument()
   expect(screen.queryByLabelText('Output (lumens)')).toBeNull()
   unmount()
   for (const type of ['spot', 'point', 'softbox'] as const) {
     load(type)
-    const r = render(<InspectorPanel />)
+    const r = render(<SelectedSettings />)
     expect(screen.getByLabelText('Output (lumens)')).toBeInTheDocument()
     expect(screen.queryByLabelText('Illuminance (lux)')).toBeNull()
     r.unmount()
@@ -56,7 +56,7 @@ it('shows lux for the sun and lumens for the others', () => {
 
 it('shows the controls of each type and no Scale row for a light', () => {
   load('spot')
-  const { unmount } = render(<InspectorPanel />)
+  const { unmount } = render(<SelectedSettings />)
   for (const l of ['On', 'Colour temperature', 'Cone angle', 'Edge softness', 'Position X', 'Rotation X', 'Visible', 'Name']) expect(screen.getByLabelText(l)).toBeInTheDocument()
   expect(screen.queryByLabelText('Scale X')).toBeNull()
   expect(screen.queryByLabelText('Width')).toBeNull()
@@ -64,7 +64,7 @@ it('shows the controls of each type and no Scale row for a light', () => {
   expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
   unmount()
   load('softbox')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   expect(screen.getByLabelText('Width')).toBeInTheDocument()
   expect(screen.getByLabelText('Height')).toBeInTheDocument()
   expect(screen.getByText('Soft boxes do not cast shadows in this version.')).toBeInTheDocument()
@@ -73,7 +73,7 @@ it('shows the controls of each type and no Scale row for a light', () => {
 
 it('the On toggle writes enabled', async () => {
   load('point')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await userEvent.click(screen.getByLabelText('On'))
   expect(light().enabled).toBe(false)
   expect(undoDepth()).toBe(1)
@@ -81,7 +81,7 @@ it('the On toggle writes enabled', async () => {
 
 it('every colour temperature preset button sets its kelvin', async () => {
   load('point')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   for (const k of [2700, 3200, 4300, 5600, 6500]) {
     await userEvent.click(screen.getByRole('button', { name: `${k} K` }))
     expect(light().colorKelvin).toBe(k)
@@ -91,7 +91,7 @@ it('every colour temperature preset button sets its kelvin', async () => {
 
 it('colour temperature preset buttons commit one edit each', async () => {
   load('point')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await userEvent.click(screen.getByRole('button', { name: '3200 K' }))
   expect(light().colorKelvin).toBe(3200)
   expect(undoDepth()).toBe(1)
@@ -100,7 +100,7 @@ it('colour temperature preset buttons commit one edit each', async () => {
 
 it('typing an intensity commits one edit; a drag of the log slider is one entry', () => {
   load('point')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   fireEvent.input(screen.getByLabelText('Output (lumens)'), { target: { value: '0.2' } })
   fireEvent.input(screen.getByLabelText('Output (lumens)'), { target: { value: '0.5' } })
   fireEvent.change(screen.getByLabelText('Output (lumens)'), { target: { value: '0.5' } })
@@ -110,7 +110,7 @@ it('typing an intensity commits one edit; a drag of the log slider is one entry'
 
 it('typing a value commits it through the document', async () => {
   load('spot')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await typeInto('Cone angle value', '25')
   expect(light().coneDeg).toBe(25)
   await typeInto('Edge softness value', '0.5')
@@ -124,7 +124,7 @@ it('writes to the active shot override, not the base light', async () => {
   load('point')
   S().apply((d) => addShot(d, { id: 's1', name: 'S', notes: '', cameraId: null, overrides: {} }, null))
   useEditorStore.setState({ activeShotId: 's1' })
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await typeInto('Colour temperature value', '3200')
   expect(light().colorKelvin).toBe(5600)
   expect((resolveNode(S().doc, 's1', 'L') as LightNode).colorKelvin).toBe(3200)
@@ -137,7 +137,7 @@ describe('a sun is aimed by where it is placed', () => {
 
   it('reads Elevation and Azimuth from the position', () => {
     load('sun')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     place(4, 3, 0)
     expect(screen.getByLabelText('Elevation value')).toHaveValue('36.87') // atan(3 / 4), as the field shows it
     expect(screen.getByLabelText('Azimuth value')).toHaveValue('90')
@@ -148,7 +148,7 @@ describe('a sun is aimed by where it is placed', () => {
 
   it('writes the position, keeping the distance from the origin and the rotation, one undo step per edit', async () => {
     load('sun')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     place(4, 3, 0)
     S().load(S().doc) // a clean history
     const rotation = light().transform.rotation
@@ -171,7 +171,7 @@ describe('a sun is aimed by where it is placed', () => {
 
   it('moves a sun closer than 1 m to the origin out to 1 m', async () => {
     load('sun')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     place(0, 0.2, 0)
     await typeInto('Azimuth value', '90')
     expect(distance()).toBeCloseTo(1, 9)
@@ -184,7 +184,7 @@ describe('a sun is aimed by where it is placed', () => {
 
   it('keeps the azimuth through the highest elevation: the inspector never puts the sun on the vertical axis', async () => {
     load('sun')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     place(0, 0, -3)
     await typeInto('Azimuth value', '200')
     await typeInto('Elevation value', '89.99')
@@ -204,7 +204,7 @@ describe('a sun is aimed by where it is placed', () => {
 
   it('rejects a typed elevation of 90, like any value out of range; the slider and field end at 89.99', async () => {
     load('sun')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     place(0, 0, -3)
     S().load(S().doc)
     await typeInto('Elevation value', '90')
@@ -217,7 +217,7 @@ describe('a sun is aimed by where it is placed', () => {
 
   it('runs Elevation from -90 to 89.99 in the slider and the field, so a sun below the floor reads and writes a negative elevation', async () => {
     load('sun')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     place(0, -3, 3) // 45 degrees below the horizon, to the south
     expect(screen.getByLabelText('Elevation value')).toHaveValue('-45')
     const slider = screen.getByLabelText('Elevation')
@@ -232,13 +232,13 @@ describe('a sun is aimed by where it is placed', () => {
   it('keeps the Position row, hides the Rotation row, and says how it is aimed; a spot keeps its Rotation row', () => {
     const HELP = 'The sun shines from where it is placed toward the centre of the grid.'
     load('sun')
-    const r = render(<InspectorPanel />)
+    const r = render(<SelectedSettings />)
     for (const l of ['Position X', 'Position Y', 'Position Z', 'Elevation', 'Azimuth']) expect(screen.getByLabelText(l)).toBeInTheDocument()
     for (const l of ['Rotation X', 'Rotation Y', 'Rotation Z']) expect(screen.queryByLabelText(l)).toBeNull()
     expect(screen.getByText(HELP)).toBeInTheDocument()
     r.unmount()
     load('spot')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     for (const l of ['Rotation X', 'Rotation Y', 'Rotation Z', 'Position X']) expect(screen.getByLabelText(l)).toBeInTheDocument()
     expect(screen.queryByLabelText('Elevation')).toBeNull()
     expect(screen.queryByText(HELP)).toBeNull()
@@ -248,7 +248,7 @@ describe('a sun is aimed by where it is placed', () => {
     load('sun')
     S().apply((d) => addShot(d, { id: 's1', name: 'S', notes: '', cameraId: null, overrides: {} }, null))
     useEditorStore.setState({ activeShotId: 's1' })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await typeInto('Elevation value', '20')
     expect(light().transform.position).toEqual({ x: 0, y: 2, z: 0 })
     const shot = (resolveNode(S().doc, 's1', 'L') as LightNode).transform.position
@@ -258,7 +258,7 @@ describe('a sun is aimed by where it is placed', () => {
 
 it('rejects out-of-range typed values', async () => {
   load('spot')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await typeInto('Colour temperature value', '500')
   expect(light().colorKelvin).toBe(5600)
   await typeInto('Cone angle value', '170')
@@ -269,7 +269,7 @@ it('rejects out-of-range typed values', async () => {
 
 it('rejects a zero soft box width', async () => {
   load('softbox')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await typeInto('Width value', '0')
   expect(light().width).toBe(1)
   expect(S().canUndo).toBe(false)
@@ -277,7 +277,7 @@ it('rejects a zero soft box width', async () => {
 
 it('shows the spot beam centre in candela and follows cone and edge softness', async () => {
   load('spot')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   const shown = () => screen.getByLabelText('Beam centre').textContent
   expect(shown()).toBe(`${Number(spotCandela(1000, 40, 0.2).toPrecision(3))} cd`)
   await typeInto('Edge softness value', '1')
@@ -289,7 +289,7 @@ it('shows the spot beam centre in candela and follows cone and edge softness', a
 it('the beam centre is dimmed by the gel: Full CTB to 0.36 of it, a colour gel by what it lets through of this light', async () => {
   load('spot')
   S().apply((d) => updateNode(d, null, 'L', { colorKelvin: 3200 }))
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   const shown = () => screen.getByLabelText('Beam centre').textContent
   const cd = spotCandela(1000, 40, 0.2)
   expect(shown()).toBe(`${Number(cd.toPrecision(3))} cd`)
@@ -306,7 +306,7 @@ describe('shadows', () => {
 
   it('shows Cast shadows and Shadow quality, and writes them', async () => {
     load('spot')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByLabelText('Cast shadows')).toBeChecked()
     await userEvent.click(screen.getByLabelText('Cast shadows'))
     expect(light().castShadow).toBe(false)
@@ -319,7 +319,7 @@ describe('shadows', () => {
 
   it.each([['Low', 512], ['Medium', 1024], ['High', 2048], ['Very high', 4096]] as const)('%s is %i', async (name, size) => {
     load('sun')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await userEvent.click(screen.getByRole('button', { name }))
     expect(light().shadowMapSize).toBe(size)
   })
@@ -327,17 +327,17 @@ describe('shadows', () => {
   it('a point light explains its smaller shadow maps; the other lights do not', () => {
     const NOTE = 'Point lights use smaller shadow maps: they render six directions.'
     load('point')
-    const r = render(<InspectorPanel />)
+    const r = render(<SelectedSettings />)
     expect(screen.getByText(NOTE)).toBeInTheDocument()
     r.unmount()
     load('spot')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.queryByText(NOTE)).toBeNull()
   })
 
   it('a soft box has no toggle and keeps its note', () => {
     load('softbox')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.queryByLabelText('Cast shadows')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Medium' })).toBeNull()
     expect(screen.getByText('Soft boxes do not cast shadows in this version.')).toBeInTheDocument()
@@ -349,7 +349,7 @@ describe('shadows', () => {
     addSpots(['e'], { castShadow: false })
     S().load(S().doc)
     useEditorStore.setState({ selectedId: 'e' })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByLabelText('Cast shadows')).not.toBeChecked()
     expect(screen.getByText(MESSAGE)).toBeInTheDocument()
     await userEvent.click(screen.getByLabelText('Cast shadows'))
@@ -362,7 +362,7 @@ describe('shadows', () => {
     addSpots(['b', 'c', 'd', 'e']) // 'e' is the fifth in document order, though its own setting is on
     S().load(S().doc)
     useEditorStore.setState({ selectedId: 'e' })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByLabelText('Cast shadows')).not.toBeChecked()
     expect(screen.getByText(MESSAGE)).toBeInTheDocument()
     act(() => S().apply((d) => updateNode(d, null, 'b', { castShadow: false })))
@@ -376,7 +376,7 @@ describe('shadows', () => {
     addSpots(['e'])
     S().load(S().doc)
     useEditorStore.setState({ selectedId: 'e' })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByLabelText('Cast shadows')).toBeChecked()
     expect(screen.queryByText(MESSAGE)).toBeNull()
   })
@@ -384,7 +384,7 @@ describe('shadows', () => {
 
 it('says when the quality tier draws the shadow map smaller than chosen, and nothing otherwise', async () => {
   load('sun')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await userEvent.click(screen.getByRole('button', { name: 'Very high' }))
   expect(screen.queryByText(/^Drawn at/)).toBeNull()
   act(() => useEditorStore.setState({ qualityTier: 'medium' }))
@@ -397,7 +397,7 @@ it('says when the quality tier draws the shadow map smaller than chosen, and not
 
 it('a point light: the note counts its half size per face (4096 chosen is 1024 per face at High and Medium, 512 at Low)', async () => {
   load('point')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await userEvent.click(screen.getByRole('button', { name: 'Very high' }))
   act(() => useEditorStore.setState({ qualityTier: 'medium' }))
   expect(screen.queryByText(/^Drawn at/)).toBeNull()
@@ -407,7 +407,7 @@ it('a point light: the note counts its half size per face (4096 chosen is 1024 p
 
 it('no note while the light casts no shadow', async () => {
   load('sun')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await userEvent.click(screen.getByRole('button', { name: 'Very high' }))
   act(() => useEditorStore.setState({ qualityTier: 'low' }))
   expect(screen.getByText('Drawn at 1024 px at Low quality')).toBeTruthy()
@@ -420,7 +420,7 @@ describe('gel', () => {
 
   it('offers None, the catalogue in order, and a custom colour; None by default with no transmission line', () => {
     load('spot')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     const options = [...gelSelect().options].map((o) => o.textContent)
     expect(options).toEqual(['None', '¼ CTO', '½ CTO', 'Full CTO', '¼ CTB', '½ CTB', 'Full CTB', 'Plus Green', 'Minus Green', 'Red', 'Amber', 'Yellow', 'Green', 'Cyan', 'Blue', 'Lavender', 'Magenta', 'Custom colour…'])
     expect(gelSelect().value).toBe('none')
@@ -430,7 +430,7 @@ describe('gel', () => {
 
   it('choosing a named gel stores it in one undo step and says how much light it lets through', async () => {
     load('spot')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await userEvent.selectOptions(gelSelect(), 'Full CTB')
     expect(light().gel).toEqual({ kind: 'named', id: 'ctb-full' })
     expect(gelSelect().value).toBe('ctb-full')
@@ -442,7 +442,7 @@ describe('gel', () => {
 
   it('choosing a custom colour starts white, shows the colour input, and a picked colour updates the gel in one step', async () => {
     load('point')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await userEvent.selectOptions(gelSelect(), 'Custom colour…')
     expect(light().gel).toEqual({ kind: 'custom', color: '#ffffff' })
     expect(screen.getByText('Lets through 100% of the light')).toBeInTheDocument()
@@ -460,7 +460,7 @@ describe('gel', () => {
   it('choosing Custom again brings back this light’s last custom colour', async () => {
     load('point')
     S().apply((d) => updateNode(d, null, 'L', { gel: { kind: 'custom', color: '#123456' } }))
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect((screen.getByLabelText('Gel colour') as HTMLInputElement).value).toBe('#123456')
     await userEvent.selectOptions(gelSelect(), 'Red')
     expect(light().gel).toEqual({ kind: 'named', id: 'red' })
@@ -473,7 +473,7 @@ describe('gel', () => {
     load('point')
     S().apply((d) => addShot(d, { id: 's1', name: 'S', notes: '', cameraId: null, overrides: {} }, null))
     useEditorStore.setState({ activeShotId: 's1' })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await userEvent.selectOptions(gelSelect(), 'Amber')
     expect(light().gel).toEqual({ kind: 'none' })
     expect((resolveNode(S().doc, 's1', 'L') as LightNode).gel).toEqual({ kind: 'named', id: 'amber' })
@@ -483,7 +483,7 @@ describe('gel', () => {
     load('point')
     S().apply((d) => updateNode(d, null, 'L', { gel: { kind: 'custom', color: '#123456' } }))
     S().setReadOnly(true)
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(gelSelect()).toBeDisabled()
     expect(screen.getByLabelText('Gel colour')).toBeDisabled()
     S().setReadOnly(false)

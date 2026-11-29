@@ -15,14 +15,14 @@ function typingInField(target: EventTarget | null): boolean {
   return target.isContentEditable || target.closest('[contenteditable]:not([contenteditable="false"])') !== null
 }
 
-/** The new layout's stage keys. */
+/** The stage keys. */
 const STAGE_KEYS: Record<string, Stage> = { '1': 'set', '2': 'light', '3': 'camera' }
 
 /**
- * Keyboard shortcuts. Ignored while a text field has focus or a modal dialog is open. With `stages` (the new layout) the keys 1, 2 and 3
- * also choose the Set, Light and Camera stages.
+ * Keyboard shortcuts. Ignored while a text field has focus or a modal dialog is open. The keys 1, 2 and 3 choose the Set, Light and
+ * Camera stages.
  */
-export function useShortcuts({ stages = false }: { stages?: boolean } = {}): void {
+export function useShortcuts(): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (typingInField(e.target) || isModalOpen()) return
@@ -40,7 +40,7 @@ export function useShortcuts({ stages = false }: { stages?: boolean } = {}): voi
         return
       }
       if (e.altKey) return
-      // A light or a camera has no Scale tool and a sun no Rotate tool (their toolbar buttons are disabled): those keys do nothing for them.
+      // A light or a camera has no Scale tool and a sun no Rotate tool (their object rings offer none): those keys do nothing for them.
       const id = editor.selectedId
       const selected = id !== null && Object.hasOwn(doc.doc.nodes, id) ? doc.doc.nodes[id] : undefined
       const light = selected?.kind === 'light'
@@ -60,11 +60,11 @@ export function useShortcuts({ stages = false }: { stages?: boolean } = {}): voi
         if (editor.wallMode) editor.setWallMode(false)
         editor.select(null)
       }
-      else if (stages && Object.hasOwn(STAGE_KEYS, key)) editor.setStage(STAGE_KEYS[key]!)
+      else if (Object.hasOwn(STAGE_KEYS, key)) editor.setStage(STAGE_KEYS[key]!)
       else return
       e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [stages])
+  }, [])
 }

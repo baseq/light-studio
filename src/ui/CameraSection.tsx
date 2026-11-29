@@ -31,8 +31,8 @@ const OVERLAYS = [
 ] as const
 
 /**
- * Action safe, Title safe and Centre cross: toggles named by their text, under the frame guide (the classic toolbar had them; the stage
- * screen's Camera ring "Frame guides" opens this drawer). Disabled, and shown off, without a camera view, where they would show nothing.
+ * Action safe, Title safe and Centre cross: toggles named by their text, under the frame guide (the Camera ring's
+ * "Frame guides" opens this drawer). Disabled, and shown off, without a camera view, where they would show nothing.
  */
 function FrameOverlays() {
   const noCameraView = useEditorStore((s) => s.viewLayout === 'editor')

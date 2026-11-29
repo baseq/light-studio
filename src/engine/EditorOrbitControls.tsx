@@ -15,7 +15,7 @@ function enableOrbit(controls: OrbitControlsImpl, on: boolean): void {
  * The editor view's orbit controls (three-stdlib's, as drei's OrbitControls sets them up: updated before every frame, the renderer's
  * default controls). Unlike drei's, a move asks for an editor-only frame (`requestEditorFrame`): the editor camera is all it changes, and
  * the editor camera is in no view but the editor's, so the camera view presents the image it kept. Damping frames ask the same way. A
- * pointer that is not part of the orbit (a finger on the toolbar, say) can neither move nor end it (`useGestureElement`). A pointer dropped
+ * pointer that is not part of the orbit (a finger on the top bar or the drawer, say) can neither move nor end it (`useGestureElement`). A pointer dropped
  * by a press-and-hold (hold.ts) leaves the view where its press found it: a held finger's wobble, and its damping, are undone.
  */
 export function EditorOrbitControls({ target, maxPolarAngle }: { target: [number, number, number]; maxPolarAngle: number }) {

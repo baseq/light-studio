@@ -102,6 +102,7 @@ Words used below:
    - Expected: the guides show on the camera view, and on each tile of the grid.
 5. **Portrait and landscape.** Turn the iPad in the Camera stage, in the inset layout and in the grid.
    - Expected: the views re-arrange and stay sharp; the inset never sits under the drawer or the top bar; the grid's tiles stay clear of the inset. The page does not reload.
+   - In landscape the top bar floats over the top of the camera picture (the large camera view starts at the top of the screen). Write down whether that hides anything you need to see, or whether you would rather the picture started below the top bar.
 
 ## G. Gels, scenes and boundaries
 

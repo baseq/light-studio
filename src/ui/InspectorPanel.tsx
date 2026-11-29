@@ -316,21 +316,11 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
   )
 }
 
-export function InspectorPanel() {
-  const selectedId = useEditorStore((s) => s.selectedId)
-  return selectedId === null ? <p className="p-3 text-sm text-muted-foreground">Nothing selected</p> : <Selected id={selectedId} />
-}
-
 /**
- * The inspector's sections for a node without the panel around them, for the new layout's drawer. `kindFirst` puts a light's or camera's
+ * The inspector's sections for a node without the panel around them, for the settings drawer. `kindFirst` puts a light's or camera's
  * own section (output and beam, or lens, focus and exposure) right after its name, before position and rotation.
  */
 export function NodeSettings({ id, kindFirst = false }: { id: string; kindFirst?: boolean }) {
   const node = useResolvedNode(id)
   return node ? <NodeInspector node={node} kindFirst={kindFirst} /> : null
-}
-
-function Selected({ id }: { id: string }) {
-  const node = useResolvedNode(id)
-  return node ? <NodeInspector node={node} /> : <p className="p-3 text-sm text-muted-foreground">Nothing selected</p>
 }

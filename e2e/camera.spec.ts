@@ -169,6 +169,12 @@ test('a new camera appears in full view, facing the objects, and its pickable vo
   expect(ahead.z).toBeLessThan(0)
   expect(Math.hypot(ahead.x, ahead.y) / -ahead.z).toBeLessThan(0.01)
   expect(cam.rotationDeg.x).toBeCloseTo(0, 1)
+  // The object it is aimed at is inside its horizontal field of view (35 mm on a 36 x 24 mm sensor). Not the vertical one: aimed level at
+  // 1.6 m from about 1.2 m away, the object's middle (0.5 m up) is 44 degrees below the axis. (The other object can lie outside the
+  // horizontal one too: measured 60 degrees off the axis for the box when the sphere is the nearer.)
+  const aimedAt = toLocal(cam, { x: nearest.x, y: 0.5, z: nearest.z })
+  expect(aimedAt.z).toBeLessThan(0)
+  expect((Math.atan2(Math.abs(aimedAt.x), -aimedAt.z) * 180) / Math.PI).toBeLessThan(horizontalFovDeg(36, 35) / 2)
   // The size of the tap target on screen: the page-space bounds of the eight corners of the pickable volume.
   const corners = [-1, 1].flatMap((sx) => [-1, 1].flatMap((sy) => [PICK.zFront, PICK.zBack].map((z) => ({ x: sx * PICK.x, y: sy * PICK.y, z }))))
   const pts = await Promise.all(corners.map((c) => screenPointAtWorld(page, toWorld(cam, c))))

@@ -246,6 +246,29 @@ describe('rings', () => {
     openRing(null)
     expect(add).toHaveAttribute('aria-expanded', 'false')
   })
+  it('Escape or a tap outside closes the Add button’s ring and puts focus back on the button (as the menus do); a pick does not', () => {
+    shell()
+    const add = screen.getByRole('button', { name: 'Add' })
+    fireEvent.click(add)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(add).toHaveFocus()
+    add.blur()
+    fireEvent.click(add)
+    fireEvent.click(screen.getByTestId('menu-backdrop'))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(add).toHaveFocus()
+    add.blur()
+    fireEvent.click(add)
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Add' })).getByRole('menuitem', { name: 'Box' }))
+    expect(add).not.toHaveFocus()
+    // A hold's ring gives focus to nothing on its close.
+    add.blur()
+    openRing(null)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(add).not.toHaveFocus()
+  })
   it('the Light stage’s add ring', () => {
     shell()
     fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
@@ -414,12 +437,6 @@ describe('the Camera stage layout (M3 Task 6)', () => {
   }
   afterEach(() => setLiveViews(null))
 
-  it('the shell tells the engine the stage screen is shown, while it is', () => {
-    const { unmount } = shell()
-    expect(E().stageScreen).toBe(true)
-    unmount()
-    expect(E().stageScreen).toBe(false)
-  })
   it('entering the Camera stage shows the inset layout', () => {
     shell()
     fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Stage' })).getByRole('radio', { name: 'Camera' }))

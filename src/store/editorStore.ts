@@ -27,11 +27,11 @@ export type RingState = {
   nodeId: string | null;
   floorPoint: Vec3 | null;
   pointerId: number | null;
-  /** Opened by a button (the new layout's "+"): placed beside it, anywhere in the visible scene, rather than in the editor view. */
+  /** Opened by a button (the Add button): placed beside it, anywhere in the visible scene, rather than in the editor view. */
   fromButton?: boolean;
 };
 
-/** The stages of the new layout (M3): what the add ring offers, what the drawer shows first and the default editor view. */
+/** The stages (M3): what the add ring offers, what the drawer shows first and the default editor view. */
 export type Stage = 'set' | 'light' | 'camera';
 
 /** How the editor view looks at the scene: the 3D perspective view or the overhead plan (M3 Task 3). */
@@ -63,12 +63,6 @@ export type EditorState = {
    * there, else the inset layout for the Camera stage and the editor alone for Set and Light. Not saved, not undoable.
    */
   stageLayouts: Partial<Record<Stage, ViewLayout>>;
-  /**
-   * Whether the new layout's stage screen is shown (set by it while mounted): there the camera view shows a grid of every camera in the camera
-   * layout and as the inset's large view (2 to 4 cameras), and split and the small inset show the camera chosen for the view
-   * (src/core/view/viewCamera.ts) rather than the active camera. Not saved, not undoable.
-   */
-  stageScreen: boolean;
   /** Depth of field in the camera view (on by default). Not saved, not undoable. */
   depthOfField: boolean;
   /**
@@ -118,10 +112,10 @@ export type EditorState = {
   ring: RingState | null;
   openRing(ring: RingState): void;
   closeRing(): void;
-  /** The new layout's stage (M3). Not saved, not undoable. */
+  /** The stage (M3). Not saved, not undoable. */
   stage: Stage;
   /**
-   * The new layout's settings drawer. Selecting a node opens it and clearing the selection closes it;
+   * The settings drawer. Selecting a node opens it and clearing the selection closes it;
    * tucking it away leaves the selection. Not saved, not undoable.
    */
   drawer: 'closed' | 'open';
@@ -183,7 +177,6 @@ export const EDITOR_DEFAULTS = {
   viewLayout: 'editor',
   insetSwapped: false,
   stageLayouts: {},
-  stageScreen: false,
   depthOfField: true,
   blurLimited: false,
   depthOfFieldUnavailable: false,
@@ -256,7 +249,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
 /**
  * Editor state that only the DOM reads: changing it needs no new frame of the viewport. The frame-guide overlays, what the camera view
  * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame, a camera's
- * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), the open ring, and the new layout's
+ * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), the open ring, and the
  * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only).
  */
 export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint', 'wallMode', 'stageLayouts'] as const satisfies readonly (keyof EditorState)[];

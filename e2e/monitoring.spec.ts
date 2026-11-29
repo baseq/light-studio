@@ -416,8 +416,10 @@ test('false colour renders nothing while idle, toggling it draws exactly one fra
 })
 
 test('where the legend shrinks the gate, toggling false colour reallocates the image, settles, renders nothing while idle, and gives the memory back', async ({ page }, testInfo) => {
-  // At the canvas size this was measured at: the classic screen's canvas (its toolbar and side panels taken from the window). With the
-  // stage screen's full-window camera view on the tablets the round trip ends one texture lighter (see the Task 7 report).
+  // At the canvas size this was written for (the classic screen's canvas: its toolbar and side panels taken from the window). In the stage
+  // screen's full-window camera view on the tablets the depth of field's working image is capped (its `mask` target exists only then), and
+  // after the legend's reallocation the change test's `hash-0` target is not made again until it is needed, so the round trip ends one
+  // texture lighter: memory goes down, not up (no leak), but not back to the same count this test pins.
   const classic: Record<string, { width: number; height: number }> = { desktop: { width: 880, height: 804 }, ipad: { width: 634, height: 738 }, 'android-tablet': { width: 578, height: 616 } }
   if (classic[testInfo.project.name]) await page.setViewportSize(classic[testInfo.project.name]!)
   const s = sunlit()

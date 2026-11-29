@@ -11,7 +11,7 @@ export function isModalOpen(): boolean {
 /**
  * A modal dialog: a dimmed backdrop with a centred panel. Buttons inside decide how it closes; with
  * `onCancel`, Escape cancels too. Focus moves into the panel, Tab stays inside it, and focus returns on close. Rendered at page level (a
- * portal to `document.body`): inside a scrolling, transformed or backdrop-filtered container (the new layout's scene pill) a fixed
+ * portal to `document.body`): inside a scrolling, transformed or backdrop-filtered container (the scene pill) a fixed
  * dialog would take that container's box.
  */
 export function Modal({ title, children, onCancel }: { title: string; children: ReactNode; onCancel?: () => void }) {

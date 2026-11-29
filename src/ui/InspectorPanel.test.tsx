@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Profiler } from 'react'
 import * as THREE from 'three'
 import userEvent from '@testing-library/user-event'
@@ -8,7 +8,7 @@ import { createBoard, createCamera, createFrame, createEmptyScene, createLight, 
 import type { BoardNode, FrameNode, PropNode, WallNode, PlacedNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { InspectorPanel } from './InspectorPanel'
+import { SelectedSettings } from './testing/SelectedSettings'
 
 const S = () => useDocumentStore.getState()
 const prop = { ...createProp('box', 'Box 1'), id: 'p' }
@@ -28,20 +28,15 @@ beforeEach(() => {
   S().load(S().doc)
 })
 
-it('shows "Nothing selected" with no selection', () => {
-  render(<InspectorPanel />)
-  expect(screen.getByText('Nothing selected')).toBeInTheDocument()
-})
-
 it('shows the node name', () => {
   useEditorStore.getState().select('p')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   expect(screen.getByLabelText('Name')).toHaveValue('Box 1')
 })
 
 it('editing Position X is one undoable edit', async () => {
   useEditorStore.getState().select('p')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await commit('Position X', '1.5')
   expect((S().doc.nodes.p as PlacedNode).transform.position.x).toBe(1.5)
   expect(S().canUndo).toBe(true)
@@ -52,7 +47,7 @@ it('editing Position X is one undoable edit', async () => {
 
 it('rejects zero scale and creates no history entry', async () => {
   useEditorStore.getState().select('p')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await commit('Scale X', '0')
   expect((S().doc.nodes.p as PlacedNode).transform.scale.x).toBe(1)
   expect(S().canUndo).toBe(false)
@@ -61,7 +56,7 @@ it('rejects zero scale and creates no history entry', async () => {
 
 it('rotation round-trips through degrees', async () => {
   useEditorStore.getState().select('p')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await commit('Rotation Y', '90')
   expect(screen.getByLabelText('Rotation Y')).toHaveValue('90')
   const q = (S().doc.nodes.p as PlacedNode).transform.rotation
@@ -71,16 +66,16 @@ it('rotation round-trips through degrees', async () => {
 
 it('delete removes the node and clears the selection', async () => {
   useEditorStore.getState().select('p')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
   expect(S().doc.nodes.p).toBeUndefined()
   expect(useEditorStore.getState().selectedId).toBeNull()
-  expect(await screen.findByText('Nothing selected')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByLabelText('Name')).toBeNull())
 })
 
 it('duplicate selects the copy', async () => {
   useEditorStore.getState().select('p')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   await userEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
   expect(Object.keys(S().doc.nodes)).toHaveLength(2)
   expect(useEditorStore.getState().selectedId).not.toBe('p')
@@ -101,7 +96,7 @@ describe('rotation fields at X = 90 (gimbal lock in the readback)', () => {
 
   it('keeps what was typed: X 90 then Z 30 shows X 90, Y 0, Z 30', async () => {
     useEditorStore.getState().select('p')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await commit('Rotation X', '90')
     await commit('Rotation Z', '30')
     expect([value('Rotation X'), value('Rotation Y'), value('Rotation Z')]).toEqual([90, 0, 30])
@@ -110,7 +105,7 @@ describe('rotation fields at X = 90 (gimbal lock in the readback)', () => {
 
   it('shows the computed readback once the rotation is changed another way', async () => {
     useEditorStore.getState().select('p')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await commit('Rotation X', '90')
     await commit('Rotation Z', '30')
     const q = quatOf({ x: 0, y: 45, z: 0 })
@@ -124,7 +119,7 @@ describe('rotation fields at X = 90 (gimbal lock in the readback)', () => {
   it('a typed rotation does not leak to another node', async () => {
     S().apply((d) => addNode(d, { ...createProp('box', 'Box 2'), id: 'p2' }))
     useEditorStore.getState().select('p')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await commit('Rotation Y', '30')
     act(() => useEditorStore.getState().select('p2'))
     expect([value('Rotation X'), value('Rotation Y'), value('Rotation Z')]).toEqual([0, 0, 0])
@@ -142,7 +137,7 @@ describe('colour field', () => {
 
   it('changes the colour, and still does on the second pick', () => {
     useEditorStore.getState().select('p')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     pick('#0000ff')
     expect((S().doc.nodes.p as PropNode).color).toBe('#0000ff')
     pick('#ff0000')
@@ -153,7 +148,7 @@ describe('colour field', () => {
   it('works after selecting a node with a different colour', () => {
     S().apply((d) => addNode(d, { ...createProp('sphere', 'Sphere 1'), id: 'q', color: '#112233' }))
     useEditorStore.getState().select('p')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     act(() => useEditorStore.getState().select('q'))
     expect(screen.getByLabelText('Colour')).toHaveValue('#112233')
     pick('#00ff00')
@@ -163,7 +158,7 @@ describe('colour field', () => {
 
   it('previews while dragging in the picker and is one undo step', () => {
     useEditorStore.getState().select('p')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     const input = screen.getByLabelText('Colour')
     act(() => {
       fireEvent.input(input, { target: { value: '#101010' } })
@@ -178,7 +173,7 @@ describe('colour field', () => {
 
   it('a later edit is not merged into the colour change', async () => {
     useEditorStore.getState().select('p')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     pick('#0000ff')
     await commit('Position X', '2')
     act(() => S().undo())
@@ -188,7 +183,7 @@ describe('colour field', () => {
 
   it('closing the picker without a change adds no undo step', () => {
     useEditorStore.getState().select('p')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     act(() => {
       fireEvent.blur(screen.getByLabelText('Colour'))
     })
@@ -200,7 +195,7 @@ it('shows only the common fields for a light, and renaming it works', async () =
   const light = { ...createLight('spot', 'Key'), id: 'l' }
   S().apply((d) => addNode(d, light))
   useEditorStore.getState().select('l')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   expect(screen.getByLabelText('Position X')).toBeInTheDocument()
   expect(screen.getByLabelText('Visible')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument()
@@ -215,7 +210,7 @@ it('a reference ball shows its surface as read-only text and no colour; a painte
   S().apply((d) => addNode(d, { ...createProp('sphere', 'Chrome ball 1'), id: 'c', surface: 'chrome' }))
   S().apply((d) => addNode(d, { ...createProp('sphere', 'Grey ball 1'), id: 'g', surface: 'grey18' }))
   useEditorStore.getState().select('c')
-  const r = render(<InspectorPanel />)
+  const r = render(<SelectedSettings />)
   expect(screen.getByLabelText('Surface')).toHaveTextContent('Chrome ball')
   expect(screen.queryByLabelText('Colour')).toBeNull()
   act(() => useEditorStore.getState().select('g'))
@@ -229,7 +224,7 @@ it('a reference ball shows its surface as read-only text and no colour; a painte
 it('a camera shows only the common fields: Name, Position, Rotation, Visible, Duplicate and Delete', () => {
   S().apply((d) => addNode(d, { ...createCamera('Camera 1'), id: 'c' }))
   useEditorStore.getState().select('c')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   expect(screen.getByLabelText('Name')).toHaveValue('Camera 1')
   for (const axis of ['X', 'Y', 'Z']) {
     expect(screen.getByLabelText(`Position ${axis}`)).toBeInTheDocument()
@@ -248,12 +243,12 @@ it('a camera shows only the common fields: Name, Position, Rotation, Visible, Du
 it('with four cameras, a camera’s Duplicate is disabled with the reason shown; a prop’s is not', () => {
   for (let i = 0; i < 4; i++) S().apply((d) => addNode(d, { ...createCamera(`Camera ${i + 1}`), id: `c${i}` }))
   useEditorStore.getState().select('c0')
-  const { unmount } = render(<InspectorPanel />)
+  const { unmount } = render(<SelectedSettings />)
   expect(screen.getByRole('button', { name: 'Duplicate' })).toBeDisabled()
   expect(screen.getByText('At most 4 cameras')).toBeVisible()
   unmount()
   useEditorStore.getState().select('p')
-  render(<InspectorPanel />)
+  render(<SelectedSettings />)
   expect(screen.getByRole('button', { name: 'Duplicate' })).toBeEnabled()
 })
 
@@ -267,7 +262,7 @@ describe('a wall', () => {
   const wall = () => S().doc.nodes.w as WallNode
 
   it('shows its length read-only, and its height, thickness and colour; no position, rotation or scale', () => {
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByLabelText('Length')).toHaveTextContent('5.00 m')
     expect(screen.getByLabelText('Height')).toHaveValue('2.5')
     expect(screen.getByLabelText('Thickness')).toHaveValue('0.1')
@@ -279,7 +274,7 @@ describe('a wall', () => {
   })
 
   it('editing its height or thickness is one undoable edit each; out of range is refused', async () => {
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await commit('Height', '3')
     expect(wall().height).toBe(3)
     await commit('Thickness', '0.25')
@@ -293,7 +288,7 @@ describe('a wall', () => {
   })
 
   it('the length follows its ends', async () => {
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await act(async () => S().apply((d) => updateNode(d, null, 'w', { end: { x: 0, z: 2 } })))
     expect(screen.getByLabelText('Length')).toHaveTextContent('2.00 m')
   })
@@ -310,7 +305,7 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
 
   it('gives X, Y and Z each a labelled slider over the bounds, in steps of 1 cm, under a "Position (m)" heading', () => {
     room()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByText('Position (m)')).toBeInTheDocument()
     for (const [axis, min, max] of [['X', -3, 3], ['Y', 0, 3], ['Z', -2, 2]] as const) {
       const slider = screen.getByLabelText(`${axis} position slider`)
@@ -325,7 +320,7 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
 
   it('a slider drag previews live and is one undo step', () => {
     room()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     const slider = screen.getByLabelText('X position slider')
     act(() => {
       for (const v of ['0.5', '1.25', '2.5']) fireEvent.input(slider, { target: { value: v } })
@@ -340,7 +335,7 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
 
   it('clamps a typed value outside the bounds to them', async () => {
     room()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await commit('Position Y', '50')
     expect(pos().y).toBe(3)
     expect(screen.getByLabelText('Position Y')).toHaveValue('3')
@@ -357,7 +352,7 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
     let commits = 0
     render(
       <Profiler id="inspector" onRender={() => void commits++}>
-        <InspectorPanel />
+        <SelectedSettings />
       </Profiler>,
     )
     const before = commits
@@ -370,7 +365,7 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
 
   it('follows the bounds: the range changes when they do', () => {
     room()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     act(() => S().load({ ...S().doc, bounds: { width: 12, depth: 4, height: 3 } }))
     expect(screen.getByLabelText('X position slider')).toHaveAttribute('max', '6')
   })
@@ -379,7 +374,7 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
     const sun = { ...createLight('sun', 'Sun'), id: 'sun' }
     S().apply((d) => addNode(d, sun))
     useEditorStore.getState().select('sun')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.queryByLabelText('X position slider')).toBeNull()
     await commit('Position X', '40')
     expect((S().doc.nodes.sun as PlacedNode).transform.position.x).toBe(40)
@@ -388,12 +383,12 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
   it('lights and cameras get the sliders too', () => {
     S().apply((d) => addNode(d, { ...createLight('spot', 'Key'), id: 'l' }))
     useEditorStore.getState().select('l')
-    const { unmount } = render(<InspectorPanel />)
+    const { unmount } = render(<SelectedSettings />)
     expect(screen.getByLabelText('Y position slider')).toBeInTheDocument()
     unmount()
     S().apply((d) => addNode(d, { ...createCamera('Cam'), id: 'c' }))
     useEditorStore.getState().select('c')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByLabelText('Z position slider')).toBeInTheDocument()
   })
 
@@ -402,7 +397,7 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
     const w = { ...createWall({ x: 0, z: 0 }, { x: 2, z: 0 }, 'Wall 1')!, id: 'w' }
     S().apply((d) => addNode(d, w))
     useEditorStore.getState().select('w')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByLabelText('Height slider')).toHaveAttribute('max', '3')
     expect(screen.getByLabelText('Height')).toHaveValue('2.5')
   })
@@ -411,7 +406,7 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
     room()
     S().apply((d) => addNode(d, { ...createWall({ x: 0, z: 0 }, { x: 2, z: 0 }, 'Wall 1')!, id: 'w' }))
     useEditorStore.getState().select('w')
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await commit('Height', '8')
     expect((S().doc.nodes.w as WallNode).height).toBe(3)
   })
@@ -426,7 +421,7 @@ describe('a bounce board (M3 Task 5c)', () => {
   })
 
   it('shows its size (in feet) and surface as choices, its position and rotation, and no scale', () => {
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     const size = screen.getByRole('group', { name: 'Size' })
     expect(Array.from(size.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['4×4 ft', '8×8 ft', '12×12 ft'])
     const surface = screen.getByRole('group', { name: 'Surface' })
@@ -439,7 +434,7 @@ describe('a bounce board (M3 Task 5c)', () => {
   })
 
   it('choosing a size or a surface is one undo step each', () => {
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     fireEvent.click(screen.getByRole('button', { name: 'Gold' }))
     expect(board().surface).toBe('gold')
     fireEvent.click(screen.getByRole('button', { name: '8×8 ft' }))
@@ -452,7 +447,7 @@ describe('a bounce board (M3 Task 5c)', () => {
   })
 
   it('a free board offers Aim; an aimed one shows its target, and a typed target is one undo step that turns it', async () => {
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     fireEvent.click(screen.getByRole('button', { name: 'Aim' }))
     expect(board().target).toEqual({ x: 0, y: 1.3, z: -3 })
     await commit('Target X', '3')
@@ -471,7 +466,7 @@ describe('a diffusion frame (M3 Task 5c-2)', () => {
   })
 
   it('shows its size and material (with what it lets through), no scale; choosing a material is one undo step', () => {
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     const material = screen.getByRole('group', { name: 'Material' })
     expect(Array.from(material.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['¼ grid', '½ grid', 'Full grid'])
     expect(screen.getByRole('button', { name: 'Full grid' })).toHaveAttribute('aria-pressed', 'true')

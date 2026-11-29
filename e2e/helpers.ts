@@ -193,7 +193,8 @@ const GIZMO_KEYS: Record<string, string> = { Move: 'w', Rotate: 'e', Scale: 'r' 
  * - Environment: the Light ring's Environment, which opens the drawer on it (the screen stays in the Light stage until `closeEnvironment`);
  * - Action safe, Title safe and Centre cross: the camera's settings in the drawer (the Camera ring's "Frame guides" opens them);
  * - Move, Rotate and Scale: the gizmo's keys W, E and R (the object ring's Move, Rotate and Scale need a hold on the object: stages.spec);
- * - "Add" alone does nothing: the item pressed next says which ring to open.
+ * - "Add" alone does nothing (the toolbar's Add opened a menu of everything; the stage screen's Add button opens the current stage's ring):
+ *   the item pressed next opens the ring of the stage that offers it. New specs use `pickInStage` or `addFromAddButton` directly.
  * Anything else is the button of that name (the scene pill's menu, Undo and Redo, the drawer's buttons, dialogs).
  */
 export async function press(page: Page, name: string): Promise<void> {
@@ -1073,49 +1074,6 @@ export async function waitForQuietMainThread(page: Page, quietMs = 300): Promise
     .toBe(true)
 }
 
-type TapLog = { type: string; at: number }[]
-
-/**
- * Taps `target` (a tap on touch projects, a click on desktop) after the main thread has been quiet for 300 ms, and waits for `opened` to show.
- * The target records its pointerdown, pointerup, click and contextmenu events with their timestamps. If `opened` did not show:
- * - no pointerdown arrived: fails (the tap never reached the button: a product defect to look at);
- * - a click arrived: fails (the button was clicked and did not open it: a product defect);
- * - the log has the long-press signature (pointerdown and pointerup more than 500 ms apart, or a contextmenu, and no click): taps once more,
- *   and adds a `touch-long-press-retry` annotation to the test with the timestamps each time that happens;
- * - anything else fails with the log.
- * Use it only where a tap follows a drag or other heavy work; other taps use `press`/`activate`.
- */
-export async function tapUntilOpened(page: Page, target: Locator, opened: Locator): Promise<void> {
-  const attempt = async (): Promise<TapLog> => {
-    await waitForQuietMainThread(page)
-    await target.evaluate((el) => {
-      const log: TapLog = []
-      ;(el as unknown as { __tapLog: TapLog }).__tapLog = log
-      for (const type of ['pointerdown', 'pointerup', 'click', 'contextmenu']) el.addEventListener(type, (e) => log.push({ type, at: e.timeStamp }), { capture: true })
-    })
-    await activate(page, target)
-    try {
-      await opened.waitFor({ state: 'visible', timeout: 10_000 })
-    } catch {
-      // fall through to the log
-    }
-    return target.evaluate((el) => (el as unknown as { __tapLog: TapLog }).__tapLog.slice())
-  }
-  const describe = (log: TapLog) => log.map((e) => `${e.type}@${e.at.toFixed(0)}`).join(', ') || '(nothing)'
-  let log = await attempt()
-  if (await opened.isVisible()) return
-  const down = log.find((e) => e.type === 'pointerdown')
-  const up = log.find((e) => e.type === 'pointerup')
-  const clicked = log.some((e) => e.type === 'click')
-  if (!down) throw new Error(`The tap never reached the button (no pointerdown): a product defect, not a dropped tap. Events: ${describe(log)}`)
-  if (clicked) throw new Error(`The button was clicked and did not open what it opens: a product defect. Events: ${describe(log)}`)
-  const longPress = log.some((e) => e.type === 'contextmenu') || (up !== undefined && up.at - down.at > 500)
-  if (!longPress) throw new Error(`The tap produced no click and does not look like a long press. Events: ${describe(log)}`)
-  test.info().annotations.push({ type: 'touch-long-press-retry', description: `pointerdown at ${down.at.toFixed(0)} ms, pointerup at ${up ? up.at.toFixed(0) : 'never'} ms; events: ${describe(log)}` })
-  log = await attempt()
-  if (!(await opened.isVisible())) throw new Error(`Tapped again after a long-press signature and it still did not open. Events: ${describe(log)}`)
-}
-
 // ---- Views (editor, camera, split) ----
 
 export type PageRect = { x: number; y: number; width: number; height: number }
@@ -1140,6 +1098,11 @@ export async function chooseLayout(page: Page, layout: 'Editor view' | 'Camera v
   await press(page, layout)
   const want = layout === 'Editor view' ? 'editor' : layout === 'Camera view' ? 'camera' : 'split'
   await expect.poll(async () => (await editorState(page)).viewLayout).toBe(want)
+  // The control shows it (as the toolbar's button was pressed): the Camera ring's item is checked.
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  await expect(ringItem(addRing(page), layout)).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('Escape')
+  await expect(addRing(page)).toHaveCount(0)
   await expect
     .poll(async () => {
       const r = await viewRects(page)

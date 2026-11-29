@@ -56,7 +56,7 @@ async function openPanel(page: Page): Promise<void> {
   await expect(page.getByRole('region', { name: 'Environment panel' })).toBeVisible()
 }
 
-/** Opens the panel after a drag or an Auto (the classic toolbar's tap there needed `tapUntilOpened`; the ring's taps do not follow the drag). */
+/** Opens the panel after a drag or an Auto: once the page's main thread is quiet (a tap on a busy page can read as a long press). */
 async function openPanelAfterLoad(page: Page): Promise<void> {
   await waitForQuietMainThread(page)
   await openPanel(page)

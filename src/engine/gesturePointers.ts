@@ -6,7 +6,7 @@ import { debugNote } from './debugNote'
  * control's idea of those pointers the same as ours.
  *
  * three-stdlib's controls follow moves and releases on the document with no pointer id check: once a drag or orbit has started, any
- * pointer's `pointermove` moves it and any pointer's `pointerup` ends it. A finger on the toolbar, the inspector or the hierarchy, or a
+ * pointer's `pointermove` moves it and any pointer's `pointerup` ends it. A finger on the top bar, the drawer or the object list, or a
  * second finger in the editor view, could therefore end a gizmo drag half way and commit it, make the orbit jump, or stop it with the finger
  * still down. The controls are not changed; they are given an element of our own instead (`gestureElement`), which stands for the real one:
  *

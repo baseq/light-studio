@@ -70,6 +70,12 @@
   - the absence of halos and a blurred foreground's edge;
   - brightness: unchanged within 0.5% (measured 0.06%).
 
+## Depth of field on a full-screen tablet camera view is a little softer at its edges
+
+- **What:** a tablet keeps the camera view's depth of field within a memory budget. On a large camera view (the Camera view filling an iPad or Android tablet screen) the blur is worked out on a smaller copy of the picture and scaled back up, so the edge of a moderately blurred object comes out about half a screen pixel softer than the lens alone would make it.
+- **How large:** measured at 2.2 to 2.3 device pixels for a 10-to-90% edge where 1.7 was predicted (about 25% wider) on the full-screen iPad and Android tablet sizes; nothing on desktop, where the budget is larger.
+- **Status:** accepted on 2026-11-29 (M3 Task 7); it is the budget trade-off described below.
+
 ## Large camera views render with less multisampling, or below screen resolution
 
 - **What:** the camera view's image and its depth of field have memory budgets that depend on the quality tier and on the device's class (`QUALITY_TIERS` and `cameraBudgets` in `src/core/view/quality.ts`, applied by `src/core/view/cameraBudget.ts`), so that a large camera view does not make a tablet's browser reload the page. A large gate first gives up multisampling (4, then 2, then no samples): edges then step by one device pixel, half a CSS pixel on such screens. Only beyond that is the image rendered smaller and scaled up to the gate. Depth of field works at the largest size that fits its budget.
@@ -209,11 +215,9 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
 - **A soft shadow, approximated.** The strongest frame sources (2 at High, 1 at Medium and Low) also shine through a wide soft spot light at
   the frame (just behind it, where its cone meets the frame's edges) that casts a blurred shadow (blurrier for a larger frame) and takes 60% of the frame's light; the frame's area light, which casts
   none, gives the rest. The shadow comes from one point at the frame, so its penumbra is a blur, not a true area light's. A partly covered
-  light also keeps a hard but weaker shadow of its own. When the number of frame shadows changes (a frame comes into or out of a beam), the
-  renderer rebuilds its programs once.
-- **A frame's shadow is one blurred spot.** It is cast from a single point just behind the frame and blurred by the frame's size, not
-  traced from the whole frame: its edge is a uniform blur rather than a true area light's penumbra, and it is blocked by anything between
-  that point and the frame (a wall right behind a large frame).
+  light also keeps a hard but weaker shadow of its own.
+- **A frame's shadow is one blurred spot.** Its blur is a uniform one rather than a true area light's penumbra (above), and it is blocked by
+  anything between that point and the frame (a wall right behind a large frame).
 - **A short hitch when a frame enters or leaves a beam.** The number of frame shadows changes then, and the renderer rebuilds its programs
   once (a fraction of a second on a desktop GPU, longer on a tablet); a drag that moves a frame across a beam's edge can stutter once there.
 - **The sun is not dimmed** by a frame (it would dim the whole scene); a frame under the sun still glows and lights what is below it.

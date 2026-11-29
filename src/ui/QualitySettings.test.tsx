@@ -5,7 +5,7 @@ import { BENCHMARK, type QualityTestResult } from '../core/view/quality'
 import { QUALITY_CHOICE_KEY, QUALITY_TEST_KEY, readQualitySettings as initQualitySettings, setQualityTestRunner } from '../engine/qualitySettings'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { qualityInUse, QualitySettings, testReading } from './QualityControl'
+import { qualityInUse, QualitySettings, testReading } from './QualitySettings'
 
 const tested = (tier: 'high' | 'medium' | 'low', medianMs: number | null = 0.42): QualityTestResult => ({ version: BENCHMARK.version, tier, medianMs, date: '2026-11-13T10:00:00.000Z', reason: medianMs === null ? 'no-samples' : 'measured', memoryCapped: false })
 

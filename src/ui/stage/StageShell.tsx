@@ -1,5 +1,5 @@
 import { ArrowLeftRight, Plus, X } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { Vec3 } from '../../core/schema/types'
 import { setPlanFitInsets } from '../../engine/plan/planScene'
@@ -22,7 +22,7 @@ import { NodeSettings } from '../InspectorPanel'
 import { PlanOverlay } from '../plan/PlanOverlay'
 import { SideView } from '../plan/SideView'
 import { WallTool } from '../plan/WallTool'
-import { QualitySettings } from '../QualityControl'
+import { QualitySettings } from '../QualitySettings'
 import { Ring, ringRadius } from '../ring/Ring'
 import { ringBesideButton } from '../ring/ringLayout'
 import { SnapControls } from '../SnapControls'
@@ -83,7 +83,7 @@ function useDrawerEntry(): Entry | null {
 const ENTRY_LABEL: Record<Entry['kind'], string> = { node: 'Settings', environment: 'Environment', camera: 'Camera settings' }
 
 /** The open ring with the current stage's items (or its node's), wired to the actions; keyed by its identity so a new ring starts afresh. */
-function StageRing({ area, canImport, importModel, showQuality, showSnap }: { area: StageArea; canImport: boolean; importModel(at: Vec3 | null): void; showQuality(): void; showSnap(): void }) {
+function StageRing({ area, canImport, importModel, showQuality, showSnap, addButton }: { area: StageArea; canImport: boolean; importModel(at: Vec3 | null): void; showQuality(): void; showSnap(): void; addButton: RefObject<HTMLButtonElement | null> }) {
   const ring = useEditorStore((s) => s.ring)
   const stage = useEditorStore((s) => s.stage)
   // What the items show (on, disabled) is read when they are built: follow it here so an open ring stays current.
@@ -106,7 +106,11 @@ function StageRing({ area, canImport, importModel, showQuality, showSnap }: { ar
         close()
         runRingItem(id, { floorPoint: ring.floorPoint, nodeId: ring.nodeId, importModel, showQuality, showSnap })
       }}
-      onClose={close}
+      onClose={() => {
+        close()
+        // Closed by Escape or a tap outside, the Add button's ring puts focus back on the button, as the scene menu does.
+        if (ring.fromButton) addButton.current?.focus()
+      }}
       activePointerId={ring.pointerId ?? undefined}
     />
   )
@@ -299,12 +303,7 @@ function useEntryTitle(entry: Entry | null): string {
  * sheet in narrow portrait), with today's inspector sections in one column. Banners and modal dialogs are shown over the scene.
  */
 export function StageShell(props: ShellProps) {
-  useShortcuts({ stages: true })
-  // The stage screen's camera views: the grid and the camera chosen for the view (M3 Task 6), while it is shown.
-  useLayoutEffect(() => {
-    useEditorStore.setState({ stageScreen: true })
-    return () => useEditorStore.setState({ stageScreen: false })
-  }, [])
+  useShortcuts()
   const win = useWindowSize()
   const g = stageGeometry(win.width, win.height)
   const twoRows = g.twoRows
@@ -314,6 +313,7 @@ export function StageShell(props: ShellProps) {
   const entry = useDrawerEntry()
   // Whether the open ring is the Add button's (a ring opened by a hold is not).
   const addRingOpen = useEditorStore((s) => s.ring?.fromButton === true)
+  const addButton = useRef<HTMLButtonElement>(null)
   const title = useEntryTitle(entry)
   const open = drawerState === 'open' && entry !== null
   const [sheet, setSheet] = useState<null | 'objects' | 'quality' | 'snap'>(null)
@@ -410,6 +410,7 @@ export function StageShell(props: ShellProps) {
       )}
 
       <button
+        ref={addButton}
         type="button"
         aria-label="Add"
         aria-haspopup="menu"
@@ -428,9 +429,9 @@ export function StageShell(props: ShellProps) {
         <Plus size={28} strokeWidth={2.5} />
       </button>
 
-      <StageRing area={area} canImport={canImport} importModel={importModel} showQuality={showQuality} showSnap={showSnap} />
+      <StageRing area={area} canImport={canImport} importModel={importModel} showQuality={showQuality} showSnap={showSnap} addButton={addButton} />
 
-      {/* The ring's "Import model" opens this picker; it is never shown (the e2e tests set files on it, as on the toolbar's). */}
+      {/* The ring's "Import model" opens this picker; it is never shown (the e2e tests set files on it). */}
       <input
         ref={picker}
         type="file"
@@ -478,7 +479,7 @@ export function StageShell(props: ShellProps) {
       )}
       {sheet === 'snap' && (
         <Sheet label="Snap settings" place="centre" top={g.bar + 8} onClose={closeSheet}>
-          <SnapControls layout="column" />
+          <SnapControls />
         </Sheet>
       )}
       {sheet === 'quality' && (

@@ -397,7 +397,7 @@ export function E2EHook() {
       lastHold(): { count: number; event: HoldEvent | null } {
         return lastHold()
       },
-      /** The scene's nodes as the document holds them (the new layout has no hierarchy on screen to read them from). */
+      /** The scene's nodes as the document holds them (the object list is on screen only when opened). */
       sceneNodes(): { id: string; name: string; kind: string; visible: boolean; position: { x: number; y: number; z: number }; color: string | null }[] {
         return Object.values(useDocumentStore.getState().doc.nodes).map((n) => ({ id: n.id, name: n.name, kind: n.kind, visible: n.visible, position: { ...transformOf(n).position }, color: n.kind === 'prop' || n.kind === 'wall' ? n.color : null }))
       },

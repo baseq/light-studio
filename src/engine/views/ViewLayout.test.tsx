@@ -737,13 +737,14 @@ describe('editor-only frames: the camera view presents the image it kept', () =>
 
   it('a camera view with no camera to draw it with (its object not in the scene yet) forgets the kept image: a later orbit frame does not present the previous camera\'s picture', async () => {
     const r = await started()
-    // Another camera of the same sensor (the same gate) becomes active before its object is registered.
-    await ReactThreeTestRenderer.act(async () =>
+    // Another camera of the same sensor (the same gate) becomes the one the view shows (it is selected) before its object is registered.
+    await ReactThreeTestRenderer.act(async () => {
       S().apply((d) => {
         addNode(d, { ...createCamera('D'), id: 'D' })
         d.activeCameraId = 'D'
-      }),
-    )
+      })
+      useEditorStore.setState({ selectedId: 'D' })
+    })
     await r.advanceFrames(1, 16)
     expect(viewStats.cameraRendersLastFrame).toBe(0)
     const renders = recordRenders(gl!)
@@ -973,14 +974,14 @@ describe('false colour', () => {
 
 describe('the camera grid (M3 Task 6 fix round)', () => {
   const blur = { focalLength: 135, fNumber: 1.4, focusDistance: 2 }
-  /** The stage screen with cameras C and C2 (both blurred), C3.. as asked, each with an object; the camera layout shows them as a grid. */
+  /** Cameras C and C2 (both blurred), C3.. as asked, each with an object; the camera layout shows them as a grid. */
   async function mountGrid(extra = 1, size?: { width: number; height: number }) {
     const ids = Array.from({ length: extra }, (_, i) => `C${i + 2}`)
     S().apply((d) => {
       Object.assign(d.nodes.C!, blur)
       for (const id of ids) addNode(d, { ...createCamera(id), id, ...blur })
     })
-    useEditorStore.setState({ stageScreen: true, viewLayout: 'camera' })
+    useEditorStore.setState({ viewLayout: 'camera' })
     const r = await mount(false, ids.map((id) => <CameraNodeObject key={id} id={id} />), size)
     await r.advanceFrames(1, 16)
     await new Promise((res) => setTimeout(res, 40))

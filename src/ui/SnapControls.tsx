@@ -7,10 +7,10 @@ const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text
 const editor = () => useEditorStore.getState()
 
 /**
- * Snapping: the Snap toggle and the Move step and Rotate step choices. Editor state: not saved, not undoable. `row` (a row of controls)
- * renders them side by side as the toolbar's own items; `column` (the stage layout's Snap settings) one under another with visible names.
+ * Snapping: the Snap toggle and the Move step and Rotate step choices, one under another with visible names (the Set and Light rings' Snap
+ * settings). Editor state: not saved, not undoable.
  */
-export function SnapControls({ layout }: { layout: 'row' | 'column' }) {
+export function SnapControls() {
   const snap = useEditorStore((s) => s.snapEnabled)
   const translateStep = useEditorStore((s) => s.translateStep)
   const rotateStepDeg = useEditorStore((s) => s.rotateStepDeg)
@@ -37,14 +37,6 @@ export function SnapControls({ layout }: { layout: 'row' | 'column' }) {
       ))}
     </select>
   )
-  if (layout === 'row')
-    return (
-      <>
-        {toggle}
-        {moveStep}
-        {rotateStep}
-      </>
-    )
   return (
     <div className="flex flex-col gap-3 p-3">
       {toggle}

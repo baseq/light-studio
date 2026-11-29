@@ -133,15 +133,8 @@ describe('mode keys follow the tools a node offers', () => {
   })
 })
 
-it('1, 2 and 3 choose the stages in the new layout only', async () => {
-  function Stages({ on }: { on: boolean }) {
-    useShortcuts({ stages: on })
-    return null
-  }
-  const { rerender } = render(<Stages on={false} />)
-  await userEvent.keyboard('2')
-  expect(useEditorStore.getState().stage).toBe('set')
-  rerender(<Stages on />)
+it('1, 2 and 3 choose the stages', async () => {
+  render(<Harness modal={false} />)
   await userEvent.keyboard('2')
   expect(useEditorStore.getState().stage).toBe('light')
   await userEvent.keyboard('3')

@@ -86,8 +86,7 @@ export const UNAVAILABLE_REASON = 'Not available on this device'
 export const AIMED_REASON = 'Already aimed: drag its target in the plan'
 
 /**
- * The object ring of a node (press and hold on it): Move, Rotate, Aim, Scale, Duplicate, Delete, Drop to floor, Hide, Settings, as the
- * toolbar and inspector offer them: no Scale for lights and cameras, no Rotate for a sun (disabled), Aim for lights and cameras but not a
+ * The object ring of a node (press and hold on it): Move, Rotate, Aim, Scale, Duplicate, Delete, Drop to floor, Hide, Settings: no Scale for lights and cameras, no Rotate for a sun (disabled), Aim for lights and cameras but not a
  * sun (disabled while aimed already), Drop to floor for props and models only, and Look through for cameras (marked on the active camera).
  * Editing items are disabled in a read-only scene. `node` is the node as seen in the active shot. A wall (M3 Task 5) is shaped by its corners
  * and stands on the floor: Move, Duplicate, Delete, Hide and Settings only.

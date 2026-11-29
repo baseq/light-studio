@@ -5,14 +5,13 @@ import { getObject } from '../objectRegistry'
 import { applyLens, createCineCamera, placeAt } from './cineCamera'
 
 /**
- * The camera the camera view shows (the active camera in the classic layout; on the stage screen the camera chosen for the view, see
- * viewCamera.ts) as the camera view sees it. `node` is resolved for the active shot (set by the view renderer's component when the
- * document, the selection, the active camera or the shot changes); its world transform comes from its registered object, so parents are
+ * The camera the camera view shows (the camera chosen for the view, see viewCamera.ts) as the camera view sees it. `node` is resolved for
+ * the active shot (set by the view renderer's component when the document, the selection, the active camera or the shot changes); its world transform comes from its registered object, so parents are
  * included. Every camera view is drawn with one camera object, made once, set to each camera in turn.
  */
 let node: CameraNode | null = null
 let cine: THREE.PerspectiveCamera | null = null
-/** The cameras of the camera grid, in order (resolved for the active shot); empty outside the stage screen. */
+/** The cameras of the camera grid, in order (resolved for the active shot). */
 let gridNodes: readonly CameraNode[] = []
 
 export function setGridCameraNodes(next: readonly CameraNode[]): void {

@@ -12,7 +12,7 @@ import { createCamera, createEmptyScene } from '../core/schema/factory'
 import type { CameraNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { InspectorPanel } from './InspectorPanel'
+import { SelectedSettings } from './testing/SelectedSettings'
 
 const S = () => useDocumentStore.getState()
 const cam = () => S().doc.nodes.C as CameraNode
@@ -46,7 +46,7 @@ const out = (name: string) => screen.getByLabelText(name).textContent
 describe('read-outs equal the core functions', () => {
   it('50 mm f/2.8 on full frame focused at 3 m: 39.6 and 27.0 degrees, hyperfocal 31 m, in focus from 2.74 m to 3.32 m', () => {
     load({ focalLength: 50, fNumber: 2.8, focusDistance: 3 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(out('Field of view')).toBe('39.6° horizontal, 27.0° vertical')
     expect(horizontalFovDeg(36, 50)).toBeCloseTo(39.598, 3)
     expect(verticalFovDeg(24, 50)).toBeCloseTo(26.991, 3)
@@ -59,18 +59,18 @@ describe('read-outs equal the core functions', () => {
   })
   it('says "to ∞" when the far limit is infinite', () => {
     load({ focalLength: 50, fNumber: 2.8, focusDistance: 40 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(out('In focus')).toMatch(/^from [\d.]+ m to ∞$/)
   })
   it('EV at ISO 100 is cameraEv100 of the settings, to one decimal', () => {
     load({ fNumber: 2.8, iso: 800, shutterAngle: 180, frameRate: 24, ndStops: 0 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(out('EV at ISO 100')).toBe(cameraEv100(2.8, shutterSeconds(180, 24), 800, 0).toFixed(1))
     expect(out('EV at ISO 100')).toBe('5.6')
   })
   it('the field of view follows the sensor', async () => {
     load({ focalLength: 35 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await userEvent.selectOptions(screen.getByLabelText('Sensor'), 'micro-four-thirds')
     expect(out('Field of view')).toBe(`${horizontalFovDeg(17.3, 35).toFixed(1)}° horizontal, ${verticalFovDeg(13, 35).toFixed(1)}° vertical`)
   })
@@ -79,17 +79,17 @@ describe('read-outs equal the core functions', () => {
 describe('read-outs at the edges', () => {
   it('EV at ISO 100 never reads -0.0: f/1, 1 s (360 degrees at 1 fps), ISO 102', () => {
     load({ fNumber: 1, shutterAngle: 360, frameRate: 1, iso: 102, ndStops: 0 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(out('EV at ISO 100')).toBe('0.0')
   })
   it('slow shutters read as decimal seconds: 0.8 s at 360 degrees and 1.25 fps', () => {
     load({ shutterAngle: 360, frameRate: 1.25 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(out('Shutter speed')).toBe('0.8 s')
   })
   it('a long fast lens at minimum focus shows a visible range, not the same distance twice', () => {
     load({ focalLength: 400, fNumber: 0.95, focusDistance: minFocusM(400) })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     const [near, far] = out('In focus')!.replace('from ', '').split(' to ')
     expect(near).not.toBe(far)
   })
@@ -99,7 +99,7 @@ describe('read-only', () => {
   it('disables every control', () => {
     load()
     S().setReadOnly(true)
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     const controls = [...document.querySelectorAll<HTMLElement>('input, select, button')]
     expect(controls.length).toBeGreaterThan(30)
     for (const c of controls) expect([c.getAttribute('aria-label') ?? c.textContent, (c as HTMLButtonElement).disabled]).toEqual([c.getAttribute('aria-label') ?? c.textContent, true])
@@ -109,7 +109,7 @@ describe('read-only', () => {
 describe('shutter', () => {
   it('shows the speed beside the angle: 1/48 s at 180 degrees and 24 fps, 1/50 s at 172.8, and 1.0 s from one second up', async () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(out('Shutter speed')).toBe('1/48 s')
     await press('Shutter 172.8°')
     expect(cam().shutterAngle).toBe(172.8)
@@ -120,7 +120,7 @@ describe('shutter', () => {
   })
   it('each preset sets its angle in one undo step', async () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     for (const a of [45, 90, 172.8, 180, 360]) {
       await press(`Shutter ${a}°`)
       expect(cam().shutterAngle).toBe(a)
@@ -132,7 +132,7 @@ describe('shutter', () => {
 describe('presets', () => {
   it('focal length presets set the length: 18, 24, 35, 50, 85, 135', async () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     for (const f of [18, 24, 35, 50, 85, 135]) {
       await press(`${f} mm`)
       expect(cam().focalLength).toBe(f)
@@ -140,7 +140,7 @@ describe('presets', () => {
   })
   it('frame-rate presets set the rate, and a typed rate is kept', async () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     for (const r of [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60]) {
       await press(`${r} fps`)
       expect(cam().frameRate).toBe(r)
@@ -150,7 +150,7 @@ describe('presets', () => {
   })
   it('the sensor preset sets the size and editing a side makes it custom', async () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await userEvent.selectOptions(screen.getByLabelText('Sensor'), 'super-35')
     expect(cam()).toMatchObject({ sensorPreset: 'super-35', sensorWidth: 24.89, sensorHeight: 18.66 })
     await typeInto('Sensor width', '20')
@@ -158,7 +158,7 @@ describe('presets', () => {
   })
   it('the frame guide is chosen from a select', async () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await userEvent.selectOptions(screen.getByLabelText('Frame guide'), '2.39:1')
     expect(cam().frameGuide).toBe('2.39:1')
   })
@@ -167,7 +167,7 @@ describe('presets', () => {
 describe('steppers use the standard third-stop series', () => {
   it('aperture steps f/2.8 -> 3.2 -> 2.8 -> 2.5, and a typed value between steps is kept exactly', async () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await press('Narrower aperture')
     expect(cam().fNumber).toBe(3.2)
     await press('Wider aperture')
@@ -180,14 +180,14 @@ describe('steppers use the standard third-stop series', () => {
   })
   it('the aperture stepper stops at both ends', async () => {
     load({ fNumber: 0.95 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByRole('button', { name: 'Wider aperture' })).toBeDisabled()
     await typeInto('Aperture', '32')
     expect(screen.getByRole('button', { name: 'Narrower aperture' })).toBeDisabled()
   })
   it('ISO steps 800 -> 1000 -> 800 -> 640, and a typed 900 is kept', async () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await press('Higher ISO')
     expect(cam().iso).toBe(1000)
     await press('Lower ISO')
@@ -200,7 +200,7 @@ describe('steppers use the standard third-stop series', () => {
   })
   it('a stepper press is one undo step', async () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await press('Higher ISO')
     await press('Narrower aperture')
     expect(undoDepth()).toBe(2)
@@ -225,7 +225,7 @@ describe('out-of-range input is rejected and the previous value kept', () => {
     ['Focus distance value', 'abc', 'focusDistance', 3],
   ] as const)('%s = %s', async (label, text, key, kept) => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await typeInto(label, text)
     expect(cam()[key]).toBe(kept)
     expect(S().canUndo).toBe(false)
@@ -236,7 +236,7 @@ describe('out-of-range input is rejected and the previous value kept', () => {
 describe('focus distance never goes below the lens minimum', () => {
   it('the field rejects a value under minFocusM(focalLength)', async () => {
     load({ focalLength: 200, focusDistance: 3 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(minFocusM(200)).toBeCloseTo(0.24, 12)
     await typeInto('Focus distance value', '0.2')
     expect(cam().focusDistance).toBe(3)
@@ -245,7 +245,7 @@ describe('focus distance never goes below the lens minimum', () => {
   })
   it('the slider cannot go below the minimum either', () => {
     load({ focalLength: 400, focusDistance: 5 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     const slider = screen.getByLabelText('Focus distance') as HTMLInputElement
     fireEvent.input(slider, { target: { value: '0' } })
     fireEvent.change(slider, { target: { value: '0' } })
@@ -254,7 +254,7 @@ describe('focus distance never goes below the lens minimum', () => {
   })
   it('raising the focal length past the focus distance raises the focus to the minimum in the same undo step', async () => {
     load({ focalLength: 50, focusDistance: 0.3 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await typeInto('Focal length value', '300')
     expect(cam().focalLength).toBe(300)
     expect(cam().focusDistance).toBe(minFocusM(300))
@@ -263,7 +263,7 @@ describe('focus distance never goes below the lens minimum', () => {
   })
   it('a focal length change that leaves the focus above the minimum leaves it alone', async () => {
     load({ focalLength: 50, focusDistance: 3 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await press('135 mm')
     expect(cam().focusDistance).toBe(3)
   })
@@ -271,14 +271,14 @@ describe('focus distance never goes below the lens minimum', () => {
     load({ focalLength: 50, focusDistance: 0.3 })
     S().apply((d) => addShot(d, { id: 'shot', name: 'S', notes: '', cameraId: null, overrides: {} }, null))
     useEditorStore.setState({ activeShotId: 'shot' })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await typeInto('Focal length value', '300')
     expect(S().doc.shots.shot?.overrides.C).toEqual({ focalLength: 300, focusDistance: minFocusM(300) })
     expect(cam()).toMatchObject({ focalLength: 50, focusDistance: 0.3 })
   })
   it('says where focus is measured from, and what Focus on target sets (review M-5)', () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByText("Measured from the camera's position, along the way it looks: Focus on target sets it to the target's distance along that axis.")).toBeInTheDocument()
   })
 })
@@ -286,7 +286,7 @@ describe('focus distance never goes below the lens minimum', () => {
 describe('the focal length slider', () => {
   it('is logarithmic from 8 to 400 mm and a drag is one undo step', () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     const slider = screen.getByLabelText('Focal length') as HTMLInputElement
     expect(slider.min).toBe('0')
     expect(slider.max).toBe('1')
@@ -304,7 +304,7 @@ describe('actions', () => {
     load()
     S().apply((d) => addNode(d, { ...createCamera('Other'), id: 'O' }))
     S().apply((d) => void (d.activeCameraId = 'O'))
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByRole('button', { name: 'Look through' })).toHaveAccessibleDescription('Makes this the active camera and shows its view')
     await press('Make active')
     expect(S().doc.activeCameraId).toBe('C')
@@ -317,7 +317,7 @@ describe('actions', () => {
     load()
     S().apply((d) => addNode(d, { ...createCamera('Other'), id: 'O' }))
     S().apply((d) => void (d.activeCameraId = 'O'))
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(useEditorStore.getState().viewLayout).toBe('editor')
     await press('Look through')
     expect(useEditorStore.getState().viewLayout).toBe('split')
@@ -337,7 +337,7 @@ describe('actions', () => {
   })
   it('shows Duplicate and Delete, Name, Position and Rotation, and no Scale row', () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     for (const l of ['Name', 'Position X', 'Rotation Y']) expect(screen.getByLabelText(l)).toBeInTheDocument()
     expect(screen.queryByLabelText('Scale X')).toBeNull()
     expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument()
@@ -346,7 +346,7 @@ describe('actions', () => {
   })
   it('a typed ND is kept exactly, even between thirds of a stop, and out of range is refused', async () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     await typeInto('ND value', '2')
     expect(cam().ndStops).toBeCloseTo(2, 9)
     await typeInto('ND value', '0.45')
@@ -381,7 +381,7 @@ describe('the exposure group', () => {
     useEditorStore.setState({ viewLayout: 'split' })
     return render(
       <>
-        <InspectorPanel />
+        <SelectedSettings />
         <LitSceneMarker />
       </>,
     )
@@ -504,13 +504,13 @@ describe('the exposure group', () => {
 describe('Focus on target (M3 Task 4)', () => {
   it('is disabled without a target', () => {
     load()
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     expect(screen.getByRole('button', { name: 'Focus on target' })).toBeDisabled()
   })
   it('sets the focus distance to the target along the lens axis, in one undo step', () => {
     // At (0, 1.6, 4) looking along -Z (unaimed rotation kept for the test): a target 3 m ahead and 2 m aside is 3 m along the axis.
     load({ target: { x: 2, y: 1.6, z: 1 }, focusDistance: 7 })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     fireEvent.click(screen.getByRole('button', { name: 'Focus on target' }))
     expect(cam().focusDistance).toBeCloseTo(3, 9)
     expect(undoDepth()).toBe(1)
@@ -521,7 +521,7 @@ describe('the frame-guide overlays (the stage screen has no toolbar: they sit un
   it('Action safe, Title safe and Centre cross toggle the overlays, not undoable; disabled without a camera view', async () => {
     load()
     useEditorStore.setState({ viewLayout: 'split' })
-    render(<InspectorPanel />)
+    render(<SelectedSettings />)
     for (const [name, key] of [['Action safe', 'actionSafe'], ['Title safe', 'titleSafe'], ['Centre cross', 'centreCross']] as const) {
       const toggle = screen.getByRole('button', { name })
       expect(toggle).toHaveAttribute('aria-pressed', 'false')
