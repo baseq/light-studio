@@ -6,7 +6,7 @@ import { degToRad, SCALE_STEP } from '../core/math/snap'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { aimLive } from './aimLive'
-import { commitTransform, restoreTransform } from './commitTransform'
+import { commitTransform, holdInBounds, restoreTransform } from './commitTransform'
 import { debugNote } from './debugNote'
 import { requestFrame } from './frames'
 import { useGestureElement } from './gesturePointers'
@@ -100,8 +100,12 @@ export function Gizmo() {
       onMouseDown={claimTap}
       // Dragging moves the object without a document change: its shadow follows.
       onObjectChange={() => {
-        // Moving an aimed light or camera turns it to keep facing its target (spec 7.6); turning it directly frees it when committed.
-        if (shown === 'translate') aimLive(selectedId, object)
+        // A move is held inside the scene's bounds, as the commit stores it (M3 Task 5b). Moving an aimed light or camera turns it to keep
+        // facing its target (spec 7.6); turning it directly frees it when committed.
+        if (shown === 'translate') {
+          holdInBounds(selectedId, object)
+          aimLive(selectedId, object)
+        }
         invalidateShadows()
       }}
       onMouseUp={() => commitTransform(selectedId, object)}

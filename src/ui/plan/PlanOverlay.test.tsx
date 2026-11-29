@@ -556,3 +556,37 @@ describe('PlanOverlay: walls (M3 Task 5)', () => {
     expect(screen.getByTestId('drag-distance')).toHaveTextContent('2.00 m')
   })
 })
+
+describe('PlanOverlay: the scene bounds (M3 Task 5b)', () => {
+  it('draws the bounds as a 1.5 px dashed rectangle in the axis colour at their floor corners, the paper outside it darkened by 4%', () => {
+    S().load(createEmptyScene('t', 0, { width: 6, depth: 4, height: 3 }))
+    render(<PlanOverlay />)
+    const outline = screen.getByTestId('plan-bounds-outline')
+    const nw = planToScreen(VIEW, RECT, { x: -3, z: -2 })
+    const se = planToScreen(VIEW, RECT, { x: 3, z: 2 })
+    expect(Number(outline.getAttribute('x'))).toBeCloseTo(nw.x, 9)
+    expect(Number(outline.getAttribute('y'))).toBeCloseTo(nw.y, 9)
+    expect(Number(outline.getAttribute('width'))).toBeCloseTo(se.x - nw.x, 9)
+    expect(Number(outline.getAttribute('height'))).toBeCloseTo(se.y - nw.y, 9)
+    expect(outline).toHaveAttribute('stroke', '#a8a08e')
+    expect(outline).toHaveAttribute('stroke-width', '1.5')
+    expect(outline.getAttribute('stroke-dasharray')).toBeTruthy()
+    expect(outline).toHaveAttribute('fill', 'none')
+    // The tint: the whole overlay less the rectangle (even-odd), black at 4%.
+    const tint = screen.getByTestId('plan-bounds-tint')
+    expect(tint).toHaveAttribute('fill-rule', 'evenodd')
+    expect(tint).toHaveAttribute('fill', '#000000')
+    expect(tint).toHaveAttribute('fill-opacity', '0.04')
+    // Page corners for the e2e tests.
+    const g = screen.getByTestId('plan-bounds')
+    expect(Number(g.getAttribute('data-left'))).toBeCloseTo(nw.x, 9)
+    expect(Number(g.getAttribute('data-bottom'))).toBeCloseTo(se.y, 9)
+  })
+
+  it('follows the bounds when they change', () => {
+    render(<PlanOverlay />)
+    expect(Number(screen.getByTestId('plan-bounds-outline').getAttribute('width'))).toBeCloseTo(20 / 0.01, 9)
+    act(() => S().load({ ...S().doc, bounds: { width: 10, depth: 20, height: 8 } }))
+    expect(Number(screen.getByTestId('plan-bounds-outline').getAttribute('width'))).toBeCloseTo(10 / 0.01, 9)
+  })
+})

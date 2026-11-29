@@ -1,4 +1,5 @@
 import { sunAnglesOf, sunPositionFor } from '../light/sunAngles';
+import { DEFAULT_BOUNDS, fitBounds } from '../scene/bounds';
 import { JOIN_EPSILON_M, wallLength } from '../scene/walls';
 import { EXPOSURE_SHIFT_V4, freshEnvironment, V2_DEFAULT_EXPOSURE_EV } from './factory';
 import { CAMERA_OVERRIDABLE_KEYS, LIGHT_ONLY_OVERRIDE_KEYS, NODE_FIELD_SCHEMAS, SCENE_VERSION, SceneDocumentSchema } from './types';
@@ -85,6 +86,18 @@ const MIGRATIONS: Migrations = {
   },
   // 6 -> 7: walls (M3 Task 5). A new node kind: a scene saved before has none, so nothing changes but the version.
   6: (old) => old,
+  // 7 -> 8: bounds (M3 Task 5b). Fitted to the content (`fitBounds`: the default, enlarged to hold everything with 1 m to spare), so no
+  // object is outside them; nothing else changes. A document too malformed to measure gets the default and is left for validation to reject.
+  7: (old) => {
+    const doc = old as Record<string, unknown>;
+    let bounds: unknown;
+    try {
+      bounds = fitBounds(doc as unknown as SceneDocument);
+    } catch {
+      bounds = { ...DEFAULT_BOUNDS };
+    }
+    return { ...doc, bounds };
+  },
 };
 
 /** Where a sun saved before version 3 is moved by the migration: see migration 2. A malformed transform is left for validation to reject. */

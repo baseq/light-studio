@@ -1,4 +1,5 @@
 import { snapScalar } from '../math/snap'
+import type { Bounds } from '../schema/types'
 import type { Rect } from './viewRects'
 
 /**
@@ -246,4 +247,17 @@ export function planViewForPinch(rect: Rect, start: PlanView, a0: { x: number; y
 export function movedOnPlan(start: PlanPoint, from: { x: number; y: number }, to: { x: number; y: number }, mpp: number, snapStep: number | null): PlanPoint {
   const p = { x: start.x + (to.x - from.x) * mpp, z: start.z + (to.y - from.y) * mpp }
   return snapStep !== null ? snapPlanPoint(p, snapStep) : p
+}
+
+/** The floor box of a scene's bounds (centred on the origin): what the plan fits to when the scene is empty. */
+export function boundsFloorBox(b: Bounds): FloorBox {
+  return { minX: -b.width / 2, maxX: b.width / 2, minZ: -b.depth / 2, maxZ: b.depth / 2 }
+}
+
+/** Where the plan draws a scene's bounds in `rect`: the screen edges of the rectangle between their floor corners (CSS px). */
+export function planBoundsRect(v: PlanView, rect: Rect, b: Bounds): { left: number; top: number; right: number; bottom: number } {
+  const box = boundsFloorBox(b)
+  const nw = planToScreen(v, rect, { x: box.minX, z: box.minZ })
+  const se = planToScreen(v, rect, { x: box.maxX, z: box.maxZ })
+  return { left: nw.x, top: nw.y, right: se.x, bottom: se.y }
 }

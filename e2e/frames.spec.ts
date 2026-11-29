@@ -173,6 +173,8 @@ test('a slider dragged in the inspector changes the light while the finger is st
   await fill(page, 'Position Z', '2.5')
   const slider = page.getByLabel('Output (lumens)', { exact: true })
   const lit = await changedFrom(page, face, [-100, -100, -100])
+  // The position rows are sliders now (M3 Task 5b), so the inspector is taller: on a short screen the slider is scrolled to first.
+  await slider.scrollIntoViewIfNeeded()
   const b = (await slider.boundingBox())!
   const y = b.y + b.height / 2
   const drag = await holdDrag(page, { x: b.x + b.width * 0.5, y })
@@ -272,6 +274,8 @@ test('switching to another scene repaints with that scene, and back', async ({ p
   await press(page, 'Save name')
   await press(page, 'Scene menu')
   await press(page, 'New scene')
+  // The New scene dialog (M3 Task 5b): its default size.
+  await press(page, 'Create')
   await expect(page.getByRole('treeitem', { name: 'Box 1', exact: true })).toHaveCount(0)
   const empty = await changedFrom(page, face, withBox)
   await press(page, 'Scene menu')

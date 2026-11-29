@@ -1,11 +1,13 @@
 import { useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { degToRad } from '../../core/math/snap'
 import { distanceToTarget } from '../../core/scene/aim'
+import { clampFloorToBounds } from '../../core/scene/bounds'
 import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
 import type { FloorPoint, WallNode } from '../../core/schema/types'
-import { boxGap, directionOfYaw, movedOnPlan, planToScreen, planWedge, scaleBarLength, screenToPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
+import { boxGap, directionOfYaw, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, screenToPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
+import { PLAN_COLOURS } from '../../engine/plan/planLook'
 import {
   commitPlanEdit,
   endTargetPreview,
@@ -42,6 +44,10 @@ const LIGHT_FILL = '#fcd34d'
 const CAMERA = '#0369a1'
 const ACTIVE_CAMERA = '#c2410c'
 const SELECTION = '#2563eb'
+/** The bounds' outline: the plan grid's axis colour (as `#rrggbb`). */
+const BOUNDS_LINE = `#${PLAN_COLOURS.axis.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`
+/** How much darker the paper outside the bounds is drawn (black at this opacity: about 4% darker than the paper). */
+const OUTSIDE_TINT = 0.04
 /** An object seen edge-on (a standing plane): drawn as a line in the plan's outline colour. */
 const EDGE_ON = '#262626'
 
@@ -117,6 +123,7 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
     // touch-action on the svg box itself: Chromium does not take it from the handle (an SVG shape), and would turn a finger on the handle into
     // a page pan (pointercancel).
     <svg ref={consumeOverlayTouchMoves} className="pointer-events-none absolute z-[5] select-none" style={{ left: rect.x, top: rect.y, touchAction: 'none' }} width={rect.width} height={rect.height} data-testid="plan-overlay">
+      <Bounds view={view} rect={rect} />
       {planEdgeOnSegments().map(({ id, a, b }) => {
         const p = local(a)
         const q = local(b)
@@ -415,7 +422,9 @@ function CornerHandle({ wall, end, view, rect, local }: { wall: WallNode; end: '
     if (d?.pointerId !== e.pointerId) return
     const p = movedOnPlan(d.corner, d.from, { x: e.clientX, y: e.clientY }, d.mpp, null)
     const step = useEditorStore.getState().snapEnabled ? WALL_ANGLE_STEP_DEG : 0
-    d.to = snapWallPoint(p, d.other, wallEnds(useDocumentStore.getState().doc, d.except), step)
+    const doc = useDocumentStore.getState().doc
+    // Held inside the scene's bounds, as `moveCorner` stores it.
+    d.to = clampFloorToBounds(snapWallPoint(p, d.other, wallEnds(doc, d.except), step), doc.bounds)
     previewWallCorner(d.corner, d.to)
   }
   const onPointerEnd = (e: ReactPointerEvent) => {
@@ -582,6 +591,28 @@ function RotateHandle({ id, symbols, view, rect, local }: { id: string; symbols:
         <circle cx={at.x} cy={at.y} r={22} fill="transparent" />
         <circle cx={at.x} cy={at.y} r={8} fill="white" stroke={SELECTION} strokeWidth={2.5} />
       </g>
+    </g>
+  )
+}
+
+/**
+ * The scene's bounds (M3 Task 5b): a 1.5 px dashed rectangle in the grid's axis colour at their floor corners, and the paper outside it
+ * darkened by about 4% (the whole overlay less the rectangle, black at 4%). Under everything else the overlay draws.
+ */
+function Bounds({ view, rect }: { view: PlanView; rect: Rect }) {
+  const bounds = useDocumentStore((s) => s.doc.bounds)
+  const r = planBoundsRect(view, rect, bounds)
+  const [l, t, w, h] = [r.left - rect.x, r.top - rect.y, r.right - r.left, r.bottom - r.top]
+  return (
+    <g data-testid="plan-bounds" data-left={r.left} data-top={r.top} data-right={r.right} data-bottom={r.bottom}>
+      <path
+        data-testid="plan-bounds-tint"
+        d={`M 0 0 H ${rect.width} V ${rect.height} H 0 Z M ${l} ${t} H ${l + w} V ${t + h} H ${l} Z`}
+        fill="#000000"
+        fillOpacity={OUTSIDE_TINT}
+        fillRule="evenodd"
+      />
+      <rect data-testid="plan-bounds-outline" x={l} y={t} width={w} height={h} fill="none" stroke={BOUNDS_LINE} strokeWidth={1.5} strokeDasharray="6 4" />
     </g>
   )
 }

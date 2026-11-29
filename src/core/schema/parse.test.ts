@@ -4,7 +4,8 @@ import { IDENTITY_TRANSFORM } from './types';
 import { parseScene, serializeScene, V4_EXPOSURE_RANGE, type Migrations } from './parse';
 import { exposureScale } from '../optics/exposure';
 import { sunAnglesOfPosition, sunRotation } from '../light/sunAngles';
-import type { CameraNode, LightNode, PropNode, SceneDocument, PlacedNode } from './types';
+import type { CameraNode, LightNode, PropNode, SceneDocument, SceneNode, PlacedNode } from './types';
+import { DEFAULT_BOUNDS } from '../scene/bounds';
 import type { Gel } from '../light/gels';
 
 const base = () => {
@@ -34,7 +35,7 @@ describe('parseScene', () => {
   });
   it('rejects a newer version', () => {
     const { d } = base();
-    const text = JSON.stringify({ ...d, version: 8 });
+    const text = JSON.stringify({ ...d, version: 9 });
     expect(parseScene(text)).toMatchObject({ ok: false, reason: 'newer-version' });
   });
   it.each<[string, (d: SceneDocument, p: PropNode) => void]>([
@@ -122,6 +123,7 @@ describe('migrations', () => {
   const rest = Object.fromEntries(Object.entries(withV2).filter(([k]) => k !== 'assets' && k !== 'environment'));
   const v0Text = JSON.stringify({ ...rest, version: 0, meta: metadata });
   const fake: Migrations = {
+    7: (old) => old,
     6: (old) => old,
     5: (old) => old,
     4: (old) => old,
@@ -180,7 +182,7 @@ describe('version 2', () => {
     const r = parseScene(JSON.stringify(v1));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.doc.version).toBe(7);
+    expect(r.doc.version).toBe(8);
     expect(r.doc.nodes.p).toMatchObject({ surface: 'paint', castShadow: true, receiveShadow: true });
     expect(r.doc.assets).toEqual({});
     // Version 2 gave a scene the default exposure of the time, EV 8; version 4 raises it for the new exposure constant.
@@ -291,7 +293,7 @@ describe('migration 2 to 3: a sun shines from where it is placed', () => {
   it('moves each sun so its position gives the direction its rotation gave, at its distance from the origin, and its overrides likewise', () => {
     const before = v2([0, 2, 0]);
     const after = migrate(before);
-    expect(after.version).toBe(7);
+    expect(after.version).toBe(8);
     const sun = (after.nodes.sun as PlacedNode).transform;
     expect(length(sun.position)).toBeCloseTo(2, 9);
     expect(sunAnglesOfPosition(sun.position).elevationDeg).toBeCloseTo(45, 6);
@@ -302,7 +304,7 @@ describe('migration 2 to 3: a sun shines from where it is placed', () => {
     expect(sunAnglesOfPosition(override.transform!.position).azimuthDeg).toBeCloseTo(200, 6);
     // Everything else is unchanged: the rotations, scales, other nodes, other overrides and the rest of the sun.
     const expected = structuredClone(before) as SceneDocument;
-    expected.version = 7; // through migrations 3 to 4, 4 to 5, 5 to 6 and 6 to 7 as well: exposure raised, no active camera
+    expected.version = 8; // through migrations 3 to 4, 4 to 5, 5 to 6 and 6 to 7 as well: exposure raised, no active camera
     expected.environment.exposureEv = before.environment.exposureEv + Math.log2(1.2 / 0.694);
     expected.activeCameraId = null;
     (expected.nodes.sun as PlacedNode).transform.position = sun.position;
@@ -336,7 +338,7 @@ describe('migration 2 to 3: a sun shines from where it is placed', () => {
     const r = parseScene(JSON.stringify(v1));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.doc.version).toBe(7);
+    expect(r.doc.version).toBe(8);
     expect((r.doc.nodes.p as PlacedNode).transform).toEqual(at(1, 0.5, 0));
     expect(r.doc.shots.s!.overrides.p).toEqual({ transform: at(2, 0.5, 0) });
   });
@@ -448,7 +450,7 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     const before = v3(11.25);
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(7);
+    expect(r.doc.version).toBe(8);
     expect(r.doc.activeCameraId).toBeNull();
     expect((r.doc.environment.exposureEv - 11.25).toFixed(4)).toBe('0.7900');
     expect(r.doc.environment.exposureEv).toBe(11.25 + SHIFT);
@@ -492,7 +494,7 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     d.environment.exposureEv = ev;
     const r = parseScene(serializeScene(d));
     expect(r).toEqual({ ok: true, doc: d });
-    expect(r.ok && r.doc.version).toBe(7);
+    expect(r.ok && r.doc.version).toBe(8);
   });
 
   it('the editor view looks the same after the migration: exposureScale(migrated EV) times a surface luminance is the M1 product', () => {
@@ -507,12 +509,12 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
       }
   });
 
-  it('a scene saved in M1 opens with no camera and saves as version 7 without losing anything', () => {
+  it('a scene saved in M1 opens with no camera and saves as version 8 without losing anything', () => {
     const r = parseScene(JSON.stringify(v3(9)));
     if (!r.ok) throw new Error(r.message);
     expect(Object.values(r.doc.nodes).some((n) => n.kind === 'camera')).toBe(false);
     const text = serializeScene(r.doc);
-    expect(JSON.parse(text).version).toBe(7);
+    expect(JSON.parse(text).version).toBe(8);
     expect(parseScene(text)).toEqual({ ok: true, doc: r.doc });
   });
 
@@ -532,11 +534,12 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     if (!r.ok) throw new Error(r.message);
     expect(r.doc).toEqual({
       ...v1,
-      version: 7,
+      version: 8,
       nodes: { p: { ...v1.nodes.p, surface: 'paint', castShadow: true, receiveShadow: true } },
       assets: {},
       environment: { source: { kind: 'none' }, illuminanceLux: 0, rotationDeg: 0, showBackground: true, exposureEv: 8 + SHIFT },
       activeCameraId: null,
+      bounds: DEFAULT_BOUNDS,
     });
   });
 });
@@ -572,9 +575,9 @@ describe('migration 4 to 5: gels', () => {
     expect(Object.values(before.nodes).some((n) => 'gel' in (n as object))).toBe(false);
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(7);
+    expect(r.doc.version).toBe(8);
     const expected = structuredClone(before) as unknown as SceneDocument;
-    expected.version = 7;
+    expected.version = 8;
     for (const id of ['l', 'sun']) (expected.nodes[id] as LightNode).gel = { kind: 'none' };
     for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
     expect(r.doc).toEqual(expected);
@@ -587,7 +590,7 @@ describe('migration 4 to 5: gels', () => {
       nodes: { l: { ...v4().nodes.l, id: 'l' } }, nodeOrder: ['l'], shots: {}, shotOrder: [] };
     const r = parseScene(JSON.stringify(v1));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(7);
+    expect(r.doc.version).toBe(8);
     expect((r.doc.nodes.l as LightNode).gel).toEqual({ kind: 'none' });
     expect((r.doc.nodes.l as LightNode).target).toBeNull();
   });
@@ -655,9 +658,9 @@ describe('migration 5 to 6: targets', () => {
     expect(Object.values(before.nodes).some((n) => 'target' in (n as object))).toBe(false);
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(7);
+    expect(r.doc.version).toBe(8);
     const expected = structuredClone(before) as unknown as SceneDocument;
-    expected.version = 7;
+    expected.version = 8;
     for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
     expect(r.doc).toEqual(expected);
     // Props, models and the shots' overrides are untouched.
@@ -681,7 +684,7 @@ describe('migration 5 to 6: targets', () => {
     const r = parseScene(JSON.stringify(v4doc));
     if (!r.ok) throw new Error(r.message);
     const expected = structuredClone(v4doc) as unknown as SceneDocument;
-    expected.version = 7;
+    expected.version = 8;
     for (const id of ['l', 'sun']) (expected.nodes[id] as LightNode).gel = { kind: 'none' };
     for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
     expect(r.doc).toEqual(expected);
@@ -731,7 +734,7 @@ describe('migration 6 to 7: walls', () => {
     const before = v6();
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc).toEqual({ ...before, version: 7 });
+    expect(r.doc).toEqual({ ...before, version: 8 });
   });
 
   it('a version 4 scene still opens through every migration', () => {
@@ -742,7 +745,7 @@ describe('migration 6 to 7: walls', () => {
     }
     const r = parseScene(JSON.stringify({ ...d, version: 4 }));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(7);
+    expect(r.doc.version).toBe(8);
     expect(light(r.doc).gel).toEqual({ kind: 'none' });
     expect(light(r.doc).target).toBeNull();
   });
@@ -787,5 +790,78 @@ describe('migration 6 to 7: walls', () => {
     const overridden = walled();
     overridden.shots.s!.overrides.w1 = { visible: false };
     expect(parseScene(JSON.stringify(overridden))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+});
+
+describe('migration 7 to 8: bounds', () => {
+  /** A version 7 scene as the walls build saved it: no bounds. */
+  function v7(d: SceneDocument = createEmptyScene('T', 1)) {
+    const { bounds, ...rest } = structuredClone(d);
+    void bounds;
+    return { ...rest, version: 7 };
+  }
+  const boxAt = (x: number, id = 'b') => {
+    const p = { ...createProp('box', 'Box'), id };
+    p.transform.position = { x, y: 0.5, z: 0 };
+    return p;
+  };
+  const sceneOf = (...nodes: SceneNode[]) => {
+    const d = createEmptyScene('T', 1);
+    for (const n of nodes) {
+      d.nodes[n.id] = n;
+      d.nodeOrder.push(n.id);
+    }
+    return d;
+  };
+
+  it('gives an empty scene the default bounds', () => {
+    const r = parseScene(JSON.stringify(v7()));
+    if (!r.ok) throw new Error(r.message);
+    expect(r.doc.bounds).toEqual(DEFAULT_BOUNDS);
+  });
+
+  it('fits the bounds to the content: a box at x = 14 gives a 30 m width (15 m each side: 14 m and the 1 m margin)', () => {
+    const r = parseScene(JSON.stringify(v7(sceneOf(boxAt(14)))));
+    if (!r.ok) throw new Error(r.message);
+    expect(r.doc.bounds).toEqual({ width: 30, depth: 20, height: 8 });
+  });
+
+  it('is not enlarged by a sun far away', () => {
+    const sun = { ...createLight('sun', 'Sun'), id: 'sun' };
+    sun.transform.position = { x: 300, y: 200, z: -400 };
+    const r = parseScene(JSON.stringify(v7(sceneOf(boxAt(1), sun))));
+    if (!r.ok) throw new Error(r.message);
+    expect(r.doc.bounds).toEqual(DEFAULT_BOUNDS);
+  });
+
+  it('changes nothing else', () => {
+    const before = v7(withCameras());
+    const r = parseScene(JSON.stringify(before));
+    if (!r.ok) throw new Error(r.message);
+    expect(r.doc).toEqual({ ...before, version: 8, bounds: DEFAULT_BOUNDS });
+  });
+
+  it('a version 4 scene still opens through every migration, its bounds fitted to it', () => {
+    const d = v7(sceneOf(boxAt(14))) as unknown as { nodes: Record<string, Record<string, unknown>>; version: number };
+    const r = parseScene(JSON.stringify({ ...d, version: 4 }));
+    if (!r.ok) throw new Error(r.message);
+    expect(r.doc.version).toBe(8);
+    expect(r.doc.bounds).toEqual({ width: 30, depth: 20, height: 8 });
+  });
+
+  it.each<[string, unknown]>([
+    ['no bounds', undefined],
+    ['a width under 2 m', { width: 1.9, depth: 20, height: 8 }],
+    ['a depth over 200 m', { width: 20, depth: 201, height: 8 }],
+    ['a height over 50 m', { width: 20, depth: 20, height: 51 }],
+    ['a missing height', { width: 20, depth: 20 }],
+  ])('rejects a version 8 scene with %s as invalid', (_n, bounds) => {
+    const d = { ...createEmptyScene('T', 1), bounds };
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+
+  it('round-trips the bounds', () => {
+    const d = createEmptyScene('T', 1, { width: 6, depth: 7.5, height: 3 });
+    expect(parseScene(serializeScene(d))).toEqual({ ok: true, doc: d });
   });
 });

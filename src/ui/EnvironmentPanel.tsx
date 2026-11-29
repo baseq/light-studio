@@ -7,6 +7,7 @@ import { useEnvironmentClipped, useEnvironmentStatus } from '../engine/assets/en
 import { afterNextFrame, meterAverageLuminance } from '../engine/metering'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
+import { BoundariesGroup } from './BoundsFields'
 import { Button, buttonVariants } from './components/ui/button'
 import type { ImportHdriResult } from './importHdri'
 import { cn } from './lib/utils'
@@ -46,7 +47,8 @@ const commit = (patch: Partial<Environment>) => useDocumentStore.getState().appl
 
 /**
  * The environment controls: where the sky comes from, how bright it is (in lux, on an upward-facing surface), its rotation, whether it
- * is the background, and the viewer exposure (the editor view's; each camera has its own), with a one-shot Auto that meters the editor view.
+ * is the background, and the viewer exposure (the editor view's; each camera has its own), with a one-shot Auto that meters the editor view;
+ * and the scene's boundaries (M3 Task 5b).
  */
 export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHdri[]; onImportHdri: ((file: File) => Promise<ImportHdriResult>) | null }) {
   const env = useDocumentStore((s) => s.doc.environment)
@@ -193,6 +195,8 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
           {!lit && <span className="text-xs text-muted-foreground">{LAYOUT_METER_HINT}</span>}
         </div>
       </div>
+
+      <BoundariesGroup />
     </div>
   )
 }

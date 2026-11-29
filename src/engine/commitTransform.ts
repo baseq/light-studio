@@ -1,7 +1,8 @@
-import type * as THREE from 'three'
+import * as THREE from 'three'
 import { MIN_SCALE } from '../core/math/snap'
+import { clampToBounds, clampWallMove } from '../core/scene/bounds'
 import { resolveNode } from '../core/scene/resolve'
-import { transformOf } from '../core/scene/walls'
+import { transformOf, wallTransform } from '../core/scene/walls'
 import { setTransform } from '../core/scene/edit'
 import type { Transform } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
@@ -43,4 +44,33 @@ export function restoreTransform(id: string, object: THREE.Object3D): void {
   object.position.set(p.x, p.y, p.z)
   object.quaternion.set(q.x, q.y, q.z, q.w)
   object.scale.set(s.x, s.y, s.z)
+}
+
+const world = new THREE.Vector3()
+
+/**
+ * Holds an object being dragged (by the gizmo, in the plan, by the side view's height handle) inside the scene's bounds, as `setTransform`
+ * will store it when the drag is committed: its origin at the nearest point inside them in the world (moved in its parent's space); a wall
+ * moved only as far as keeps both its ends inside. A sun or moon is left where it is.
+ */
+export function holdInBounds(id: string, object: THREE.Object3D): void {
+  const doc = useDocumentStore.getState().doc
+  const node = Object.hasOwn(doc.nodes, id) ? doc.nodes[id] : undefined
+  if (!node || (node.kind === 'light' && node.lightType === 'sun')) return
+  if (node.kind === 'wall') {
+    const c = wallTransform(node).position
+    const m = clampWallMove(node, object.position.x - c.x, object.position.z - c.z, doc.bounds)
+    object.position.x = c.x + m.dx
+    object.position.z = c.z + m.dz
+    object.updateMatrixWorld()
+    return
+  }
+  object.updateWorldMatrix(true, false)
+  world.setFromMatrixPosition(object.matrixWorld)
+  const inside = clampToBounds({ x: world.x, y: world.y, z: world.z }, doc.bounds)
+  if (inside.x === world.x && inside.y === world.y && inside.z === world.z) return
+  world.set(inside.x, inside.y, inside.z)
+  if (object.parent) object.parent.worldToLocal(world)
+  object.position.copy(world)
+  object.updateMatrixWorld()
 }

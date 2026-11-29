@@ -1,9 +1,10 @@
 import type { z } from 'zod';
-import { AssetEntrySchema, EnvironmentSchema, NODE_FIELD_SCHEMAS, OVERRIDABLE_KEYS } from '../schema/types';
-import type { AssetEntry, Environment, NodeOverride, SceneDocument, SceneNode, Shot, Transform, Vec3, WallNode } from '../schema/types';
+import { AssetEntrySchema, BoundsSchema, EnvironmentSchema, NODE_FIELD_SCHEMAS, OVERRIDABLE_KEYS } from '../schema/types';
+import type { AssetEntry, Bounds, Environment, NodeOverride, SceneDocument, SceneNode, Shot, Transform, Vec3, WallNode } from '../schema/types';
 import { MIN_SCALE } from '../math/snap';
 import { SENSOR_PRESETS } from '../optics/sensors';
 import { aimRotation, sameRotation, yawOfRotation } from './aim';
+import { BOUNDS_DIMENSIONS, clampFloorToBounds, clampLocalToBounds, clampWallMove, minBoundsFor } from './bounds';
 import { resolveNode } from './resolve';
 import { descendantsOf, isAncestor } from './tree';
 import { JOIN_EPSILON_M, moveWall, wallLength, wallTransform } from './walls';
@@ -88,6 +89,11 @@ export function isAimable(node: SceneNode): boolean {
   return (node.kind === 'light' && node.lightType !== 'sun') || node.kind === 'camera';
 }
 
+/** A sun or moon stands far off in the sky: the scene's bounds do not hold it. */
+function inSky(node: SceneNode): boolean {
+  return node.kind === 'light' && node.lightType === 'sun';
+}
+
 /** A node's target as seen (in a shot, with its overrides), or null when it is free or cannot be aimed. */
 function targetOf(node: SceneNode): Vec3 | null {
   return isAimable(node) && (node.kind === 'light' || node.kind === 'camera') ? node.target : null;
@@ -102,7 +108,16 @@ export function addNode(doc: SceneDocument, node: SceneNode): void {
     const asset = Object.hasOwn(doc.assets, node.assetId) ? doc.assets[node.assetId] : undefined;
     if (!asset || asset.kind !== 'model') throw new Error(`Not a known model asset: ${node.assetId}`);
   }
-  doc.nodes[node.id] = copyNode(node);
+  const added = copyNode(node);
+  // Placed inside the bounds (a wall drawn past the edge ends at it); a sun or moon stands in the sky.
+  if (added.kind === 'wall') {
+    added.start = clampFloorToBounds(added.start, doc.bounds);
+    added.end = clampFloorToBounds(added.end, doc.bounds);
+    requireWallShape(added);
+  } else if (!inSky(added)) {
+    added.transform.position = clampLocalToBounds(doc, null, added.parentId, added.transform.position);
+  }
+  doc.nodes[node.id] = added;
   doc.nodeOrder.push(node.id);
 }
 
@@ -191,9 +206,18 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
  * target from the new position (a drag that turned it as it went, whose heading straight above or at the target is the one the drag left
  * it with), it is stored as it is. Any other rotation is a direct turn (the 3D gizmo, a typed rotation, the plan's rotate handle): it is
  * kept and the target cleared, so the node becomes free. Target and position are taken as seen in the shot.
+ *
+ * A move is held inside the scene's bounds (M3 Task 5b): a position that changes is put at the nearest point inside them, in the world (a
+ * sun or moon is exempt). A transform that keeps the position (a turn, a scale) leaves it as it is, even outside.
  */
 export function setTransform(doc: SceneDocument, shotId: string | null, id: string, t: Transform): void {
   const seen = resolveNode(doc, shotId, id);
+  if (seen.kind !== 'wall' && !inSky(seen)) {
+    // Checked before it is held, so an infinite position is refused rather than put at the edge.
+    requireTransform(t);
+    const was = seen.transform.position;
+    if (t.position.x !== was.x || t.position.y !== was.y || t.position.z !== was.z) t = { ...t, position: clampLocalToBounds(doc, shotId, seen.parentId, t.position) };
+  }
   if (seen.kind === 'wall') {
     // A wall moves along the floor only (spec 7.5): by the change of its centre. Its height, turn and size are its own fields.
     requireTransform(t);
@@ -220,7 +244,7 @@ export function setTransform(doc: SceneDocument, shotId: string | null, id: stri
  * below it: `fallbackYaw` when given, as a drag showed it, else the node's own). In a shot, the position is the shot's and both the target
  * and the rotation go to the shot's override, as other edits do. Aiming the base node also re-aims every shot that moves the node
  * (overrides its transform) but takes its target from the base, so no shot keeps a rotation aimed at the old target. A sun or moon is never
- * aimed: a no-op. Anything else is refused.
+ * aimed: a no-op. Anything else is refused. The target is held inside the scene's bounds (a point outside goes to the nearest one inside).
  */
 export function setTarget(doc: SceneDocument, shotId: string | null, id: string, target: Vec3 | null, fallbackYaw?: number): void {
   const node = requireNode(doc, id);
@@ -232,8 +256,10 @@ export function setTarget(doc: SceneDocument, shotId: string | null, id: string,
   const resolved = resolveNode(doc, shotId, id);
   if (resolved.kind !== 'light' && resolved.kind !== 'camera') throw new Error(`A ${resolved.kind} cannot be aimed`);
   const seen = resolved.transform;
-  const rotation = aimRotation(seen.position, target, fallbackYaw ?? yawOfRotation(seen.rotation));
-  const at = { x: target.x, y: target.y, z: target.z };
+  // A target is held inside the scene's bounds, as a move is.
+  const inside = clampLocalToBounds(doc, shotId, resolved.parentId, target);
+  const at = { x: inside.x, y: inside.y, z: inside.z };
+  const rotation = aimRotation(seen.position, at, fallbackYaw ?? yawOfRotation(seen.rotation));
   updateNode(doc, shotId, id, { target: at, transform: { ...copyTransform(seen), rotation } });
   if (shotId !== null) return;
   for (const shot of Object.values(doc.shots)) {
@@ -289,12 +315,15 @@ export function duplicateNode(doc: SceneDocument, id: string, makeId: () => stri
     copy.id = idMap.get(sid) as string;
     if (sid === id) {
       copy.name = `${root.name} copy`;
+      // Offset by 0.5 m along +X, no further than the edge of the bounds.
       if (copy.kind === 'wall') {
-        copy.start.x += 0.5;
-        copy.end.x += 0.5;
+        const { dx } = clampWallMove(copy, 0.5, 0, doc.bounds);
+        copy.start.x += dx;
+        copy.end.x += dx;
         return copy;
       }
       copy.transform.position.x += 0.5;
+      if (!inSky(copy)) copy.transform.position = clampLocalToBounds(doc, null, copy.parentId, copy.transform.position);
       // An aimed copy stays aimed at the same target from where it stands.
       const target = targetOf(copy);
       if (target) copy.transform.rotation = aimRotation(copy.transform.position, target, yawOfRotation(copy.transform.rotation));
@@ -377,4 +406,26 @@ export function setEnvironment(doc: SceneDocument, patch: Partial<Environment>):
     if (!asset || asset.kind !== 'hdri') throw new Error(`Environment asset is not a known hdri: ${source.assetId}`);
   }
   doc.environment = parsed.data;
+}
+
+/**
+ * Sets the scene's bounds (any of width, depth, height, in metres). A size smaller than the content needs (`minBoundsFor`) is raised to that
+ * (and to the limits' minimum); returns the sizes that were raised, with what they were raised to. A size that is not a number, or above the
+ * limit, is refused and nothing is written.
+ */
+export function setBounds(doc: SceneDocument, patch: Partial<Bounds>): Partial<Bounds> {
+  const min = minBoundsFor(doc);
+  const next: Bounds = { ...doc.bounds };
+  const raised: Partial<Bounds> = {};
+  for (const k of BOUNDS_DIMENSIONS) {
+    const v = patch[k];
+    if (v === undefined) continue;
+    if (!Number.isFinite(v)) throw new Error(`Invalid ${k}: ${v}`);
+    if (v < min[k]) raised[k] = min[k];
+    next[k] = Math.max(v, min[k]);
+  }
+  const parsed = BoundsSchema.safeParse(next);
+  if (!parsed.success) throw new Error(`Invalid bounds: ${parsed.error.message}`);
+  doc.bounds = parsed.data;
+  return raised;
 }

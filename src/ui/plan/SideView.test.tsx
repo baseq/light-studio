@@ -120,7 +120,21 @@ describe('SideView', () => {
     expect(S().canUndo).toBe(false)
   })
 
-  it('dragging the target down sets its height (one undo step), held to 0 to 10 m', () => {
+  it('dragging the light far up holds it at the top of the scene bounds (M3 Task 5b), not 10 m', () => {
+    const g = rig()
+    S().load({ ...S().doc, bounds: { width: 20, depth: 20, height: 3 } })
+    render(<SideView />)
+    const handle = screen.getByRole('slider', { name: 'Height of Key' })
+    expect(handle).toHaveAttribute('aria-valuemax', '3')
+    const y0 = Number(handle.getAttribute('data-y'))
+    fireEvent.pointerDown(handle, { pointerId: 3, clientX: 100, clientY: y0, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 3, clientX: 100, clientY: y0 - 5000 })
+    expect(g.position.y).toBeCloseTo(3, 9)
+    fireEvent.pointerUp(handle, { pointerId: 3, clientX: 100, clientY: y0 - 5000 })
+    expect((S().doc.nodes.n as PlacedNode).transform.position.y).toBe(3)
+  })
+
+  it('dragging the target down sets its height (one undo step), held at the floor', () => {
     rig()
     render(<SideView />)
     const handle = screen.getByRole('slider', { name: 'Height of Key’s target' })

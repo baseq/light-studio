@@ -4,6 +4,7 @@ import { horizontalFovDeg } from '../../core/optics/lens'
 import { yawOfRotation } from '../../core/scene/aim'
 import { isAimable, setTarget } from '../../core/scene/edit'
 import { resolveNode } from '../../core/scene/resolve'
+import { clampFloorToBounds, clampToBounds } from '../../core/scene/bounds'
 import { jointsAt, moveCorner, wallLength, wallTransform } from '../../core/scene/walls'
 import type { FloorPoint, LightType, SceneNode, Vec3 } from '../../core/schema/types'
 import { boxOfPoints, convexHull, planToScreen, screenToPlan, segmentDistance, yawFromHandle, type FloorBox, type PlanPoint } from '../../core/view/plan'
@@ -12,7 +13,7 @@ import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { activeShot } from '../../store/resolvedNode'
 import { aimLive, liveTargetOf, parentToWorld, setTargetPreview, targetPreview, worldToParent } from '../aimLive'
-import { commitTransform, restoreTransform } from '../commitTransform'
+import { commitTransform, holdInBounds, restoreTransform } from '../commitTransform'
 import { EDITOR_ONLY } from '../editorOnly'
 import { requestFrame } from '../frames'
 import { getObject } from '../objectRegistry'
@@ -382,11 +383,15 @@ export function abandonPlanEdit(id: string, object: THREE.Object3D): void {
 
 export { aimLive, planTargetDragging, worldTargetOf } from '../aimLive'
 
-/** Moves a node's target (a world point) while it is dragged: the object turns to it; nothing is committed yet. */
+/**
+ * Moves a node's target (a world point) while it is dragged: the object turns to it; nothing is committed yet. The target is held inside
+ * the scene's bounds, as `setTarget` will store it.
+ */
 export function previewTarget(id: string, world: Vec3): void {
   const object = getObject(id)
   if (!object) return
-  setTargetPreview({ id, target: worldToParent(object, world) })
+  const inside = clampToBounds(world, useDocumentStore.getState().doc.bounds)
+  setTargetPreview({ id, target: worldToParent(object, inside) })
   aimLive(id, object)
   objectChanged()
 }
@@ -415,12 +420,16 @@ export function endTargetPreview(commit: boolean): void {
   objectChanged()
 }
 
-/** Puts an object's origin at world height `y`, its floor position kept, turning it to its target if it is aimed (the side view's drag). */
+/**
+ * Puts an object's origin at world height `y` (held inside the scene's bounds), its floor position kept, turning it to its target if it is
+ * aimed (the side view's drag).
+ */
 export function setHeightLive(id: string, object: THREE.Object3D, y: number): void {
   const p = worldPositionOf(object)
   const local = worldToParent(object, { x: p.x, y, z: p.z })
   object.position.set(local.x, local.y, local.z)
   object.updateMatrixWorld()
+  holdInBounds(id, object)
   aimLive(id, object)
   objectChanged()
 }
@@ -444,9 +453,13 @@ function placeWall(id: string, start: FloorPoint, end: FloorPoint): void {
   object.updateMatrixWorld()
 }
 
-/** Shows the corner at `from` (every wall end there) moved to `to`, without a document change: the walls meeting there follow. */
+/**
+ * Shows the corner at `from` (every wall end there) moved to `to` (held inside the scene's bounds, as `moveCorner` stores it), without a
+ * document change: the walls meeting there follow.
+ */
 export function previewWallCorner(from: FloorPoint, to: FloorPoint): void {
   const doc = useDocumentStore.getState().doc
+  to = clampFloorToBounds(to, doc.bounds)
   cornerDrag = { from, to }
   for (const j of jointsAt(doc, from)) {
     const w = doc.nodes[j.wallId]

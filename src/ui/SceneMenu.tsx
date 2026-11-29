@@ -1,9 +1,11 @@
 import { useCallback, useRef, useState } from 'react'
 import { setTitle } from '../core/scene/edit'
+import type { Bounds } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { Button } from './components/ui/button'
 import { Modal } from './Modal'
 import { MenuBackdrop } from './MenuBackdrop'
+import { NewSceneDialog } from './NewSceneDialog'
 import { Popup } from './Popup'
 import { useDismiss } from './useDismiss'
 import { switchLayout, type LayoutChoice } from './stage/layoutSetting'
@@ -15,7 +17,8 @@ type Props = {
   /** Null when the browser allows no storage: the menu then only shows the title. */
   storage: SceneListing | null
   sceneId: string | null
-  onNew: () => void
+  /** Makes a new scene with the bounds chosen in the New scene dialog. */
+  onNew: (bounds: Bounds) => void
   onOpen: (id: string) => void
   /** Called after the user confirmed; the caller removes the scene and opens another. */
   onDelete: () => void
@@ -26,7 +29,7 @@ type Props = {
 }
 
 type View = 'closed' | 'menu' | 'list'
-type Dialog = null | 'rename' | 'delete'
+type Dialog = null | 'new' | 'rename' | 'delete'
 
 const formatDate = (ms: number) => new Date(ms).toLocaleString()
 
@@ -79,7 +82,7 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete, layout, o
               <Button
                 onClick={() => {
                   close()
-                  onNew()
+                  setDialog('new')
                 }}
               >
                 New scene
@@ -139,6 +142,15 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete, layout, o
             </>
           )}
         </Popup>
+      )}
+      {dialog === 'new' && (
+        <NewSceneDialog
+          onCancel={() => setDialog(null)}
+          onCreate={(bounds) => {
+            setDialog(null)
+            onNew(bounds)
+          }}
+        />
       )}
       {dialog === 'rename' && (
         <Modal title="Rename scene" onCancel={() => setDialog(null)}>

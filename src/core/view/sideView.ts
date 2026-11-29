@@ -2,7 +2,6 @@
 
 /** How high a side view's drag may put the object or its target (metres). */
 export const SIDE_VIEW_MIN_HEIGHT_M = 0;
-export const SIDE_VIEW_MAX_HEIGHT_M = 10;
 
 /** The side view's share of the editor view's width, and its height for its width (held between the limits, CSS px). */
 export const SIDE_VIEW_WIDTH_SHARE = 0.36;
@@ -71,10 +70,10 @@ export function sideViewPlace(
 
 /**
  * The height a vertical drag in the side view gives: `start` raised by the travel up the screen (`fromY` to `toY`, CSS px) at `scale`
- * pixels per metre, snapped to `snapStep` when given, and held to 0 to 10 m.
+ * pixels per metre, snapped to `snapStep` when given, and held from the floor to `maxHeight` (the scene's bounds' height).
  */
-export function heightFromDrag(start: number, fromY: number, toY: number, scale: number, snapStep: number | null): number {
+export function heightFromDrag(start: number, fromY: number, toY: number, scale: number, snapStep: number | null, maxHeight: number): number {
   let h = start + (fromY - toY) / scale;
   if (snapStep !== null && snapStep > 0) h = Math.round(Math.round((h / snapStep) * 1e9) / 1e9) * snapStep;
-  return Math.min(SIDE_VIEW_MAX_HEIGHT_M, Math.max(SIDE_VIEW_MIN_HEIGHT_M, h));
+  return Math.min(maxHeight, Math.max(SIDE_VIEW_MIN_HEIGHT_M, h));
 }

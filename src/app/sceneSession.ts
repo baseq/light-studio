@@ -1,6 +1,6 @@
 import { produce } from 'immer'
 import { createEmptyScene } from '../core/schema/factory'
-import type { SceneDocument } from '../core/schema/types'
+import type { Bounds, SceneDocument } from '../core/schema/types'
 import { pruneAssets } from '../core/scene/edit'
 import { ASSET_GC_LAST_RUN_KEY, ASSET_GC_WAIT_MS } from '../storage/assetGc'
 import { createMemoryAssets, removeUnreferencedAssets, StorageError, type AppStorage, type AssetStorage, type OpenedStorage, type SceneStorage } from '../storage'
@@ -55,7 +55,8 @@ export type SceneSession = {
   getView(): SessionView
   subscribe(listener: () => void): () => void
   boot(): Promise<void>
-  newScene(): Promise<void>
+  /** Makes a new empty scene with `bounds` (the New scene dialog's choice; the default without) and opens it. */
+  newScene(bounds?: Bounds): Promise<void>
   openById(id: string): Promise<void>
   deleteCurrent(): Promise<void>
   /** Removes the damaged scene the recovery dialog is about, then opens the newest remaining scene or a new one. */
@@ -246,9 +247,9 @@ export function createSceneSession(deps: SessionDeps): SceneSession {
         }
       })
     },
-    newScene() {
+    newScene(bounds) {
       return enqueue(async () => {
-        if (app) await switchTo(app, () => createScene(app!.scenes, deps.now))
+        if (app) await switchTo(app, () => createScene(app!.scenes, deps.now, bounds))
       })
     },
     openById(id) {

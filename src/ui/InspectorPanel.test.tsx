@@ -297,3 +297,95 @@ describe('a wall', () => {
     expect(screen.getByLabelText('Length')).toHaveTextContent('2.00 m')
   })
 })
+
+describe('position as slider and number, within the scene bounds (M3 Task 5b)', () => {
+  const room = () => {
+    S().load(createEmptyScene('t', 0, { width: 6, depth: 4, height: 3 }))
+    S().apply((d) => addNode(d, prop))
+    S().load(S().doc)
+    useEditorStore.getState().select('p')
+  }
+  const pos = () => (S().doc.nodes.p as PlacedNode).transform.position
+
+  it('gives X, Y and Z each a labelled slider over the bounds, in steps of 1 cm, under a "Position (m)" heading', () => {
+    room()
+    render(<InspectorPanel />)
+    expect(screen.getByText('Position (m)')).toBeInTheDocument()
+    for (const [axis, min, max] of [['X', -3, 3], ['Y', 0, 3], ['Z', -2, 2]] as const) {
+      const slider = screen.getByLabelText(`${axis} position slider`)
+      expect(slider).toHaveAttribute('type', 'range')
+      expect(slider).toHaveAttribute('min', String(min))
+      expect(slider).toHaveAttribute('max', String(max))
+      expect(slider).toHaveAttribute('step', '0.01')
+      expect(screen.getByLabelText(`Position ${axis}`)).toHaveAttribute('inputmode', 'decimal')
+      expect(screen.getByText(axis, { selector: '[data-slot="axis-label"]' })).toBeInTheDocument()
+    }
+  })
+
+  it('a slider drag previews live and is one undo step', () => {
+    room()
+    render(<InspectorPanel />)
+    const slider = screen.getByLabelText('X position slider')
+    act(() => {
+      for (const v of ['0.5', '1.25', '2.5']) fireEvent.input(slider, { target: { value: v } })
+    })
+    expect(pos().x).toBe(2.5)
+    act(() => void fireEvent.change(slider, { target: { value: '2.5' } }))
+    expect(screen.getByLabelText('Position X')).toHaveValue('2.5')
+    S().undo()
+    expect(pos().x).toBe(0)
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('clamps a typed value outside the bounds to them', async () => {
+    room()
+    render(<InspectorPanel />)
+    await commit('Position Y', '50')
+    expect(pos().y).toBe(3)
+    expect(screen.getByLabelText('Position Y')).toHaveValue('3')
+    await commit('Position X', '-7')
+    expect(pos().x).toBe(-3)
+    // A typed value inside is kept exactly (not snapped to the slider step).
+    await commit('Position Z', '1.234')
+    expect(pos().z).toBe(1.234)
+  })
+
+  it('follows the bounds: the range changes when they do', () => {
+    room()
+    render(<InspectorPanel />)
+    act(() => S().load({ ...S().doc, bounds: { width: 12, depth: 4, height: 3 } }))
+    expect(screen.getByLabelText('X position slider')).toHaveAttribute('max', '6')
+  })
+
+  it('a sun keeps plain number fields: it is not held by the bounds', async () => {
+    const sun = { ...createLight('sun', 'Sun'), id: 'sun' }
+    S().apply((d) => addNode(d, sun))
+    useEditorStore.getState().select('sun')
+    render(<InspectorPanel />)
+    expect(screen.queryByLabelText('X position slider')).toBeNull()
+    await commit('Position X', '40')
+    expect((S().doc.nodes.sun as PlacedNode).transform.position.x).toBe(40)
+  })
+
+  it('lights and cameras get the sliders too', () => {
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Key'), id: 'l' }))
+    useEditorStore.getState().select('l')
+    const { unmount } = render(<InspectorPanel />)
+    expect(screen.getByLabelText('Y position slider')).toBeInTheDocument()
+    unmount()
+    S().apply((d) => addNode(d, { ...createCamera('Cam'), id: 'c' }))
+    useEditorStore.getState().select('c')
+    render(<InspectorPanel />)
+    expect(screen.getByLabelText('Z position slider')).toBeInTheDocument()
+  })
+
+  it("a wall's height slider runs up to the bounds' height", () => {
+    room()
+    const w = { ...createWall({ x: 0, z: 0 }, { x: 2, z: 0 }, 'Wall 1')!, id: 'w' }
+    S().apply((d) => addNode(d, w))
+    useEditorStore.getState().select('w')
+    render(<InspectorPanel />)
+    expect(screen.getByLabelText('Height slider')).toHaveAttribute('max', '3')
+    expect(screen.getByLabelText('Height')).toHaveValue('2.5')
+  })
+})

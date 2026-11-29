@@ -5,10 +5,17 @@ import { parseScene } from './parse';
 describe('factory', () => {
   it('creates an empty scene', () => {
     expect(createEmptyScene('My scene', 5)).toEqual({
-      version: 7,
+      version: 8,
       metadata: { title: 'My scene', author: '', created: 5, modified: 5 },
       nodes: {}, nodeOrder: [], shots: {}, shotOrder: [], assets: {}, environment: DEFAULT_ENVIRONMENT, activeCameraId: null,
+      bounds: { width: 20, depth: 20, height: 8 },
     });
+  });
+  it('creates an empty scene with the bounds it is given, its own copy', () => {
+    const chosen = { width: 6, depth: 6, height: 3 };
+    const d = createEmptyScene('Room', 5, chosen);
+    expect(d.bounds).toEqual(chosen);
+    expect(d.bounds).not.toBe(chosen);
   });
   it.each(['box', 'sphere', 'cylinder', 'plane'] as const)('rests a %s on the floor', (shape) => {
     const p = createProp(shape, 'N');

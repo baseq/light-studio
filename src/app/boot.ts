@@ -1,6 +1,6 @@
 import { createEmptyScene, newId } from '../core/schema/factory'
 import { parseScene, serializeScene } from '../core/schema/parse'
-import type { SceneDocument } from '../core/schema/types'
+import type { Bounds, SceneDocument } from '../core/schema/types'
 import { StorageError, type SceneStorage } from '../storage'
 
 export const LAST_SCENE_KEY = 'light-studio:lastSceneId'
@@ -32,10 +32,10 @@ function lastSceneId(): string | null {
   }
 }
 
-/** Creates and stores a new empty scene. The caller remembers it once it is open. */
-export async function createScene(storage: SceneStorage, now: () => number): Promise<BootResult> {
+/** Creates and stores a new empty scene, with `bounds` (the default without). The caller remembers it once it is open. */
+export async function createScene(storage: SceneStorage, now: () => number, bounds?: Bounds): Promise<BootResult> {
   const sceneId = newId()
-  const doc = createEmptyScene('Untitled scene', now())
+  const doc = createEmptyScene('Untitled scene', now(), bounds)
   await storage.write({ id: sceneId, title: doc.metadata.title, modified: doc.metadata.modified }, serializeScene(doc))
   return { kind: 'ready', sceneId, doc }
 }

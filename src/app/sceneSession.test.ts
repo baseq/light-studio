@@ -147,6 +147,18 @@ it('tells the editor about each scene it enters, and not about a recovery', asyn
   expect(t.entered).toHaveLength(2)
 })
 
+it('a new scene gets the bounds chosen for it, stored as it was opened; without a choice the default (M3 Task 5b)', async () => {
+  const t = setup()
+  await t.session.boot()
+  expect(t.doc().bounds).toEqual({ width: 20, depth: 20, height: 8 })
+  await t.session.newScene({ width: 6, depth: 6, height: 3 })
+  expect(t.doc().bounds).toEqual({ width: 6, depth: 6, height: 3 })
+  const stored = parseScene(t.files.get(t.session.getView().sceneId!)!.text)
+  expect(stored.ok && stored.doc.bounds).toEqual({ width: 6, depth: 6, height: 3 })
+  await t.session.newScene()
+  expect(t.doc().bounds).toEqual({ width: 20, depth: 20, height: 8 })
+})
+
 it('tells the editor about the in-memory scene when storage is unavailable', async () => {
   const t = setup()
   const s = createSceneSession({ ...depsOf(t), openStorage: async () => Promise.reject(new StorageError('unavailable', 'no')) })

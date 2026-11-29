@@ -75,6 +75,8 @@ test('new, rename, open and delete scenes', async ({ page }) => {
   // New scene, with a box in it, renamed.
   await press(page, 'Scene menu')
   await press(page, 'New scene')
+  // The New scene dialog (M3 Task 5b): its default size.
+  await press(page, 'Create')
   await expect(sceneMenuButton(page)).toContainText('Untitled scene')
   await press(page, 'Add')
   await press(page, 'Box')

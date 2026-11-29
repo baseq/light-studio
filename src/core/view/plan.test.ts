@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  boundsFloorBox,
+  planBoundsRect,
   segmentDistance,
   boxGap,
   clampPlanZoom,
@@ -294,4 +296,26 @@ describe('segmentDistance', () => {
     expect(segmentDistance({ x: 2.3, z: -0.4 }, a, b)).toBeCloseTo(0.5, 12)
   })
   it('is the distance to the point for a segment of no length', () => expect(segmentDistance({ x: 3, z: 4 }, a, a)).toBeCloseTo(5, 12))
+})
+
+describe('the bounds on the plan (M3 Task 5b)', () => {
+  const rect = { x: 100, y: 50, width: 800, height: 600 }
+  it('draws the bounds as a rectangle whose corners are where the plan draws their floor points', () => {
+    const view = { centre: { x: 1, z: -0.5 }, metresPerPixel: 0.02 }
+    const r = planBoundsRect(view, rect, { width: 6, depth: 4, height: 3 })
+    // (-3, -2) is (100 + 400 + (-3 - 1) / 0.02, 50 + 300 + (-2 + 0.5) / 0.02) = (300, 275); (3, 2) is (600, 475).
+    expect(r.left).toBeCloseTo(300, 9)
+    expect(r.top).toBeCloseTo(275, 9)
+    expect(r.right).toBeCloseTo(600, 9)
+    expect(r.bottom).toBeCloseTo(475, 9)
+    const nw = planToScreen(view, rect, { x: -3, z: -2 })
+    const se = planToScreen(view, rect, { x: 3, z: 2 })
+    expect([r.left, r.top, r.right, r.bottom]).toEqual([nw.x, nw.y, se.x, se.y])
+  })
+  it('gives the floor box of the bounds, which an empty scene fits', () => {
+    expect(boundsFloorBox({ width: 6, depth: 4, height: 3 })).toEqual({ minX: -3, maxX: 3, minZ: -2, maxZ: 2 })
+    const v = fitPlan([boundsFloorBox({ width: 20, depth: 20, height: 8 })], rect)
+    expect(v.centre).toEqual({ x: 0, z: 0 })
+    expect(v.metresPerPixel).toBeCloseTo(20 / (600 - 2 * 48), 12)
+  })
 })

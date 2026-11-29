@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { GEL_IDS } from '../light/gels';
 import { MAX_EV, MIN_EV } from '../optics/exposure';
+import { BOUNDS_LIMITS } from '../scene/bounds';
 import { WALL_HEIGHT_RANGE, WALL_THICKNESS_RANGE } from '../scene/walls';
 
-export const SCENE_VERSION = 7;
+export const SCENE_VERSION = 8;
 
 const num = z.number().finite();
 const nonEmpty = z.string().refine((s) => s.trim().length > 0, 'must not be blank');
@@ -217,6 +218,16 @@ export const EnvironmentSchema = z.object({
   exposureEv: num.min(MIN_EV).max(MAX_EV),
 });
 
+/**
+ * The scene's boundaries (M3 Task 5b, scene version 8), in metres: a box centred on the origin, x from -width/2 to width/2, z from -depth/2
+ * to depth/2, y from the floor (0) to `height`. Every move keeps what it moves inside (src/core/scene/bounds.ts). Not overridable per shot.
+ */
+export const BoundsSchema = z.object({
+  width: num.min(BOUNDS_LIMITS.width.min).max(BOUNDS_LIMITS.width.max),
+  depth: num.min(BOUNDS_LIMITS.depth.min).max(BOUNDS_LIMITS.depth.max),
+  height: num.min(BOUNDS_LIMITS.height.min).max(BOUNDS_LIMITS.height.max),
+});
+
 const ShotSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -241,6 +252,7 @@ export const SceneDocumentSchema = z.object({
   environment: EnvironmentSchema,
   /** The camera the camera view looks through: null, or the id of a camera node. Not overridable per shot. */
   activeCameraId: z.string().nullable(),
+  bounds: BoundsSchema,
 });
 
 export type Vec3 = z.infer<typeof Vec3Schema>;
@@ -268,6 +280,7 @@ export type SceneNode = z.infer<typeof SceneNodeSchema>;
 export type NodeOverride = z.infer<typeof NodeOverrideSchema>;
 export type Shot = z.infer<typeof ShotSchema>;
 export type SceneDocument = z.infer<typeof SceneDocumentSchema>;
+export type Bounds = z.infer<typeof BoundsSchema>;
 
 export const IDENTITY_TRANSFORM: Transform = {
   position: { x: 0, y: 0, z: 0 },

@@ -45,5 +45,5 @@ export function useSceneSession(): SessionView & Pick<SceneSession, 'newScene' |
     document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush())
     window.addEventListener('pagehide', flush)
   }, [])
-  return { ...view, newScene: session.newScene, openById: session.openById, deleteCurrent: session.deleteCurrent, deleteRecovered: session.deleteRecovered, startNewFromRecovery: session.newScene, retryBoot: session.boot }
+  return { ...view, newScene: session.newScene, openById: session.openById, deleteCurrent: session.deleteCurrent, deleteRecovered: session.deleteRecovered, startNewFromRecovery: () => session.newScene(), retryBoot: session.boot }
 }

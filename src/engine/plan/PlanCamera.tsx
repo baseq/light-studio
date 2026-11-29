@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { fitPlan, planViewAbout } from '../../core/view/plan'
+import { boundsFloorBox, fitPlan, planViewAbout } from '../../core/view/plan'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { liveViews } from '../views/viewState'
@@ -17,7 +17,7 @@ let fittedLoad: number | null = null
  *
  * The first frame that shows the plan for a scene (the first time per scene, by its load generation) fits the view to the scene's objects
  * (`fitPlan` over their floor boxes, in the part of the editor rectangle the screen leaves uncovered: `setPlanFitInsets`), before anything
- * is drawn.
+ * is drawn. An empty scene (nothing to fit) fits its bounds.
  */
 export function PlanCamera() {
   const canvas = useThree((s) => s.gl.domElement)
@@ -44,7 +44,9 @@ export function PlanCamera() {
     const y1 = Math.min(rect.y + rect.height, size.height - i.bottom)
     const open = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
     const shown = open.width > 100 && open.height > 100 ? open : rect
-    const fit = fitPlan(planFitBoxes(), shown)
+    // An empty scene fits its bounds (M3 Task 5b).
+    const boxes = planFitBoxes()
+    const fit = fitPlan(boxes.length > 0 ? boxes : [boundsFloorBox(useDocumentStore.getState().doc.bounds)], shown)
     editor.setPlanView(planViewAbout(rect, { x: shown.x + shown.width / 2, y: shown.y + shown.height / 2 }, fit.centre, fit.metresPerPixel))
   }, -3)
   return null

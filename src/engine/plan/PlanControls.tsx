@@ -4,6 +4,7 @@ import type * as THREE from 'three'
 import { movedOnPlan, planViewAbout, planViewForPinch, planViewForWheel, screenToPlan, type PlanPoint, type PlanView } from '../../core/view/plan'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
+import { holdInBounds } from '../commitTransform'
 import { debugNote } from '../debugNote'
 import { getObject } from '../objectRegistry'
 import { useGestureElement } from '../gesturePointers'
@@ -166,6 +167,8 @@ export class PlanGesture {
       const e2 = editor()
       const to = movedOnPlan(this.drag.start, this.press.at, p, this.press.view.metresPerPixel, e2.snapEnabled ? e2.translateStep : null)
       moveOnFloor(this.drag.object, to)
+      // Held inside the scene's bounds, as the commit will store it (M3 Task 5b).
+      holdInBounds(this.drag.nodeId, this.drag.object)
       // An aimed light or camera turns to keep facing its target as it goes (spec 7.6).
       aimLive(this.drag.nodeId, this.drag.object)
       objectChanged()

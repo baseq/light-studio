@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import * as THREE from 'three'
 import { updateNode, setTransform, setVisible } from '../core/scene/edit'
+import { boundsInParent } from '../core/scene/bounds'
 import { CAMERA_LIMIT_REASON, canDuplicate } from '../core/scene/cameraLimit'
 import { WALL_HEIGHT_RANGE, WALL_THICKNESS_RANGE, wallLength } from '../core/scene/walls'
 import type { Quat, SceneNode, Transform, Vec3, WallNode } from '../core/schema/types'
@@ -15,6 +16,7 @@ import { CameraSection } from './CameraSection'
 import { ColourField } from './ColourField'
 import { LightSection } from './LightSection'
 import { NumberField } from './NumberField'
+import { SliderField } from './SliderField'
 
 const AXES = ['x', 'y', 'z'] as const
 const EULER_ORDER = 'YXZ'
@@ -97,6 +99,47 @@ function Vec3Row(props: { title: string; unit: string; prefix: string; values: [
   )
 }
 
+/** The position fields' step (metres). */
+const POSITION_STEP = 0.01
+
+/**
+ * Position as a slider and a number field per axis (M3 Task 5b), each labelled X, Y or Z under "Position (m)": X across the bounds' width, Y
+ * from the floor to their height, Z across their depth (for a node under a parent, the box in its parent's space around the bounds). A
+ * slider drag is one undo step; a typed value outside the range is held to it. The number fields keep the names "Position X", "Y", "Z".
+ */
+function PositionFields({ node, disabled, onCommit }: { node: Exclude<SceneNode, WallNode>; disabled: boolean; onCommit: (axis: number, v: number) => void }) {
+  const doc = useDocumentStore((s) => s.doc)
+  const range = boundsInParent(doc, activeShot(), node.parentId)
+  const p = node.transform.position
+  return (
+    <Row title="Position (m)">
+      <div className="flex flex-col gap-1">
+        {AXES.map((a, i) => (
+          <div key={a} className="flex items-center gap-2">
+            <span data-slot="axis-label" className="w-4 shrink-0 text-sm font-medium text-muted-foreground" aria-hidden="true">
+              {a.toUpperCase()}
+            </span>
+            <div className="min-w-0 flex-1">
+              <SliderField
+                label={`${a.toUpperCase()} position slider`}
+                fieldLabel={`Position ${a.toUpperCase()}`}
+                value={p[a]}
+                min={range.min[a]}
+                max={range.max[a]}
+                step={POSITION_STEP}
+                exactTyped
+                clampTyped
+                disabled={disabled}
+                onChange={(v) => onCommit(i, v)}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    </Row>
+  )
+}
+
 const metres = (v: number) => v.toFixed(2)
 
 /** The model's bounding box in metres after the node's scale; a dash until the file has loaded. */
@@ -117,7 +160,6 @@ const inRange = (range: { min: number; max: number }) => (text: string) => {
   const n = parseFiniteNumber(text)
   return n !== null && n >= range.min && n <= range.max ? n : null
 }
-const parseWallHeight = inRange(WALL_HEIGHT_RANGE)
 const parseWallThickness = inRange(WALL_THICKNESS_RANGE)
 
 /**
@@ -129,6 +171,8 @@ function WallInspector({ node }: { node: WallNode }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
   const id = node.id
   const set = (patch: Record<string, unknown>) => useDocumentStore.getState().apply((d) => updateNode(d, null, id, patch))
+  // Up to the top of the scene's bounds (M3 Task 5b).
+  const boundsHeight = useDocumentStore((s) => s.doc.bounds.height)
   return (
     <div className="flex flex-col gap-3 p-3">
       <Row title="Name">
@@ -139,14 +183,24 @@ function WallInspector({ node }: { node: WallNode }) {
           {`${metres(wallLength(node))} m`}
         </output>
       </Row>
-      <div className="grid grid-cols-2 gap-2">
-        <Row title="Height (m)">
-          <NumberField label="Height" value={node.height} parse={parseWallHeight} disabled={readOnly} onCommit={(height) => set({ height })} />
-        </Row>
-        <Row title="Thickness (m)">
+      <Row title="Height (m)">
+        <SliderField
+          label="Height slider"
+          fieldLabel="Height"
+          value={node.height}
+          min={WALL_HEIGHT_RANGE.min}
+          max={Math.min(WALL_HEIGHT_RANGE.max, boundsHeight)}
+          step={POSITION_STEP}
+          exactTyped
+          disabled={readOnly}
+          onChange={(height) => set({ height })}
+        />
+      </Row>
+      <Row title="Thickness (m)">
+        <div className="w-36">
           <NumberField label="Thickness" value={node.thickness} parse={parseWallThickness} disabled={readOnly} onCommit={(thickness) => set({ thickness })} />
-        </Row>
-      </div>
+        </div>
+      </Row>
       <div className="flex flex-wrap items-center gap-4">
         <Row title="Colour">
           <ColourField value={node.color} disabled={readOnly} onCommit={(color) => set({ color })} />
@@ -194,7 +248,12 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
         <TextField label="Name" value={node.name} disabled={readOnly} onCommit={(name) => useDocumentStore.getState().apply((d) => updateNode(d, activeShot(), id, { name }))} />
       </Row>
       {kindFirst && kindSection}
-      <Vec3Row title="Position" unit="m" prefix="Position" values={[t.position.x, t.position.y, t.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} />
+      {/* A sun stands in the sky, outside the bounds: plain number fields. Everything else moves within the bounds (M3 Task 5b). */}
+      {node.kind === 'light' && node.lightType === 'sun' ? (
+        <Vec3Row title="Position" unit="m" prefix="Position" values={[t.position.x, t.position.y, t.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} />
+      ) : (
+        <PositionFields node={node} disabled={readOnly} onCommit={setPosition} />
+      )}
       {/* A sun is aimed by where it is (its Elevation and Azimuth), not by its rotation. */}
       {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />}
       {/* Lights and cameras have no size to scale. */}

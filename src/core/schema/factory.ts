@@ -1,8 +1,9 @@
 import { EXPOSURE_CONSTANT } from '../optics/exposure';
 import { SENSOR_PRESETS } from '../optics/sensors';
+import { DEFAULT_BOUNDS } from '../scene/bounds';
 import { JOIN_EPSILON_M, WALL_DEFAULTS } from '../scene/walls';
 import { IDENTITY_TRANSFORM, SCENE_VERSION } from './types';
-import type { CameraNode, Environment, FloorPoint, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument, WallNode } from './types';
+import type { Bounds, CameraNode, Environment, FloorPoint, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument, WallNode } from './types';
 
 /** The default exposure of a new scene in versions 2 and 3. */
 export const V2_DEFAULT_EXPOSURE_EV = 8;
@@ -36,7 +37,8 @@ export function newId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export function createEmptyScene(title: string, now: number): SceneDocument {
+/** An empty scene. `bounds` are its boundaries (the New scene dialog's choice); any other new scene gets `DEFAULT_BOUNDS`. */
+export function createEmptyScene(title: string, now: number, bounds: Bounds = DEFAULT_BOUNDS): SceneDocument {
   return {
     version: SCENE_VERSION,
     metadata: { title, author: '', created: now, modified: now },
@@ -47,6 +49,7 @@ export function createEmptyScene(title: string, now: number): SceneDocument {
     assets: {},
     environment: freshEnvironment(),
     activeCameraId: null,
+    bounds: { width: bounds.width, depth: bounds.depth, height: bounds.height },
   };
 }
 

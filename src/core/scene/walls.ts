@@ -1,4 +1,5 @@
 import type { FloorPoint, SceneDocument, SceneNode, Transform, WallNode } from '../schema/types';
+import { clampFloorToBounds, clampWallMove } from './bounds';
 
 // Walls (M3 spec 7.5, 7.8). A wall stores its two ends on the floor, its height and its thickness; everything else is derived here. Walls
 // drawn as a chain, or whose ends were snapped together, share a corner: ends within `JOIN_EPSILON_M` of each other are one corner, and
@@ -98,13 +99,14 @@ function requireWall(doc: SceneDocument, id: string): WallNode {
 }
 
 /**
- * Moves the corner at `p` to `to`: every wall end within `JOIN_EPSILON_M` of `p` (`jointsAt`), in one edit, so the walls meeting there stay
- * joined. `shotId` is the shot the edit is made in; walls are the same in every shot, so it goes to the base walls. Refused (nothing written)
+ * Moves the corner at `p` to `to` (held inside the scene's bounds: `clampFloorToBounds`): every wall end within `JOIN_EPSILON_M` of `p`
+ * (`jointsAt`), in one edit, so the walls meeting there stay joined. `shotId` is the shot the edit is made in; walls are the same in every shot, so it goes to the base walls. Refused (nothing written)
  * when no wall end is at `p`, `to` is not finite, or a wall would be left with no length. Mutates `doc` (an Immer draft).
  */
 export function moveCorner(doc: SceneDocument, shotId: string | null, p: FloorPoint, to: FloorPoint): void {
   void shotId;
   if (!finitePoint(p) || !finitePoint(to)) throw new Error('A corner must be a finite floor point');
+  to = clampFloorToBounds(to, doc.bounds);
   const joints = jointsAt(doc, p);
   if (joints.length === 0) throw new Error(`No wall end at ${p.x}, ${p.z}`);
   for (const j of joints) {
@@ -115,10 +117,15 @@ export function moveCorner(doc: SceneDocument, shotId: string | null, p: FloorPo
   for (const j of joints) requireWall(doc, j.wallId)[j.end] = { x: to.x, z: to.z };
 }
 
-/** Moves a whole wall by `dx`, `dz` on the floor (both its ends): it comes away from the walls it met. Mutates `doc` (an Immer draft). */
+/**
+ * Moves a whole wall by `dx`, `dz` on the floor (both its ends): it comes away from the walls it met. The move is held so that both ends
+ * stay inside the scene's bounds (`clampWallMove`), so the wall keeps its length. Mutates `doc` (an Immer draft).
+ */
 export function moveWall(doc: SceneDocument, id: string, dx: number, dz: number): void {
   const w = requireWall(doc, id);
   if (!Number.isFinite(dx) || !Number.isFinite(dz)) throw new Error(`Invalid move: ${dx}, ${dz}`);
+  ({ dx, dz } = clampWallMove(w, dx, dz, doc.bounds));
+  if (dx === 0 && dz === 0) return;
   w.start = { x: w.start.x + dx, z: w.start.z + dz };
   w.end = { x: w.end.x + dx, z: w.end.z + dz };
 }

@@ -32,12 +32,14 @@ describe('sideViewLayout', () => {
 
 describe('heightFromDrag', () => {
   it('raises by the travel up the screen at the scale', () => {
-    expect(heightFromDrag(2.4, 300, 250, 100, null)).toBeCloseTo(2.9, 12)
+    expect(heightFromDrag(2.4, 300, 250, 100, null, 8)).toBeCloseTo(2.9, 12)
   })
-  it('snaps to the step, and holds to 0 to 10 m', () => {
-    expect(heightFromDrag(2.4, 300, 246, 100, 0.1)).toBeCloseTo(2.9, 12)
-    expect(heightFromDrag(1, 0, 10_000, 10, null)).toBe(0)
-    expect(heightFromDrag(1, 10_000, 0, 10, null)).toBe(10)
+  it('snaps to the step, and holds to 0 to the bounds height (M3 Task 5b: no longer 10 m)', () => {
+    expect(heightFromDrag(2.4, 300, 246, 100, 0.1, 8)).toBeCloseTo(2.9, 12)
+    expect(heightFromDrag(1, 0, 10_000, 10, null, 8)).toBe(0)
+    expect(heightFromDrag(1, 10_000, 0, 10, null, 8)).toBe(8)
+    expect(heightFromDrag(1, 10_000, 0, 10, null, 3)).toBe(3)
+    expect(heightFromDrag(1, 10_000, 0, 10, null, 30)).toBe(30)
   })
 })
 

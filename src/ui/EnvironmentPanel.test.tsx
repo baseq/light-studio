@@ -281,3 +281,67 @@ it('the exposure control is the viewer exposure, -6 to 24 EV, says it is the edi
   await frame()
   expect(metering.average).toHaveBeenCalledWith('editor')
 })
+
+describe('the Boundaries group (M3 Task 5b)', () => {
+  const bounds = () => S().doc.bounds
+  async function type(label: string, text: string) {
+    const input = screen.getByLabelText(label)
+    await userEvent.clear(input)
+    await userEvent.type(input, `${text}{Enter}`)
+  }
+
+  it('shows Width, Depth and Height, each a slider and a number field over the limits', () => {
+    render(<EnvironmentPanel bundled={BUNDLED} onImportHdri={null} />)
+    const group = screen.getByRole('group', { name: 'Boundaries' })
+    expect(group).toHaveTextContent('Boundaries')
+    for (const [name, max, value] of [['width', 200, '20'], ['depth', 200, '20'], ['height', 50, '8']] as const) {
+      const slider = screen.getByLabelText(`Boundary ${name}`)
+      expect(slider).toHaveAttribute('type', 'range')
+      expect(slider).toHaveAttribute('min', '2')
+      expect(slider).toHaveAttribute('max', String(max))
+      expect(screen.getByLabelText(`Boundary ${name} value`)).toHaveValue(value)
+    }
+    for (const visible of ['Width', 'Depth', 'Height']) expect(group).toHaveTextContent(visible)
+  })
+
+  it('a typed change is one undo step', async () => {
+    render(<EnvironmentPanel bundled={BUNDLED} onImportHdri={null} />)
+    await type('Boundary width value', '12')
+    expect(bounds().width).toBe(12)
+    expect(undoDepth()).toBe(1)
+    expect(bounds().width).toBe(20)
+  })
+
+  it('a slider drag is one undo step', () => {
+    render(<EnvironmentPanel bundled={BUNDLED} onImportHdri={null} />)
+    const slider = screen.getByLabelText('Boundary depth')
+    act(() => {
+      for (const v of ['15', '12', '10']) fireEvent.input(slider, { target: { value: v } })
+    })
+    act(() => void fireEvent.change(slider, { target: { value: '10' } }))
+    expect(bounds().depth).toBe(10)
+    expect(undoDepth()).toBe(1)
+  })
+
+  it('raises a size below what the content needs to that, with a line saying so', async () => {
+    S().load({ ...createEmptyScene('t', 0), nodes: {}, nodeOrder: [] })
+    S().apply((d) => {
+      d.nodes.b = { id: 'b', kind: 'prop', name: 'Box', parentId: null, visible: true, shape: 'box', color: '#b8b8b8', surface: 'paint', castShadow: true, receiveShadow: true, transform: { position: { x: 3.5, y: 0.5, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } }
+      d.nodeOrder.push('b')
+    })
+    S().load(S().doc)
+    render(<EnvironmentPanel bundled={BUNDLED} onImportHdri={null} />)
+    expect(screen.queryByText(/Contains objects up to/)).toBeNull()
+    await type('Boundary width value', '4')
+    expect(bounds().width).toBe(7)
+    expect(screen.getByLabelText('Boundary width value')).toHaveValue('7')
+    expect(screen.getByText('Contains objects up to 7 m')).toBeInTheDocument()
+    expect(undoDepth()).toBe(1)
+  })
+
+  it('clamps a typed size to the limits', async () => {
+    render(<EnvironmentPanel bundled={BUNDLED} onImportHdri={null} />)
+    await type('Boundary height value', '80')
+    expect(bounds().height).toBe(50)
+  })
+})

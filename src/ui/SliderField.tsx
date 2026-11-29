@@ -44,10 +44,29 @@ const toRangeValue = (value: number, r: Range): string => String(r.scale === 'lo
 /**
  * A range input and a number field showing one value. It does not touch the document: `onChange` gets each
  * previewed value inside the store gesture that `bindGestureInput` opens (so a drag is one history entry),
- * and each value typed into the number field (one entry per commit).
+ * and each value typed into the number field (one entry per commit). The range input is named `label`, the number field
+ * `fieldLabel` (`<label> value` by default).
  */
-export function SliderField(props: { label: string; value: number; min: number; max: number; step: number; unit?: string; disabled?: boolean; scale?: Scale; /** A typed value is kept exactly (within the range) instead of snapping to `step`; a drag still snaps. */ exactTyped?: boolean; onChange(value: number): void }) {
-  const { label, value, min, max, step, unit, disabled, scale = 'linear', exactTyped = false } = props
+export function SliderField(props: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step: number
+  unit?: string
+  disabled?: boolean
+  scale?: Scale
+  /** A typed value is kept exactly (within the range) instead of snapping to `step`; a drag still snaps. */
+  exactTyped?: boolean
+  /** The number field's accessible name (default `<label> value`). */
+  fieldLabel?: string
+  /** A typed value outside the range is held to it, instead of refused. */
+  clampTyped?: boolean
+  /** False: a drag only calls `onChange` (no document gesture), for a field that edits no document (a dialog's). */
+  gestures?: boolean
+  onChange(value: number): void
+}) {
+  const { label, value, min, max, step, unit, disabled, scale = 'linear', exactTyped = false, clampTyped = false, gestures = true } = props
   if (import.meta.env.DEV && scale === 'log' && !(min > 0)) throw new Error(`SliderField "${label}": a log scale needs min > 0, got ${min}`)
   const range: Range = { min, max, step, scale }
   const ref = useRef<HTMLInputElement>(null)
@@ -63,12 +82,18 @@ export function SliderField(props: { label: string; value: number; min: number; 
   })
   useEffect(() => {
     const el = ref.current
-    return el ? bindGestureInput(el, (raw) => latest.current.onChange(fromRangeValue(raw, latest.current.range))) : undefined
-  }, [])
+    if (!el) return undefined
+    const onValue = (raw: string) => latest.current.onChange(fromRangeValue(raw, latest.current.range))
+    if (gestures) return bindGestureInput(el, onValue)
+    const onInput = () => onValue(el.value)
+    el.addEventListener('input', onInput)
+    return () => el.removeEventListener('input', onInput)
+  }, [gestures])
 
   // A typed value is kept as typed on a log scale (3 significant figures is only how a drag position is shown); a linear field snaps to its step.
   const parse = (text: string): number | null => {
-    const n = parseFiniteNumber(text)
+    const parsed = parseFiniteNumber(text)
+    const n = parsed !== null && clampTyped ? Math.min(max, Math.max(min, parsed)) : parsed
     if (n === null || n < min || n > max) return null
     return scale === 'log' || exactTyped ? n : normalise(n, range)
   }
@@ -87,7 +112,7 @@ export function SliderField(props: { label: string; value: number; min: number; 
         className="h-11 min-w-0 flex-1 touch-none disabled:opacity-40"
       />
       <div className="w-28 shrink-0">
-        <NumberField label={`${label} value`} value={value} parse={parse} unit={unit} disabled={disabled} onCommit={props.onChange} />
+        <NumberField label={props.fieldLabel ?? `${label} value`} value={value} parse={parse} unit={unit} disabled={disabled} onCommit={props.onChange} />
       </div>
     </div>
   )

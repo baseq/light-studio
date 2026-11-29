@@ -1,7 +1,7 @@
 import { useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { tiltDegrees } from '../../core/scene/aim'
 import { planToScreen } from '../../core/view/plan'
-import { heightFromDrag, SIDE_VIEW_MARGIN_PX, SIDE_VIEW_MAX_HEIGHT_M, SIDE_VIEW_MIN_HEIGHT_M, sideViewLayout, sideViewPlace, sideViewSize, type SideViewLayout } from '../../core/view/sideView'
+import { heightFromDrag, SIDE_VIEW_MARGIN_PX, SIDE_VIEW_MIN_HEIGHT_M, sideViewLayout, sideViewPlace, sideViewSize, type SideViewLayout } from '../../core/view/sideView'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import { consumeTouchMoves } from '../../engine/touchMoves'
@@ -45,7 +45,7 @@ type Drag = { pointerId: number; fromY: number; start: number; layout: SideViewL
 /**
  * The side view (spec 7.5, decision H3): for the selected light or camera with a target, in the plan, a small side-on view along the line
  * from it to its target: the floor, the object and the target at their heights (in metres), the dashed line between them and the tilt in
- * degrees. Dragging the object or the target up or down sets its height (0 to 10 m, snapped to the move step when snapping is on), the
+ * degrees. Dragging the object or the target up or down sets its height (from the floor to the top of the scene's bounds, snapped to the move step when snapping is on), the
  * object turning to stay aimed as it goes; one undo step per drag. The arrow keys on either step it by the move step.
  *
  * At the bottom right of the visible scene (`visible`, given the editor rectangle; the whole editor rectangle without it), 36% of the
@@ -152,6 +152,9 @@ type HandleProps = {
 /** The object or its target in the side view as a vertical slider (a 44 px target): see `SideView`. */
 function HeightHandle({ id, which, readOnly, layout, page, at, height, target, label, children, onDragging, onMoved }: HandleProps) {
   const drag = useRef<Drag | null>(null)
+  // From the floor to the top of the scene's bounds (M3 Task 5b).
+  const boundsHeight = useDocumentStore((s) => s.doc.bounds.height)
+  const maxHeight = () => useDocumentStore.getState().doc.bounds.height
   const heightNow = () => {
     const o = getObject(id)
     return which === 'object' ? (o ? worldPositionOf(o).y : height) : (worldTargetOf(id)?.y ?? height)
@@ -194,14 +197,14 @@ function HeightHandle({ id, which, readOnly, layout, page, at, height, target, l
     const d = drag.current
     if (d?.pointerId !== e.pointerId) return
     const editor = useEditorStore.getState()
-    moveTo(d.target, heightFromDrag(d.start, d.fromY, e.clientY, d.layout.scale, editor.snapEnabled ? editor.translateStep : null))
+    moveTo(d.target, heightFromDrag(d.start, d.fromY, e.clientY, d.layout.scale, editor.snapEnabled ? editor.translateStep : null, maxHeight()))
   }
   const onKeyDown = (e: KeyboardEvent) => {
     const by = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -1 : 0
     if (by === 0 || readOnly || drag.current) return
     e.preventDefault()
     const step = useEditorStore.getState().translateStep
-    moveTo(target, Math.min(SIDE_VIEW_MAX_HEIGHT_M, Math.max(SIDE_VIEW_MIN_HEIGHT_M, heightNow() + by * step)))
+    moveTo(target, Math.min(maxHeight(), Math.max(SIDE_VIEW_MIN_HEIGHT_M, heightNow() + by * step)))
     finish(true)
   }
   return (
@@ -210,7 +213,7 @@ function HeightHandle({ id, which, readOnly, layout, page, at, height, target, l
       aria-label={label}
       aria-orientation="vertical"
       aria-valuemin={SIDE_VIEW_MIN_HEIGHT_M}
-      aria-valuemax={SIDE_VIEW_MAX_HEIGHT_M}
+      aria-valuemax={boundsHeight}
       aria-valuenow={Math.round(height * 100) / 100}
       aria-valuetext={`${height.toFixed(2)} m`}
       aria-disabled={readOnly || undefined}

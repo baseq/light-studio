@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { clampFloorToBounds } from '../../core/scene/bounds'
 import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
 import type { FloorPoint } from '../../core/schema/types'
 import { planToScreen } from '../../core/view/plan'
@@ -35,11 +36,17 @@ type Preview = { start: FloorPoint; end: FloorPoint }
 const doc = () => useDocumentStore.getState().doc
 const angleStep = () => (useEditorStore.getState().snapEnabled ? ANGLE_STEP_DEG : 0)
 
-/** A drag from `from` to `to`: its start snapped onto a wall end near it, its end onto one, else to the angle step from the start. */
+/** A point held inside the scene's bounds, as a wall's end is stored (`addNode`). */
+const inBounds = (p: FloorPoint): FloorPoint => clampFloorToBounds(p, doc().bounds)
+
+/**
+ * A drag from `from` to `to`: its start snapped onto a wall end near it, its end onto one, else to the angle step from the start; both held
+ * inside the scene's bounds.
+ */
 function draggedWall(from: FloorPoint, to: FloorPoint): Preview {
   const ends = wallEnds(doc())
-  const start = snapWallPoint(from, null, ends, angleStep())
-  return { start, end: snapWallPoint(to, start, ends, angleStep()) }
+  const start = inBounds(snapWallPoint(from, null, ends, angleStep()))
+  return { start, end: inBounds(snapWallPoint(to, start, ends, angleStep())) }
 }
 
 /**
@@ -116,7 +123,7 @@ function makeTool(setPreview: (p: Preview | null) => void, setChainEnd: (p: Floo
     state.lastTap = { at, time }
     const from = liveChainEnd()
     if (!from) return setChain(null)
-    const end = snapWallPoint(at, from, wallEnds(doc()), angleStep())
+    const end = inBounds(snapWallPoint(at, from, wallEnds(doc()), angleStep()))
     if (addWall(from, end) !== null) setChain(end)
   }
   return {

@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 import { addNode, setTransform } from '../core/scene/edit'
-import { createEmptyScene, createProp, createWall } from '../core/schema/factory'
+import { createEmptyScene, createLight, createProp, createWall } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { commitTransform, readTransform, restoreTransform } from './commitTransform'
+import { commitTransform, holdInBounds, readTransform, restoreTransform } from './commitTransform'
 import type { PlacedNode, WallNode } from '../core/schema/types'
 
 const S = () => useDocumentStore.getState()
@@ -95,5 +95,52 @@ describe('a wall (moved by the 3D move handle or by dragging its middle in the p
     const o = placed()
     commitTransform('w', o)
     expect(S().canUndo).toBe(false)
+  })
+})
+
+describe('holdInBounds: a drag shows the object held inside the bounds, as the commit will store it (M3 Task 5b)', () => {
+  const room = () => {
+    S().load(createEmptyScene('t', 0, { width: 6, depth: 6, height: 3 }))
+    S().apply((d) => addNode(d, p))
+  }
+
+  it('puts an object dragged past the edge at the edge, in the world', () => {
+    room()
+    const o = new THREE.Object3D()
+    o.position.set(9, 5, -1)
+    holdInBounds(p.id, o)
+    expect(o.position.toArray()).toEqual([3, 3, -1])
+  })
+
+  it('holds a child in the world, moving it in its parent space', () => {
+    room()
+    const parent = new THREE.Object3D()
+    parent.position.set(2, 0, 0)
+    const o = new THREE.Object3D()
+    parent.add(o)
+    o.position.set(4, 1, 0)
+    holdInBounds(p.id, o)
+    expect(o.position.x).toBeCloseTo(1, 12)
+    expect(o.position.y).toBeCloseTo(1, 12)
+  })
+
+  it('leaves a sun where it is dragged', () => {
+    room()
+    const sun = { ...createLight('sun', 'Sun'), id: 'sun' }
+    S().apply((d) => addNode(d, sun))
+    const o = new THREE.Object3D()
+    o.position.set(40, 40, 40)
+    holdInBounds('sun', o)
+    expect(o.position.toArray()).toEqual([40, 40, 40])
+  })
+
+  it('holds a wall dragged by its middle so both its ends stay inside', () => {
+    room()
+    const w = createWall({ x: -1, z: 0 }, { x: 1, z: 0 }, 'W')!
+    S().apply((d) => addNode(d, w))
+    const o = new THREE.Object3D()
+    o.position.set(10, 1.25, 0)
+    holdInBounds(w.id, o)
+    expect(o.position.toArray()).toEqual([2, 1.25, 0])
   })
 })
