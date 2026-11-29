@@ -84,9 +84,11 @@ function ActiveWallTool({ top }: { top: number }) {
       if (planTool() === tool) setPlanTool(null)
     }
   }, [tool])
+  // The chain's end is shown only while a wall still ends there (as the tool continues from it): an undo of the last wall takes it away.
+  const liveEnd = useDocumentStore((s) => chainEnd !== null && jointsAt(s.doc, chainEnd).length > 0)
   return (
     <>
-      <WallPreview preview={preview} chainEnd={chainEnd} />
+      <WallPreview preview={preview} chainEnd={liveEnd ? chainEnd : null} />
       <div className="pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4" style={{ top }}>
         <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-border bg-card/95 py-1 pr-1 pl-4 text-sm shadow-md backdrop-blur-sm">
           <span role="status">Drawing walls · double-tap to finish</span>
@@ -99,10 +101,10 @@ function ActiveWallTool({ top }: { top: number }) {
   )
 }
 
-/** The wall tool's gesture handling and its state (see `WallTool`); `setPreview` and `setChainEnd` show what it is doing. */
 /** The plan tool, and how its owner disposes of it (a gesture under way then draws nothing) or takes it back into use (StrictMode). */
 type WallPlanTool = PlanTool & { setDisposed(disposed: boolean): void }
 
+/** The wall tool's gesture handling and its state (see `WallTool`); `setPreview` and `setChainEnd` show what it is doing. */
 function makeTool(setPreview: (p: Preview | null) => void, setChainEnd: (p: FloorPoint | null) => void): WallPlanTool {
   const state: ToolState = { pressAt: null, chainEnd: null, lastTap: null, disposed: false }
   const setChain = (p: FloorPoint | null) => {

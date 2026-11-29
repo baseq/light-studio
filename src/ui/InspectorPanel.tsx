@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import * as THREE from 'three'
-import { updateNode, setTransform, setVisible } from '../core/scene/edit'
+import { isAimable, updateNode, setTransform, setVisible } from '../core/scene/edit'
 import { boundsInParent } from '../core/scene/bounds'
 import { CAMERA_LIMIT_REASON, canDuplicate } from '../core/scene/cameraLimit'
 import { WALL_HEIGHT_RANGE, WALL_THICKNESS_RANGE, wallLength } from '../core/scene/walls'
@@ -17,6 +17,7 @@ import { BoardSection } from './BoardSection'
 import { CameraSection } from './CameraSection'
 import { ColourField } from './ColourField'
 import { LightSection } from './LightSection'
+import { TargetFields } from './TargetFields'
 import { NumberField } from './NumberField'
 import { SliderField } from './SliderField'
 
@@ -268,6 +269,8 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
       )}
       {/* A sun is aimed by where it is (its Elevation and Azimuth), not by its rotation. */}
       {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />}
+      {/* Where a light (not the sun) or a camera is aimed, beside its rotation (final review M3); a board's or frame's is in its own section. */}
+      {(node.kind === 'light' || node.kind === 'camera') && isAimable(node) && <TargetFields node={node} disabled={readOnly} />}
       {/* Lights and cameras have no size to scale; a board or frame has a standard size (its Size). */}
       {(node.kind === 'prop' || node.kind === 'model') && <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />}
       {!kindFirst && kindSection}

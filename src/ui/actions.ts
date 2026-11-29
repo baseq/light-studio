@@ -76,15 +76,6 @@ const NEW_SUN = { elevationDeg: 45, azimuthDeg: 135, distance: 5 }
 const FIRST_LIGHT_METER_TIMEOUT_MS = 2000
 
 /**
- * Adds a light from a preset, named by its label with the next free counter, 2 m above the floor at the origin, or above `at` (a point on
- * the floor, from a ring) when given (a sun or moon keeps its place in the sky: see `NEW_SUN`), selects it
- * and switches to Lit view. The document changes in one undo step; the view switch is editor state.
- *
- * The scene's first light source (no light nodes and no environment before the add) also sets the exposure: the gesture stays open until the frame that shows the new light has been rendered, the
- * view is metered, and the exposure committed inside the same gesture, so undo removes the light and the exposure together. When the view
- * cannot be metered (no canvas, no float render targets, nothing lit) the exposure is left alone.
- */
-/**
  * Aims a light or camera just added (from a ring) at its default target (spec 7.6, `defaultTarget`): the centre of the prop or model (not wall) nearest
  * to `from` (where it was added: the ring's floor point, else where it stands), at 1.6 m for a light and at the centre's own height for a
  * camera (the middle of the object's bounding box, so the object is in frame), or 3 m ahead of it at 1.6 m on an empty floor. Inside the
@@ -98,6 +89,15 @@ function aimNew(draft: SceneDocument, id: string, from: Vec3): void {
   setTarget(draft, null, id, defaultTarget(from, objects, yawOfRotation(transformOf(node).rotation), { atObjectHeight: node.kind === 'camera' }))
 }
 
+/**
+ * Adds a light from a preset, named by its label with the next free counter, 2 m above the floor at the origin, or above `at` (a point on
+ * the floor, from a ring) when given (a sun or moon keeps its place in the sky: see `NEW_SUN`), selects it
+ * and switches to Lit view. The document changes in one undo step; the view switch is editor state.
+ *
+ * The scene's first light source (no light nodes and no environment before the add) also sets the exposure: the gesture stays open until the frame that shows the new light has been rendered, the
+ * view is metered, and the exposure committed inside the same gesture, so undo removes the light and the exposure together. When the view
+ * cannot be metered (no canvas, no float render targets, nothing lit) the exposure is left alone.
+ */
 export function addLight(presetId: string, at?: Vec3, { aimed = false }: { aimed?: boolean } = {}): void {
   if (doc().readOnly) return
   const preset = LIGHT_PRESETS.find((p) => p.id === presetId)

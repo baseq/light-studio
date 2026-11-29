@@ -54,11 +54,6 @@ export function prepareCineCameraFor(camera: CameraNode): THREE.PerspectiveCamer
   return cine
 }
 
-/** The camera view's exposure multiplier: 1 / (0.694 * 2^EV100) of the shown camera's settings, not clamped to the viewer's range; 1 without a camera. */
-export function activeCameraExposure(): number {
-  return node ? cameraExposureOf(node) : 1
-}
-
 /** A camera's exposure multiplier: 1 / (0.694 * 2^EV100) of its settings, not clamped to the viewer's range. */
 export function cameraExposureOf(camera: CameraNode): number {
   return cameraExposureScale(cameraEv100(camera.fNumber, shutterSeconds(camera.shutterAngle, camera.frameRate), camera.iso, camera.ndStops))

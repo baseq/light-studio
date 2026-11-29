@@ -184,6 +184,17 @@ describe('WallTool', () => {
     expect(walls()).toEqual([])
   })
 
+  it('the chain-end marker goes when the last wall is undone, and comes back on a redo (final review M7)', () => {
+    act(() => E().setWallMode(true))
+    render(<WallTool />)
+    drag({ x: 0, z: 0 }, { x: 4, z: 0 })
+    expect(screen.getByTestId('wall-chain-end')).toBeInTheDocument()
+    act(() => S().undo())
+    expect(screen.queryByTestId('wall-chain-end')).toBeNull()
+    act(() => S().redo())
+    expect(screen.getByTestId('wall-chain-end')).toBeInTheDocument()
+  })
+
   it('a read-only scene takes no walls', () => {
     act(() => E().setWallMode(true))
     S().setReadOnly(true)

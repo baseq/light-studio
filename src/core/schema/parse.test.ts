@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createBoard, createCamera, createEmptyScene, createFrame, createLight, createModel, createProp, createWall, DEFAULT_ENVIRONMENT } from './factory';
-import { IDENTITY_TRANSFORM } from './types';
+import { IDENTITY_TRANSFORM, SCENE_VERSION } from './types';
 import { parseScene, serializeScene, V4_EXPOSURE_RANGE, type Migrations } from './parse';
 import { exposureScale } from '../optics/exposure';
 import { sunAnglesOfPosition, sunRotation } from '../light/sunAngles';
@@ -259,9 +259,12 @@ describe('migration 1 to 2 on a larger document', () => {
     expect(r.doc.metadata).toEqual(v1.metadata);
     expect(parseScene(serializeScene(r.doc))).toEqual({ ok: true, doc: r.doc });
   });
-  it('does not run a migration on a current (version 7) document', () => {
+  it('does not run a migration on a current (SCENE_VERSION) document', () => {
     const d = createEmptyScene('T', 1);
-    const boom: Migrations = { 1: () => { throw new Error('must not run'); }, 2: () => { throw new Error('must not run'); }, 3: () => { throw new Error('must not run'); }, 4: () => { throw new Error('must not run'); }, 5: () => { throw new Error('must not run'); }, 6: () => { throw new Error('must not run'); } };
+    expect(d.version).toBe(SCENE_VERSION);
+    // Every step from version 1 up to the current one throws: a current document must go through none of them.
+    const boom: Migrations = Object.fromEntries(Array.from({ length: SCENE_VERSION - 1 }, (_, i) => [i + 1, () => { throw new Error('must not run'); }]));
+    expect(Object.keys(boom)).toContain(String(SCENE_VERSION - 1));
     expect(parseScene(JSON.stringify(d), boom)).toEqual({ ok: true, doc: d });
   });
   it('the default environment is frozen and documents get their own copy', () => {

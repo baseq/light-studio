@@ -480,3 +480,34 @@ describe('a diffusion frame (M3 Task 5c-2)', () => {
     expect(frame().material).toBe('full')
   })
 })
+
+describe('aiming a light or a camera from its drawer (final review M3)', () => {
+  const targetOf = (id: string) => (S().doc.nodes[id] as { target: unknown }).target
+
+  it('a free spot and a free camera offer Aim; once aimed, a typed target is one undo step', async () => {
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Spot 1'), id: 'l' }))
+    S().apply((d) => addNode(d, { ...createCamera('Camera 1'), id: 'c' }))
+    S().load(S().doc)
+    for (const id of ['l', 'c']) {
+      useEditorStore.getState().select(id)
+      const { unmount } = render(<SelectedSettings />)
+      expect(targetOf(id)).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Aim' }))
+      expect(targetOf(id)).not.toBeNull()
+      await commit('Target X', '2.5')
+      expect(targetOf(id)).toMatchObject({ x: 2.5 })
+      S().undo()
+      expect(targetOf(id)).not.toMatchObject({ x: 2.5 })
+      unmount()
+    }
+  })
+
+  it('a sun has no target fields (it is aimed by where it stands)', () => {
+    S().apply((d) => addNode(d, { ...createLight('sun', 'Sun'), id: 's' }))
+    S().load(S().doc)
+    useEditorStore.getState().select('s')
+    render(<SelectedSettings />)
+    expect(screen.queryByRole('button', { name: 'Aim' })).toBeNull()
+    expect(screen.queryByLabelText('Target X')).toBeNull()
+  })
+})
