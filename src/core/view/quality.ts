@@ -51,12 +51,17 @@ export type TierSettings = {
    * every lit pixel shades, so it costs fill rate on every frame that draws the lit scene.
    */
   bounceSources: number
+  /**
+   * How many diffusion-frame sources (the strongest, kept first) also get a shadow-casting soft spot light at the frame (M3 Task 5c fix
+   * round 1), so a subject behind a frame keeps a soft shadow. Each adds a shadow-map pass whenever shadows are redrawn.
+   */
+  frameShadowLights: number
 }
 
 export const QUALITY_TIERS: Readonly<Record<QualityTier, Readonly<TierSettings>>> = {
-  high: { maxPixelRatio: 2, shadowMapCap: null, dof: { samples: 64, halfResolution: false, maxBlurFraction: 0.16 }, imageBudgetBytes: 192 * MIB, dofBudgetBytes: 128 * MIB, bounceSources: 12 },
-  medium: { maxPixelRatio: 1.5, shadowMapCap: 2048, dof: { samples: 32, halfResolution: true, maxBlurFraction: 0.16 }, imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB, bounceSources: 8 },
-  low: { maxPixelRatio: 1, shadowMapCap: 1024, dof: { samples: 16, halfResolution: true, maxBlurFraction: 0.12 }, imageBudgetBytes: 64 * MIB, dofBudgetBytes: 32 * MIB, bounceSources: 4 },
+  high: { maxPixelRatio: 2, shadowMapCap: null, dof: { samples: 64, halfResolution: false, maxBlurFraction: 0.16 }, imageBudgetBytes: 192 * MIB, dofBudgetBytes: 128 * MIB, bounceSources: 12, frameShadowLights: 2 },
+  medium: { maxPixelRatio: 1.5, shadowMapCap: 2048, dof: { samples: 32, halfResolution: true, maxBlurFraction: 0.16 }, imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB, bounceSources: 8, frameShadowLights: 1 },
+  low: { maxPixelRatio: 1, shadowMapCap: 1024, dof: { samples: 16, halfResolution: true, maxBlurFraction: 0.12 }, imageBudgetBytes: 64 * MIB, dofBudgetBytes: 32 * MIB, bounceSources: 4, frameShadowLights: 1 },
 }
 
 /** The canvas's pixel ratio at a tier on a device of `deviceRatio`: the device's, held to the tier's maximum and to at least 1. */

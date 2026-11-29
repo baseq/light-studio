@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { blocked, computeBounce, floorIlluminance, floorPatch, frameCoverage, illuminanceAt, type BounceInput, type BounceLight, type BounceSurface, type Diffuser, type Occluder } from './bounce';
+import { blocked, computeBounce, floorIlluminance, floorPatch, frameCoverage, FRAME_SPOT_SHARE, withFrameShadows, illuminanceAt, type BounceInput, type BounceLight, type BounceSurface, type Diffuser, type Occluder } from './bounce';
 import { spotCandela } from './photometry';
+import { DEFAULT_FLOOR, GROUND_ALBEDO } from './bounce';
 import { gelTransmission } from './gels';
 import type { Gel } from './gels';
 
@@ -97,6 +98,11 @@ describe('the bounce pass', () => {
 });
 
 describe('the floor', () => {
+  it('bounces, by default, at the albedo the Lit ground is drawn with: 0.18, neutral', () => {
+    expect(GROUND_ALBEDO).toBe(0.18);
+    expect(DEFAULT_FLOOR).toEqual({ reflectance: 0.18, color: { r: 1, g: 1, b: 1 } });
+  });
+
   const floor = { reflectance: 0.3, color: WHITE, bounds: { width: 20, depth: 20, height: 8 }, content: null };
   const down: BounceLight = { ...spot(1000), position: { x: 1, y: 3, z: 0 }, direction: { x: 0, y: -1, z: 0 } };
 
@@ -185,11 +191,11 @@ describe('diffusion frames (M3 Task 5c-2)', () => {
     expect(frameCoverage(light, frame({ x: 0, y: 1, z: 3 }))).toBe(0)
   })
 
-  it('coverage of a bulb is the frame’s solid angle as a share of a hemisphere; of a sun, all of it', () => {
+  it('coverage of a bulb is the frame’s solid angle as a share of the whole sphere (it shines all round); of a sun, all of it', () => {
     const bulb: BounceLight = { ...spot(1000), lightType: 'point' }
     const f = frameCoverage(bulb, frame({ x: 0, y: 1, z: 1 }, 2, 2))
-    // A 2 m square 1 m away, on its axis, subtends 4 asin(1/2) = 2 pi / 3 sr: a third of the hemisphere.
-    expect(f).toBeCloseTo(1 / 3, 9)
+    // A 2 m square 1 m away, on its axis, subtends 4 asin(1/2) = 2 pi / 3 sr: a sixth of the sphere.
+    expect(f).toBeCloseTo(1 / 6, 9)
     const sun: BounceLight = { ...spot(1000), lightType: 'sun', position: { x: 0, y: 10, z: 10 } }
     expect(frameCoverage(sun, frame())).toBe(1)
   })
@@ -220,6 +226,28 @@ describe('diffusion frames (M3 Task 5c-2)', () => {
     expect(keep.spot).toBeGreaterThan(0.95)
   })
 
+  it('conserves energy: what a frame passes on is what its light loses, times the transmission (a bulb, a spot, a soft box)', () => {
+    const big = frame({ x: 0, y: 1, z: 1 }, 2, 2, 0.65)
+    for (const light of [{ ...spot(1000), lightType: 'point' as const }, spot(1000), { ...spot(1000), lightType: 'softbox' as const }]) {
+      const { sources, keep } = computeBounce(input({ lights: [light], surfaces: [], occluders: [], frames: [big] }))
+      const s = sources.find((x) => x.kind === 'frame')!
+      // A white light (luminance 1): the frame gives out pi L A lumens.
+      const passed = Math.PI * s.luminance * 4
+      const lost = (1 - keep.spot!) * light.intensity
+      expect(Math.abs(passed / (0.65 * lost) - 1), light.lightType).toBeLessThan(0.02)
+    }
+  })
+
+  it('a frame source cut by the budget does not dim its light', () => {
+    const tiny = frame({ x: 0, y: 1, z: 1 }, 0.05, 0.05)
+    const other = { ...tiny, id: 'g', nodeId: 'g', centre: { x: 0, y: 1, z: 1.5 }, width: 0.3, height: 0.3 }
+    const light2 = { ...spot(1000), id: 'b', position: { x: 5, y: 1, z: 2 } }
+    const r = computeBounce(input({ lights: [spot(1000), light2], surfaces: [], occluders: [], frames: [tiny, other], budget: 1 }))
+    expect(r.sources).toHaveLength(1)
+    expect(Object.keys(r.keep)).toEqual([r.sources[0]!.lightId])
+    expect(computeBounce(input({ surfaces: [], occluders: [], frames: [tiny], budget: 0 })).keep).toEqual({})
+  })
+
   it('keeps frames before any bounce source, then the strongest bounces; a frame diffuses with bounce light off too', () => {
     const tiny = frame({ x: 0, y: 1, z: 1 }, 0.05, 0.05)
     const { sources } = computeBounce(input({ frames: [tiny], budget: 1 }))
@@ -235,5 +263,38 @@ describe('diffusion frames (M3 Task 5c-2)', () => {
     const r = computeBounce(input({ lights: [sun], surfaces: [], occluders: [], frames: [frame()] }))
     expect(r.keep.sun).toBeUndefined()
     expect(r.sources.some((s) => s.kind === 'frame')).toBe(true)
+  })
+})
+
+describe('a frame’s shadow (review ruling B)', () => {
+  const frame = (w = 2): Diffuser => ({ id: 'f', nodeId: 'f', transmission: 0.5, centre: { x: 0, y: 1, z: 1 }, normal: Z, xAxis: X, width: w, height: w })
+  it('the strongest frame sources also get a soft spot light at the frame, sharing the frame’s light so the total is unchanged', () => {
+    const { sources } = computeBounce(input({ surfaces: [], occluders: [], frames: [frame()] }))
+    const { sources: split, spots } = withFrameShadows(sources, 1)
+    expect(spots).toHaveLength(1)
+    const s = sources[0]!
+    const area = split[0]!
+    const spot = spots[0]!
+    expect(area.luminance).toBeCloseTo(s.luminance * (1 - FRAME_SPOT_SHARE), 12)
+    // The spot's flux (its candela over its weighted solid angle) plus the dimmer area light's: the frame's pi L A.
+    const spotFlux = spot.candela / spotCandela(1, spot.coneDeg, spot.penumbra)
+    expect((spotFlux + Math.PI * area.luminance * 4) / (Math.PI * s.luminance * 4)).toBeCloseTo(1, 12)
+    // Behind the cloth (on the light's side) where its 120 degree cone meets the frame's edges, shining the way the frame does, in its colour.
+    expect(spot.direction).toEqual(s.normal)
+    expect(spot.position.z).toBeCloseTo(s.centre.z + 1 / Math.tan(Math.PI / 3), 12)
+    expect(spot.coneDeg).toBe(120)
+    expect(spot.penumbra).toBe(1)
+    expect(spot.color).toEqual(s.color)
+    // A larger frame, a softer shadow (a larger blur), within the filter's range.
+    const small = withFrameShadows(computeBounce(input({ surfaces: [], occluders: [], frames: [frame(1)] })).sources, 1).spots[0]!
+    expect(spot.shadowRadius).toBeGreaterThan(small.shadowRadius)
+    expect(spot.shadowRadius).toBeLessThanOrEqual(8)
+  })
+  it('gives spots to frame sources only, at most the tier’s number, the strongest first; bounce sources are left as they are', () => {
+    const r = computeBounce(input({ frames: [frame()] }))
+    const { sources, spots } = withFrameShadows(r.sources, 2)
+    expect(spots).toHaveLength(1)
+    expect(sources.find((s) => s.kind === 'bounce')).toEqual(r.sources.find((s) => s.kind === 'bounce'))
+    expect(withFrameShadows(r.sources, 0).spots).toEqual([])
   })
 })

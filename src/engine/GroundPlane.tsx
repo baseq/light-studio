@@ -1,12 +1,11 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
+import { GROUND_ALBEDO } from '../core/light/bounce'
 import { LIT_LAYER } from './views/cineCamera'
 
 /** The ground is Lit-only: on the Lit layer alone, so the editor view in Layout view does not see it. */
 const onLitLayer = (mesh: THREE.Mesh | null) => void mesh?.layers.set(LIT_LAYER)
 
-/** Linear albedo of the ground: a neutral mid grey, the photographers' 18% card. */
-const GROUND_ALBEDO = 0.18
 const GROUND_SIZE = 1000
 
 /**

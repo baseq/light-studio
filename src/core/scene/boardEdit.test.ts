@@ -86,3 +86,23 @@ describe('diffusion frames (M3 Task 5c-2)', () => {
     expect(() => produce(doc, (d) => updateNode(d, null, 'f', { material: 'silk' }))).toThrow(/material/);
   });
 });
+
+describe('a panel never goes through the floor (review M1)', () => {
+  it('added low, a 12x12 board stands with its centre half its side up; growing a 4x4 frame to 12x12 raises it; a higher one stays', () => {
+    const doc = createEmptyScene('T', 1);
+    const big = { ...createBoard('Bounce board 1'), id: 'b', size: '12x12' as const };
+    addNode(doc, big);
+    expect((doc.nodes.b as BoardNode).transform.position.y).toBeCloseTo(1.83, 9);
+    addNode(doc, { ...createFrame('Diffusion frame 1'), id: 'f' });
+    expect((doc.nodes.f as FrameNode).transform.position.y).toBe(1.3);
+    const grown = produce(doc, (d) => updateNode(d, null, 'f', { size: '12x12' }));
+    expect((grown.nodes.f as FrameNode).transform.position.y).toBeCloseTo(1.83, 9);
+    // Standing higher already, it is left where it is.
+    const high = produce(doc, (d) => setTransform(d, null, 'f', { ...(d.nodes.f as FrameNode).transform, position: { x: 0, y: 3, z: 0 } }));
+    expect((produce(high, (d) => updateNode(d, null, 'f', { size: '8x8' })).nodes.f as FrameNode).transform.position.y).toBe(3);
+    // The lowest bounds (2 m) still hold a 12x12 panel standing on its edge (1.83 m).
+    const low = createEmptyScene('T', 1, { width: 10, depth: 10, height: 2 });
+    addNode(low, { ...createBoard('Bounce board 1'), id: 'b', size: '12x12' });
+    expect((low.nodes.b as BoardNode).transform.position.y).toBeCloseTo(1.83, 9);
+  });
+});

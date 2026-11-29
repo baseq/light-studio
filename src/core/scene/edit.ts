@@ -8,6 +8,7 @@ import { BOUNDS_DIMENSIONS, clampFloorToBounds, clampLocalToBounds, clampWallMov
 import { parentToWorld } from './world';
 import { resolveNode } from './resolve';
 import { descendantsOf, isAncestor } from './tree';
+import { panelMetres } from './modifiers';
 import { JOIN_EPSILON_M, moveWall, wallLength, wallTransform } from './walls';
 
 // Every function mutates `doc` in place (intended for Immer drafts) and validates its
@@ -133,8 +134,20 @@ export function addNode(doc: SceneDocument, node: SceneNode, { onFloor = false }
   } else if (!inSky(added)) {
     added.transform.position = clampLocalToBounds(doc, null, added.parentId, added.transform.position, { holdY: !onFloor });
   }
+  liftPanel(doc, added);
   doc.nodes[node.id] = added;
   doc.nodeOrder.push(node.id);
+}
+
+/**
+ * A board or frame at the top level (M3 Task 5c, review M1) never reaches through the floor: its centre is at least half its side up (as it
+ * stands upright), and no higher than the top of the bounds. A panel already higher is left where it is.
+ */
+function liftPanel(doc: SceneDocument, node: SceneNode): void {
+  if ((node.kind !== 'board' && node.kind !== 'frame') || node.parentId !== null) return;
+  const p = node.transform.position;
+  const y = Math.min(doc.bounds.height, Math.max(p.y, panelMetres(node.size) / 2));
+  if (y !== p.y) node.transform.position = { ...p, y };
 }
 
 export function removeNode(doc: SceneDocument, id: string): void {
@@ -213,6 +226,7 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
   if (node.kind === 'wall') requireWallShape({ start: (clean.start as WallNode['start'] | undefined) ?? node.start, end: (clean.end as WallNode['end'] | undefined) ?? node.end });
   for (const [key, value] of Object.entries(withSensorRule(node, clean))) (shot && node.kind !== 'wall' && isOverridable(key) ? overrideWrites : writes)[key] = value;
   Object.assign(node, writes);
+  if ('size' in writes) liftPanel(doc, node);
   if (shot && Object.keys(overrideWrites).length > 0) {
     shot.overrides[id] = { ...(Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined), ...overrideWrites };
   }

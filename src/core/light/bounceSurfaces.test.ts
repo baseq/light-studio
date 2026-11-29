@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBoard, createFrame, createProp, createWall } from '../schema/factory';
 import { wallTransform } from '../scene/walls';
 import type { Transform } from '../schema/types';
-import { boardOccluder, boardSurfaces, boxFaces, frameDiffuser, MODEL_REFLECTANCE, modelSurfaces, propOccluder, propSurfaces, PROP_REFLECTANCE_SHARE, wallSurfaces } from './bounceSurfaces';
+import { boardOccluder, boardSurfaces, boxFaces, frameDiffuser, MODEL_REFLECTANCE, modelSurfaces, propOccluder, propSurfaces, wallSurfaces } from './bounceSurfaces';
 import { srgbHexToLinear } from './gels';
 
 const at = (x: number, y: number, z: number, scale = { x: 1, y: 1, z: 1 }): Transform => ({ position: { x, y, z }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale });
@@ -21,13 +21,13 @@ describe('bouncing surfaces', () => {
     expect(front.width * front.height).toBe(8);
   });
 
-  it('a painted box prop bounces from its six faces at 0.5 x its colour’s luminance, in its colour', () => {
+  it('a painted box prop bounces from its six faces at its colour’s luminance (the albedo it is drawn with), in its colour', () => {
     const box = { ...createProp('box', 'Box 1'), color: '#808080' };
     const faces = propSurfaces(box, at(0, 0.5, 0));
     expect(faces).toHaveLength(6);
     const grey = srgbHexToLinear('#808080');
     for (const f of faces) {
-      expect(f.reflectance).toBeCloseTo(PROP_REFLECTANCE_SHARE * lum(grey), 12);
+      expect(f.reflectance).toBeCloseTo(lum(grey), 12);
       expect(f.nodeId).toBe(box.id);
       expect(f.twoSided).toBe(false);
     }

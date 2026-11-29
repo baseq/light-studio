@@ -9,8 +9,6 @@ import { luminanceOf } from './luminance';
 // What bounces light, and what stops it, for the bounce pass (bounce.ts), from the scene's nodes as they stand in the world (their world
 // transforms, read from the scene as drawn, so a drag in progress counts). Faces are rectangles; occluders boxes.
 
-/** A prop's reflectance is this share of its colour's luminance (a painted prop is not a perfect diffuser). */
-export const PROP_REFLECTANCE_SHARE = 0.5;
 /** An imported model bounces as a coarse fill from its bounding box's faces: neutral, at this reflectance. */
 export const MODEL_REFLECTANCE = 0.25;
 
@@ -56,12 +54,13 @@ function colourOf(hex: string): { luminance: number; color: LinearRgb } {
 
 /**
  * A prop's bouncing faces (`world`: its transform in the world): a box's six, a plane's one (lit on either side), a cylinder's top (as a
- * square of the same area). Spheres and the curved side of a cylinder are left out. Reflectance 0.5 x its colour's luminance, in its colour;
+ * square of the same area). Spheres and the curved side of a cylinder are left out. Reflectance its colour's luminance (the albedo it is
+ * drawn with), in its colour;
  * a chrome or grey reference ball (a sphere) bounces nothing.
  */
 export function propSurfaces(node: PropNode, world: Transform): BounceSurface[] {
   const { luminance, color } = colourOf(node.color);
-  const base = { nodeId: node.id, reflectance: PROP_REFLECTANCE_SHARE * luminance, color };
+  const base = { nodeId: node.id, reflectance: luminance, color };
   const { position: p, rotation: q, scale: s } = world;
   if (node.shape === 'box') return boxFaces(p, q, s).map((f) => ({ ...f, ...base, id: `${node.id}:${f.face}`, twoSided: false }));
   if (node.shape === 'plane') {
