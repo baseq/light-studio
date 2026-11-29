@@ -5,7 +5,7 @@ import { onlyCameraSettingsChanged } from '../core/scene/cameraSettings'
 import { onlyViewerExposureChanged } from '../core/scene/viewerExposure'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
-import { invalidateBounce } from './BounceLights'
+import { bounceShadowLights, invalidateBounce } from './BounceLights'
 import { requestFrame } from './frames'
 import { EDITOR_ONLY } from './metering'
 import { getObject, SCENE_ROOT_ID, subscribeRegistry } from './objectRegistry'
@@ -94,6 +94,8 @@ export function ShadowFitter() {
         if (l.type === 'DirectionalLight') fitDirectionalShadow(l as THREE.DirectionalLight, bounds)
         else fitSpotShadow(l as THREE.SpotLight | THREE.PointLight, bounds)
       }
+      // The diffusion frames' soft spot lights (BounceLights, which runs before this in the frame) are not under the scene's root.
+      for (const l of bounceShadowLights()) fitSpotShadow(l, bounds)
     }
     state.gl.shadowMap.needsUpdate = true
   })

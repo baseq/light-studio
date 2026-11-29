@@ -2,7 +2,7 @@ import { useCallback, useEffect } from 'react'
 import * as THREE from 'three'
 import { panelMetres } from '../core/scene/modifiers'
 import type { FrameNode } from '../core/schema/types'
-import { POLE_COLOUR, POLE_RADIUS, usePole } from './BoardMesh'
+import { PLAN_HIDDEN_GROUP, Pole } from './BoardMesh'
 import { setCloth } from './diffusion'
 import { invalidateShadows } from './ShadowFitter'
 
@@ -19,7 +19,6 @@ const CLOTH_OPACITY = 0.35
  */
 export function FrameMesh({ node }: { node: FrameNode }) {
   const side = panelMetres(node.size)
-  const pole = usePole(node)
   const h = side / 2 - TUBE / 2
   // The cloth glows with the light it passes (diffusion.ts).
   const id = node.id
@@ -35,23 +34,19 @@ export function FrameMesh({ node }: { node: FrameNode }) {
     { position: [-h, 0, 0], size: [TUBE, side, TUBE] },
   ]
   return (
-    <>
+    <group userData={PLAN_HIDDEN_GROUP}>
       {bars.map((b, i) => (
         <mesh key={i} position={b.position} castShadow={false} receiveShadow>
           <boxGeometry args={b.size} />
           <meshStandardMaterial color={TUBE_COLOUR} roughness={0.5} metalness={0} />
         </mesh>
       ))}
-      <mesh castShadow={false} receiveShadow={false}>
+      {/* Taps go through the cloth (to what is behind it): only the tubes and the stand are the frame (review M6). */}
+      <mesh castShadow={false} receiveShadow={false} raycast={() => null}>
         <planeGeometry args={[side, side]} />
         <meshStandardMaterial ref={cloth} color="#ffffff" roughness={1} metalness={0} transparent opacity={CLOTH_OPACITY} side={THREE.DoubleSide} depthWrite={false} />
       </mesh>
-      {pole && (
-        <mesh position={pole.position} quaternion={pole.quaternion} castShadow={false} receiveShadow>
-          <cylinderGeometry args={[POLE_RADIUS, POLE_RADIUS, pole.length, 8]} />
-          <meshStandardMaterial color={POLE_COLOUR} roughness={0.6} metalness={0} />
-        </mesh>
-      )}
-    </>
+      <Pole />
+    </group>
   )
 }

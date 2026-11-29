@@ -4,7 +4,7 @@ import { distanceToTarget } from '../../core/scene/aim'
 import { clampFloorToBounds } from '../../core/scene/bounds'
 import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
 import type { FloorPoint, WallNode } from '../../core/schema/types'
-import { boxGap, diffusionFan, directionOfYaw, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, screenToPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
+import { boxGap, diffusionFan, directionOfYaw, FAN_SPREAD_DEG, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, screenToPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import { PLAN_COLOURS } from '../../engine/plan/planLook'
@@ -203,13 +203,14 @@ function LightBeam({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' 
   const steep = !beamAlongFloor(s)
   const spread = s.lightType === 'spot' ? s.coneDeg : 180
   if (steep) {
-    // Along the axis to the floor, then the cone's radius there; a soft box lights a broad area under it.
-    const t = s.height / -s.aim.y
+    // Along the axis to the floor (or to the frame that diffuses it: review M7), then the cone's radius there; a soft box lights a broad area.
+    const cutAt = s.diffuser && s.diffuser.height < s.height ? s.diffuser : null
+    const t = (s.height - (cutAt?.height ?? 0)) / -s.aim.y
     const centre = local({ x: s.at.x + s.aim.x * t, z: s.at.z + s.aim.z * t })
     const r = s.lightType === 'spot' ? (t * Math.tan(((s.coneDeg / 2) * Math.PI) / 180)) / mpp : AREA_PX
     return (
       <g>
-        <circle data-testid={`beam-${s.id}`} cx={centre.x} cy={centre.y} r={r} {...props} strokeDasharray="5 3" />
+        <circle data-testid={`beam-${s.id}`} data-cut={cutAt?.frameId} cx={centre.x} cy={centre.y} r={r} {...props} strokeDasharray="5 3" />
         <AngleLabel testId={`beam-angle-${s.id}`} at={{ x: centre.x + r + 16, y: centre.y + 14 }} deg={spread} colour={LIGHT} />
       </g>
     )
@@ -310,11 +311,19 @@ function BoardSymbol({ s, local, rightEdge }: { s: Extract<PlanSymbol, { kind: '
   const line = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, strokeLinecap: 'butt' as const }
   return (
     <g>
+      <PanelOutline id={s.id} outline={s.outline} local={local} dashed={false} />
       {outlined && <line data-testid={`board-outline-${s.id}`} {...line} stroke={INK} strokeWidth={BOARD_OUTLINE_PX} />}
       <line data-testid={`board-${s.id}`} {...line} stroke={s.colour} strokeWidth={BOARD_PX} />
       <Label at={local(s.at)} text={s.name} colour={INK} facing={directionOfYaw(s.yaw)} rightEdge={rightEdge} />
     </g>
   )
+}
+
+/** A tilted board's or frame's footprint seen from above: its outline only, so what is under it shows (review I1). */
+function PanelOutline({ id, outline, local, dashed }: { id: string; outline: PlanPoint[] | null; local: (p: PlanPoint) => Local; dashed: boolean }) {
+  if (!outline) return null
+  const points = outline.map((p) => local(p)).map((p) => `${p.x},${p.y}`).join(' ')
+  return <polygon data-testid={`panel-outline-${id}`} points={points} fill="none" stroke={INK} strokeOpacity={0.6} strokeWidth={1.25} strokeDasharray={dashed ? '5 4' : undefined} />
 }
 
 /**
@@ -327,6 +336,7 @@ function FrameSymbol({ s, local, rightEdge }: { s: Extract<PlanSymbol, { kind: '
   const line = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, strokeLinecap: 'butt' as const }
   return (
     <g>
+      <PanelOutline id={s.id} outline={s.outline} local={local} dashed />
       <line data-testid={`frame-outline-${s.id}`} {...line} stroke={INK} strokeWidth={BOARD_OUTLINE_PX} strokeDasharray="4 3" />
       <line data-testid={`frame-${s.id}`} {...line} stroke="#ffffff" strokeWidth={BOARD_PX - 2} />
       <Label at={local(s.at)} text={s.name} colour={INK} facing={directionOfYaw(s.yaw)} rightEdge={rightEdge} />
@@ -346,6 +356,12 @@ function DiffusionFan({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'ligh
   const d = s.diffuser
   if (!d) return null
   const reach = Math.max(FAN_PX * view.metresPerPixel, Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z))
+  if (Math.hypot(d.out.x, d.out.z) < 0.5) {
+    // A frame lying flat spreads its light all round below it: a circle out to 60 degrees from straight down, at the floor.
+    const c = local(d.centre)
+    const r = (Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z) / 2 + d.height * Math.tan((FAN_SPREAD_DEG * Math.PI) / 180)) / view.metresPerPixel
+    return <circle data-testid={`fan-${s.id}`} cx={c.x} cy={c.y} r={r} fill={s.gelColour ?? LIGHT_FILL} fillOpacity={FAN_OPACITY} stroke={LIGHT} strokeOpacity={0.4} strokeWidth={1} strokeDasharray="2 3" />
+  }
   const points = diffusionFan(d.a, d.b, d.out, reach).map((p) => local(p))
   return <polygon data-testid={`fan-${s.id}`} points={points.map((p) => `${p.x},${p.y}`).join(' ')} fill={s.gelColour ?? LIGHT_FILL} fillOpacity={FAN_OPACITY} stroke={LIGHT} strokeOpacity={0.4} strokeWidth={1} strokeDasharray="2 3" />
 }

@@ -700,3 +700,44 @@ describe('PlanOverlay: diffusion frames (M3 Task 5c-2)', () => {
     expect(screen.queryByTestId('fan-l')).toBeNull()
   })
 })
+
+describe('PlanOverlay: tilted panels (review I1)', () => {
+  it('a tilted frame shows its footprint’s outline (no fill) around its line; an upright one shows the line alone', () => {
+    S().apply((d) => addNode(d, { ...createFrame('Diffusion frame 1'), id: 'f' }))
+    const g = place('f', [0, 1.5, 0])
+    g.rotation.x = -Math.PI / 4 // faces 45 degrees down
+    g.updateMatrixWorld(true)
+    const { unmount } = render(<PlanOverlay />)
+    const outline = screen.getByTestId('panel-outline-f')
+    expect(outline.getAttribute('fill')).toBe('none')
+    const pts = outline.getAttribute('points')!.split(' ').map((p) => p.split(',').map(Number) as [number, number])
+    expect(pts).toHaveLength(4)
+    // 1.22 m wide across, 1.22 x cos 45 deep along z.
+    const ys = pts.map((p) => p[1])
+    expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(122 * Math.SQRT1_2, 4)
+    unmount()
+    g.rotation.x = 0
+    g.updateMatrixWorld(true)
+    render(<PlanOverlay />)
+    expect(screen.queryByTestId('panel-outline-f')).toBeNull()
+  })
+})
+
+describe('PlanOverlay: a light aimed down through a frame (review M7)', () => {
+  it('draws its beam cut at the frame: the circle the cone makes at the frame’s height, marked cut', () => {
+    S().apply((d) => {
+      addNode(d, { ...createLight('spot', 'Top'), id: 'l', coneDeg: 30 })
+      addNode(d, { ...createFrame('Diffusion frame 1'), id: 'f' })
+    })
+    const l = place('l', [0, 3, 0])
+    l.rotation.x = -Math.PI / 2 // straight down
+    l.updateMatrixWorld(true)
+    const f = place('f', [0, 1.5, 0])
+    f.rotation.x = -Math.PI / 2 // lying flat, facing up at it
+    f.updateMatrixWorld(true)
+    render(<PlanOverlay />)
+    const beam = screen.getByTestId('beam-l')
+    expect(beam.getAttribute('data-cut')).toBe('f')
+    expect(Number(beam.getAttribute('r'))).toBeCloseTo((1.5 * Math.tan((15 * Math.PI) / 180)) / 0.01, 6)
+  })
+})

@@ -1,32 +1,52 @@
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { rotateVector } from '../core/scene/aim'
 import { boardSurface, BOARD_THICKNESS_M, panelMetres } from '../core/scene/modifiers'
-import { parentToWorld } from '../core/scene/world'
-import type { BoardNode, FrameNode } from '../core/schema/types'
-import { useDocumentStore } from '../store/documentStore'
-import { activeShot } from '../store/resolvedNode'
+import type { BoardNode } from '../core/schema/types'
+import { PLAN_HIDDEN } from './editorOnly'
 import { invalidateShadows } from './ShadowFitter'
 
-/** The stand's pole: its radius (metres). */
-export const POLE_RADIUS = 0.015
-export const POLE_COLOUR = '#2b2b2b'
+/** The stand's pole: its radius (metres) and colour. */
+const POLE_RADIUS = 0.015
+const POLE_COLOUR = '#2b2b2b'
+
+const at = new THREE.Vector3()
+const turn = new THREE.Quaternion()
+const size = new THREE.Vector3()
+const UP = new THREE.Vector3(0, 1, 0)
+const down = new THREE.Vector3()
 
 /**
- * Where a panel's stand goes, in the panel's own space: from its centre straight down (in the world) to the floor. Read from the stored
- * transform (and its parents'), so during a drag the pole moves with the panel and is put right when the drag is committed.
+ * Stands the pole (a unit-tall cylinder, a child of the panel's node group) from the panel's centre straight down to the floor, from the
+ * group's world matrix as it is drawn now: it follows a drag, and a turned parent. Called by the renderer just before it draws the pole, so
+ * it costs nothing while no frame is drawn and asks for none.
  */
-export function usePole(node: BoardNode | FrameNode): { position: [number, number, number]; quaternion: [number, number, number, number]; length: number } | null {
-  const height = useDocumentStore((s) => (Object.hasOwn(s.doc.nodes, node.id) ? parentToWorld(s.doc, activeShot(), node.parentId, node.transform.position).y : 0))
-  const q = node.transform.rotation
-  return useMemo(() => {
-    if (!(height > 0)) return null
-    // World down, in the panel's own (unscaled) space.
-    const down = rotateVector({ x: -q.x, y: -q.y, z: -q.z, w: q.w }, { x: 0, y: -1, z: 0 })
-    const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(down.x, down.y, down.z).normalize())
-    return { position: [(down.x * height) / 2, (down.y * height) / 2, (down.z * height) / 2], quaternion: [turn.x, turn.y, turn.z, turn.w], length: height }
-  }, [height, q.x, q.y, q.z, q.w])
+function standPole(this: THREE.Object3D): void {
+  const group = this.parent?.parent
+  if (!group) return
+  group.updateWorldMatrix(true, false)
+  group.matrixWorld.decompose(at, turn, size)
+  const height = Math.max(0, at.y)
+  // World down in the group's own space, and the length there (the group may be scaled).
+  down.set(0, -1, 0).applyQuaternion(turn.invert())
+  const local = height / Math.max(1e-6, Math.abs(size.y))
+  this.quaternion.setFromUnitVectors(UP, down)
+  this.position.copy(down).multiplyScalar(local / 2)
+  this.scale.set(1, Math.max(1e-4, local), 1)
+  this.updateMatrixWorld()
 }
+
+/** A panel's stand: a thin pole to the floor (see `standPole`), which casts no shadow and is not picked. */
+export function Pole() {
+  return (
+    <mesh onBeforeRender={standPole} frustumCulled={false} castShadow={false} receiveShadow raycast={() => null}>
+      <cylinderGeometry args={[POLE_RADIUS, POLE_RADIUS, 1, 8]} />
+      <meshStandardMaterial color={POLE_COLOUR} roughness={0.6} metalness={0} />
+    </mesh>
+  )
+}
+
+/** A panel's meshes are left out of the plan's render (the overlay draws the panel: review I1). */
+export const PLAN_HIDDEN_GROUP = { [PLAN_HIDDEN]: true }
 
 /**
  * A bounce board (M3 Task 5c) in 3D: a panel 2 cm thick of its size, in its surface's colour (matte), on a single thin pole to the floor. A
@@ -36,24 +56,18 @@ export function usePole(node: BoardNode | FrameNode): { position: [number, numbe
 export function BoardMesh({ node }: { node: BoardNode }) {
   const surface = boardSurface(node.surface)
   const side = panelMetres(node.size)
-  const pole = usePole(node)
   const colour = useMemo(() => new THREE.Color(surface.color), [surface.color])
   useEffect(() => {
     invalidateShadows()
     return () => invalidateShadows()
   }, [node.surface, node.size])
   return (
-    <>
+    <group userData={PLAN_HIDDEN_GROUP}>
       <mesh castShadow={surface.castsShadow} receiveShadow>
         <boxGeometry args={[side, side, BOARD_THICKNESS_M]} />
         <meshStandardMaterial color={colour} roughness={node.surface === 'silver' || node.surface === 'gold' ? 0.35 : 0.9} metalness={0} />
       </mesh>
-      {pole && (
-        <mesh position={pole.position} quaternion={pole.quaternion} castShadow={false} receiveShadow>
-          <cylinderGeometry args={[POLE_RADIUS, POLE_RADIUS, pole.length, 8]} />
-          <meshStandardMaterial color={POLE_COLOUR} roughness={0.6} metalness={0} />
-        </mesh>
-      )}
-    </>
+      <Pole />
+    </group>
   )
 }

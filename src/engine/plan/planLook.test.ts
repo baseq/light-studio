@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { planToScreen, type PlanView } from '../../core/view/plan'
-import { EDITOR_ONLY } from '../editorOnly'
+import { EDITOR_ONLY, PLAN_HIDDEN } from '../editorOnly'
 import { createSavedPlanLook, drawPlan, enterPlanLook, leavePlanLook, PLAN_COLOURS, PLAN_EYE_Y, placePlanGrid, syncPlanCamera } from './planLook'
 
 describe('syncPlanCamera', () => {
@@ -114,5 +114,22 @@ describe('the plan look', () => {
     expect(lum(PLAN_COLOURS.top)).toBeGreaterThan(lum(PLAN_COLOURS.side))
     expect(lum(PLAN_COLOURS.side)).toBeGreaterThan(lum(PLAN_COLOURS.outline) + 0.3)
     expect(lum(PLAN_COLOURS.paper)).toBeGreaterThan(lum(PLAN_COLOURS.major))
+  })
+})
+
+describe('boards and frames in the plan (review I1)', () => {
+  it('their meshes, flagged plan-hidden, are left out of the plan’s render (the overlay draws them) and put back after', () => {
+    const s = new THREE.Scene()
+    const panel = new THREE.Group()
+    panel.userData[PLAN_HIDDEN] = true
+    panel.add(new THREE.Mesh(new THREE.BoxGeometry()))
+    const prop = new THREE.Mesh(new THREE.BoxGeometry())
+    s.add(panel, prop)
+    const saved = createSavedPlanLook()
+    enterPlanLook(s, saved)
+    expect(panel.visible).toBe(false)
+    expect(prop.visible).toBe(true)
+    leavePlanLook(s, saved)
+    expect(panel.visible).toBe(true)
   })
 })

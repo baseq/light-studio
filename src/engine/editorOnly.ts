@@ -11,14 +11,25 @@ export const EDITOR_ONLY = 'editorOnly'
  * allocating (`hidden` is reused). The one way editor objects are left out: of a metered render and of the camera view. `showHidden` undoes it.
  */
 export function hideEditorOnly(root: THREE.Object3D, hidden: THREE.Object3D[]): void {
+  hideFlagged(root, EDITOR_ONLY, hidden)
+}
+
+/**
+ * Objects with this `userData` flag (a bounce board's or diffusion frame's meshes, M3 Task 5c) are left out of the plan's render: the plan
+ * draws them as its own symbols, and a panel's footprint would hide what is under it.
+ */
+export const PLAN_HIDDEN = 'planHidden'
+
+/** Hides the visible subtrees under `root` flagged `flag`, recording them in `hidden` (see `hideEditorOnly`). */
+export function hideFlagged(root: THREE.Object3D, flag: string, hidden: THREE.Object3D[]): void {
   if (!root.visible) return
-  if (root.userData[EDITOR_ONLY] === true) {
+  if (root.userData[flag] === true) {
     root.visible = false
     hidden.push(root)
     return
   }
   const children = root.children
-  for (let i = 0; i < children.length; i++) hideEditorOnly(children[i]!, hidden)
+  for (let i = 0; i < children.length; i++) hideFlagged(children[i]!, flag, hidden)
 }
 
 /** Shows again what `hideEditorOnly` hid, and empties the list. */

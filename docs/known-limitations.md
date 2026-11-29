@@ -178,19 +178,21 @@
 
 ## Bounce light is one approximate bounce, and casts no shadows
 
-"Bounce light" (on by default, in the Environment settings) is not global illumination. Whenever the scene changes (not every frame), each
+"Bounce light" (in the Environment settings; on in a new scene, off in a scene saved before it existed, so that scene looks as it did) is
+not global illumination. Whenever the scene changes (not every frame), each
 enabled light is traced with one ray to the centre of each wall face, flat prop face (box faces, a plane, a cylinder's top), imported model's
 bounding-box face and bounce board; a surface it reaches becomes a soft rectangular light the size of that face, of luminance
 illuminance x reflectance / pi, in the light's colour times the surface's. The floor bounces from the patch each light lights (its pool, held
 to the scene's bounds), measured at nine points. Only the strongest sources by flux are kept: 12 at High quality, 8 at Medium, 4 at Low.
+There is **one bounce only**, and bounce light **casts no shadows**.
 
 - **No bounce shadows.** The derived lights cannot cast shadows, so bounce light passes through objects: a wall lit on one side can light a
   box on its other side. Treat it as fill, not as a shadow-accurate reading.
 - **All or nothing per face.** One ray to a face's centre decides whether a face is lit: a face half in shadow bounces as if fully lit, or not
   at all.
 - **One bounce.** Light bounced once does not bounce again.
-- **Fixed reflectances.** A painted prop reflects half its colour's luminance, a wall its colour's luminance, an imported model 25% (neutral),
-  the floor 30% (neutral; the Lit floor itself is drawn at 18%). A black flag reflects 4%, so it adds a little light rather than taking any
+- **Fixed reflectances.** A painted prop and a wall reflect their colour's luminance (the albedo they are drawn with), an imported model 25%
+  (neutral), the floor 18% (neutral, as the Lit floor is drawn). A black flag reflects 4%, so it adds a little light rather than taking any
   away (real negative fill needs the ambient light it blocks, which the renderer does not shadow).
 - Readings: metering and false colour include bounce (they read rendered pixels); "Beam centre" is the direct light's figure alone.
 
@@ -199,9 +201,13 @@ to the scene's bounds), measured at nine points. Only the strongest sources by f
 A diffusion frame (¼, ½ or full grid) takes the share f of each light's beam that passes through it (sampled over the beam for a spot or
 soft box; the frame's solid angle over a hemisphere for a bulb) and gives it out again as a soft rectangular light the frame's size, facing
 away from the light, of luminance (the covered flux spread over the frame) x transmission / pi. The light itself keeps 1 - f of its output
-everywhere, not only beside the frame.
+everywhere, not only beside the frame. A bulb's f is the frame's solid angle over the whole sphere (what it loses is what the frame passes
+on). A **soft box counts as a point at its centre** when its coverage is measured: a large soft box close to a frame is approximated.
 
-- **No shadow from the diffused light.** The frame's light, like all bounce light, casts none, so a light fully covered by a frame leaves no
-  shadow at all rather than a soft one. A partly covered light keeps a hard but weaker shadow.
+- **A soft shadow, approximated.** The strongest frame sources (2 at High, 1 at Medium and Low) also shine through a wide soft spot light at
+  the frame (just behind it, where its cone meets the frame's edges) that casts a blurred shadow (blurrier for a larger frame) and takes 60% of the frame's light; the frame's area light, which casts
+  none, gives the rest. The shadow comes from one point at the frame, so its penumbra is a blur, not a true area light's. A partly covered
+  light also keeps a hard but weaker shadow of its own. When the number of frame shadows changes (a frame comes into or out of a beam), the
+  renderer rebuilds its programs once.
 - **The sun is not dimmed** by a frame (it would dim the whole scene); a frame under the sun still glows and lights what is below it.
 - Frames count against the same budget as bounce sources, and are kept first.

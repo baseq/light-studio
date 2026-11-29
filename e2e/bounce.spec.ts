@@ -6,6 +6,7 @@ import {
   addFromAddButton,
   dragWithoutHover,
   fill,
+  holdAt,
   framesRenderedDuring,
   luminanceAtWorld,
   openSceneDocument,
@@ -211,7 +212,17 @@ test('speed: an orbit frame with 8 bounce sources, against bounce off (measured 
   await settled(page)
   expect(await bounceSources(page)).toEqual([])
   const without = await orbitFrames()
-  const note = `orbit frame median: ${withBounce.toFixed(2)} ms with 8 bounce sources, ${without.toFixed(2)} ms with bounce off (x${(withBounce / without).toFixed(2)})`
+  // And with a diffusion frame's shadow-casting spot light (the frame scene below), against the same scene with the frame hidden and bounce off.
+  await openSceneDocument(page, scene('Speed frame', [box('box'), SIDE_KEY, frameNode(true)]))
+  await activate(page, page.getByRole('button', { name: 'Lit', exact: true }))
+  await settled(page)
+  expect((await bounceSources(page)).some((x) => x.kind === 'frame')).toBe(true)
+  const withFrame = await orbitFrames()
+  await openSceneDocument(page, scene('Speed no frame', [box('box'), SIDE_KEY, frameNode(false)], false))
+  await activate(page, page.getByRole('button', { name: 'Lit', exact: true }))
+  await settled(page)
+  const plain = await orbitFrames()
+  const note = `orbit frame median: ${withBounce.toFixed(2)} ms with 8 bounce sources, ${without.toFixed(2)} ms with bounce off (x${(withBounce / without).toFixed(2)}); with a frame and its shadow light ${withFrame.toFixed(2)} ms, ${plain.toFixed(2)} ms without (x${(withFrame / plain).toFixed(2)})`
   test.info().annotations.push({ type: 'bounce-speed', description: note })
   console.log(note)
   expect(withBounce).toBeGreaterThan(0)
@@ -269,7 +280,16 @@ test('a full-grid frame between a Fresnel and a box diffuses it: the lit side da
   expect(ratio).toBeLessThan(1)
   expect(ratio).toBeGreaterThan(0.5 - 0.15)
   expect(transitionWidth(edgeAfter)).toBeGreaterThanOrEqual(2 * Math.max(1, transitionWidth(edgeBefore)))
+  // The shadow is still there, softened, not gone (review ruling B): its core (the first readings, behind the box) at least 25% darker than the
+  // lit floor past its edge (the last readings).
+  const core = Math.min(...edgeAfter.slice(0, 5))
+  const lit = Math.max(...edgeAfter.slice(-5))
+  expect((lit - core) / lit, `shadow core ${core.toFixed(2)} against lit floor ${lit.toFixed(2)} nits`).toBeGreaterThan(0.25)
+  expect(frameShadows(await page.evaluate(() => (window as unknown as { __lightStudioE2E: { shadowMaps(): { type: string }[] } }).__lightStudioE2E.shadowMaps()))).toBe(1)
 })
+
+/** How many shadow-casting spot lights there are in all (the key's and the frame's). */
+const frameShadows = (maps: { type: string }[]) => maps.filter((m) => m.type === 'SpotLight').length - 1
 
 test('in the plan a frame is drawn with its name, cuts the beam with a fan beyond it, and can be dragged', async ({ page }) => {
   await openSceneDocument(page, scene('Frame plan', [box('box'), SIDE_KEY, frameNode(true)]))
@@ -292,4 +312,62 @@ test('in the plan a frame is drawn with its name, cuts the beam with a fan beyon
   await expect.poll(async () => (await sceneNodes(page)).find((n) => n.id === 'f')!.position.z).toBeCloseTo(-1, 1)
   await activate(page, page.getByRole('button', { name: 'Undo', exact: true }))
   await expect.poll(async () => (await sceneNodes(page)).find((n) => n.id === 'f')!.position.z).toBeCloseTo(0, 6)
+})
+
+test('a board and a frame are duplicated and deleted from their object ring in the plan, each one undo step', async ({ page }) => {
+  const board = { id: 'b', kind: 'board', name: 'Bounce board 1', parentId: null, transform: { position: { x: 2, y: 1.3, z: 2 }, rotation: ID, scale: ONE }, visible: true, size: '4x4', surface: 'white', target: null }
+  await openSceneDocument(page, scene('Ring', [box('box'), board, { ...frameNode(true), id: 'f' }]))
+  await page.goto('/?e2e&layout=new')
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+  await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Light', exact: true }))
+  await activate(page, page.getByRole('radiogroup', { name: 'View', exact: true }).getByRole('radio', { name: 'Plan', exact: true }))
+  for (const [id, name] of [['b', 'Bounce board 1'], ['f', 'Diffusion frame 1']] as const) {
+    await settled(page)
+    const line = page.getByTestId(`${id === 'b' ? 'board' : 'frame'}-${id}`)
+    const svg = (await page.getByTestId('plan-overlay').boundingBox())!
+    const [x1, y1, x2, y2] = await Promise.all(['x1', 'y1', 'x2', 'y2'].map(async (k) => Number(await line.getAttribute(k))))
+    const on = { x: svg.x + (x1! * 3 + x2!) / 4, y: svg.y + (y1! * 3 + y2!) / 4 }
+    const ring = page.getByRole('menu', { name: name, exact: true })
+    await holdAt(page, on)
+    await expect(ring).toBeVisible()
+    await activate(page, ring.getByRole('menuitem', { name: 'Duplicate', exact: true }))
+    await expect.poll(async () => (await sceneNodes(page)).filter((n) => n.name === `${name} copy`).length).toBe(1)
+    await activate(page, page.getByRole('button', { name: 'Undo', exact: true }))
+    await expect.poll(async () => (await sceneNodes(page)).filter((n) => n.name === `${name} copy`).length).toBe(0)
+    await settled(page)
+    await holdAt(page, on)
+    await expect(ring).toBeVisible()
+    await activate(page, ring.getByRole('menuitem', { name: 'Delete', exact: true }))
+    await expect.poll(async () => (await sceneNodes(page)).some((n) => n.id === id)).toBe(false)
+    await activate(page, page.getByRole('button', { name: 'Undo', exact: true }))
+    await expect.poll(async () => (await sceneNodes(page)).some((n) => n.id === id)).toBe(true)
+  }
+})
+
+test('a white 4x4 board 1 m from the shadow side, set at 45 degrees between the key and the subject, fills it 2 to 3.5 stops under the key (measured)', async ({ page }) => {
+  // The key a quarter-turn round from the board: from the front (+Z), the box's lit face toward it; the board 1 m to the right of the box's
+  // right (+X) face, turned halfway between the key and the box face (as a board is set), in the key's beam.
+  const key = spot('key', 'Fresnel spot 1', { x: 0, y: 1, z: 3.5 }, { x: 0, y: 0.5, z: 0 }, 70)
+  const at = { x: 1.5, y: 0.61, z: 0.5 }
+  const aim = { x: 0.2, y: 0.61, z: 0.95 } // the bisector of the ways to the key and to the box's face, seen from the board
+  const board = { id: 'b', kind: 'board', name: 'Bounce board 1', parentId: null, transform: { position: at, rotation: spot('x', 'x', at, aim).transform.rotation, scale: ONE }, visible: true, size: '4x4', surface: 'white', target: aim }
+  await openSceneDocument(page, scene('Fill', [box('box'), key, board], false))
+  await activate(page, page.getByRole('button', { name: 'Lit', exact: true }))
+  await settled(page)
+  const keyFace = (await luminanceAtWorld(page, { x: 0.1, y: 0.5, z: 0.501 }))!
+  const offFill = (await luminanceAtWorld(page, { x: 0.501, y: 0.5, z: 0.1 }))!
+  await activate(page, page.getByRole('button', { name: 'Environment', exact: true }))
+  await activate(page, page.getByRole('checkbox', { name: 'Bounce light', exact: true }))
+  await page.keyboard.press('Escape')
+  await settled(page)
+  const onFill = (await luminanceAtWorld(page, { x: 0.501, y: 0.5, z: 0.1 }))!
+  const sources = await bounceSources(page)
+  const stops = Math.log2(keyFace / onFill)
+  const note = `key face ${keyFace.toFixed(1)} nits; shadow side ${offFill.toFixed(2)} without bounce, ${onFill.toFixed(2)} with: ${stops.toFixed(2)} stops under the key; board source ${JSON.stringify(sources.find((s) => s.id.startsWith('b:')))}`
+  test.info().annotations.push({ type: 'fill', description: note })
+  console.log(note)
+  // What the geometry gives: the board takes about half the key's illuminance at 45 degrees, reflects 0.85, and fills the face through a
+  // form factor of about 0.3 (1.22 m square at 1 m, turned): 0.85 x 0.55 x 0.3, about 2.8 stops under.
+  expect(stops).toBeGreaterThan(2)
+  expect(stops).toBeLessThan(3.5)
 })

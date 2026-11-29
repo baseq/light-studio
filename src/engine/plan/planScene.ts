@@ -17,7 +17,7 @@ import { useEditorStore } from '../../store/editorStore'
 import { activeShot } from '../../store/resolvedNode'
 import { aimLive, liveTargetOf, parentToWorld, setTargetPreview, targetPreview, worldToParent } from '../aimLive'
 import { commitTransform, holdInBounds, restoreTransform } from '../commitTransform'
-import { EDITOR_ONLY } from '../editorOnly'
+import { EDITOR_ONLY, PLAN_HIDDEN } from '../editorOnly'
 import { requestFrame } from '../frames'
 import { getObject } from '../objectRegistry'
 import { effectivelyVisible, pickScene } from '../scenePick'
@@ -173,7 +173,7 @@ export function footprintOf(id: string): Footprint | null {
   object.updateWorldMatrix(true, true)
   const points: PlanPoint[] = []
   const visit = (o: THREE.Object3D) => {
-    if (o !== object && (o.userData[EDITOR_ONLY] === true || typeof (o.userData as { nodeId?: unknown }).nodeId === 'string')) return
+    if (o !== object && (o.userData[EDITOR_ONLY] === true || o.userData[PLAN_HIDDEN] === true || typeof (o.userData as { nodeId?: unknown }).nodeId === 'string')) return
     if (!o.visible) return
     const mesh = o as THREE.Mesh
     if (mesh.isMesh && mesh.geometry) {
@@ -273,7 +273,7 @@ export type PlanSymbol =
        * The diffusion frame its beam passes through (M3 Task 5c-2; the one covering most of it), seen from above: its ends, its middle, and
        * its normal on the floor away from the light (unit); null when none.
        */
-      diffuser: { frameId: string; a: PlanPoint; b: PlanPoint; centre: PlanPoint; out: PlanPoint } | null
+      diffuser: { frameId: string; a: PlanPoint; b: PlanPoint; centre: PlanPoint; height: number; out: PlanPoint } | null
     }
   | { kind: 'camera'; id: string; name: string; at: PlanPoint; yaw: number; active: boolean; fovRad: number; focusDistance: number; height: number; aimable: true; target: Vec3 | null }
   | {
@@ -286,6 +286,8 @@ export type PlanSymbol =
       height: number
       a: PlanPoint
       b: PlanPoint
+      /** A tilted panel's footprint outline (its corners), or null. */
+      outline: PlanPoint[] | null
       surface: BoardSurface
       colour: string
       aimable: true
@@ -301,15 +303,25 @@ export type PlanSymbol =
       height: number
       a: PlanPoint
       b: PlanPoint
+      outline: PlanPoint[] | null
       aimable: true
       target: Vec3 | null
     }
 
-/** The ends of a panel (its local X, `side` metres wide) seen from above. */
-function panelEnds(object: THREE.Object3D, side: number): { a: PlanPoint; b: PlanPoint } {
+/** A panel tilted less than this (its footprint's depth across its line, metres) is drawn as its line alone. */
+const TILTED_PANEL_M = 0.05
+
+/**
+ * The ends of a panel (its local X, `side` metres wide) seen from above, and, when it is tilted, the outline of its footprint (its four corners;
+ * null for an upright panel, whose footprint is its line).
+ */
+function panelEnds(object: THREE.Object3D, side: number): { a: PlanPoint; b: PlanPoint; outline: PlanPoint[] | null } {
   const c = worldPositionOf(object)
-  const x = new THREE.Vector3(side / 2, 0, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(object.matrixWorld))
-  return { a: { x: c.x - x.x, z: c.z - x.z }, b: { x: c.x + x.x, z: c.z + x.z } }
+  const m = new THREE.Matrix3().setFromMatrix4(object.matrixWorld)
+  const x = new THREE.Vector3(side / 2, 0, 0).applyMatrix3(m)
+  const y = new THREE.Vector3(0, side / 2, 0).applyMatrix3(m)
+  const outline = Math.hypot(y.x, y.z) > TILTED_PANEL_M / 2 ? [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({ x: c.x + i! * x.x + j! * y.x, z: c.z + i! * x.z + j! * y.z })) : null
+  return { a: { x: c.x - x.x, z: c.z - x.z }, b: { x: c.x + x.x, z: c.z + x.z }, outline }
 }
 
 const wp = new THREE.Vector3()
@@ -345,8 +357,9 @@ function diffuserOf(node: LightNode, object: THREE.Object3D, frames: { id: strin
   let oz = best.rect.normal.z
   if (ox * (c.x - p.x) + oz * (c.z - p.z) < 0) [ox, oz] = [-ox, -oz]
   const len = Math.hypot(ox, oz)
-  const outDir = len > 1e-6 ? { x: ox / len, z: oz / len } : { x: (c.x - p.x) / (Math.hypot(c.x - p.x, c.z - p.z) || 1), z: (c.z - p.z) / (Math.hypot(c.x - p.x, c.z - p.z) || 1) }
-  return { frameId: best.id, a: best.a, b: best.b, centre: { x: c.x, z: c.z }, out: outDir }
+  // A frame lying flat has no direction on the floor: (0, 0), and its fan is drawn all round.
+  const outDir = len > 1e-6 ? { x: ox / len, z: oz / len } : { x: 0, z: 0 }
+  return { frameId: best.id, a: best.a, b: best.b, centre: { x: c.x, z: c.z }, height: c.y, out: outDir }
 }
 
 /** The shown lights, cameras, bounce boards and diffusion frames. */
@@ -363,11 +376,11 @@ export function planSymbols(): PlanSymbol[] {
     const t = liveTargetOf(node.id, node)
     const target = t ? parentToWorld(object, t) : null
     if (node.kind === 'frame') {
-      const { a, b } = panelEnds(object, panelMetres(node.size))
-      out.push({ kind: 'frame', id: node.id, name: node.name, at, yaw, height: p.y, a, b, aimable: true, target })
+      const { a, b, outline } = panelEnds(object, panelMetres(node.size))
+      out.push({ kind: 'frame', id: node.id, name: node.name, at, yaw, height: p.y, a, b, outline, aimable: true, target })
     } else if (node.kind === 'board') {
-      const { a, b } = panelEnds(object, panelMetres(node.size))
-      out.push({ kind: 'board', id: node.id, name: node.name, at, yaw, height: p.y, a, b, surface: node.surface, colour: boardSurface(node.surface).color, aimable: true, target })
+      const { a, b, outline } = panelEnds(object, panelMetres(node.size))
+      out.push({ kind: 'board', id: node.id, name: node.name, at, yaw, height: p.y, a, b, outline, surface: node.surface, colour: boardSurface(node.surface).color, aimable: true, target })
     } else if (node.kind === 'light') {
       const aim = new THREE.Vector3(0, 0, -1).transformDirection(object.matrixWorld)
       out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node), lightType: node.lightType, coneDeg: node.coneDeg, height: p.y, aim: { x: aim.x, y: aim.y, z: aim.z }, gelColour: node.gel.kind === 'none' ? null : linearToSrgbHex(gelTint(node.colorKelvin, node.gel)), aimable: isAimable(node), target, diffuser: diffuserOf(node, object, frames) })

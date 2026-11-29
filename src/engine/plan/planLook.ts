@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { planFrustum, type PlanView } from '../../core/view/plan'
-import { hideEditorOnly, showHidden } from '../editorOnly'
+import { hideEditorOnly, hideFlagged, PLAN_HIDDEN, showHidden } from '../editorOnly'
 
 /**
  * The plan's look: the scene drawn from straight above like a floor plan on paper. Applied only to the plan's render, the way the camera
@@ -221,7 +221,7 @@ export function createSavedPlanLook(): SavedPlanLook {
   return { hidden: [], background: null, environment: null, overrideMaterial: null }
 }
 
-/** Puts the plan's look on the scene (no background, no environment, editor aids hidden); `saved` holds what to put back. */
+/** Puts the plan's look on the scene (no background, no environment, editor aids and boards and frames hidden); `saved` holds what to put back. */
 export function enterPlanLook(scene: THREE.Scene, saved: SavedPlanLook): void {
   saved.background = scene.background
   saved.environment = scene.environment
@@ -229,6 +229,8 @@ export function enterPlanLook(scene: THREE.Scene, saved: SavedPlanLook): void {
   scene.background = null
   scene.environment = null
   hideEditorOnly(scene, saved.hidden)
+  // Boards and frames: the overlay draws them (M3 Task 5c, review I1).
+  hideFlagged(scene, PLAN_HIDDEN, saved.hidden)
 }
 
 /** Takes the plan's look off again. */

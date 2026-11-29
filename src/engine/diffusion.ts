@@ -11,12 +11,18 @@ import { requestFrame } from './frames'
 let keep: Readonly<Record<string, number>> = {}
 const lights = new Map<string, { light: THREE.Light; base: number }>()
 
+/** A light that keeps nothing (a frame covers all its beam) is not drawn at all, so it draws no shadow map either. */
+function show(light: THREE.Light, share: number, base: number): void {
+  light.intensity = base * share
+  light.visible = share > 0
+}
+
 const shareOf = (id: string) => (Object.hasOwn(keep, id) ? keep[id]! : 1)
 
 /** A light's undimmed intensity (its own units: candela, nits or lux); it is drawn at that times the share it keeps. */
 export function setDirectLight(id: string, light: THREE.Light, base: number): void {
   lights.set(id, { light, base })
-  light.intensity = base * shareOf(id)
+  show(light, shareOf(id), base)
   requestFrame()
 }
 
@@ -28,7 +34,7 @@ export function removeDirectLight(id: string, light: THREE.Light): void {
 /** The share of its output each diffused light keeps (absent: all of it), from the last bounce pass. */
 export function applyDiffusion(next: Readonly<Record<string, number>>): void {
   keep = next
-  for (const [id, { light, base }] of lights) light.intensity = base * shareOf(id)
+  for (const [id, { light, base }] of lights) show(light, shareOf(id), base)
 }
 
 /** The share of its output a light keeps now (1 when no frame takes any). */
@@ -47,7 +53,8 @@ function paintCloth(id: string, m: THREE.MeshStandardMaterial): void {
   const g = Object.hasOwn(glow, id) ? glow[id]! : null
   // Linear colour (the material's emissive is linear working space), at the frame's luminance in nits.
   m.emissive.setRGB(g?.r ?? 0, g?.g ?? 0, g?.b ?? 0, 'srgb-linear')
-  m.emissiveIntensity = g?.luminance ?? 0
+  // The cloth is drawn part transparent: its glow is raised by its opacity so it reads at the frame's luminance where it covers.
+  m.emissiveIntensity = (g?.luminance ?? 0) / Math.max(0.05, m.opacity)
 }
 
 export function setCloth(id: string, m: THREE.MeshStandardMaterial | null): void {
