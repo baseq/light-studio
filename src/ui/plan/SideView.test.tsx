@@ -145,3 +145,39 @@ describe('SideView', () => {
     expect(S().canUndo).toBe(false)
   })
 })
+
+describe('SideView: fix round 1 (review M-3, M-4)', () => {
+  it('lets presses on its background through to the plan: only its handles and text take them', () => {
+    rig()
+    render(<SideView />)
+    const box = screen.getByRole('group', { name: 'Side view' })
+    expect(box.className).toContain('pointer-events-none')
+    expect(box.className).not.toContain('pointer-events-auto')
+    for (const h of screen.getAllByRole('slider')) expect(h.getAttribute('class')).toContain('pointer-events-auto')
+    expect(screen.getByTestId('side-tilt').getAttribute('class')).toContain('pointer-events-auto')
+  })
+
+  it('moves to the bottom left when the selected light would be under it', () => {
+    rig()
+    // The light at the plan point under the side view's bottom right place: the plan's centre is moved so it lands there.
+    const { unmount } = render(<SideView />)
+    const right = Number(screen.getByRole('group', { name: 'Side view' }).getAttribute('data-left'))
+    unmount()
+    const view = useEditorStore.getState().planView
+    // Put the light 100 px inside the right-hand place: pan the plan so (0, 0) is drawn at (right + 100, 560).
+    useEditorStore.setState({ planView: { ...view, centre: { x: -(right + 100 - RECT.width / 2) * view.metresPerPixel, z: -(560 - RECT.height / 2) * view.metresPerPixel } } })
+    render(<SideView />)
+    expect(Number(screen.getByRole('group', { name: 'Side view' }).getAttribute('data-left'))).toBe(16)
+  })
+
+  it('a target straight below the light: both handles are fully reachable (44 px apart), heights and tilt still true', () => {
+    rig('light', { x: 0, y: 0.5, z: 0 })
+    render(<SideView />)
+    const [a, b] = [screen.getByRole('slider', { name: 'Height of Key' }), screen.getByRole('slider', { name: 'Height of Key\u2019s target' })]
+    expect(Math.abs(Number(a.getAttribute('data-x')) - Number(b.getAttribute('data-x')))).toBeGreaterThanOrEqual(44)
+    const view = screen.getByRole('group', { name: 'Side view' })
+    expect(view).toHaveTextContent('2.40 m')
+    expect(view).toHaveTextContent('0.50 m')
+    expect(screen.getByTestId('side-tilt')).toHaveTextContent('tilt 90° down')
+  })
+})

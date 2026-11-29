@@ -1,6 +1,7 @@
 import { useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { tiltDegrees } from '../../core/scene/aim'
-import { heightFromDrag, SIDE_VIEW_MAX_HEIGHT_M, SIDE_VIEW_MIN_HEIGHT_M, sideViewLayout, sideViewSize, type SideViewLayout } from '../../core/view/sideView'
+import { planToScreen } from '../../core/view/plan'
+import { heightFromDrag, SIDE_VIEW_MARGIN_PX, SIDE_VIEW_MAX_HEIGHT_M, SIDE_VIEW_MIN_HEIGHT_M, sideViewLayout, sideViewPlace, sideViewSize, type SideViewLayout } from '../../core/view/sideView'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import { consumeTouchMoves } from '../../engine/touchMoves'
@@ -31,10 +32,6 @@ const LIGHT_FILL = '#fcd34d'
 const CAMERA = '#0369a1'
 const SELECTION = '#2563eb'
 
-/** How far the side view keeps from the edges of the visible scene, and how much room it leaves for the Add button under it (CSS px). */
-const MARGIN_PX = 16
-const ADD_BUTTON_ROOM_PX = 56 + 16
-
 /**
  * A drag released while moving must not fling: Chromium would then eat the click of the next tap (on Undo, say), as on the canvas and the
  * plan's overlay (see touchMoves.ts). Installed once per element (a ref callback's cleanup removes it).
@@ -52,7 +49,9 @@ type Drag = { pointerId: number; fromY: number; start: number; layout: SideViewL
  * object turning to stay aimed as it goes; one undo step per drag. The arrow keys on either step it by the move step.
  *
  * At the bottom right of the visible scene (`visible`, given the editor rectangle; the whole editor rectangle without it), 36% of the
- * editor view wide, above the Add button. Drawn from the objects as the last plan frame drew them, so it follows drags in the plan too.
+ * editor view wide, above the Add button; at the bottom left when the selected symbol or its target dot would be under it there
+ * (`sideViewPlace`). Presses on its background reach the plan under it: only its handles and its text take them. Drawn from the objects as
+ * the last plan frame drew them, so it follows drags in the plan too.
  */
 export function SideView({ visible }: { visible?: (editor: Rect) => Rect }) {
   const plan = useEditorStore((s) => s.editorProjection === 'plan')
@@ -64,6 +63,7 @@ function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => R
   useSyncExternalStore(subscribePlanFrames, planFrameCount)
   useSyncExternalStore(subscribeLiveViews, liveViews)
   const readOnly = useDocumentStore((s) => s.readOnly)
+  const planView = useEditorStore((s) => s.planView)
   const node = useResolvedNode(id)
   // While a handle is dragged the drawing keeps the scale it had when the drag began, so the handle stays under the finger.
   const [frozen, setFrozen] = useState<SideViewLayout | null>(null)
@@ -73,15 +73,15 @@ function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => R
   const target = worldTargetOf(id)
   if (!node || (node.kind !== 'light' && node.kind !== 'camera') || !editor || !object || !target) return null
   const area = visible ? visible(editor) : editor
-  const size = sideViewSize(editor.width, area.width - 2 * MARGIN_PX)
+  const size = sideViewSize(editor.width, area.width - 2 * SIDE_VIEW_MARGIN_PX)
   if (size.width <= 0) return null
-  const left = area.x + area.width - MARGIN_PX - size.width
-  const top = area.y + area.height - MARGIN_PX - ADD_BUTTON_ROOM_PX - size.height
   const p = worldPositionOf(object)
+  // Not over the selected symbol or its target dot.
+  const { left, top } = sideViewPlace(area, size, [planToScreen(planView, editor, { x: p.x, z: p.z }), planToScreen(planView, editor, { x: target.x, z: target.z })])
   const distance = Math.hypot(target.x - p.x, target.z - p.z)
   const layout = frozen ?? sideViewLayout(size.width, size.height, distance, p.y, target.y)
   const ox = layout.objectX
-  const tx = layout.objectX + distance * layout.scale
+  const tx = layout.targetX
   const oy = layout.floorY - p.y * layout.scale
   const ty = layout.floorY - target.y * layout.scale
   const tilt = tiltDegrees(p, target)
@@ -97,25 +97,26 @@ function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => R
       role="group"
       aria-label="Side view"
       data-width={size.width}
+      data-left={left}
       data-right={left + size.width}
       data-bottom={top + size.height}
       data-scale={layout.scale}
-      className="pointer-events-auto absolute z-[6] overflow-hidden rounded-lg border border-black/20 shadow-md select-none"
+      className="pointer-events-none absolute z-[6] overflow-hidden rounded-lg border border-black/20 shadow-md select-none"
       style={{ left, top, width: size.width, height: size.height, background: PAPER, touchAction: 'none' }}
     >
       <svg width={size.width} height={size.height} className="block">
-        <text x={10} y={18} fontSize={11} fontWeight={600} fill={FLOOR}>
+        <text x={10} y={18} fontSize={11} fontWeight={600} fill={FLOOR} className="pointer-events-auto">
           Side view
         </text>
-        <text data-testid="side-tilt" x={size.width / 2} y={18} textAnchor="middle" fontSize={13} fontWeight={700} fill={colour}>
+        <text data-testid="side-tilt" className="pointer-events-auto" x={size.width / 2} y={18} textAnchor="middle" fontSize={13} fontWeight={700} fill={colour}>
           {tiltText}
         </text>
         <line x1={8} y1={layout.floorY} x2={size.width - 8} y2={layout.floorY} stroke={FLOOR} strokeWidth={2} />
         <line x1={ox} y1={layout.floorY} x2={ox} y2={oy} stroke={FLOOR} strokeWidth={1} strokeDasharray="2 3" />
         <line x1={tx} y1={layout.floorY} x2={tx} y2={ty} stroke={FLOOR} strokeWidth={1} strokeDasharray="2 3" />
         <line x1={ox} y1={oy} x2={tx} y2={ty} stroke={colour} strokeWidth={1.5} strokeDasharray="5 4" />
-        <text x={ox - 14} y={oy + 4} textAnchor="end" {...textProps}>{`${p.y.toFixed(2)} m`}</text>
-        <text x={tx + 14} y={ty + 4} textAnchor="start" {...textProps}>{`${target.y.toFixed(2)} m`}</text>
+        <text x={ox - 14} y={oy + 4} textAnchor="end" className="pointer-events-auto" {...textProps}>{`${p.y.toFixed(2)} m`}</text>
+        <text x={tx + 14} y={ty + 4} textAnchor="start" className="pointer-events-auto" {...textProps}>{`${target.y.toFixed(2)} m`}</text>
         <HeightHandle {...shared} which="object" at={{ x: ox, y: oy }} height={p.y} label={`Height of ${name}`}>
           {node.kind === 'light' ? (
             <circle cx={ox} cy={oy} r={8} fill={LIGHT_FILL} stroke={LIGHT} strokeWidth={2.5} />
@@ -216,7 +217,7 @@ function HeightHandle({ id, which, readOnly, layout, page, at, height, target, l
       tabIndex={0}
       data-x={page.x + at.x}
       data-y={page.y + at.y}
-      className="cursor-ns-resize outline-none"
+      className="pointer-events-auto cursor-ns-resize outline-none"
       style={{ touchAction: 'none' }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

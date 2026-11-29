@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { heightFromDrag, SIDE_VIEW_PAD, sideViewLayout, sideViewSize } from './sideView'
+import { heightFromDrag, SIDE_VIEW_MIN_SEPARATION_PX, SIDE_VIEW_PAD, sideViewLayout, sideViewPlace, sideViewSize } from './sideView'
 
 describe('sideViewSize', () => {
   it('is 36% of the editor view wide, half as high (held to 150 to 220 px), and no wider than allowed', () => {
@@ -38,5 +38,42 @@ describe('heightFromDrag', () => {
     expect(heightFromDrag(2.4, 300, 246, 100, 0.1)).toBeCloseTo(2.9, 12)
     expect(heightFromDrag(1, 0, 10_000, 10, null)).toBe(0)
     expect(heightFromDrag(1, 10_000, 0, 10, null)).toBe(10)
+  })
+})
+
+describe('sideViewLayout: handles never overlap (review M-4)', () => {
+  it('a target (nearly) straight below is drawn at least 44 px aside, the pair still centred; the heights keep their scale', () => {
+    for (const distance of [0, 0.05, 0.3]) {
+      const l = sideViewLayout(360, 180, distance, 2.4, 2)
+      expect(l.targetX - l.objectX).toBeGreaterThanOrEqual(SIDE_VIEW_MIN_SEPARATION_PX)
+      expect(SIDE_VIEW_MIN_SEPARATION_PX).toBeGreaterThanOrEqual(44)
+      expect(l.objectX - SIDE_VIEW_PAD.x).toBeCloseTo(360 - SIDE_VIEW_PAD.x - l.targetX, 9)
+      expect(l.scale).toBeCloseTo(128 / 2.64, 9)
+    }
+  })
+  it('a target far enough aside is drawn at its true distance', () => {
+    const l = sideViewLayout(360, 180, 2.9, 2.4, 1.6)
+    expect(l.targetX - l.objectX).toBeCloseTo(2.9 * l.scale, 9)
+  })
+})
+
+describe('sideViewPlace (review M-3)', () => {
+  const area = { x: 0, y: 60, width: 800, height: 700 }
+  const size = { width: 300, height: 150 }
+  it('goes at the bottom right of the visible area, above the Add button', () => {
+    const p = sideViewPlace(area, size, [])
+    expect(p.left).toBe(800 - 16 - 300)
+    expect(p.top).toBe(60 + 700 - 16 - 72 - 150)
+  })
+  it('moves to the bottom left when the selected symbol or its target would be under it (with a 22 px margin)', () => {
+    const right = sideViewPlace(area, size, [])
+    expect(sideViewPlace(area, size, [{ x: right.left + 10, y: right.top + 10 }]).left).toBe(16)
+    expect(sideViewPlace(area, size, [{ x: right.left - 20, y: right.top + 50 }]).left).toBe(16)
+    expect(sideViewPlace(area, size, [{ x: right.left - 30, y: right.top + 50 }]).left).toBe(right.left)
+  })
+  it('stays at the right when the left would cover them too', () => {
+    const right = sideViewPlace(area, size, [])
+    const p = sideViewPlace(area, size, [{ x: right.left + 10, y: right.top + 10 }, { x: 30, y: right.top + 10 }])
+    expect(p.left).toBe(right.left)
   })
 })

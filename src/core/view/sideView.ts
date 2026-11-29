@@ -19,20 +19,54 @@ export function sideViewSize(editorWidth: number, maxWidth: number): { width: nu
   return { width, height: Math.min(MAX_HEIGHT_PX, Math.max(MIN_HEIGHT_PX, Math.round(width * HEIGHT_FOR_WIDTH))) };
 }
 
-/** Where the side view draws things: pixels per metre (the same both ways, so the tilt is drawn true), the object's x and the floor's y. */
-export type SideViewLayout = { scale: number; objectX: number; floorY: number };
+/** The least the object and its target are drawn apart across the side view, so both 44 px handles can be reached (CSS px). */
+export const SIDE_VIEW_MIN_SEPARATION_PX = 48;
+
+/**
+ * Where the side view draws things: pixels per metre (the same both ways, so the tilt is drawn true when they are far enough apart), the
+ * object's and the target's x, and the floor's y.
+ */
+export type SideViewLayout = { scale: number; objectX: number; targetX: number; floorY: number };
 
 /**
  * The layout that fits an object at height `objectHeight` and its target `distance` metres away along the floor at `targetHeight` into a
  * side view of `width` x `height`: one scale for both axes, the pair centred across, the floor along the bottom. Heights count from at least
- * 0.5 m, with a tenth to spare above.
+ * 0.5 m, with a tenth to spare above. A target nearer than `SIDE_VIEW_MIN_SEPARATION_PX` across (straight below, say) is drawn that far
+ * aside, so both handles can be reached; its height is still drawn to scale.
  */
 export function sideViewLayout(width: number, height: number, distance: number, objectHeight: number, targetHeight: number): SideViewLayout {
   const across = Math.max(1, width - 2 * SIDE_VIEW_PAD.x);
   const up = Math.max(1, height - SIDE_VIEW_PAD.top - SIDE_VIEW_PAD.bottom);
   const tallest = Math.max(objectHeight, targetHeight, 0.5) * 1.1;
   const scale = Math.min(across / Math.max(distance, 1e-3), up / tallest);
-  return { scale, objectX: SIDE_VIEW_PAD.x + (across - distance * scale) / 2, floorY: height - SIDE_VIEW_PAD.bottom };
+  const spread = Math.max(distance * scale, SIDE_VIEW_MIN_SEPARATION_PX);
+  const objectX = SIDE_VIEW_PAD.x + (across - spread) / 2;
+  return { scale, objectX, targetX: objectX + spread, floorY: height - SIDE_VIEW_PAD.bottom };
+}
+
+/** How far the side view keeps from the visible scene's edges, and the room it leaves under it for the Add button (CSS px). */
+export const SIDE_VIEW_MARGIN_PX = 16;
+export const SIDE_VIEW_ADD_BUTTON_ROOM_PX = 56 + 16;
+/** How near (CSS px) to the side view a point it must not cover may be: half a 44 px target. */
+const KEEP_CLEAR_PX = 22;
+
+/**
+ * Where the side view goes in the visible scene `area` (page CSS px): at its bottom right, above the Add button; at its bottom left instead
+ * when that would cover one of `keepClear` (the selected light's or camera's symbol and its target dot, on the page) and the left covers
+ * fewer of them.
+ */
+export function sideViewPlace(
+  area: { x: number; y: number; width: number; height: number },
+  size: { width: number; height: number },
+  keepClear: readonly { x: number; y: number }[],
+): { left: number; top: number } {
+  const top = area.y + area.height - SIDE_VIEW_MARGIN_PX - SIDE_VIEW_ADD_BUTTON_ROOM_PX - size.height;
+  const right = area.x + area.width - SIDE_VIEW_MARGIN_PX - size.width;
+  const left = area.x + SIDE_VIEW_MARGIN_PX;
+  const covered = (x: number) =>
+    keepClear.filter((p) => p.x >= x - KEEP_CLEAR_PX && p.x <= x + size.width + KEEP_CLEAR_PX && p.y >= top - KEEP_CLEAR_PX && p.y <= top + size.height + KEEP_CLEAR_PX).length;
+  const onRight = covered(right);
+  return { left: onRight > 0 && covered(left) < onRight ? left : right, top };
 }
 
 /**
