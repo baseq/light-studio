@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { GEL_IDS } from '../light/gels';
 import { MAX_EV, MIN_EV } from '../optics/exposure';
 
-export const SCENE_VERSION = 5;
+export const SCENE_VERSION = 6;
 
 const num = z.number().finite();
 const nonEmpty = z.string().refine((s) => s.trim().length > 0, 'must not be blank');
@@ -14,6 +14,12 @@ const ScaleSchema = z.object({
   y: num.min(0.001),
   z: num.min(0.001),
 });
+/**
+ * Where a light or camera is aimed (M3 spec 7.6): a point in the same space as its position (its parent's; the world for a node at the top
+ * level), or null when it is free. An aimed node's rotation is derived from its position and its target (src/core/scene/aim.ts). A sun or
+ * moon keeps its sky placement and is never aimed (its target stays null).
+ */
+const TargetSchema = Vec3Schema.nullable();
 const TransformSchema = z.object({
   position: Vec3Schema,
   rotation: QuatSchema,
@@ -81,6 +87,7 @@ const LightNodeSchema = z.object({
   ...lightFields,
   castShadow: z.boolean(),
   shadowMapSize: ShadowMapSizeSchema,
+  target: TargetSchema,
 });
 
 export const SensorPresetSchema = z.enum(['full-frame', 'super-35', 'micro-four-thirds', 'custom']);
@@ -107,6 +114,7 @@ const CameraNodeSchema = z.object({
   sensorHeight: num.min(4).max(70),
   ...cameraFields,
   frameRate: num.min(1).max(120),
+  target: TargetSchema,
 });
 
 // Every light field is always present, so lights are told apart by `lightType`, not by a nested union.
@@ -129,7 +137,7 @@ export const CAMERA_OVERRIDABLE_KEYS = ['focalLength', 'fNumber', 'focusDistance
 export const OVERRIDABLE_KEYS = [
   'transform', 'visible', 'enabled', 'colorKelvin', 'intensity',
   'coneDeg', 'penumbra', 'width', 'height', 'gel', 'castShadow',
-  ...CAMERA_OVERRIDABLE_KEYS,
+  ...CAMERA_OVERRIDABLE_KEYS, 'target',
 ] as const;
 
 const NodeOverrideSchema = z.object({
@@ -151,6 +159,8 @@ const NodeOverrideSchema = z.object({
   shutterAngle: cameraFields.shutterAngle.optional(),
   ndStops: cameraFields.ndStops.optional(),
   frameGuide: cameraFields.frameGuide.optional(),
+  /** A light's or camera's target in this shot (null: free in this shot). */
+  target: TargetSchema.optional(),
 });
 
 export const AssetEntrySchema = z.object({

@@ -5,6 +5,7 @@ import type * as THREE from 'three'
 import { degToRad, SCALE_STEP } from '../core/math/snap'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
+import { aimLive } from './aimLive'
 import { commitTransform, restoreTransform } from './commitTransform'
 import { debugNote } from './debugNote'
 import { requestFrame } from './frames'
@@ -80,13 +81,14 @@ export function Gizmo() {
     dragged.current = selectedId !== null && object ? { id: selectedId, object } : null
   }, [selectedId, object])
   if (readOnly || plan || selectedId === null || !object) return null
+  // A light or a camera has no size to scale, and a sun is aimed by where it is, not by turning it: those show the move handles instead.
+  const shown = ((lightType !== null || isCamera) && mode === 'scale') || (lightType === 'sun' && mode === 'rotate') ? 'translate' : mode
   return (
     <TransformControls
       ref={setEditorControls}
       domElement={standIn}
       object={object}
-      // A light or a camera has no size to scale, and a sun is aimed by where it is, not by turning it: those show the move handles instead.
-      mode={((lightType !== null || isCamera) && mode === 'scale') || (lightType === 'sun' && mode === 'rotate') ? 'translate' : mode}
+      mode={shown}
       size={coarsePointer() ? 1.5 : 1}
       translationSnap={snap ? translateStep : null}
       rotationSnap={snap ? degToRad(rotateStepDeg) : null}
@@ -94,7 +96,11 @@ export function Gizmo() {
       // three.js fires mouseDown for any hit on a handle, so a tap on it counts as taken by the gizmo.
       onMouseDown={claimTap}
       // Dragging moves the object without a document change: its shadow follows.
-      onObjectChange={invalidateShadows}
+      onObjectChange={() => {
+        // Moving an aimed light or camera turns it to keep facing its target (spec 7.6); turning it directly frees it when committed.
+        if (shown === 'translate') aimLive(selectedId, object)
+        invalidateShadows()
+      }}
       onMouseUp={() => commitTransform(selectedId, object)}
     />
   )

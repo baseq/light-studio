@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { gelTint, linearToSrgbHex } from '../../core/light/gels'
 import { horizontalFovDeg } from '../../core/optics/lens'
+import { isAimable, setTarget } from '../../core/scene/edit'
 import { resolveNode } from '../../core/scene/resolve'
 import type { LightType, SceneNode, Vec3 } from '../../core/schema/types'
 import { boxOfPoints, convexHull, planToScreen, screenToPlan, segmentDistance, yawFromHandle, type FloorBox, type PlanPoint } from '../../core/view/plan'
@@ -8,6 +9,7 @@ import type { Rect } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { activeShot } from '../../store/resolvedNode'
+import { aimLive, liveTargetOf, parentToWorld, setTargetPreview, targetPreview, worldToParent } from '../aimLive'
 import { commitTransform, restoreTransform } from '../commitTransform'
 import { EDITOR_ONLY } from '../editorOnly'
 import { requestFrame } from '../frames'
@@ -234,8 +236,11 @@ export type PlanSymbol =
       aim: { x: number; y: number; z: number }
       /** With a gel, the gelled colour at full brightness as `#rrggbb` (as its helper shows it); null without one. */
       gelColour: string | null
+      /** Whether it can be aimed (not a sun or moon), and where it is aimed in the world (null: free). */
+      aimable: boolean
+      target: Vec3 | null
     }
-  | { kind: 'camera'; id: string; name: string; at: PlanPoint; yaw: number; active: boolean; fovRad: number; focusDistance: number }
+  | { kind: 'camera'; id: string; name: string; at: PlanPoint; yaw: number; active: boolean; fovRad: number; focusDistance: number; height: number; aimable: true; target: Vec3 | null }
 
 /** The shown lights and cameras. */
 export function planSymbols(): PlanSymbol[] {
@@ -246,11 +251,13 @@ export function planSymbols(): PlanSymbol[] {
     const p = worldPositionOf(object)
     const at = { x: p.x, z: p.z }
     const yaw = yawOf(object)
+    const t = liveTargetOf(node.id, node)
+    const target = t ? parentToWorld(object, t) : null
     if (node.kind === 'light') {
       const aim = new THREE.Vector3(0, 0, -1).transformDirection(object.matrixWorld)
-      out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node), lightType: node.lightType, coneDeg: node.coneDeg, height: p.y, aim: { x: aim.x, y: aim.y, z: aim.z }, gelColour: node.gel.kind === 'none' ? null : linearToSrgbHex(gelTint(node.colorKelvin, node.gel)) })
+      out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node), lightType: node.lightType, coneDeg: node.coneDeg, height: p.y, aim: { x: aim.x, y: aim.y, z: aim.z }, gelColour: node.gel.kind === 'none' ? null : linearToSrgbHex(gelTint(node.colorKelvin, node.gel)), aimable: isAimable(node), target })
     }
-    else out.push({ kind: 'camera', id: node.id, name: node.name, at, yaw, active: node.id === activeCameraId, fovRad: (horizontalFovDeg(node.sensorWidth, node.focalLength) * Math.PI) / 180, focusDistance: node.focusDistance })
+    else out.push({ kind: 'camera', id: node.id, name: node.name, at, yaw, active: node.id === activeCameraId, fovRad: (horizontalFovDeg(node.sensorWidth, node.focalLength) * Math.PI) / 180, focusDistance: node.focusDistance, height: p.y, aimable: true, target })
   }
   return out
 }
@@ -342,5 +349,49 @@ export function commitPlanEdit(id: string, object: THREE.Object3D): void {
 export function abandonPlanEdit(id: string, object: THREE.Object3D): void {
   restoreTransform(id, object)
   object.updateMatrixWorld()
+  objectChanged()
+}
+
+// ---- Aiming (M3 Task 4, spec 7.6): dragging a target ----
+
+export { aimLive, planTargetDragging, worldTargetOf } from '../aimLive'
+
+/** Moves a node's target (a world point) while it is dragged: the object turns to it; nothing is committed yet. */
+export function previewTarget(id: string, world: Vec3): void {
+  const object = getObject(id)
+  if (!object) return
+  setTargetPreview({ id, target: worldToParent(object, world) })
+  aimLive(id, object)
+  objectChanged()
+}
+
+/** Ends a target drag: commits it as one undo step (none if it did not move), or abandons it (the object turns back). */
+export function endTargetPreview(commit: boolean): void {
+  const p = targetPreview()
+  if (!p) return
+  setTargetPreview(null)
+  const object = getObject(p.id)
+  const doc = useDocumentStore.getState()
+  const before = liveTargetOf(p.id)
+  const moved = !before || before.x !== p.target.x || before.y !== p.target.y || before.z !== p.target.z
+  if (commit && moved && !doc.readOnly) {
+    const shot = activeShot()
+    doc.apply((draft) => {
+      if (Object.hasOwn(draft.nodes, p.id)) setTarget(draft, shot, p.id, p.target)
+    })
+  } else if (object) {
+    restoreTransform(p.id, object)
+    object.updateMatrixWorld()
+  }
+  objectChanged()
+}
+
+/** Puts an object's origin at world height `y`, its floor position kept, turning it to its target if it is aimed (the side view's drag). */
+export function setHeightLive(id: string, object: THREE.Object3D, y: number): void {
+  const p = worldPositionOf(object)
+  const local = worldToParent(object, { x: p.x, y, z: p.z })
+  object.position.set(local.x, local.y, local.z)
+  object.updateMatrixWorld()
+  aimLive(id, object)
   objectChanged()
 }

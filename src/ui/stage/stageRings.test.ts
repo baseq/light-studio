@@ -2,12 +2,18 @@ import { addNode, setActiveCamera } from '../../core/scene/edit'
 import { createCamera, createEmptyScene, createLight, createModel, createProp } from '../../core/schema/factory'
 import type { CameraPose } from '../../engine/cameraPose'
 import type { SceneNode } from '../../core/schema/types'
+import type { Box } from '../../core/scene/placement'
+import { forwardOf } from '../../core/scene/aim'
+import { setTarget } from '../../core/scene/edit'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
 import { addRingItems, objectRingItems, runRingItem } from './stageRings'
 
 const camera = vi.hoisted(() => ({ pose: null as CameraPose | null }))
 vi.mock('../../engine/cameraPose', () => ({ getCameraPose: () => camera.pose }))
+// The props and models a new light or camera can be aimed at (none unless a test sets them).
+const obstacles = vi.hoisted(() => ({ boxes: null as Box[] | null }))
+vi.mock('../../engine/obstacleBoxes', () => ({ getObstacleBoxes: () => obstacles.boxes }))
 
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
@@ -26,6 +32,7 @@ beforeEach(() => {
   S().load(createEmptyScene('t', 0))
   useEditorStore.setState({ ...EDITOR_DEFAULTS })
   camera.pose = null
+  obstacles.boxes = null
 })
 
 describe('add rings: each stage’s items in the order of the spec’s table (7.2)', () => {
@@ -102,13 +109,22 @@ describe('object rings', () => {
   })
   it('a light: no Scale, no Drop to floor and no Look through', () => {
     const items = objectRingItems(createLight('spot', 'L'), false)
-    expect(labels(items)).toEqual(['Move', 'Rotate', 'Duplicate', 'Delete', 'Hide', 'Settings'])
+    expect(labels(items)).toEqual(['Move', 'Rotate', 'Aim', 'Duplicate', 'Delete', 'Hide', 'Settings'])
     expect(labels(items)).not.toContain('Look through')
   })
   it('a camera: no Scale, and Look through (marked on the active camera)', () => {
-    expect(labels(objectRingItems(createCamera('C'), false))).toEqual(['Move', 'Rotate', 'Duplicate', 'Delete', 'Hide', 'Settings', 'Look through'])
+    expect(labels(objectRingItems(createCamera('C'), false))).toEqual(['Move', 'Rotate', 'Aim', 'Duplicate', 'Delete', 'Hide', 'Settings', 'Look through'])
     expect(item(objectRingItems(createCamera('C'), true), 'Look through').on).toBe(true)
     expect(item(objectRingItems(createCamera('C'), false), 'Look through').on).toBe(false)
+  })
+  it('Aim (M3 Task 4): offered for a free light or camera; disabled, with a reason, once aimed; never for a sun or a prop', () => {
+    expect(item(objectRingItems(createLight('spot', 'L'), false), 'Aim').disabled).toBeFalsy()
+    const aimed = { ...createLight('spot', 'L'), target: { x: 1, y: 1.6, z: 0 } }
+    expect(item(objectRingItems(aimed, false), 'Aim')).toMatchObject({ disabled: true, reason: 'Already aimed: drag its target in the plan' })
+    expect(labels(objectRingItems(createLight('sun', 'S'), false))).not.toContain('Aim')
+    expect(labels(objectRingItems(createProp('box', 'B'), false))).not.toContain('Aim')
+    S().setReadOnly(true)
+    expect(item(objectRingItems(createCamera('C'), false), 'Aim').disabled).toBe(true)
   })
   it('a sun has no Rotate tool (disabled, as in the toolbar)', () => {
     expect(item(objectRingItems(createLight('sun', 'S'), false), 'Rotate').disabled).toBe(true)
@@ -156,21 +172,48 @@ describe('runRingItem: adding', () => {
     runRingItem('Chrome ball', none)
     expect(nodes()[1]).toMatchObject({ surface: 'chrome' })
   })
-  it('a camera stands at eye height over the point, looking at what the view orbits around', () => {
+  // M3 Task 4 (spec 7.6) changed this: a camera from a ring arrives aimed. It is still turned to face what the view orbits around when
+  // placed (that is the way it faces when added); on an empty floor its target is then 3 m that way, at 1.6 m, so it looks level.
+  it('a camera stands at eye height over the point and arrives aimed: on an empty floor 3 m the way it faced (toward the orbit point), level at 1.6 m', () => {
     camera.pose = { position: { x: 4, y: 3, z: 6 }, direction: { x: -0.5, y: -0.4, z: -0.77 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, target: { x: 0, y: 0, z: 0 } }
     runRingItem('Camera', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
     const c = nodes()[0]!
     expect(c.kind).toBe('camera')
     expect(c.transform.position).toEqual({ x: 1, y: 1.6, z: 2 })
-    // Looking toward the origin: its forward (-Z turned by the rotation) points from (1, 1.6, 2) toward (0, 0, 0).
-    const { x, y, z, w } = c.transform.rotation
-    const fwd = { x: -2 * (x * z + w * y), y: -2 * (y * z - w * x), z: -(1 - 2 * (x * x + y * y)) }
-    const to = { x: -1, y: -1.6, z: -2 }
-    const len = Math.hypot(to.x, to.y, to.z)
-    expect(fwd.x).toBeCloseTo(to.x / len, 5)
-    expect(fwd.y).toBeCloseTo(to.y / len, 5)
-    expect(fwd.z).toBeCloseTo(to.z / len, 5)
+    const flat = Math.hypot(1, 2)
+    const t = c.kind === 'camera' ? c.target! : null
+    expect(t!.x).toBeCloseTo(1 - (3 * 1) / flat, 9)
+    expect(t!.y).toBe(1.6)
+    expect(t!.z).toBeCloseTo(2 - (3 * 2) / flat, 9)
+    const fwd = forwardOf(c.transform.rotation)
+    expect(fwd.x).toBeCloseTo(-1 / flat, 9)
+    expect(fwd.y).toBeCloseTo(0, 9)
+    expect(fwd.z).toBeCloseTo(-2 / flat, 9)
     expect(S().doc.activeCameraId).toBe(c.id)
+  })
+  it('a light from a ring near a box is aimed at the box’s centre at 1.6 m, in the add’s one undo step; a sun is not aimed', () => {
+    obstacles.boxes = [
+      { min: { x: 2, y: 0, z: 1 }, max: { x: 3, y: 1, z: 2 } },
+      { min: { x: -9, y: 0, z: -9 }, max: { x: -8, y: 1, z: -8 } },
+    ]
+    runRingItem('Fresnel spot', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
+    const l = nodes()[0]!
+    expect(l.kind === 'light' && l.target).toEqual({ x: 2.5, y: 1.6, z: 1.5 })
+    const fwd = forwardOf(l.transform.rotation)
+    const to = { x: 1.5, y: -0.4, z: -0.5 }
+    const len = Math.hypot(to.x, to.y, to.z)
+    expect(fwd.x).toBeCloseTo(to.x / len, 9)
+    expect(fwd.y).toBeCloseTo(to.y / len, 9)
+    S().undo()
+    expect(nodes()).toHaveLength(0)
+    runRingItem('Sun', none)
+    const sun = nodes()[0]!
+    expect(sun.kind === 'light' && sun.target).toBeNull()
+  })
+  it('a light from the Add button (no floor point) on an empty floor aims 3 m ahead of where it stands (north), at 1.6 m', () => {
+    runRingItem('Fresnel spot', none)
+    const l = nodes()[0]!
+    expect(l.kind === 'light' && l.target).toEqual({ x: 0, y: 1.6, z: -3 })
   })
   it('Import model hands the floor point to the import (which opens the file picker)', () => {
     const importModel = vi.fn()
@@ -312,6 +355,33 @@ describe('at most four cameras', () => {
     runRingItem('Camera', none)
     runRingItem('Duplicate', { floorPoint: null, nodeId: 'c0' })
     expect(nodes().filter((n) => n.kind === 'camera')).toHaveLength(4)
+    expect(S().canUndo).toBe(false)
+  })
+})
+
+describe('runRingItem: Aim (M3 Task 4)', () => {
+  it('gives a free light a target 3 m ahead at its own height (it turns level), in one undo step', () => {
+    const l = add({ ...createLight('spot', 'L'), transform: { position: { x: 1, y: 2.5, z: 0 }, rotation: { x: 0, y: Math.sin(-Math.PI / 4), z: 0, w: Math.cos(-Math.PI / 4) }, scale: { x: 1, y: 1, z: 1 } } })
+    runRingItem('Aim', { floorPoint: null, nodeId: l.id })
+    const n = S().doc.nodes[l.id]!
+    // Facing east (yaw -90 degrees): 3 m east.
+    const t = n.kind === 'light' ? n.target! : null
+    expect(t!.x).toBeCloseTo(4, 9)
+    expect(t!.y).toBe(2.5)
+    expect(t!.z).toBeCloseTo(0, 9)
+    expect(forwardOf(n.transform.rotation).x).toBeCloseTo(1, 9)
+    S().undo()
+    expect(S().doc.nodes[l.id]).toMatchObject({ target: null })
+    expect(S().canUndo).toBe(false)
+  })
+  it('does nothing to an aimed light or a sun', () => {
+    const l = add({ ...createLight('spot', 'L') })
+    S().apply((d) => setTarget(d, null, l.id, { x: 1, y: 1, z: 1 }))
+    S().load(S().doc)
+    runRingItem('Aim', { floorPoint: null, nodeId: l.id })
+    expect(S().canUndo).toBe(false)
+    const sun = add({ ...createLight('sun', 'S') })
+    runRingItem('Aim', { floorPoint: null, nodeId: sun.id })
     expect(S().canUndo).toBe(false)
   })
 })

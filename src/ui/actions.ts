@@ -1,4 +1,5 @@
-import { addNode, duplicateNode, removeNode, setActiveCamera, setEnvironment, setTransform } from '../core/scene/edit'
+import { addNode, duplicateNode, isAimable, removeNode, setActiveCamera, setEnvironment, setTarget, setTransform, updateNode } from '../core/scene/edit'
+import { defaultTarget, focusDistanceToTarget, targetAhead, yawOfRotation } from '../core/scene/aim'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { clearOfBoxes, floorPointInView, aimAtTarget, freeCameraPosition } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
@@ -6,7 +7,7 @@ import { evForAverageLuminance } from '../core/optics/exposure'
 import { createCamera, createLight, createProp, newId } from '../core/schema/factory'
 import { resolveNode } from '../core/scene/resolve'
 import { canAddCamera, canDuplicate } from '../core/scene/cameraLimit'
-import type { PropShape, Transform, Vec3 } from '../core/schema/types'
+import type { PropShape, SceneDocument, Transform, Vec3 } from '../core/schema/types'
 import { getCameraPose } from '../engine/cameraPose'
 import { getObstacleBoxes } from '../engine/obstacleBoxes'
 import { afterNextFrame, hasMeterProbe, meterAverageLuminance } from '../engine/metering'
@@ -65,7 +66,19 @@ const FIRST_LIGHT_METER_TIMEOUT_MS = 2000
  * view is metered, and the exposure committed inside the same gesture, so undo removes the light and the exposure together. When the view
  * cannot be metered (no canvas, no float render targets, nothing lit) the exposure is left alone.
  */
-export function addLight(presetId: string, at?: Vec3): void {
+/**
+ * Aims a light or camera just added (from a ring) at its default target (spec 7.6, `defaultTarget`): the centre of the prop or model nearest
+ * to `from` (where it was added: the ring's floor point, else where it stands), at 1.6 m, or 3 m ahead of it at 1.6 m on an empty floor.
+ * Inside the add's own edit, so the add stays one undo step.
+ */
+function aimNew(draft: SceneDocument, id: string, from: Vec3): void {
+  const node = draft.nodes[id]
+  if (!node || !isAimable(node)) return
+  const objects = (getObstacleBoxes() ?? []).map((b) => ({ centre: { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 } }))
+  setTarget(draft, null, id, defaultTarget(from, objects, yawOfRotation(node.transform.rotation)))
+}
+
+export function addLight(presetId: string, at?: Vec3, { aimed = false }: { aimed?: boolean } = {}): void {
   if (doc().readOnly) return
   const preset = LIGHT_PRESETS.find((p) => p.id === presetId)
   if (!preset) throw new Error(`Unknown light preset: ${presetId}`)
@@ -90,6 +103,7 @@ export function addLight(presetId: string, at?: Vec3): void {
       if (preset.lightType === 'sun') light.transform = { ...light.transform, position: sunPositionFor(NEW_SUN.elevationDeg, NEW_SUN.azimuthDeg, NEW_SUN.distance) }
       else if (at) light.transform = { ...light.transform, position: { ...light.transform.position, x: at.x, z: at.z } }
       addNode(draft, light)
+      if (aimed) aimNew(draft, light.id, at ?? light.transform.position)
       created = light.id
     })
   } catch (e) {
@@ -178,7 +192,7 @@ function newCameraTransform(existing: readonly Vec3[], base: Transform, at?: Vec
  * `at` (a point on the floor, from a ring) stands in for the floor point in view: the camera goes above it by the same rules.
  * The scene's first camera also becomes the active camera, in the same undo step. Refused (nothing added) at the camera limit.
  */
-export function addCamera(at?: Vec3): void {
+export function addCamera(at?: Vec3, { aimed = false }: { aimed?: boolean } = {}): void {
   if (doc().readOnly || !canAddCamera(doc().doc)) return
   let created = ''
   doc().apply((draft) => {
@@ -189,6 +203,7 @@ export function addCamera(at?: Vec3): void {
       .map((n) => resolveNode(draft, shot, n.id).transform.position)
     camera.transform = newCameraTransform(existing, camera.transform, at)
     addNode(draft, camera)
+    if (aimed) aimNew(draft, camera.id, at ?? camera.transform.position)
     if (draft.activeCameraId === null) setActiveCamera(draft, camera.id)
     created = camera.id
   })
@@ -302,4 +317,35 @@ export function addReferenceSphere(surface: 'chrome' | 'grey18', at?: Vec3): voi
     created = ball.id
   })
   if (created) editor().select(created)
+}
+
+/**
+ * "Aim" (the object ring, spec 7.6): gives a free light or camera a target 3 m ahead of it at its own height (it turns level to face it, its
+ * heading kept). One undo step, in the active shot. Nothing for an aimed node, a sun or moon, or in a read-only scene.
+ */
+export function aimAhead(id: string): void {
+  if (doc().readOnly) return
+  const shot = activeShot()
+  doc().apply((draft) => {
+    if (!Object.hasOwn(draft.nodes, id)) return
+    const seen = resolveNode(draft, shot, id)
+    if (!isAimable(seen) || (seen.kind !== 'light' && seen.kind !== 'camera') || seen.target !== null) return
+    setTarget(draft, shot, id, targetAhead(seen.transform.position, seen.transform.rotation))
+  })
+}
+
+/**
+ * "Focus on target" (the camera drawer, spec 7.6): sets the camera's focus distance to its target's distance along the optical axis (see
+ * `focusDistanceToTarget`). One undo step, in the active shot; nothing without a target.
+ */
+export function focusOnTarget(id: string): void {
+  if (doc().readOnly) return
+  const shot = activeShot()
+  doc().apply((draft) => {
+    if (!Object.hasOwn(draft.nodes, id)) return
+    const seen = resolveNode(draft, shot, id)
+    if (seen.kind !== 'camera' || seen.target === null) return
+    const focusDistance = focusDistanceToTarget(seen.transform, seen.target, seen.focalLength)
+    if (focusDistance !== seen.focusDistance) updateNode(draft, shot, id, { focusDistance })
+  })
 }

@@ -6,7 +6,7 @@ import type { PropShape, SceneNode, Vec3 } from '../../core/schema/types'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore, type GizmoMode, type Stage, type ViewLayout } from '../../store/editorStore'
 import { activeShot } from '../../store/resolvedNode'
-import { addCamera, addLight, addProp, addReferenceSphere, deleteSelected, dropSelectedToFloor, duplicateSelected, lookThrough, REFERENCE_LABELS, SHAPE_LABELS } from '../actions'
+import { addCamera, addLight, addProp, addReferenceSphere, aimAhead, deleteSelected, dropSelectedToFloor, duplicateSelected, lookThrough, REFERENCE_LABELS, SHAPE_LABELS } from '../actions'
 import type { RingItem } from '../ring/ringLayout'
 
 const doc = () => useDocumentStore.getState()
@@ -66,18 +66,25 @@ export function addRingItems(stage: Stage, { canImport = false }: { canImport?: 
   ]
 }
 
+/** Why "Aim" is not offered for a light or camera that is aimed already. */
+export const AIMED_REASON = 'Already aimed: drag its target in the plan'
+
 /**
- * The object ring of a node (press and hold on it): Move, Rotate, Scale, Duplicate, Delete, Drop to floor, Hide, Settings, as the toolbar
- * and inspector offer them: no Scale for lights and cameras, no Rotate for a sun (disabled), Drop to floor for props and models only, and
- * Look through for cameras (marked on the active camera). Editing items are disabled in a read-only scene.
+ * The object ring of a node (press and hold on it): Move, Rotate, Aim, Scale, Duplicate, Delete, Drop to floor, Hide, Settings, as the
+ * toolbar and inspector offer them: no Scale for lights and cameras, no Rotate for a sun (disabled), Aim for lights and cameras but not a
+ * sun (disabled while aimed already), Drop to floor for props and models only, and Look through for cameras (marked on the active camera).
+ * Editing items are disabled in a read-only scene. `node` is the node as seen in the active shot.
  */
 export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingItem[] {
   const readOnly = doc().readOnly
   const sized = node.kind !== 'light' && node.kind !== 'camera'
   const sun = node.kind === 'light' && node.lightType === 'sun'
+  const aimable = (node.kind === 'light' && !sun) || node.kind === 'camera'
+  const aimed = (node.kind === 'light' || node.kind === 'camera') && node.target !== null
   return [
     item('Move'),
     item('Rotate', { disabled: sun }),
+    ...(aimable ? [item('Aim', aimed ? { disabled: true, reason: AIMED_REASON } : { disabled: readOnly })] : []),
     ...(sized ? [item('Scale')] : []),
     item('Duplicate', canDuplicate(doc().doc, node.id) ? { disabled: readOnly } : { disabled: true, reason: CAMERA_LIMIT_REASON }),
     item('Delete', { disabled: readOnly }),
@@ -117,7 +124,8 @@ export function runRingItem(id: string, ctx: RingContext): void {
   const ball = BALLS.find(([, label]) => label === id)
   if (ball) return addReferenceSphere(ball[0], at)
   const light = LIGHTS.find((p) => p.label === id)
-  if (light) return addLight(light.id, at)
+  // Lights and cameras added from a ring arrive aimed (spec 7.6).
+  if (light) return addLight(light.id, at, { aimed: true })
   const layout = VIEW_LAYOUTS.find(([, label]) => label === id)
   if (layout) return editor().setViewLayout(layout[0])
   const e = editor()
@@ -125,7 +133,7 @@ export function runRingItem(id: string, ctx: RingContext): void {
     case 'Import model':
       return ctx.importModel?.(ctx.floorPoint)
     case 'Camera':
-      return addCamera(at)
+      return addCamera(at, { aimed: true })
     case 'Layout view':
       e.setViewMode('layout')
       return e.setClay(false)
@@ -180,5 +188,7 @@ export function runRingItem(id: string, ctx: RingContext): void {
       return e.select(nodeId)
     case 'Look through':
       return lookThrough(nodeId)
+    case 'Aim':
+      return aimAhead(nodeId)
   }
 }

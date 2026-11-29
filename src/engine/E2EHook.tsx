@@ -382,6 +382,19 @@ export function E2EHook() {
         const n = useDocumentStore.getState().doc.nodes[nodeId]
         return n ? { ...n.transform.rotation } : null
       },
+      /** A light's or camera's stored target (the base node's; null when free, undefined for anything else). */
+      nodeTarget(nodeId: string): { x: number; y: number; z: number } | null | undefined {
+        const n = useDocumentStore.getState().doc.nodes[nodeId]
+        return n && (n.kind === 'light' || n.kind === 'camera') ? (n.target ? { ...n.target } : null) : undefined
+      },
+      /** The world direction a node's object looks along now (its local -Z; a drag in progress turns it before it is committed). */
+      worldForward(nodeId: string): { x: number; y: number; z: number } | null {
+        const object = getObject(nodeId)
+        if (!object) return null
+        object.updateWorldMatrix(true, false)
+        const d = new THREE.Vector3(0, 0, -1).transformDirection(object.matrixWorld)
+        return { x: d.x, y: d.y, z: d.z }
+      },
       /** 'linear' (offscreen image) or 'direct' (no half-float targets). */
       cameraPipeline(): string {
         return cameraPipeline()

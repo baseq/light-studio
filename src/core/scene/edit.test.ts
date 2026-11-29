@@ -36,8 +36,11 @@ import { childrenOf } from './tree';
 import {
   addNode, addShot, applyToAllShots, duplicateNode, removeNode, removeShot,
   reparent, setTitle, setTransform, setVisible, updateNode,
-  addAsset, pruneAssets, setEnvironment, referencedAssetIds, setActiveCamera,
+  addAsset, pruneAssets, setEnvironment, referencedAssetIds, setActiveCamera, setTarget,
 } from './edit';
+import { aimRotation, forwardOf } from './aim';
+import { resolveNode } from './resolve';
+import type { Vec3 } from '../schema/types';
 
 describe('scene edits', () => {
   it('adds and removes a subtree', () => {
@@ -592,5 +595,159 @@ describe('cameras', () => {
     });
     expect(d.activeCameraId).toBe('C1');
     expect(cameraNode(d, 'C1')).toMatchObject({ sensorWidth: 24.89, focalLength: 50 });
+  });
+});
+
+describe('aiming (M3 Task 4)', () => {
+  /** A spot 'L' at (0, 2.4, 0), a sun 'S', a camera 'C' at (0, 1.6, 4), a box 'B', and shot 's1'. */
+  function aimRig(): SceneDocument {
+    const d = createEmptyScene('T', 1);
+    const nodes: SceneNode[] = [
+      { ...createLight('spot', 'Key'), id: 'L', transform: { ...IDENTITY_TRANSFORM, position: { x: 0, y: 2.4, z: 0 } } },
+      { ...createLight('sun', 'Sun'), id: 'S', transform: { ...IDENTITY_TRANSFORM, position: { x: 3, y: 4, z: 3 } } },
+      { ...createCamera('Cam'), id: 'C' },
+      { ...createProp('box', 'Box'), id: 'B' },
+    ];
+    for (const n of nodes) addNode(d, n);
+    d.shots.s1 = { id: 's1', name: 'S1', notes: '', cameraId: null, overrides: {} };
+    d.shotOrder.push('s1');
+    return d;
+  }
+  const aimOf = (n: SceneNode) => forwardOf(n.transform.rotation);
+  /** The unit direction from a node's position to its target. */
+  const towards = (p: Vec3, t: Vec3) => {
+    const l = Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z);
+    return { x: (t.x - p.x) / l, y: (t.y - p.y) / l, z: (t.z - p.z) / l };
+  };
+  const expectPointsAt = (n: SceneNode, t: Vec3) => {
+    const f = aimOf(n);
+    const d = towards(n.transform.position, t);
+    expect(f.x).toBeCloseTo(d.x, 9);
+    expect(f.y).toBeCloseTo(d.y, 9);
+    expect(f.z).toBeCloseTo(d.z, 9);
+  };
+  const targetOf = (n: SceneNode) => (n.kind === 'light' || n.kind === 'camera' ? n.target : undefined);
+
+  it('setTarget sets the target and turns the light to it; null frees it and keeps its rotation', () => {
+    const d = aimRig();
+    const t = { x: 2.9, y: 1.6, z: 0 };
+    setTarget(d, null, 'L', t);
+    expect(targetOf(node(d, 'L'))).toEqual(t);
+    expectPointsAt(node(d, 'L'), t);
+    const rotation = { ...node(d, 'L').transform.rotation };
+    setTarget(d, null, 'L', null);
+    expect(targetOf(node(d, 'L'))).toBeNull();
+    expect(node(d, 'L').transform.rotation).toEqual(rotation);
+  });
+
+  it('setTarget aims a camera too', () => {
+    const d = aimRig();
+    setTarget(d, null, 'C', { x: 1, y: 1, z: 0 });
+    expectPointsAt(node(d, 'C'), { x: 1, y: 1, z: 0 });
+  });
+
+  it('setTarget does nothing to a sun (it keeps its sky placement), and refuses a prop or a non-finite point without writing', () => {
+    const d = aimRig();
+    const before = structuredClone(d);
+    setTarget(d, null, 'S', { x: 0, y: 0, z: 0 });
+    expect(d).toEqual(before);
+    expect(() => setTarget(d, null, 'B', { x: 0, y: 0, z: 0 })).toThrow();
+    expect(() => setTarget(d, null, 'L', { x: Number.NaN, y: 0, z: 0 })).toThrow();
+    expect(d).toEqual(before);
+  });
+
+  it('a target at the light itself, or straight below it, gives a finite rotation (review focus: degenerate aim)', () => {
+    const d = aimRig();
+    setTarget(d, null, 'L', { x: 0, y: 2.4, z: 0 });
+    expect(Object.values(node(d, 'L').transform.rotation).every(Number.isFinite)).toBe(true);
+    setTarget(d, null, 'L', { x: 0, y: 0, z: 0 });
+    const f = aimOf(node(d, 'L'));
+    expect((Math.asin(f.y) * 180) / Math.PI).toBeCloseTo(-89.5, 9);
+    expect(parseScene(serializeScene(d)).ok).toBe(true);
+  });
+
+  it('moving an aimed light keeps it pointed at its target', () => {
+    const d = aimRig();
+    const t = { x: 2, y: 1.6, z: -1 };
+    setTarget(d, null, 'L', t);
+    const moved = { ...node(d, 'L').transform, position: { x: -1, y: 3, z: 2 } };
+    setTransform(d, null, 'L', moved);
+    expect(node(d, 'L').transform.position).toEqual({ x: -1, y: 3, z: 2 });
+    expect(targetOf(node(d, 'L'))).toEqual(t);
+    expectPointsAt(node(d, 'L'), t);
+  });
+
+  it('a move whose rotation was already turned to the target (a live drag) stays aimed', () => {
+    const d = aimRig();
+    const t = { x: 2, y: 1.6, z: -1 };
+    setTarget(d, null, 'L', t);
+    const position = { x: 1, y: 2, z: 3 };
+    setTransform(d, null, 'L', { ...node(d, 'L').transform, position, rotation: aimRotation(position, t) });
+    expect(targetOf(node(d, 'L'))).toEqual(t);
+    expectPointsAt(node(d, 'L'), t);
+  });
+
+  it('a rotation from the gizmo on an aimed light clears its target (it becomes free) and keeps that rotation', () => {
+    const d = aimRig();
+    setTarget(d, null, 'L', { x: 2, y: 1.6, z: -1 });
+    const turned = { x: 0, y: Math.sin(0.3), z: 0, w: Math.cos(0.3) };
+    setTransform(d, null, 'L', { ...node(d, 'L').transform, rotation: turned });
+    expect(targetOf(node(d, 'L'))).toBeNull();
+    expect(node(d, 'L').transform.rotation).toEqual(turned);
+  });
+
+  it('a free light moves as before (its rotation is not touched)', () => {
+    const d = aimRig();
+    const t = { ...node(d, 'L').transform, position: { x: 5, y: 1, z: 5 } };
+    setTransform(d, null, 'L', t);
+    expect(node(d, 'L').transform).toEqual(t);
+    expect(targetOf(node(d, 'L'))).toBeNull();
+  });
+
+  it('in a shot that overrides the position, the aim is computed from the overridden position and written to the shot', () => {
+    const d = aimRig();
+    const baseTransform = structuredClone(node(d, 'L').transform);
+    const shotPosition = { x: 4, y: 3, z: 0 };
+    setTransform(d, 's1', 'L', { ...baseTransform, position: shotPosition });
+    const t = { x: 0, y: 1, z: 0 };
+    setTarget(d, 's1', 'L', t);
+    // The base node is untouched: free, where it was.
+    expect(node(d, 'L').transform).toEqual(baseTransform);
+    expect(targetOf(node(d, 'L'))).toBeNull();
+    // The shot holds the target and the rotation aimed from the shot's position.
+    const o = shot(d, 's1').overrides.L!;
+    expect(o.target).toEqual(t);
+    expect(o.transform!.position).toEqual(shotPosition);
+    const seen = resolveNode(d, 's1', 'L');
+    expectPointsAt(seen, t);
+    // A move in the shot keeps it aimed there.
+    setTransform(d, 's1', 'L', { ...seen.transform, position: { x: 4, y: 2, z: 2 } });
+    expectPointsAt(resolveNode(d, 's1', 'L'), t);
+    expect(node(d, 'L').transform).toEqual(baseTransform);
+  });
+
+  it('duplicating an aimed light gives the copy its own target, and the copy stays aimed at it', () => {
+    const d = aimRig();
+    setTarget(d, null, 'L', { x: 2, y: 1.6, z: -1 });
+    duplicateNode(d, 'L', () => 'L2');
+    const copy = node(d, 'L2');
+    expect(targetOf(copy)).toEqual({ x: 2, y: 1.6, z: -1 });
+    expect(targetOf(copy)).not.toBe(targetOf(node(d, 'L')));
+    expectPointsAt(copy, { x: 2, y: 1.6, z: -1 });
+  });
+
+  it('moving under a new parent frees an aimed light (its target was in the old parent’s space)', () => {
+    const d = aimRig();
+    setTarget(d, null, 'L', { x: 2, y: 1.6, z: -1 });
+    reparent(d, 'L', 'B', node(d, 'L').transform);
+    expect(targetOf(node(d, 'L'))).toBeNull();
+  });
+
+  it('aiming works on an Immer draft', () => {
+    const d = produce(aimRig(), (draft) => {
+      setTarget(draft, null, 'L', { x: 1, y: 0, z: 1 });
+      setTransform(draft, null, 'L', { ...draft.nodes.L!.transform, position: { x: 0, y: 3, z: 0 } });
+    });
+    expectPointsAt(node(d, 'L'), { x: 1, y: 0, z: 1 });
   });
 });

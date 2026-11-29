@@ -1,10 +1,12 @@
 import { useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { degToRad } from '../../core/math/snap'
-import { boxGap, directionOfYaw, planToScreen, planWedge, scaleBarLength, screenToPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
+import { distanceToTarget } from '../../core/scene/aim'
+import { boxGap, directionOfYaw, movedOnPlan, planToScreen, planWedge, scaleBarLength, screenToPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import {
   commitPlanEdit,
+  endTargetPreview,
   footprintOf,
   headingOf,
   measurableFrom,
@@ -14,6 +16,8 @@ import {
   planFrameCount,
   planRect,
   planSymbols,
+  planTargetDragging,
+  previewTarget,
   subscribePlanFrames,
   turnOnFloor,
   worldPositionOf,
@@ -53,6 +57,9 @@ const STEEP_FLOOR_PART = 0.35
 const FOV_LABEL_PX = 46
 /** The longest the scale bar is drawn (CSS px). */
 const SCALE_BAR_MAX_PX = 150
+/** How long a free light's or camera's direction tick is (CSS px), and how far from its centre it starts (outside the symbol). */
+export const DIRECTION_TICK_PX = 24
+const TICK_FROM_PX = 17
 
 type Local = { x: number; y: number }
 
@@ -95,6 +102,7 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
   }
   const symbols = planSymbols()
   const dragging = planDragging()
+  const targetDragging = planTargetDragging()
   return (
     // touch-action on the svg box itself: Chromium does not take it from the handle (an SVG shape), and would turn a finger on the handle into
     // a page pan (pointercancel).
@@ -106,9 +114,14 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
       })}
       {addPoint !== null && <AddPoint at={local({ x: addPoint.x, z: addPoint.z })} />}
       {selectedId !== null && <Selection id={selectedId} symbols={symbols} local={local} />}
+      {symbols.map((s) => (
+        <Aim key={`aim-${s.id}`} s={s} local={local} />
+      ))}
       {symbols.map((s) => (s.kind === 'camera' ? <CameraSymbol key={s.id} s={s} view={view} local={local} /> : <LightSymbol key={s.id} s={s} view={view} local={local} />))}
       {dragging !== null && <DragDistance id={dragging} local={local} />}
-      {selectedId !== null && !readOnly && dragging === null && <RotateHandle id={selectedId} symbols={symbols} view={view} rect={rect} local={local} />}
+      {symbols.map((s) => ((s.id === dragging || s.id === targetDragging) && s.target ? <TargetDistance key={`distance-${s.id}`} s={s} local={local} /> : null))}
+      {selectedId !== null && !readOnly && dragging === null && targetDragging === null && <RotateHandle id={selectedId} symbols={symbols} view={view} rect={rect} local={local} />}
+      {symbols.map((s) => (s.target && s.id === selectedId && !readOnly && dragging === null ? <TargetHandle key={`target-${s.id}`} s={s} view={view} rect={rect} local={local} /> : null))}
       <ScaleBar view={view} rect={rect} area={visible ? visible(rect) : null} />
     </svg>
   )
@@ -239,6 +252,106 @@ function CameraSymbol({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'came
       </g>
       <AngleLabel testId={`fov-angle-${s.id}`} at={{ x: at.x + h.x * FOV_LABEL_PX, y: at.y + h.z * FOV_LABEL_PX }} deg={(s.fovRad * 180) / Math.PI} colour={colour} />
       <Label at={at} text={s.name} colour={INK} facing={h} />
+    </g>
+  )
+}
+
+/** The colour a light's or camera's aim is drawn in. */
+const aimColour = (s: PlanSymbol) => (s.kind === 'light' ? LIGHT : s.active ? ACTIVE_CAMERA : CAMERA)
+
+/**
+ * Where a light or camera is aimed (spec 7.5, 7.6): an aimed one's target dot with a dashed line to it; a free one's short direction tick
+ * along its heading. A sun or moon has neither (it shines from the sky toward the origin).
+ */
+function Aim({ s, local }: { s: PlanSymbol; local: (p: PlanPoint) => Local }) {
+  if (!s.aimable) return null
+  const colour = aimColour(s)
+  const at = local(s.at)
+  if (s.target) {
+    const t = local({ x: s.target.x, z: s.target.z })
+    return (
+      <g>
+        <line data-testid={`aim-line-${s.id}`} x1={at.x} y1={at.y} x2={t.x} y2={t.y} stroke={colour} strokeWidth={1.5} strokeDasharray="5 4" strokeOpacity={0.9} />
+        <circle data-testid={`target-dot-${s.id}`} data-x={t.x} data-y={t.y} cx={t.x} cy={t.y} r={6} fill="white" stroke={colour} strokeWidth={2.5} />
+      </g>
+    )
+  }
+  const h = directionOfYaw(s.yaw)
+  return (
+    <line
+      data-testid={`direction-tick-${s.id}`}
+      x1={at.x + h.x * TICK_FROM_PX}
+      y1={at.y + h.z * TICK_FROM_PX}
+      x2={at.x + h.x * (TICK_FROM_PX + DIRECTION_TICK_PX)}
+      y2={at.y + h.z * (TICK_FROM_PX + DIRECTION_TICK_PX)}
+      stroke={colour}
+      strokeWidth={3}
+      strokeLinecap="round"
+    />
+  )
+}
+
+/** While an aimed light or camera, or its target, is dragged: the distance from it to its target (metres), on its dashed line. */
+function TargetDistance({ s, local }: { s: PlanSymbol; local: (p: PlanPoint) => Local }) {
+  if (!s.target) return null
+  const a = local(s.at)
+  const b = local({ x: s.target.x, z: s.target.z })
+  const d = distanceToTarget({ x: s.at.x, y: s.height, z: s.at.z }, s.target)
+  return (
+    <text data-testid="target-distance" x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 + 18} textAnchor="middle" fontSize={13} fontWeight={700} fill={SELECTION} stroke={PAPER} strokeWidth={4} paintOrder="stroke" strokeLinejoin="round">
+      {`${d.toFixed(2)} m`}
+    </text>
+  )
+}
+
+/**
+ * The selected aimed light's or camera's target dot as a handle (a 44 px target): dragging it moves the target on the floor (its height
+ * kept, snapped to the move step when snapping is on) and the object turns to follow; one undo step when the finger lifts (none if it did
+ * not move). Drawn only for the selected object, so a target on an object does not cover that object for the other lights and cameras.
+ */
+function TargetHandle({ s, view, rect, local }: { s: PlanSymbol; view: PlanView; rect: Rect; local: (p: PlanPoint) => Local }) {
+  const drag = useRef<{ pointerId: number; from: { x: number; y: number }; start: PlanPoint; y: number; mpp: number } | null>(null)
+  if (!s.target) return null
+  const t = local({ x: s.target.x, z: s.target.z })
+  const onPointerDown = (e: ReactPointerEvent) => {
+    if (drag.current || !s.target) return
+    e.stopPropagation()
+    e.preventDefault()
+    drag.current = { pointerId: e.pointerId, from: { x: e.clientX, y: e.clientY }, start: { x: s.target.x, z: s.target.z }, y: s.target.y, mpp: view.metresPerPixel }
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId)
+    } catch {
+      // Not capturable (a synthetic event): the moves still come to the handle.
+    }
+  }
+  const onPointerMove = (e: ReactPointerEvent) => {
+    const d = drag.current
+    if (d?.pointerId !== e.pointerId) return
+    const editor = useEditorStore.getState()
+    const p = movedOnPlan(d.start, d.from, { x: e.clientX, y: e.clientY }, d.mpp, editor.snapEnabled ? editor.translateStep : null)
+    previewTarget(s.id, { x: p.x, y: d.y, z: p.z })
+  }
+  const onPointerEnd = (e: ReactPointerEvent) => {
+    if (drag.current?.pointerId !== e.pointerId) return
+    drag.current = null
+    endTargetPreview(e.type !== 'pointercancel')
+  }
+  return (
+    <g
+      role="button"
+      aria-label={`Target of ${s.name}`}
+      data-x={t.x + rect.x}
+      data-y={t.y + rect.y}
+      className="pointer-events-auto cursor-grab outline-none"
+      style={{ touchAction: 'none' }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+      onLostPointerCapture={onPointerEnd}
+    >
+      <circle cx={t.x} cy={t.y} r={22} fill="transparent" />
+      <circle cx={t.x} cy={t.y} r={8} fill="white" stroke={SELECTION} strokeWidth={2.5} />
     </g>
   )
 }

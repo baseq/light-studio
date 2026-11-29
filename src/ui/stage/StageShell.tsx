@@ -16,6 +16,7 @@ import type { ImportHdriResult } from '../importHdri'
 import type { ImportResult } from '../importModel'
 import { NodeSettings } from '../InspectorPanel'
 import { PlanOverlay } from '../plan/PlanOverlay'
+import { SideView } from '../plan/SideView'
 import { QualitySettings } from '../QualityControl'
 import { Ring, ringRadius } from '../ring/Ring'
 import { ringBesideButton } from '../ring/ringLayout'
@@ -207,6 +208,7 @@ export function StageShell(props: ShellProps) {
       <main className="absolute inset-0">
         {props.viewport}
         <PlanOverlay visible={(editor) => ringArea(editor, g, open)} />
+        <SideView visible={(editor) => ringArea(editor, g, open)} />
         <FrameGuides />
         <FalseColourLegend />
         <CameraViewOverlay />

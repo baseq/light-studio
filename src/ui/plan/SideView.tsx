@@ -1,0 +1,232 @@
+import { useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { tiltDegrees } from '../../core/scene/aim'
+import { heightFromDrag, SIDE_VIEW_MAX_HEIGHT_M, SIDE_VIEW_MIN_HEIGHT_M, sideViewLayout, sideViewSize, type SideViewLayout } from '../../core/view/sideView'
+import type { Rect } from '../../core/view/viewRects'
+import { getObject } from '../../engine/objectRegistry'
+import { consumeTouchMoves } from '../../engine/touchMoves'
+import {
+  abandonPlanEdit,
+  commitPlanEdit,
+  endTargetPreview,
+  objectChanged,
+  planFrameCount,
+  planRect,
+  previewTarget,
+  setHeightLive,
+  subscribePlanFrames,
+  worldPositionOf,
+  worldTargetOf,
+} from '../../engine/plan/planScene'
+import { liveViews, subscribeLiveViews } from '../../engine/views/viewState'
+import { useDocumentStore } from '../../store/documentStore'
+import { useEditorStore } from '../../store/editorStore'
+import { useResolvedNode } from '../../store/resolvedNode'
+
+/** The side view's colours: the plan's paper and inks (they do not follow the app's theme: the plan's paper does not). */
+const INK = '#1f2328'
+const PAPER = '#f4f2ec'
+const FLOOR = '#6b6b6b'
+const LIGHT = '#b45309'
+const LIGHT_FILL = '#fcd34d'
+const CAMERA = '#0369a1'
+const SELECTION = '#2563eb'
+
+/** How far the side view keeps from the edges of the visible scene, and how much room it leaves for the Add button under it (CSS px). */
+const MARGIN_PX = 16
+const ADD_BUTTON_ROOM_PX = 56 + 16
+
+/**
+ * A drag released while moving must not fling: Chromium would then eat the click of the next tap (on Undo, say), as on the canvas and the
+ * plan's overlay (see touchMoves.ts). Installed once per element (a ref callback's cleanup removes it).
+ */
+const consumeSideViewTouchMoves = (el: HTMLDivElement | null) => (el ? consumeTouchMoves(el) : undefined)
+
+type Which = 'object' | 'target'
+type World = { x: number; y: number; z: number }
+type Drag = { pointerId: number; fromY: number; start: number; layout: SideViewLayout; target: World }
+
+/**
+ * The side view (spec 7.5, decision H3): for the selected light or camera with a target, in the plan, a small side-on view along the line
+ * from it to its target: the floor, the object and the target at their heights (in metres), the dashed line between them and the tilt in
+ * degrees. Dragging the object or the target up or down sets its height (0 to 10 m, snapped to the move step when snapping is on), the
+ * object turning to stay aimed as it goes; one undo step per drag. The arrow keys on either step it by the move step.
+ *
+ * At the bottom right of the visible scene (`visible`, given the editor rectangle; the whole editor rectangle without it), 36% of the
+ * editor view wide, above the Add button. Drawn from the objects as the last plan frame drew them, so it follows drags in the plan too.
+ */
+export function SideView({ visible }: { visible?: (editor: Rect) => Rect }) {
+  const plan = useEditorStore((s) => s.editorProjection === 'plan')
+  const selectedId = useEditorStore((s) => s.selectedId)
+  return plan && selectedId !== null ? <SideViewOf id={selectedId} visible={visible ?? null} /> : null
+}
+
+function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => Rect) | null }) {
+  useSyncExternalStore(subscribePlanFrames, planFrameCount)
+  useSyncExternalStore(subscribeLiveViews, liveViews)
+  const readOnly = useDocumentStore((s) => s.readOnly)
+  const node = useResolvedNode(id)
+  // While a handle is dragged the drawing keeps the scale it had when the drag began, so the handle stays under the finger.
+  const [frozen, setFrozen] = useState<SideViewLayout | null>(null)
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  const editor = planRect()
+  const object = getObject(id)
+  const target = worldTargetOf(id)
+  if (!node || (node.kind !== 'light' && node.kind !== 'camera') || !editor || !object || !target) return null
+  const area = visible ? visible(editor) : editor
+  const size = sideViewSize(editor.width, area.width - 2 * MARGIN_PX)
+  if (size.width <= 0) return null
+  const left = area.x + area.width - MARGIN_PX - size.width
+  const top = area.y + area.height - MARGIN_PX - ADD_BUTTON_ROOM_PX - size.height
+  const p = worldPositionOf(object)
+  const distance = Math.hypot(target.x - p.x, target.z - p.z)
+  const layout = frozen ?? sideViewLayout(size.width, size.height, distance, p.y, target.y)
+  const ox = layout.objectX
+  const tx = layout.objectX + distance * layout.scale
+  const oy = layout.floorY - p.y * layout.scale
+  const ty = layout.floorY - target.y * layout.scale
+  const tilt = tiltDegrees(p, target)
+  const tiltText = Math.round(Math.abs(tilt)) === 0 ? 'level' : `tilt ${Math.round(Math.abs(tilt))}° ${tilt > 0 ? 'down' : 'up'}`
+  const colour = node.kind === 'light' ? LIGHT : CAMERA
+  const name = node.name
+  const shared = { id, readOnly, layout, page: { x: left, y: top }, target, onDragging: setFrozen, onMoved: redraw }
+
+  const textProps = { fontSize: 12, fontWeight: 600, fill: INK, stroke: PAPER, strokeWidth: 3, paintOrder: 'stroke' as const, strokeLinejoin: 'round' as const }
+  return (
+    <div
+      ref={consumeSideViewTouchMoves}
+      role="group"
+      aria-label="Side view"
+      data-width={size.width}
+      data-right={left + size.width}
+      data-bottom={top + size.height}
+      data-scale={layout.scale}
+      className="pointer-events-auto absolute z-[6] overflow-hidden rounded-lg border border-black/20 shadow-md select-none"
+      style={{ left, top, width: size.width, height: size.height, background: PAPER, touchAction: 'none' }}
+    >
+      <svg width={size.width} height={size.height} className="block">
+        <text x={10} y={18} fontSize={11} fontWeight={600} fill={FLOOR}>
+          Side view
+        </text>
+        <text data-testid="side-tilt" x={size.width / 2} y={18} textAnchor="middle" fontSize={13} fontWeight={700} fill={colour}>
+          {tiltText}
+        </text>
+        <line x1={8} y1={layout.floorY} x2={size.width - 8} y2={layout.floorY} stroke={FLOOR} strokeWidth={2} />
+        <line x1={ox} y1={layout.floorY} x2={ox} y2={oy} stroke={FLOOR} strokeWidth={1} strokeDasharray="2 3" />
+        <line x1={tx} y1={layout.floorY} x2={tx} y2={ty} stroke={FLOOR} strokeWidth={1} strokeDasharray="2 3" />
+        <line x1={ox} y1={oy} x2={tx} y2={ty} stroke={colour} strokeWidth={1.5} strokeDasharray="5 4" />
+        <text x={ox - 14} y={oy + 4} textAnchor="end" {...textProps}>{`${p.y.toFixed(2)} m`}</text>
+        <text x={tx + 14} y={ty + 4} textAnchor="start" {...textProps}>{`${target.y.toFixed(2)} m`}</text>
+        <HeightHandle {...shared} which="object" at={{ x: ox, y: oy }} height={p.y} label={`Height of ${name}`}>
+          {node.kind === 'light' ? (
+            <circle cx={ox} cy={oy} r={8} fill={LIGHT_FILL} stroke={LIGHT} strokeWidth={2.5} />
+          ) : (
+            <rect x={ox - 8} y={oy - 7} width={16} height={14} rx={2} fill={CAMERA} stroke={INK} strokeWidth={1} />
+          )}
+        </HeightHandle>
+        <HeightHandle {...shared} which="target" at={{ x: tx, y: ty }} height={target.y} label={`Height of ${name}’s target`}>
+          <circle cx={tx} cy={ty} r={7} fill="white" stroke={SELECTION} strokeWidth={2.5} />
+        </HeightHandle>
+      </svg>
+    </div>
+  )
+}
+
+type HandleProps = {
+  id: string
+  which: Which
+  readOnly: boolean
+  layout: SideViewLayout
+  /** Where the side view's top left corner is on the page (for `data-x`, `data-y`). */
+  page: { x: number; y: number }
+  at: { x: number; y: number }
+  height: number
+  /** The target in the world, as shown when the handle was drawn. */
+  target: World
+  label: string
+  children: ReactNode
+  onDragging(layout: SideViewLayout | null): void
+  onMoved(): void
+}
+
+/** The object or its target in the side view as a vertical slider (a 44 px target): see `SideView`. */
+function HeightHandle({ id, which, readOnly, layout, page, at, height, target, label, children, onDragging, onMoved }: HandleProps) {
+  const drag = useRef<Drag | null>(null)
+  const heightNow = () => {
+    const o = getObject(id)
+    return which === 'object' ? (o ? worldPositionOf(o).y : height) : (worldTargetOf(id)?.y ?? height)
+  }
+  const moveTo = (start: World, h: number) => {
+    const o = getObject(id)
+    if (!o) return
+    if (which === 'object') setHeightLive(id, o, h)
+    else previewTarget(id, { ...start, y: h })
+    onMoved()
+  }
+  const finish = (commit: boolean) => {
+    if (which === 'target') return endTargetPreview(commit)
+    const o = getObject(id)
+    if (!o) return
+    if (commit) commitPlanEdit(id, o)
+    else abandonPlanEdit(id, o)
+    objectChanged()
+  }
+  const end = (e: ReactPointerEvent, commit: boolean) => {
+    const d = drag.current
+    if (d?.pointerId !== e.pointerId) return
+    drag.current = null
+    finish(commit)
+    onDragging(null)
+  }
+  const onPointerDown = (e: ReactPointerEvent) => {
+    if (drag.current || readOnly) return
+    e.stopPropagation()
+    e.preventDefault()
+    drag.current = { pointerId: e.pointerId, fromY: e.clientY, start: heightNow(), layout, target: { ...target } }
+    onDragging(layout)
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId)
+    } catch {
+      // Not capturable (a synthetic event): the moves still come to the handle.
+    }
+  }
+  const onPointerMove = (e: ReactPointerEvent) => {
+    const d = drag.current
+    if (d?.pointerId !== e.pointerId) return
+    const editor = useEditorStore.getState()
+    moveTo(d.target, heightFromDrag(d.start, d.fromY, e.clientY, d.layout.scale, editor.snapEnabled ? editor.translateStep : null))
+  }
+  const onKeyDown = (e: KeyboardEvent) => {
+    const by = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -1 : 0
+    if (by === 0 || readOnly || drag.current) return
+    e.preventDefault()
+    const step = useEditorStore.getState().translateStep
+    moveTo(target, Math.min(SIDE_VIEW_MAX_HEIGHT_M, Math.max(SIDE_VIEW_MIN_HEIGHT_M, heightNow() + by * step)))
+    finish(true)
+  }
+  return (
+    <g
+      role="slider"
+      aria-label={label}
+      aria-orientation="vertical"
+      aria-valuemin={SIDE_VIEW_MIN_HEIGHT_M}
+      aria-valuemax={SIDE_VIEW_MAX_HEIGHT_M}
+      aria-valuenow={Math.round(height * 100) / 100}
+      aria-valuetext={`${height.toFixed(2)} m`}
+      aria-disabled={readOnly || undefined}
+      tabIndex={0}
+      data-x={page.x + at.x}
+      data-y={page.y + at.y}
+      className="cursor-ns-resize outline-none"
+      style={{ touchAction: 'none' }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={(e) => end(e, true)}
+      onPointerCancel={(e) => end(e, false)}
+      onLostPointerCapture={(e) => end(e, true)}
+      onKeyDown={onKeyDown}
+    >
+      <circle cx={at.x} cy={at.y} r={22} fill="transparent" />
+      {children}
+    </g>
+  )
+}

@@ -500,3 +500,19 @@ describe('the exposure group', () => {
     expect(screen.getByRole('button', { name: 'Copy to viewer' })).toBeDisabled()
   })
 })
+
+describe('Focus on target (M3 Task 4)', () => {
+  it('is disabled without a target', () => {
+    load()
+    render(<InspectorPanel />)
+    expect(screen.getByRole('button', { name: 'Focus on target' })).toBeDisabled()
+  })
+  it('sets the focus distance to the target along the lens axis, in one undo step', () => {
+    // At (0, 1.6, 4) looking along -Z (unaimed rotation kept for the test): a target 3 m ahead and 2 m aside is 3 m along the axis.
+    load({ target: { x: 2, y: 1.6, z: 1 }, focusDistance: 7 })
+    render(<InspectorPanel />)
+    fireEvent.click(screen.getByRole('button', { name: 'Focus on target' }))
+    expect(cam().focusDistance).toBeCloseTo(3, 9)
+    expect(undoDepth()).toBe(1)
+  })
+})

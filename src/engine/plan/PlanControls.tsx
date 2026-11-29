@@ -8,7 +8,7 @@ import { debugNote } from '../debugNote'
 import { getObject } from '../objectRegistry'
 import { useGestureElement } from '../gesturePointers'
 import { claimTap, TAP_SLOP_PX } from '../tap'
-import { abandonPlanEdit, commitPlanEdit, moveOnFloor, objectChanged, pickPlan, planRect, setPlanDragging, worldPositionOf } from './planScene'
+import { abandonPlanEdit, aimLive, commitPlanEdit, moveOnFloor, objectChanged, pickPlan, planRect, setPlanDragging, worldPositionOf } from './planScene'
 
 type Point = { x: number; y: number }
 
@@ -136,6 +136,8 @@ export class PlanGesture {
       const e2 = editor()
       const to = movedOnPlan(this.drag.start, this.press.at, p, this.press.view.metresPerPixel, e2.snapEnabled ? e2.translateStep : null)
       moveOnFloor(this.drag.object, to)
+      // An aimed light or camera turns to keep facing its target as it goes (spec 7.6).
+      aimLive(this.drag.nodeId, this.drag.object)
       objectChanged()
     } else if (this.mode === 'pinch' && this.pinch) {
       const a = this.pointers.get(this.pinch.a)

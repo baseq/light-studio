@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addNode, removeNode, setTransform } from '../core/scene/edit';
-import { createEmptyScene, createProp } from '../core/schema/factory';
+import { addNode, removeNode, setTarget, setTransform } from '../core/scene/edit';
+import { createEmptyScene, createLight, createProp } from '../core/schema/factory';
 import { IDENTITY_TRANSFORM } from '../core/schema/types';
 import { useDocumentStore } from './documentStore';
 
@@ -130,5 +130,21 @@ describe('generation counters', () => {
     step(() => S().redo());
     step(() => S().load(createEmptyScene('Other', 0)));
     expect(seen.size).toBe(6); // every change was to a value not seen before
+  });
+});
+
+describe('aiming is one undo step per edit (M3 Task 4)', () => {
+  it('setting a target, and moving an aimed light, are one undo step each', () => {
+    const light = { ...createLight('spot', 'Key'), transform: { ...IDENTITY_TRANSFORM, position: { x: 0, y: 2, z: 0 } } };
+    S().apply((d) => addNode(d, light));
+    const added = S().doc;
+    S().apply((d) => setTarget(d, null, light.id, { x: 2, y: 1.6, z: 0 }));
+    const aimed = S().doc;
+    S().apply((d) => setTransform(d, null, light.id, { ...d.nodes[light.id]!.transform, position: { x: -1, y: 2.5, z: 1 } }));
+    S().undo();
+    expect(S().doc).toEqual(aimed);
+    S().undo();
+    // Target and rotation go back together.
+    expect(S().doc).toEqual(added);
   });
 });

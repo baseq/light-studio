@@ -2,11 +2,12 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import { gelTint, linearToSrgbHex } from '../../core/light/gels'
-import { addNode } from '../../core/scene/edit'
+import { forwardOf } from '../../core/scene/aim'
+import { addNode, setTarget } from '../../core/scene/edit'
 import { createCamera, createEmptyScene, createLight, createProp } from '../../core/schema/factory'
 import { planToScreen } from '../../core/view/plan'
 import { registerObject } from '../../engine/objectRegistry'
-import { notePlanFrame, setPlanDragging } from '../../engine/plan/planScene'
+import { endTargetPreview, notePlanFrame, setPlanDragging } from '../../engine/plan/planScene'
 import { setLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
@@ -40,6 +41,7 @@ afterEach(() => {
   for (const u of unregister.splice(0)) u()
   setLiveViews(null)
   setPlanDragging(null)
+  endTargetPreview(false)
 })
 
 /** The points of an SVG path's commands (M, L and the end point of A), in order. */
@@ -261,5 +263,129 @@ describe('PlanOverlay', () => {
     })
     // A spans -0.5..0.5, B 2.5..3.5: 2 m apart (C is 4 m away).
     expect(screen.getByTestId('drag-distance')).toHaveTextContent('2.00 m')
+  })
+})
+
+describe('PlanOverlay: aiming (M3 Task 4)', () => {
+  /** A light (or camera) node 'n' at `p`, its object placed where the document says (as SceneNodes would). */
+  function aimedLight(p: [number, number, number], target: { x: number; y: number; z: number } | null, lightType: 'spot' | 'sun' = 'spot') {
+    S().apply((d) => {
+      addNode(d, { ...createLight(lightType, 'Key'), id: 'n', transform: { position: { x: p[0], y: p[1], z: p[2] }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })
+      if (target) setTarget(d, null, 'n', target)
+    })
+    S().load(S().doc)
+    const q = S().doc.nodes.n!.transform.rotation
+    const g = place('n', p)
+    g.quaternion.set(q.x, q.y, q.z, q.w)
+    g.updateMatrixWorld(true)
+    return g
+  }
+
+  it('an aimed light shows its target dot at the target with a dashed line from the light; no direction tick', () => {
+    aimedLight([0, 2, 0], { x: 2, y: 1.6, z: 1 })
+    render(<PlanOverlay />)
+    const dot = screen.getByTestId('target-dot-n')
+    const t = planToScreen(VIEW, RECT, { x: 2, z: 1 })
+    expect(Number(dot.getAttribute('cx'))).toBeCloseTo(t.x, 6)
+    expect(Number(dot.getAttribute('cy'))).toBeCloseTo(t.y, 6)
+    const line = screen.getByTestId('aim-line-n')
+    const at = planToScreen(VIEW, RECT, { x: 0, z: 0 })
+    expect(Number(line.getAttribute('x1'))).toBeCloseTo(at.x, 6)
+    expect(Number(line.getAttribute('x2'))).toBeCloseTo(t.x, 6)
+    expect(line.getAttribute('stroke-dasharray')).toBeTruthy()
+    expect(screen.queryByTestId('direction-tick-n')).toBeNull()
+  })
+
+  it('a free light shows a 24 px direction tick along its heading instead; a sun shows neither', () => {
+    const g = aimedLight([0, 2, 0], null)
+    // Facing east.
+    g.rotation.y = -Math.PI / 2
+    g.updateMatrixWorld(true)
+    render(<PlanOverlay />)
+    expect(screen.queryByTestId('target-dot-n')).toBeNull()
+    const tick = screen.getByTestId('direction-tick-n')
+    const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((a) => Number(tick.getAttribute(a)))
+    expect(Math.hypot(x2! - x1!, y2! - y1!)).toBeCloseTo(24, 6)
+    expect(x2!).toBeGreaterThan(x1!)
+    expect(y2!).toBeCloseTo(y1!, 6)
+  })
+
+  it('a sun has no target dot and no direction tick', () => {
+    aimedLight([3, 4, 3], null, 'sun')
+    render(<PlanOverlay />)
+    expect(screen.queryByTestId('direction-tick-n')).toBeNull()
+    expect(screen.queryByTestId('target-dot-n')).toBeNull()
+  })
+
+  it('dragging the selected light’s target dot moves the target on the floor (height kept) and turns the light, in one undo step', () => {
+    const g = aimedLight([0, 2, 0], { x: 2, y: 1.6, z: 0 })
+    act(() => E().select('n'))
+    useEditorStore.setState({ snapEnabled: false })
+    render(<PlanOverlay />)
+    const handle = screen.getByRole('button', { name: 'Target of Key' })
+    const t0 = planToScreen(VIEW, RECT, { x: 2, z: 0 })
+    expect(Number(handle.getAttribute('data-x'))).toBeCloseTo(t0.x, 6)
+    fireEvent.pointerDown(handle, { pointerId: 7, clientX: t0.x, clientY: t0.y, isPrimary: true })
+    // 100 px down the screen: +1 m along z.
+    fireEvent.pointerMove(handle, { pointerId: 7, clientX: t0.x, clientY: t0.y + 50 })
+    act(() => notePlanFrame())
+    // While dragging: the distance from the light to its target.
+    expect(screen.getByTestId('target-distance')).toHaveTextContent(`${Math.hypot(2, 0.4, 0.5).toFixed(2)} m`)
+    fireEvent.pointerMove(handle, { pointerId: 7, clientX: t0.x, clientY: t0.y + 100 })
+    // The light turns as the target moves, before anything is committed.
+    const live = forwardOf({ x: g.quaternion.x, y: g.quaternion.y, z: g.quaternion.z, w: g.quaternion.w })
+    const want = { x: 2, y: -0.4, z: 1 }
+    const len = Math.hypot(want.x, want.y, want.z)
+    expect(live.x).toBeCloseTo(want.x / len, 9)
+    expect(live.z).toBeCloseTo(want.z / len, 9)
+    expect(S().doc.nodes.n).toMatchObject({ target: { x: 2, y: 1.6, z: 0 } })
+    fireEvent.pointerUp(handle, { pointerId: 7, clientX: t0.x, clientY: t0.y + 100 })
+    const n = S().doc.nodes.n!
+    expect(n.kind === 'light' && n.target).toEqual({ x: 2, y: 1.6, z: 1 })
+    const f = forwardOf(n.transform.rotation)
+    expect(f.x).toBeCloseTo(want.x / len, 9)
+    expect(f.y).toBeCloseTo(want.y / len, 9)
+    S().undo()
+    expect(S().doc.nodes.n).toMatchObject({ target: { x: 2, y: 1.6, z: 0 } })
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('an unselected light’s target dot is drawn but takes no presses (it would cover the object it is aimed at)', () => {
+    aimedLight([0, 2, 0], { x: 2, y: 1.6, z: 0 })
+    render(<PlanOverlay />)
+    expect(screen.getByTestId('target-dot-n')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Target of Key' })).toBeNull()
+  })
+
+  it('the rotate handle on an aimed light turns it directly and clears its target (ruling 3), in one undo step', () => {
+    const g = aimedLight([0, 2, 0], { x: 0, y: 1.6, z: -2 })
+    act(() => E().select('n'))
+    useEditorStore.setState({ snapEnabled: false })
+    render(<PlanOverlay />)
+    const handle = screen.getByRole('slider', { name: 'Turn Key' })
+    const centre = planToScreen(VIEW, RECT, { x: 0, z: 0 })
+    const hx = Number(handle.getAttribute('data-x'))
+    const hy = Number(handle.getAttribute('data-y'))
+    fireEvent.pointerDown(handle, { pointerId: 9, clientX: hx, clientY: hy, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 9, clientX: centre.x + 90, clientY: centre.y })
+    fireEvent.pointerUp(handle, { pointerId: 9, clientX: centre.x + 90, clientY: centre.y })
+    const n = S().doc.nodes.n!
+    expect(n.kind === 'light' && n.target).toBeNull()
+    expect(forwardOf(n.transform.rotation).x).toBeGreaterThan(0.9)
+    expect(g.quaternion.y).toBeCloseTo(n.transform.rotation.y, 9)
+    S().undo()
+    expect(S().doc.nodes.n).toMatchObject({ target: { x: 0, y: 1.6, z: -2 } })
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('while an aimed light is dragged, its distance to its target is shown', () => {
+    aimedLight([0, 2, 0], { x: 3, y: 1.6, z: 4 })
+    render(<PlanOverlay />)
+    expect(screen.queryByTestId('target-distance')).toBeNull()
+    act(() => {
+      setPlanDragging('n')
+      notePlanFrame()
+    })
+    expect(screen.getByTestId('target-distance')).toHaveTextContent(`${Math.hypot(3, 0.4, 4).toFixed(2)} m`)
   })
 })

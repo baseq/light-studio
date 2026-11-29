@@ -1,0 +1,147 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import * as THREE from 'three'
+import { forwardOf } from '../../core/scene/aim'
+import { addNode, setTarget } from '../../core/scene/edit'
+import { createCamera, createEmptyScene, createLight } from '../../core/schema/factory'
+import { registerObject } from '../../engine/objectRegistry'
+import { endTargetPreview, notePlanFrame } from '../../engine/plan/planScene'
+import { setLiveViews } from '../../engine/views/viewState'
+import { useDocumentStore } from '../../store/documentStore'
+import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
+import { SideView } from './SideView'
+
+const S = () => useDocumentStore.getState()
+const E = () => useEditorStore.getState()
+const RECT = { x: 0, y: 0, width: 1000, height: 700 }
+
+const unregister: (() => void)[] = []
+
+/** A spot 'n' at (0, 2.4, 0) aimed at (2.9, 1.6, 0), its object placed as SceneNodes would, selected, in the plan. */
+function rig(kind: 'light' | 'camera' = 'light', target: { x: number; y: number; z: number } | null = { x: 2.9, y: 1.6, z: 0 }) {
+  S().apply((d) => {
+    const base = kind === 'light' ? createLight('spot', 'Key') : createCamera('Cam')
+    addNode(d, { ...base, id: 'n', transform: { position: { x: 0, y: 2.4, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })
+    if (target) setTarget(d, null, 'n', target)
+  })
+  S().load(S().doc)
+  const t = S().doc.nodes.n!.transform
+  const g = new THREE.Group()
+  g.position.set(t.position.x, t.position.y, t.position.z)
+  g.quaternion.set(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w)
+  g.updateMatrixWorld(true)
+  unregister.push(registerObject('n', g))
+  act(() => E().select('n'))
+  return g
+}
+
+beforeEach(() => {
+  useEditorStore.setState({ ...EDITOR_DEFAULTS, editorProjection: 'plan', snapEnabled: false })
+  S().setReadOnly(false)
+  S().load(createEmptyScene('t', 0))
+  setLiveViews({ device: { editor: RECT, camera: null, gate: null, legend: null, arrangement: 'single' }, css: { editor: RECT, camera: null, gate: null, legend: null }, arrangement: 'single', pixelRatio: 1 })
+})
+
+afterEach(() => {
+  for (const u of unregister.splice(0)) u()
+  setLiveViews(null)
+  endTargetPreview(false)
+})
+
+describe('SideView', () => {
+  it('shows, for a selected aimed light in the plan, its height, its target’s height and the tilt', () => {
+    rig()
+    render(<SideView />)
+    const view = screen.getByRole('group', { name: 'Side view' })
+    expect(view).toHaveTextContent('2.40 m')
+    expect(view).toHaveTextContent('1.60 m')
+    // atan(0.8 / 2.9) = 15.4 degrees.
+    expect(screen.getByTestId('side-tilt')).toHaveTextContent('tilt 15° down')
+  })
+
+  it('is 36% of the editor view wide, at its bottom right', () => {
+    rig()
+    render(<SideView />)
+    const box = screen.getByRole('group', { name: 'Side view' })
+    expect(Number(box.getAttribute('data-width'))).toBeCloseTo(360, 6)
+    expect(Number(box.getAttribute('data-right'))).toBeLessThanOrEqual(RECT.width)
+    expect(Number(box.getAttribute('data-right'))).toBeGreaterThan(RECT.width - 100)
+    expect(Number(box.getAttribute('data-bottom'))).toBeGreaterThan(RECT.height - 160)
+  })
+
+  it('is not shown for a free light, with nothing selected, or in 3D', () => {
+    rig('light', null)
+    const { rerender } = render(<SideView />)
+    expect(screen.queryByRole('group', { name: 'Side view' })).toBeNull()
+    act(() => {
+      S().apply((d) => setTarget(d, null, 'n', { x: 1, y: 1, z: 1 }))
+    })
+    rerender(<SideView />)
+    expect(screen.getByRole('group', { name: 'Side view' })).toBeInTheDocument()
+    act(() => E().setEditorProjection('perspective'))
+    expect(screen.queryByRole('group', { name: 'Side view' })).toBeNull()
+    act(() => E().setEditorProjection('plan'))
+    act(() => E().select(null))
+    expect(screen.queryByRole('group', { name: 'Side view' })).toBeNull()
+  })
+
+  it('shows a camera too', () => {
+    rig('camera')
+    render(<SideView />)
+    expect(screen.getByRole('group', { name: 'Side view' })).toHaveTextContent('2.40 m')
+  })
+
+  it('dragging the light up sets its height and keeps it aimed, in one undo step; the tilt follows', () => {
+    const g = rig()
+    render(<SideView />)
+    const handle = screen.getByRole('slider', { name: 'Height of Key' })
+    const pxPerMetre = Number(screen.getByRole('group', { name: 'Side view' }).getAttribute('data-scale'))
+    const y0 = Number(handle.getAttribute('data-y'))
+    fireEvent.pointerDown(handle, { pointerId: 3, clientX: 100, clientY: y0, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 3, clientX: 100, clientY: y0 - 0.5 * pxPerMetre })
+    act(() => notePlanFrame())
+    // Live: the object rose and turned before anything is committed.
+    expect(g.position.y).toBeCloseTo(2.9, 9)
+    expect(S().doc.nodes.n!.transform.position.y).toBe(2.4)
+    fireEvent.pointerUp(handle, { pointerId: 3, clientX: 100, clientY: y0 - 0.5 * pxPerMetre })
+    const n = S().doc.nodes.n!
+    expect(n.transform.position.y).toBeCloseTo(2.9, 9)
+    expect(n.kind === 'light' && n.target).toEqual({ x: 2.9, y: 1.6, z: 0 })
+    const f = forwardOf(n.transform.rotation)
+    const len = Math.hypot(2.9, 1.3)
+    expect(f.x).toBeCloseTo(2.9 / len, 9)
+    expect(f.y).toBeCloseTo(-1.3 / len, 9)
+    act(() => notePlanFrame())
+    // atan(1.3 / 2.9) = 24.1 degrees.
+    expect(screen.getByTestId('side-tilt')).toHaveTextContent('tilt 24° down')
+    S().undo()
+    expect(S().doc.nodes.n!.transform.position.y).toBe(2.4)
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('dragging the target down sets its height (one undo step), held to 0 to 10 m', () => {
+    rig()
+    render(<SideView />)
+    const handle = screen.getByRole('slider', { name: 'Height of Key’s target' })
+    const y0 = Number(handle.getAttribute('data-y'))
+    fireEvent.pointerDown(handle, { pointerId: 4, clientX: 300, clientY: y0, isPrimary: true })
+    // Far below the floor: held at 0.
+    fireEvent.pointerMove(handle, { pointerId: 4, clientX: 300, clientY: y0 + 5000 })
+    fireEvent.pointerUp(handle, { pointerId: 4, clientX: 300, clientY: y0 + 5000 })
+    const n = S().doc.nodes.n!
+    expect(n.kind === 'light' && n.target).toEqual({ x: 2.9, y: 0, z: 0 })
+    S().undo()
+    expect(S().doc.nodes.n).toMatchObject({ target: { x: 2.9, y: 1.6, z: 0 } })
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('a drag that ends where it began adds no undo step', () => {
+    rig()
+    render(<SideView />)
+    const handle = screen.getByRole('slider', { name: 'Height of Key' })
+    const y0 = Number(handle.getAttribute('data-y'))
+    fireEvent.pointerDown(handle, { pointerId: 3, clientX: 100, clientY: y0, isPrimary: true })
+    fireEvent.pointerUp(handle, { pointerId: 3, clientX: 100, clientY: y0 })
+    expect(S().canUndo).toBe(false)
+  })
+})

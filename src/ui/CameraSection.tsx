@@ -11,7 +11,7 @@ import { parseFiniteNumber } from '../core/validate'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { activeShot } from '../store/resolvedNode'
-import { lookThrough, makeCameraActive, setCameraFromView } from './actions'
+import { focusOnTarget, lookThrough, makeCameraActive, setCameraFromView } from './actions'
 import { autoCameraIso, copyCameraToViewer } from './cameraExposure'
 import { Button } from './components/ui/button'
 import { NumberField } from './NumberField'
@@ -144,6 +144,15 @@ export function CameraSection({ node }: { node: CameraNode }) {
 
       <Field title="Focus distance (m)" help="Measured from the camera's position.">
         <SliderField label="Focus distance" value={focusDistance} min={minFocus} max={FOCUS.max} step={0.01} unit="m" scale="log" disabled={readOnly} onChange={(focusDistance) => commit(id, { focusDistance })} />
+        {/* The focus does not follow the target (spec 7.6): this sets it once, to the target's distance along the lens's axis. */}
+        <div>
+          <Button aria-describedby={`focus-target-help-${id}`} disabled={readOnly || node.target === null} onClick={() => focusOnTarget(id)}>
+            Focus on target
+          </Button>
+          <span id={`focus-target-help-${id}`} className="sr-only">
+            {node.target === null ? 'This camera has no target: aim it first' : "Sets the focus distance to the target's distance along the lens's axis"}
+          </span>
+        </div>
       </Field>
 
       <div className="flex flex-col gap-1">

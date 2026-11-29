@@ -104,6 +104,7 @@ export function createLight(lightType: LightType, name: string): LightNode {
     gel: { kind: 'none' },
     castShadow: lightType !== 'softbox',
     shadowMapSize: 1024,
+    target: null,
   };
 }
 
@@ -129,5 +130,6 @@ export function createCamera(name: string): CameraNode {
     frameRate: 24,
     ndStops: 0,
     frameGuide: '16:9',
+    target: null,
   };
 }

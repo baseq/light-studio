@@ -34,7 +34,7 @@ describe('parseScene', () => {
   });
   it('rejects a newer version', () => {
     const { d } = base();
-    const text = JSON.stringify({ ...d, version: 6 });
+    const text = JSON.stringify({ ...d, version: 7 });
     expect(parseScene(text)).toMatchObject({ ok: false, reason: 'newer-version' });
   });
   it.each<[string, (d: SceneDocument, p: PropNode) => void]>([
@@ -122,6 +122,7 @@ describe('migrations', () => {
   const rest = Object.fromEntries(Object.entries(withV2).filter(([k]) => k !== 'assets' && k !== 'environment'));
   const v0Text = JSON.stringify({ ...rest, version: 0, meta: metadata });
   const fake: Migrations = {
+    5: (old) => old,
     4: (old) => old,
     3: (old) => old,
     2: (old) => old,
@@ -178,7 +179,7 @@ describe('version 2', () => {
     const r = parseScene(JSON.stringify(v1));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.doc.version).toBe(5);
+    expect(r.doc.version).toBe(6);
     expect(r.doc.nodes.p).toMatchObject({ surface: 'paint', castShadow: true, receiveShadow: true });
     expect(r.doc.assets).toEqual({});
     // Version 2 gave a scene the default exposure of the time, EV 8; version 4 raises it for the new exposure constant.
@@ -254,9 +255,9 @@ describe('migration 1 to 2 on a larger document', () => {
     expect(r.doc.metadata).toEqual(v1.metadata);
     expect(parseScene(serializeScene(r.doc))).toEqual({ ok: true, doc: r.doc });
   });
-  it('does not run a migration on a current (version 5) document', () => {
+  it('does not run a migration on a current (version 6) document', () => {
     const d = createEmptyScene('T', 1);
-    const boom: Migrations = { 1: () => { throw new Error('must not run'); }, 2: () => { throw new Error('must not run'); }, 3: () => { throw new Error('must not run'); }, 4: () => { throw new Error('must not run'); } };
+    const boom: Migrations = { 1: () => { throw new Error('must not run'); }, 2: () => { throw new Error('must not run'); }, 3: () => { throw new Error('must not run'); }, 4: () => { throw new Error('must not run'); }, 5: () => { throw new Error('must not run'); } };
     expect(parseScene(JSON.stringify(d), boom)).toEqual({ ok: true, doc: d });
   });
   it('the default environment is frozen and documents get their own copy', () => {
@@ -289,7 +290,7 @@ describe('migration 2 to 3: a sun shines from where it is placed', () => {
   it('moves each sun so its position gives the direction its rotation gave, at its distance from the origin, and its overrides likewise', () => {
     const before = v2([0, 2, 0]);
     const after = migrate(before);
-    expect(after.version).toBe(5);
+    expect(after.version).toBe(6);
     const sun = after.nodes.sun!.transform;
     expect(length(sun.position)).toBeCloseTo(2, 9);
     expect(sunAnglesOfPosition(sun.position).elevationDeg).toBeCloseTo(45, 6);
@@ -300,7 +301,7 @@ describe('migration 2 to 3: a sun shines from where it is placed', () => {
     expect(sunAnglesOfPosition(override.transform!.position).azimuthDeg).toBeCloseTo(200, 6);
     // Everything else is unchanged: the rotations, scales, other nodes, other overrides and the rest of the sun.
     const expected = structuredClone(before) as SceneDocument;
-    expected.version = 5; // through migrations 3 to 4 and 4 to 5 as well: exposure raised, no active camera
+    expected.version = 6; // through migrations 3 to 4, 4 to 5 and 5 to 6 as well: exposure raised, no active camera
     expected.environment.exposureEv = before.environment.exposureEv + Math.log2(1.2 / 0.694);
     expected.activeCameraId = null;
     expected.nodes.sun!.transform.position = sun.position;
@@ -334,7 +335,7 @@ describe('migration 2 to 3: a sun shines from where it is placed', () => {
     const r = parseScene(JSON.stringify(v1));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.doc.version).toBe(5);
+    expect(r.doc.version).toBe(6);
     expect(r.doc.nodes.p!.transform).toEqual(at(1, 0.5, 0));
     expect(r.doc.shots.s!.overrides.p).toEqual({ transform: at(2, 0.5, 0) });
   });
@@ -446,7 +447,7 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     const before = v3(11.25);
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(5);
+    expect(r.doc.version).toBe(6);
     expect(r.doc.activeCameraId).toBeNull();
     expect((r.doc.environment.exposureEv - 11.25).toFixed(4)).toBe('0.7900');
     expect(r.doc.environment.exposureEv).toBe(11.25 + SHIFT);
@@ -490,7 +491,7 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     d.environment.exposureEv = ev;
     const r = parseScene(serializeScene(d));
     expect(r).toEqual({ ok: true, doc: d });
-    expect(r.ok && r.doc.version).toBe(5);
+    expect(r.ok && r.doc.version).toBe(6);
   });
 
   it('the editor view looks the same after the migration: exposureScale(migrated EV) times a surface luminance is the M1 product', () => {
@@ -505,12 +506,12 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
       }
   });
 
-  it('a scene saved in M1 opens with no camera and saves as version 5 without losing anything', () => {
+  it('a scene saved in M1 opens with no camera and saves as version 6 without losing anything', () => {
     const r = parseScene(JSON.stringify(v3(9)));
     if (!r.ok) throw new Error(r.message);
     expect(Object.values(r.doc.nodes).some((n) => n.kind === 'camera')).toBe(false);
     const text = serializeScene(r.doc);
-    expect(JSON.parse(text).version).toBe(5);
+    expect(JSON.parse(text).version).toBe(6);
     expect(parseScene(text)).toEqual({ ok: true, doc: r.doc });
   });
 
@@ -530,7 +531,7 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     if (!r.ok) throw new Error(r.message);
     expect(r.doc).toEqual({
       ...v1,
-      version: 5,
+      version: 6,
       nodes: { p: { ...v1.nodes.p, surface: 'paint', castShadow: true, receiveShadow: true } },
       assets: {},
       environment: { source: { kind: 'none' }, illuminanceLux: 0, rotationDeg: 0, showBackground: true, exposureEv: 8 + SHIFT },
@@ -547,26 +548,34 @@ describe('migration 4 to 5: gels', () => {
     d.nodes.sun = sun;
     d.nodeOrder.push('sun');
     d.shots.s!.overrides.l = { intensity: 7, colorKelvin: 3200 };
+    // Neither gels (version 5) nor targets (version 6) existed then.
     const nodes = Object.fromEntries(
       Object.entries(d.nodes).map(([k, n]) => {
+        if (n.kind === 'camera') {
+          const { target, ...rest } = n;
+          void target;
+          return [k, rest];
+        }
         if (n.kind !== 'light') return [k, n];
-        const { gel, ...rest } = n;
+        const { gel, target, ...rest } = n;
         void gel;
+        void target;
         return [k, rest];
       }),
     );
     return { ...d, nodes, version: 4 };
   }
 
-  it('adds no gel to every light and changes nothing else', () => {
+  it('adds no gel to every light and changes nothing else (and, through migration 5 to 6, no target)', () => {
     const before = v4();
     expect(Object.values(before.nodes).some((n) => 'gel' in (n as object))).toBe(false);
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(5);
+    expect(r.doc.version).toBe(6);
     const expected = structuredClone(before) as unknown as SceneDocument;
-    expected.version = 5;
+    expected.version = 6;
     for (const id of ['l', 'sun']) (expected.nodes[id] as LightNode).gel = { kind: 'none' };
+    for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
     expect(r.doc).toEqual(expected);
     expect(r.doc.nodes.p).toEqual(before.nodes.p);
     expect(parseScene(serializeScene(r.doc))).toEqual({ ok: true, doc: r.doc });
@@ -577,8 +586,9 @@ describe('migration 4 to 5: gels', () => {
       nodes: { l: { ...v4().nodes.l, id: 'l' } }, nodeOrder: ['l'], shots: {}, shotOrder: [] };
     const r = parseScene(JSON.stringify(v1));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(5);
+    expect(r.doc.version).toBe(6);
     expect((r.doc.nodes.l as LightNode).gel).toEqual({ kind: 'none' });
+    expect((r.doc.nodes.l as LightNode).target).toBeNull();
   });
 
   it.each<[string, Gel]>([
@@ -616,5 +626,91 @@ describe('migration 4 to 5: gels', () => {
     const c = withCameras();
     c.shots.s!.overrides.c = { gel: { kind: 'none' } } as never;
     expect(parseScene(JSON.stringify(c))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+});
+
+describe('migration 5 to 6: targets', () => {
+  /** A version 5 scene as the gels build saved it: lights (a spot, a sun) and cameras with no target, shots overriding a light and a camera. */
+  function v5() {
+    const d = withCameras();
+    d.nodes.sun = { ...createLight('sun', 'Sun'), id: 'sun' };
+    d.nodeOrder.push('sun');
+    light(d).gel = { kind: 'named', id: 'cto-half' };
+    d.shots.s!.overrides.l = { intensity: 7, transform: { ...IDENTITY_TRANSFORM, position: { x: 1, y: 2, z: 3 } } };
+    d.shots.s!.overrides.c = { focusDistance: 4 };
+    const nodes = Object.fromEntries(
+      Object.entries(d.nodes).map(([k, n]) => {
+        if (n.kind !== 'light' && n.kind !== 'camera') return [k, n];
+        const { target, ...rest } = n;
+        void target;
+        return [k, rest];
+      }),
+    );
+    return { ...d, nodes, version: 5 };
+  }
+
+  it('gives every light and camera no target and changes nothing else', () => {
+    const before = v5();
+    expect(Object.values(before.nodes).some((n) => 'target' in (n as object))).toBe(false);
+    const r = parseScene(JSON.stringify(before));
+    if (!r.ok) throw new Error(r.message);
+    expect(r.doc.version).toBe(6);
+    const expected = structuredClone(before) as unknown as SceneDocument;
+    expected.version = 6;
+    for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
+    expect(r.doc).toEqual(expected);
+    // Props, models and the shots' overrides are untouched.
+    expect(r.doc.nodes.p).toEqual(before.nodes.p);
+    expect(r.doc.nodes.m).toEqual(before.nodes.m);
+    expect(r.doc.shots).toEqual(before.shots);
+    expect(parseScene(serializeScene(r.doc))).toEqual({ ok: true, doc: r.doc });
+  });
+
+  it('opens a version 4 scene through both migrations: no gel, no target, otherwise deep-equal', () => {
+    const v5doc = v5();
+    const nodes = Object.fromEntries(
+      Object.entries(v5doc.nodes).map(([k, n]) => {
+        if ((n as { kind: string }).kind !== 'light') return [k, n];
+        const { gel, ...rest } = n as LightNode;
+        void gel;
+        return [k, rest];
+      }),
+    );
+    const v4doc = { ...v5doc, nodes, version: 4 };
+    const r = parseScene(JSON.stringify(v4doc));
+    if (!r.ok) throw new Error(r.message);
+    const expected = structuredClone(v4doc) as unknown as SceneDocument;
+    expected.version = 6;
+    for (const id of ['l', 'sun']) (expected.nodes[id] as LightNode).gel = { kind: 'none' };
+    for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
+    expect(r.doc).toEqual(expected);
+  });
+
+  it('round-trips a version 6 target on a light and a camera, and a target (or none) overridden in a shot', () => {
+    const d = withCameras();
+    light(d).target = { x: 1, y: 1.6, z: -2 };
+    camera(d).target = { x: 0, y: 1.2, z: 0 };
+    d.shots.s!.overrides.l = { target: null };
+    d.shots.s!.overrides.c = { target: { x: 3, y: 1, z: 3 } };
+    expect(parseScene(serializeScene(d))).toEqual({ ok: true, doc: d });
+  });
+
+  it.each<[string, unknown]>([
+    ['a target missing a coordinate', { x: 1, y: 2 }],
+    ['a target that is not a point', 'box'],
+    ['no target field at all', undefined],
+  ])('rejects %s as invalid', (_n, target) => {
+    const d = withCameras() as unknown as { nodes: Record<string, Record<string, unknown>> };
+    d.nodes.l!.target = target;
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+    const c = withCameras() as unknown as { nodes: Record<string, Record<string, unknown>> };
+    c.nodes.c!.target = target;
+    expect(parseScene(JSON.stringify(c))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+
+  it('rejects a target overridden for a prop', () => {
+    const o = withCameras();
+    o.shots.s!.overrides.p = { target: null } as never;
+    expect(parseScene(JSON.stringify(o))).toMatchObject({ ok: false, reason: 'invalid' });
   });
 });

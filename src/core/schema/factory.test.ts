@@ -5,7 +5,7 @@ import { parseScene } from './parse';
 describe('factory', () => {
   it('creates an empty scene', () => {
     expect(createEmptyScene('My scene', 5)).toEqual({
-      version: 5,
+      version: 6,
       metadata: { title: 'My scene', author: '', created: 5, modified: 5 },
       nodes: {}, nodeOrder: [], shots: {}, shotOrder: [], assets: {}, environment: DEFAULT_ENVIRONMENT, activeCameraId: null,
     });
@@ -28,7 +28,7 @@ describe('model and light factories', () => {
   it('creates lights with the documented defaults', () => {
     expect(createLight('spot', 'Key')).toMatchObject({
       kind: 'light', lightType: 'spot', enabled: true, colorKelvin: 5600, intensity: 1000, coneDeg: 40, penumbra: 0.2,
-      width: 1, height: 1, gel: { kind: 'none' }, castShadow: true, shadowMapSize: 1024,
+      width: 1, height: 1, gel: { kind: 'none' }, castShadow: true, shadowMapSize: 1024, target: null,
       transform: { position: { x: 0, y: 2, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
     });
     expect(createLight('sun', 'Sun').intensity).toBe(100000);
@@ -55,7 +55,7 @@ describe('model and light factories', () => {
       // Standing eye height, 4 m back from the origin, looking along -Z (the identity rotation): toward the origin.
       transform: { position: { x: 0, y: 1.6, z: 4 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } },
       sensorPreset: 'full-frame', sensorWidth: 36, sensorHeight: 24,
-      focalLength: 35, fNumber: 2.8, focusDistance: 3, iso: 800, shutterAngle: 180, frameRate: 24, ndStops: 0, frameGuide: '16:9',
+      focalLength: 35, fNumber: 2.8, focusDistance: 3, iso: 800, shutterAngle: 180, frameRate: 24, ndStops: 0, frameGuide: '16:9', target: null,
     });
     expect(createCamera('x').id).not.toBe(c.id);
   });

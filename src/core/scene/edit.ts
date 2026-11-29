@@ -1,8 +1,10 @@
 import type { z } from 'zod';
 import { AssetEntrySchema, EnvironmentSchema, NODE_FIELD_SCHEMAS, OVERRIDABLE_KEYS } from '../schema/types';
-import type { AssetEntry, Environment, NodeOverride, SceneDocument, SceneNode, Shot, Transform } from '../schema/types';
+import type { AssetEntry, Environment, NodeOverride, SceneDocument, SceneNode, Shot, Transform, Vec3 } from '../schema/types';
 import { MIN_SCALE } from '../math/snap';
 import { SENSOR_PRESETS } from '../optics/sensors';
+import { aimRotation, sameRotation, yawOfRotation } from './aim';
+import { resolveNode } from './resolve';
 import { descendantsOf, isAncestor } from './tree';
 
 // Every function mutates `doc` in place (intended for Immer drafts) and validates its
@@ -72,9 +74,20 @@ function copyOverrides(overrides: Shot['overrides']): Shot['overrides'] {
 
 function copyNode(node: SceneNode): SceneNode {
   const copy = { ...node, transform: copyTransform(node.transform) };
-  // A light's gel is an object too: the copy gets its own.
+  // A light's gel and a light's or camera's target are objects too: the copy gets its own.
   if (copy.kind === 'light') copy.gel = copyPlain(copy.gel);
+  if (copy.kind === 'light' || copy.kind === 'camera') copy.target = copyPlain(copy.target);
   return copy;
+}
+
+/** Whether a node can be aimed at a target: a light (not a sun or moon, which keep their sky placement) or a camera. */
+export function isAimable(node: SceneNode): boolean {
+  return (node.kind === 'light' && node.lightType !== 'sun') || node.kind === 'camera';
+}
+
+/** A node's target as seen (in a shot, with its overrides), or null when it is free or cannot be aimed. */
+function targetOf(node: SceneNode): Vec3 | null {
+  return isAimable(node) && (node.kind === 'light' || node.kind === 'camera') ? node.target : null;
 }
 
 export function addNode(doc: SceneDocument, node: SceneNode): void {
@@ -161,8 +174,39 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
   }
 }
 
+/**
+ * Sets a node's transform (in the shot when `shotId` is not null). An aimed light or camera (M3 spec 7.6) stays aimed: when the rotation is
+ * the one it had, or already the one aimed at its target from the new position (a drag that turned it as it went), the rotation is
+ * computed from the new position and the target. Any other rotation is a direct turn (the 3D gizmo, a typed rotation, the plan's rotate
+ * handle): it is kept and the target cleared, so the node becomes free. Target and position are taken as seen in the shot.
+ */
 export function setTransform(doc: SceneDocument, shotId: string | null, id: string, t: Transform): void {
-  updateNode(doc, shotId, id, { transform: t });
+  const seen = resolveNode(doc, shotId, id);
+  const target = targetOf(seen);
+  if (target === null) return updateNode(doc, shotId, id, { transform: t });
+  requireTransform(t);
+  const aimed = aimRotation(t.position, target, yawOfRotation(seen.transform.rotation));
+  if (sameRotation(t.rotation, seen.transform.rotation) || sameRotation(t.rotation, aimed)) {
+    return updateNode(doc, shotId, id, { transform: { ...t, rotation: aimed } });
+  }
+  updateNode(doc, shotId, id, { transform: t, target: null });
+}
+
+/**
+ * Aims a light or camera at `target` (a point in its parent's space), or frees it (null: its rotation is kept). Aiming sets the rotation
+ * from the position and the target (no roll; see `aimRotation`, which keeps the node's yaw when the target is at it or straight above or
+ * below it). In a shot, the position is the shot's and both the target and the rotation go to the shot's override, as other edits do. A sun
+ * or moon is never aimed: a no-op. Anything else is refused.
+ */
+export function setTarget(doc: SceneDocument, shotId: string | null, id: string, target: Vec3 | null): void {
+  const node = requireNode(doc, id);
+  if (node.kind === 'light' && node.lightType === 'sun') return;
+  if (!isAimable(node)) throw new Error(`A ${node.kind} cannot be aimed`);
+  if (target === null) return updateNode(doc, shotId, id, { target: null });
+  for (const [axis, n] of Object.entries(target)) if (!Number.isFinite(n)) throw new Error(`Invalid target.${axis}: ${n}`);
+  const seen = resolveNode(doc, shotId, id).transform;
+  const rotation = aimRotation(seen.position, target, yawOfRotation(seen.rotation));
+  updateNode(doc, shotId, id, { target: { x: target.x, y: target.y, z: target.z }, transform: { ...copyTransform(seen), rotation } });
 }
 
 export function setVisible(doc: SceneDocument, shotId: string | null, id: string, visible: boolean): void {
@@ -184,6 +228,9 @@ export function reparent(doc: SceneDocument, id: string, parentId: string | null
   }
   node.parentId = parentId;
   node.transform = copyTransform(local);
+  // A target is a point in the parent's space: under another parent it would mean another point, so the node is freed (its orientation is
+  // the one `local` gives, as the caller keeps it).
+  if (node.kind === 'light' || node.kind === 'camera') node.target = null;
 }
 
 export function duplicateNode(doc: SceneDocument, id: string, makeId: () => string): string {
@@ -202,6 +249,9 @@ export function duplicateNode(doc: SceneDocument, id: string, makeId: () => stri
     if (sid === id) {
       copy.name = `${root.name} copy`;
       copy.transform.position.x += 0.5;
+      // An aimed copy stays aimed at the same target from where it stands.
+      const target = targetOf(copy);
+      if (target) copy.transform.rotation = aimRotation(copy.transform.position, target, yawOfRotation(copy.transform.rotation));
     } else {
       copy.parentId = idMap.get(copy.parentId as string) as string;
     }

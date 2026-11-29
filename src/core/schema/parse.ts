@@ -73,6 +73,15 @@ const MIGRATIONS: Migrations = {
     const nodes = Object.fromEntries(Object.entries(doc.nodes).map(([key, n]) => [key, isRecord(n) && n.kind === 'light' ? { ...n, gel: { kind: 'none' } } : n]));
     return { ...doc, nodes };
   },
+  // 5 -> 6: targets (M3 aiming). Every light and camera is free (no target), so it keeps the rotation it has; nothing else changes.
+  5: (old) => {
+    const doc = old as Record<string, unknown>;
+    if (!isRecord(doc.nodes)) return doc;
+    const nodes = Object.fromEntries(
+      Object.entries(doc.nodes).map(([key, n]) => [key, isRecord(n) && (n.kind === 'light' || n.kind === 'camera') ? { ...n, target: null } : n]),
+    );
+    return { ...doc, nodes };
+  },
 };
 
 /** Where a sun saved before version 3 is moved by the migration: see migration 2. A malformed transform is left for validation to reject. */

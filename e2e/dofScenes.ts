@@ -1,4 +1,4 @@
-// Scenes for the depth-of-field tests, as whole scene documents (version 4) opened with `openSceneDocument`. Plain objects matching the
+// Scenes for the depth-of-field tests, as whole scene documents (version 6) opened with `openSceneDocument`. Plain objects matching the
 // schema (src/core/schema/types.ts): the e2e build resolves imports as Node does, which the app's factories do not support.
 
 type Vec = { x: number; y: number; z: number }
@@ -38,16 +38,16 @@ export function dofScene(cameraAt: Vec, lookAt: Vec, lens: Lens, sunFrom: Vec | 
   if (sunFrom) {
     add('sun', {
       kind: 'light', name: 'Sun', transform: transform(sunFrom), lightType: 'sun', enabled: true, colorKelvin: 5600, intensity: 100000,
-      coneDeg: 40, penumbra: 0.2, width: 1, height: 1, gel: { kind: 'none' }, castShadow: true, shadowMapSize: 1024,
+      coneDeg: 40, penumbra: 0.2, width: 1, height: 1, gel: { kind: 'none' }, castShadow: true, shadowMapSize: 1024, target: null,
     })
   }
   add('camera', {
     kind: 'camera', name: 'Camera 1', transform: transform(cameraAt, lookRotation(cameraAt, lookAt)), sensorPreset: lens.sensorWidth ? 'custom' : 'full-frame',
     sensorWidth: lens.sensorWidth ?? 36, sensorHeight: lens.sensorHeight ?? 24, focalLength: lens.focalLength, fNumber: lens.fNumber, focusDistance: lens.focusDistance,
-    iso: lens.iso ?? 100, shutterAngle: lens.shutterAngle ?? 180, frameRate: 24, ndStops: lens.ndStops ?? 0, frameGuide: 'gate',
+    iso: lens.iso ?? 100, shutterAngle: lens.shutterAngle ?? 180, frameRate: 24, ndStops: lens.ndStops ?? 0, frameGuide: 'gate', target: null,
   })
   const doc: Doc = {
-    version: 5,
+    version: 6,
     metadata: { title: 'Depth of field', author: '', created: 0, modified: 0 },
     nodes,
     nodeOrder,
