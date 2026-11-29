@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { addNode } from '../core/scene/edit'
-import { createCamera, createEmptyScene, createLight, createProp } from '../core/schema/factory'
+import { createCamera, createEmptyScene, createLight, createProp, createWall } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { Toolbar } from './Toolbar'
@@ -156,4 +156,13 @@ it('with four cameras the Add menu’s Camera is disabled, with the reason shown
   await userEvent.click(screen.getByRole('button', { name: 'Add' }))
   expect(screen.getByRole('button', { name: 'Camera' })).toBeDisabled()
   expect(screen.getByText('At most 4 cameras')).toBeVisible()
+})
+
+it('the Rotate and Scale buttons are disabled while a wall is selected: a wall is shaped by its corners; Move stays', async () => {
+  S().apply((d) => addNode(d, { ...createWall({ x: 0, z: 0 }, { x: 3, z: 0 }, 'Wall 1')!, id: 'W' }))
+  render(<Toolbar />)
+  useEditorStore.getState().select('W')
+  expect(await screen.findByRole('button', { name: 'Rotate' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Scale' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Move' })).toBeEnabled()
 })

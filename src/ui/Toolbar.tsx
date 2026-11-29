@@ -65,14 +65,14 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
   const readOnly = useDocumentStore((s) => s.readOnly)
   const camerasFull = useDocumentStore((s) => !canAddCamera(s.doc))
   const selectedId = useEditorStore((s) => s.selectedId)
-  // A light or a camera has no size to scale.
+  // A light or a camera has no size to scale; a wall is shaped by its corners (neither scaled nor turned).
   const unscalable = useDocumentStore((s) => {
     const kind = selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? s.doc.nodes[selectedId]?.kind : undefined
-    return kind === 'light' || kind === 'camera'
+    return kind === 'light' || kind === 'camera' || kind === 'wall'
   })
-  const sunSelected = useDocumentStore((s) => {
+  const unturnable = useDocumentStore((s) => {
     const n = selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? s.doc.nodes[selectedId] : undefined
-    return n?.kind === 'light' && n.lightType === 'sun'
+    return (n?.kind === 'light' && n.lightType === 'sun') || n?.kind === 'wall'
   })
   const editor = useEditorStore.getState
   const scroller = useRef<HTMLDivElement>(null)
@@ -168,7 +168,7 @@ export function Toolbar(props: { drawerButtons?: React.ReactNode; sceneMenu?: Re
       <ImportModelButton onImport={props.onImportModel ?? null} />
       <EnvironmentPopover bundled={props.bundledHdris ?? []} onImportHdri={props.onImportHdri ?? null} />
       {MODES.map(([m, label]) => (
-        <Button key={m} aria-label={label} aria-pressed={mode === m} disabled={(m === 'scale' && unscalable) || (m === 'rotate' && sunSelected)} variant={mode === m ? 'active' : 'default'} onClick={() => editor().setGizmoMode(m)}>
+        <Button key={m} aria-label={label} aria-pressed={mode === m} disabled={(m === 'scale' && unscalable) || (m === 'rotate' && unturnable)} variant={mode === m ? 'active' : 'default'} onClick={() => editor().setGizmoMode(m)}>
           {label}
         </Button>
       ))}

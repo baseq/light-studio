@@ -17,6 +17,7 @@ import { GroundPlane } from './GroundPlane'
 import { debugNote } from './debugNote'
 import { dropGesturePointer } from './gesturePointers'
 import { createHoldDetector, noteHold, type HoldPick } from './hold'
+import { editorHoldAccepts } from './holdArea'
 import { createIgnoredPointers } from './ignoredPointers'
 import { pickScene } from './scenePick'
 import { PlanCamera } from './plan/PlanCamera'
@@ -88,13 +89,9 @@ export function Viewport({ holdGestures = false }: { holdGestures?: boolean } = 
   useEffect(() => {
     const el = root.current
     if (!el || !holdGestures) return
-    // Holds and right-clicks in the editor view only, as all input (the camera view's are ignored; their browser menu is still prevented).
-    // In wall mode the plan's presses are the wall tool's (M3 Task 5): a held finger opens no ring (it may be about to draw).
-    const inEditor = (x: number, y: number) => {
-      if (useEditorStore.getState().wallMode) return false
-      const canvas = el.querySelector('canvas')
-      return canvas !== null && inEditorView(x, y, canvas.getBoundingClientRect())
-    }
+    // Holds and right-clicks in the editor view only, as all input (the camera view's are ignored; their browser menu is still prevented),
+    // and none in wall mode (see `editorHoldAccepts`).
+    const inEditor = editorHoldAccepts(el)
     return createHoldDetector(
       el,
       (x, y) => picker.current?.(x, y) ?? { nodeId: null, floorPoint: null },

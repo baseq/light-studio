@@ -44,16 +44,22 @@ export function useShortcuts({ stages = false }: { stages?: boolean } = {}): voi
       const id = editor.selectedId
       const selected = id !== null && Object.hasOwn(doc.doc.nodes, id) ? doc.doc.nodes[id] : undefined
       const light = selected?.kind === 'light'
-      const unscalable = light || selected?.kind === 'camera'
+      // A wall is shaped by its corners: neither scaled nor turned.
+      const wall = selected?.kind === 'wall'
+      const unscalable = light || wall || selected?.kind === 'camera'
       const sun = light && selected.lightType === 'sun'
       if (key === 'w') editor.setGizmoMode('translate')
       else if (key === 'e') {
-        if (!sun) editor.setGizmoMode('rotate')
+        if (!sun && !wall) editor.setGizmoMode('rotate')
       } else if (key === 'r') {
         if (!unscalable) editor.setGizmoMode('scale')
       }
       else if (key === 'delete' || key === 'backspace') deleteSelected()
-      else if (key === 'escape') editor.select(null)
+      else if (key === 'escape') {
+        // Escape also leaves wall mode (desktop).
+        if (editor.wallMode) editor.setWallMode(false)
+        editor.select(null)
+      }
       else if (stages && Object.hasOwn(STAGE_KEYS, key)) editor.setStage(STAGE_KEYS[key]!)
       else return
       e.preventDefault()

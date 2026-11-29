@@ -2,7 +2,7 @@
 import { render } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { addNode } from '../core/scene/edit'
-import { createCamera, createEmptyScene, createLight, createProp } from '../core/schema/factory'
+import { createCamera, createEmptyScene, createLight, createProp, createWall } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { Modal } from './Modal'
@@ -156,4 +156,23 @@ it('Ctrl+D on a camera does nothing when the scene holds four cameras', async ()
   render(<Harness modal={false} />)
   await userEvent.keyboard('{Control>}d{/Control}')
   expect(Object.values(S().doc.nodes).filter((n) => n.kind === 'camera')).toHaveLength(4)
+})
+
+describe('walls (M3 Task 5)', () => {
+  it('ignores E (Rotate) and R (Scale) while a wall is selected', async () => {
+    S().apply((d) => addNode(d, { ...createWall({ x: 0, z: 0 }, { x: 3, z: 0 }, 'Wall 1')!, id: 'w' }))
+    render(<Harness modal={false} />)
+    useEditorStore.getState().select('w')
+    await userEvent.keyboard('e')
+    expect(useEditorStore.getState().gizmoMode).toBe('translate')
+    await userEvent.keyboard('r')
+    expect(useEditorStore.getState().gizmoMode).toBe('translate')
+  })
+
+  it('Escape leaves wall mode', async () => {
+    render(<Harness modal={false} />)
+    useEditorStore.getState().setWallMode(true)
+    await userEvent.keyboard('{Escape}')
+    expect(useEditorStore.getState().wallMode).toBe(false)
+  })
 })
