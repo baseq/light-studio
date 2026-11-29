@@ -38,7 +38,7 @@ import {
   reparent, setTitle, setTransform, setVisible, updateNode,
   addAsset, pruneAssets, setEnvironment, referencedAssetIds, setActiveCamera, setTarget,
 } from './edit';
-import { aimRotation, forwardOf } from './aim';
+import { aimRotation, forwardOf, yawOfRotation } from './aim';
 import { resolveNode } from './resolve';
 import type { Vec3 } from '../schema/types';
 
@@ -751,3 +751,84 @@ describe('aiming (M3 Task 4)', () => {
     expectPointsAt(node(d, 'L'), { x: 1, y: 0, z: 1 });
   });
 });
+
+describe('aiming: fix round 1 (review I-1, M-1, M-2)', () => {
+  function rig(): SceneDocument {
+    const d = createEmptyScene('T', 1);
+    addNode(d, { ...createLight('spot', 'Key'), id: 'L', transform: { ...IDENTITY_TRANSFORM, position: { x: 2, y: 2, z: 0 } } });
+    addNode(d, { ...createProp('box', 'Box'), id: 'B' });
+    d.shots.s1 = { id: 's1', name: 'S1', notes: '', cameraId: null, overrides: {} };
+    d.shotOrder.push('s1');
+    return d;
+  }
+  const target = { x: 0, y: 1.6, z: 0 };
+  const lightTarget = (n: SceneNode | undefined) => (n && (n.kind === 'light' || n.kind === 'camera') ? n.target : undefined);
+
+  it('I-1: dropped straight above its target after a drag that changed its heading, an aimed light stays aimed with that live heading', () => {
+    const d = rig();
+    setTarget(d, null, 'L', target);
+    // Stored: at (2, 2, 0) facing the target, yaw +90 degrees (west).
+    expect(yawOfRotation(node(d, 'L').transform.rotation)).toBeCloseTo(Math.PI / 2, 9);
+    // A drag via (0, 2, 1) turned it to yaw 0 (north); straight above the target the live aim keeps that yaw, pitched -89.5 degrees.
+    const via = aimRotation({ x: 0, y: 2, z: 1 }, target, 0);
+    const above = { x: 0, y: 2, z: 0 };
+    const live = aimRotation(above, target, yawOfRotation(via));
+    expect(yawOfRotation(live)).toBeCloseTo(0, 9);
+    setTransform(d, null, 'L', { ...node(d, 'L').transform, position: above, rotation: live });
+    expect(lightTarget(node(d, 'L'))).toEqual(target);
+    expect(sameQuat(node(d, 'L').transform.rotation, live)).toBe(true);
+    // Dropped onto the target itself (coincident): still aimed.
+    const onto = { x: 0, y: 1.6, z: 0 };
+    const level = aimRotation(onto, target, yawOfRotation(live));
+    setTransform(d, null, 'L', { ...node(d, 'L').transform, position: onto, rotation: level });
+    expect(lightTarget(node(d, 'L'))).toEqual(target);
+  });
+
+  it('M-1: setTarget keeps a given heading when the target lands straight below the light', () => {
+    const d = rig();
+    setTarget(d, null, 'L', { x: 2, y: 0, z: 0 }, 0.7);
+    expect(yawOfRotation(node(d, 'L').transform.rotation)).toBeCloseTo(0.7, 9);
+    // Without one, the stored heading is kept as before.
+    const d2 = rig();
+    setTarget(d2, null, 'L', { x: 2, y: 0, z: 0 });
+    expect(yawOfRotation(node(d2, 'L').transform.rotation)).toBeCloseTo(0, 9);
+  });
+
+  it('M-2: a new base target re-aims a shot that overrides the transform but not the target; a shot with its own target is left alone', () => {
+    const d = rig();
+    setTarget(d, null, 'L', target);
+    // Shot s1 moves the light; shot s2 moves it and has a target of its own.
+    setTransform(d, 's1', 'L', { ...node(d, 'L').transform, position: { x: -2, y: 3, z: 1 } });
+    d.shots.s2 = { id: 's2', name: 'S2', notes: '', cameraId: null, overrides: {} };
+    d.shotOrder.push('s2');
+    setTransform(d, 's2', 'L', { ...node(d, 'L').transform, position: { x: 1, y: 3, z: 3 } });
+    setTarget(d, 's2', 'L', { x: 1, y: 1, z: 0 });
+    const s2Before = structuredClone(shot(d, 's2').overrides.L);
+    const t2 = { x: 3, y: 1, z: -2 };
+    setTarget(d, null, 'L', t2);
+    const seen = resolveNode(d, 's1', 'L');
+    expect(lightTarget(seen)).toEqual(t2);
+    const f = forwardOf(seen.transform.rotation);
+    const to = { x: 3 - -2, y: 1 - 3, z: -2 - 1 };
+    const len = Math.hypot(to.x, to.y, to.z);
+    expect(f.x).toBeCloseTo(to.x / len, 9);
+    expect(f.y).toBeCloseTo(to.y / len, 9);
+    expect(f.z).toBeCloseTo(to.z / len, 9);
+    expect(shot(d, 's1').overrides.L!.transform!.position).toEqual({ x: -2, y: 3, z: 1 });
+    expect(shot(d, 's2').overrides.L).toEqual(s2Before);
+  });
+
+  it('M-2: reparent also clears the node’s target overrides in every shot', () => {
+    const d = rig();
+    setTarget(d, null, 'L', target);
+    setTarget(d, 's1', 'L', { x: 1, y: 1, z: 1 });
+    reparent(d, 'L', 'B', node(d, 'L').transform);
+    expect(lightTarget(node(d, 'L'))).toBeNull();
+    expect(shot(d, 's1').overrides.L?.target).toBeUndefined();
+    expect(lightTarget(resolveNode(d, 's1', 'L'))).toBeNull();
+  });
+});
+
+function sameQuat(a: { x: number; y: number; z: number; w: number }, b: { x: number; y: number; z: number; w: number }): boolean {
+  return [a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w].every((v) => Math.abs(v) < 1e-9);
+}

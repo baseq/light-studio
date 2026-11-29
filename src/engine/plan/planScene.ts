@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { gelTint, linearToSrgbHex } from '../../core/light/gels'
 import { horizontalFovDeg } from '../../core/optics/lens'
+import { yawOfRotation } from '../../core/scene/aim'
 import { isAimable, setTarget } from '../../core/scene/edit'
 import { resolveNode } from '../../core/scene/resolve'
 import type { LightType, SceneNode, Vec3 } from '../../core/schema/types'
@@ -376,8 +377,11 @@ export function endTargetPreview(commit: boolean): void {
   const moved = !before || before.x !== p.target.x || before.y !== p.target.y || before.z !== p.target.z
   if (commit && moved && !doc.readOnly) {
     const shot = activeShot()
+    // The heading the drag showed (it matters when the target ends straight below or above the object): committed as shown.
+    const q = object?.quaternion
+    const yaw = q ? yawOfRotation({ x: q.x, y: q.y, z: q.z, w: q.w }) : undefined
     doc.apply((draft) => {
-      if (Object.hasOwn(draft.nodes, p.id)) setTarget(draft, shot, p.id, p.target)
+      if (Object.hasOwn(draft.nodes, p.id)) setTarget(draft, shot, p.id, p.target, yaw)
     })
   } else if (object) {
     restoreTransform(p.id, object)

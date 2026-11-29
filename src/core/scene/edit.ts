@@ -176,37 +176,50 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
 
 /**
  * Sets a node's transform (in the shot when `shotId` is not null). An aimed light or camera (M3 spec 7.6) stays aimed: when the rotation is
- * the one it had, or already the one aimed at its target from the new position (a drag that turned it as it went), the rotation is
- * computed from the new position and the target. Any other rotation is a direct turn (the 3D gizmo, a typed rotation, the plan's rotate
- * handle): it is kept and the target cleared, so the node becomes free. Target and position are taken as seen in the shot.
+ * the one it had, the rotation is computed from the new position and the target (its heading kept); when it is already aimed at the
+ * target from the new position (a drag that turned it as it went, whose heading straight above or at the target is the one the drag left
+ * it with), it is stored as it is. Any other rotation is a direct turn (the 3D gizmo, a typed rotation, the plan's rotate handle): it is
+ * kept and the target cleared, so the node becomes free. Target and position are taken as seen in the shot.
  */
 export function setTransform(doc: SceneDocument, shotId: string | null, id: string, t: Transform): void {
   const seen = resolveNode(doc, shotId, id);
   const target = targetOf(seen);
   if (target === null) return updateNode(doc, shotId, id, { transform: t });
   requireTransform(t);
-  const aimed = aimRotation(t.position, target, yawOfRotation(seen.transform.rotation));
-  if (sameRotation(t.rotation, seen.transform.rotation) || sameRotation(t.rotation, aimed)) {
-    return updateNode(doc, shotId, id, { transform: { ...t, rotation: aimed } });
+  if (sameRotation(t.rotation, seen.transform.rotation)) {
+    return updateNode(doc, shotId, id, { transform: { ...t, rotation: aimRotation(t.position, target, yawOfRotation(seen.transform.rotation)) } });
   }
+  // Aimed with its own heading (which only matters straight above, below or at the target): kept, exactly as aimed.
+  const aimedAsIs = aimRotation(t.position, target, yawOfRotation(t.rotation));
+  if (sameRotation(t.rotation, aimedAsIs)) return updateNode(doc, shotId, id, { transform: { ...t, rotation: aimedAsIs } });
   updateNode(doc, shotId, id, { transform: t, target: null });
 }
 
 /**
  * Aims a light or camera at `target` (a point in its parent's space), or frees it (null: its rotation is kept). Aiming sets the rotation
- * from the position and the target (no roll; see `aimRotation`, which keeps the node's yaw when the target is at it or straight above or
- * below it). In a shot, the position is the shot's and both the target and the rotation go to the shot's override, as other edits do. A sun
- * or moon is never aimed: a no-op. Anything else is refused.
+ * from the position and the target (no roll; see `aimRotation`, which keeps a heading when the target is at the node or straight above or
+ * below it: `fallbackYaw` when given, as a drag showed it, else the node's own). In a shot, the position is the shot's and both the target
+ * and the rotation go to the shot's override, as other edits do. Aiming the base node also re-aims every shot that moves the node
+ * (overrides its transform) but takes its target from the base, so no shot keeps a rotation aimed at the old target. A sun or moon is never
+ * aimed: a no-op. Anything else is refused.
  */
-export function setTarget(doc: SceneDocument, shotId: string | null, id: string, target: Vec3 | null): void {
+export function setTarget(doc: SceneDocument, shotId: string | null, id: string, target: Vec3 | null, fallbackYaw?: number): void {
   const node = requireNode(doc, id);
   if (node.kind === 'light' && node.lightType === 'sun') return;
   if (!isAimable(node)) throw new Error(`A ${node.kind} cannot be aimed`);
   if (target === null) return updateNode(doc, shotId, id, { target: null });
   for (const [axis, n] of Object.entries(target)) if (!Number.isFinite(n)) throw new Error(`Invalid target.${axis}: ${n}`);
+  if (fallbackYaw !== undefined && !Number.isFinite(fallbackYaw)) throw new Error(`Invalid yaw: ${fallbackYaw}`);
   const seen = resolveNode(doc, shotId, id).transform;
-  const rotation = aimRotation(seen.position, target, yawOfRotation(seen.rotation));
-  updateNode(doc, shotId, id, { target: { x: target.x, y: target.y, z: target.z }, transform: { ...copyTransform(seen), rotation } });
+  const rotation = aimRotation(seen.position, target, fallbackYaw ?? yawOfRotation(seen.rotation));
+  const at = { x: target.x, y: target.y, z: target.z };
+  updateNode(doc, shotId, id, { target: at, transform: { ...copyTransform(seen), rotation } });
+  if (shotId !== null) return;
+  for (const shot of Object.values(doc.shots)) {
+    const o = Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined;
+    if (!o?.transform || o.target !== undefined) continue;
+    o.transform.rotation = aimRotation(o.transform.position, at, yawOfRotation(o.transform.rotation));
+  }
 }
 
 export function setVisible(doc: SceneDocument, shotId: string | null, id: string, visible: boolean): void {
@@ -231,6 +244,12 @@ export function reparent(doc: SceneDocument, id: string, parentId: string | null
   // A target is a point in the parent's space: under another parent it would mean another point, so the node is freed (its orientation is
   // the one `local` gives, as the caller keeps it).
   if (node.kind === 'light' || node.kind === 'camera') node.target = null;
+  for (const shot of Object.values(doc.shots)) {
+    const o = Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined;
+    if (!o || o.target === undefined) continue;
+    delete o.target;
+    if (Object.keys(o).length === 0) delete shot.overrides[id];
+  }
 }
 
 export function duplicateNode(doc: SceneDocument, id: string, makeId: () => string): string {
