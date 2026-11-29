@@ -7,7 +7,7 @@ import { forwardOf } from '../../core/scene/aim'
 import { setTarget } from '../../core/scene/edit'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
-import { addRingItems, objectRingItems, runRingItem } from './stageRings'
+import { addRingItems, objectRingItems, runRingItem, UNAVAILABLE_REASON } from './stageRings'
 
 const camera = vi.hoisted(() => ({ pose: null as CameraPose | null }))
 vi.mock('../../engine/cameraPose', () => ({ getCameraPose: () => camera.pose }))
@@ -18,7 +18,7 @@ vi.mock('../../engine/obstacleBoxes', () => ({ getObstacleBoxes: () => obstacles
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
 const labels = (items: { label: string }[]) => items.map((i) => i.label)
-const item = (items: { label: string; disabled?: boolean; on?: boolean }[], label: string) => items.find((i) => i.label === label)!
+const item = (items: { label: string; disabled?: boolean; on?: boolean; reason?: string }[], label: string) => items.find((i) => i.label === label)!
 const nodes = () => Object.values(S().doc.nodes) as PlacedNode[]
 const add = (n: SceneNode) => {
   S().apply((d) => addNode(d, n))
@@ -95,6 +95,13 @@ describe('add rings: each stage’s items in the order of the spec’s table (7.
     useEditorStore.setState({ depthOfFieldUnavailable: true, falseColourUnavailable: true })
     expect(item(addRingItems('camera'), 'Depth of field').disabled).toBe(true)
     expect(item(addRingItems('camera'), 'False colour').disabled).toBe(true)
+    // Disabled because the device cannot: they say so, as the toolbar did ("Not available on this device").
+    expect(item(addRingItems('camera'), 'Depth of field').reason).toBe(UNAVAILABLE_REASON)
+    expect(item(addRingItems('camera'), 'False colour').reason).toBe(UNAVAILABLE_REASON)
+    expect(UNAVAILABLE_REASON).toBe('Not available on this device')
+    // Disabled for want of a camera view only: no reason (the layout items are on the same ring).
+    useEditorStore.setState({ viewLayout: 'editor', depthOfFieldUnavailable: false, falseColourUnavailable: false })
+    expect(item(addRingItems('camera'), 'Depth of field').reason).toBeUndefined()
   })
   it('Frame guides is disabled without an active camera', () => {
     expect(item(addRingItems('camera'), 'Frame guides').disabled).toBe(true)

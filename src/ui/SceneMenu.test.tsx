@@ -57,22 +57,11 @@ it('puts focus back on the button when Escape or a tap outside closes the menu',
   expect(button).toHaveFocus()
 })
 
-describe('the layout toggle (M3)', () => {
-  it.each([
-    ['classic', 'Use the new layout', 'stages'],
-    ['stages', 'Use the classic layout', 'classic'],
-  ] as const)('in the %s layout it offers "%s", which switches to %s', async (layout, label, next) => {
-    const onSwitchLayout = vi.fn()
-    render(<SceneMenu storage={storage} sceneId="a" onNew={() => {}} onOpen={() => {}} onDelete={() => {}} layout={layout} onSwitchLayout={onSwitchLayout} />)
-    await userEvent.click(screen.getByRole('button', { name: /^Scene menu/ }))
-    await userEvent.click(screen.getByRole('button', { name: label }))
-    expect(onSwitchLayout).toHaveBeenCalledWith(next)
-  })
-  it('is not offered when the layout is not given', async () => {
-    setup()
-    await userEvent.click(screen.getByRole('button', { name: /^Scene menu/ }))
-    expect(screen.queryByRole('button', { name: /^Use the/ })).toBeNull()
-  })
+it('offers no layout to switch to: the stage screen is the only one (M3)', async () => {
+  setup()
+  await userEvent.click(screen.getByRole('button', { name: /^Scene menu/ }))
+  expect(screen.getByRole('button', { name: 'New scene' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Use the/ })).toBeNull()
 })
 
 describe('the New scene dialog (M3 Task 5b)', () => {

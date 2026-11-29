@@ -69,8 +69,7 @@ function SceneApp() {
   return (
     <AssetCacheProvider cache={cache}>
       <AppShell
-        layout="stages"
-        viewport={<Viewport holdGestures />}
+        viewport={<Viewport />}
         onImportModel={onImportModel}
         bundledHdris={bundledHdris}
         onImportHdri={onImportHdri}

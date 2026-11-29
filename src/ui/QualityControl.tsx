@@ -1,11 +1,7 @@
-import { useCallback, useRef, useState } from 'react'
 import type { QualityChoice, QualityTestResult, QualityTier } from '../core/view/quality'
 import { chooseQuality, runQualityTest } from '../engine/qualitySettings'
 import { useEditorStore } from '../store/editorStore'
 import { Button } from './components/ui/button'
-import { MenuBackdrop } from './MenuBackdrop'
-import { Popup } from './Popup'
-import { useDismiss } from './useDismiss'
 
 export const TIER_LABELS: Record<QualityTier, string> = { high: 'High', medium: 'Medium', low: 'Low' }
 
@@ -36,40 +32,9 @@ export function qualityInUse(tier: QualityTier, choice: QualityChoice, testing: 
 }
 
 /**
- * The rendering quality in the toolbar: shows the tier in use ("Quality: High", or "Quality: Auto (Medium)" when Automatic chose it), and
- * opens a menu of Automatic (with the timing test's tier), High, Medium and Low, the test's reading and "Re-test". The choice is a device
- * setting (stored on the device, not in the scene, not undoable). Closes on Escape and on a tap outside, like the app's other menus.
- */
-export function QualityControl() {
-  const [open, setOpen] = useState(false)
-  const anchor = useRef<HTMLButtonElement>(null)
-  const tier = useEditorStore((s) => s.qualityTier)
-  const choice = useEditorStore((s) => s.qualityChoice)
-  const testing = useEditorStore((s) => s.qualityTesting)
-  const close = useCallback(() => {
-    setOpen(false)
-    anchor.current?.focus()
-  }, [])
-  useDismiss(open, close)
-  const label = qualityInUse(tier, choice, testing)
-  return (
-    <div className={open ? 'relative z-[35]' : 'relative'}>
-      {open && <MenuBackdrop onClose={close} />}
-      <Button ref={anchor} aria-expanded={open} aria-haspopup="dialog" variant={open ? 'active' : 'default'} className="whitespace-nowrap" onClick={() => setOpen((o) => !o)}>
-        {label}
-      </Button>
-      {open && (
-        <Popup anchor={anchor} className="w-[min(20rem,92vw)]">
-          <QualitySettings onChosen={close} />
-        </Popup>
-      )}
-    </div>
-  )
-}
-
-/**
- * The quality settings: Automatic (with the timing test's tier), High, Medium and Low, the test's reading and "Re-test". `onChosen` is
- * called after a choice (the toolbar's menu closes then). The new layout's Camera ring shows them in a sheet.
+ * The quality settings, headed with the tier in use: Automatic (with the timing test's tier), High, Medium and Low, the test's reading and
+ * "Re-test". The choice is a device setting (stored on the device, not in the scene, not undoable). The Camera ring's "Quality" shows them
+ * in a sheet, which `onChosen` closes after a choice.
  */
 export function QualitySettings({ onChosen }: { onChosen(): void }) {
   const choice = useEditorStore((s) => s.qualityChoice)

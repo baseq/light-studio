@@ -66,17 +66,21 @@ export function addRingItems(stage: Stage, { canImport = false }: { canImport?: 
       item('Lit view', { on: e.viewMode === 'lit' && !e.clay }),
       item('Clay view', { on: e.viewMode === 'lit' && e.clay }),
     ]
-  // The camera view's settings do nothing without a camera view (as in the toolbar), or on a device that cannot do them.
+  // The camera view's settings do nothing without a camera view, or on a device that cannot do them (which they then say).
   const noCameraView = e.viewLayout === 'editor'
+  const unavailable = (cannot: boolean, on: boolean): Omit<RingItem, 'id' | 'label'> => (cannot ? { on, disabled: true, reason: UNAVAILABLE_REASON } : { on, disabled: noCameraView })
   return [
     item('Camera', canAddCamera(doc().doc) ? { disabled: readOnly } : { disabled: true, reason: CAMERA_LIMIT_REASON }),
     ...VIEW_LAYOUTS.map(([l, label]) => item(label, { on: e.viewLayout === l })),
-    item('Depth of field', { on: e.depthOfField, disabled: noCameraView || e.depthOfFieldUnavailable }),
-    item('False colour', { on: e.falseColour, disabled: noCameraView || e.falseColourUnavailable }),
+    item('Depth of field', unavailable(e.depthOfFieldUnavailable, e.depthOfField)),
+    item('False colour', unavailable(e.falseColourUnavailable, e.falseColour)),
     item('Frame guides', { disabled: doc().doc.activeCameraId === null }),
     item('Quality'),
   ]
 }
+
+/** Why Depth of field or False colour is disabled on a device that cannot do them. */
+export const UNAVAILABLE_REASON = 'Not available on this device'
 
 /** Why "Aim" is not offered for a light or camera that is aimed already. */
 export const AIMED_REASON = 'Already aimed: drag its target in the plan'

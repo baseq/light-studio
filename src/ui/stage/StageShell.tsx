@@ -264,7 +264,7 @@ function GridTile({ tile }: { tile: LiveTile }) {
 }
 
 /**
- * The camera view's status ("Rendering depth of field…", "Blur limited"), as the classic toolbar shows it, on the camera view's top left
+ * The camera view's status ("Rendering depth of field…", "Blur limited"), on the camera view's top left
  * corner, wherever the camera view is.
  */
 function CameraStatus({ g }: { g: StageGeometry }) {
@@ -293,10 +293,10 @@ function useEntryTitle(entry: Entry | null): string {
 }
 
 /**
- * The new layout's screen (M3, behind the layout setting): the scene fills the window (in the plan, with its overlay of symbols, handles and
+ * The app's screen (M3, the only one since Task 7): the scene fills the window (in the plan, with its overlay of symbols, handles and
  * labels); fixed over it only the scene pill (top left), the stage switch (top centre), the Plan/3D switch and the object list (top right), and a round Add button (bottom right) that opens the
  * stage's add ring; press and hold opens the rings on the scene itself. The settings drawer slides in from the right on selection (a bottom
- * sheet in narrow portrait), with today's inspector sections in one column. Banners and modal dialogs work as in the classic screen.
+ * sheet in narrow portrait), with today's inspector sections in one column. Banners and modal dialogs are shown over the scene.
  */
 export function StageShell(props: ShellProps) {
   useShortcuts({ stages: true })

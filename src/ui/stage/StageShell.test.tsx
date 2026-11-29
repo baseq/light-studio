@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { addNode, setActiveCamera } from '../../core/scene/edit'
 import { createCamera, createEmptyScene, createProp } from '../../core/schema/factory'
 import { useDocumentStore } from '../../store/documentStore'
@@ -570,5 +570,21 @@ describe('a grid tile takes taps only (review M3)', () => {
     fireEvent.pointerUp(tile, { clientX: 701, clientY: 300, pointerId: 2 })
     fireEvent.click(tile, { clientX: 701, clientY: 300 })
     expect(E().selectedId).toBe('c2')
+  })
+})
+
+describe('importing a model (the Set ring’s Import model opens this picker)', () => {
+  it('logs an unexpected failure and shows the generic message', async () => {
+    const boom = new Error('boom')
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<StageShell viewport={<div data-testid="viewport" />} onImportModel={() => Promise.reject(boom)} />)
+    fireEvent.change(screen.getByLabelText('Import model'), { target: { files: [new File(['x'], 'a.glb')] } })
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('That file could not be read as a 3D model.'))
+    expect(log).toHaveBeenCalledWith(boom)
+    log.mockRestore()
+  })
+  it('is disabled without an import callback (no storage yet)', () => {
+    render(<StageShell viewport={<div data-testid="viewport" />} onImportModel={null} />)
+    expect(screen.getByLabelText('Import model')).toBeDisabled()
   })
 })

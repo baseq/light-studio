@@ -121,7 +121,7 @@ export type EditorState = {
   /** The new layout's stage (M3). Not saved, not undoable. */
   stage: Stage;
   /**
-   * The new layout's settings drawer. Selecting a node opens it and clearing the selection closes it (the classic layout ignores it);
+   * The new layout's settings drawer. Selecting a node opens it and clearing the selection closes it;
    * tucking it away leaves the selection. Not saved, not undoable.
    */
   drawer: 'closed' | 'open';

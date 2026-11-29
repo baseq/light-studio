@@ -74,11 +74,10 @@ function HoldPicker({ pickerRef }: { pickerRef: RefObject<HoldPick | null> }) {
 const ORBIT_TARGET: [number, number, number] = [0, 0, 0]
 
 /**
- * The canvas and its input. `holdGestures` (the new layout) turns on press-and-hold and right-click in the editor view: they open a ring
- * (the editor store's `ring`), and the pointer held is dropped by the orbit and the gizmo (see hold.ts). Without it (the classic layout) a
- * long press is an ordinary press, as before.
+ * The canvas and its input. Press-and-hold and right-click in the editor view open a ring (the editor store's `ring`), and the pointer held
+ * is dropped by the orbit and the gizmo (see hold.ts).
  */
-export function Viewport({ holdGestures = false }: { holdGestures?: boolean } = {}) {
+export function Viewport() {
   const litSomewhere = useLitSomewhere()
   // The plan (M3): its own camera and input; the orbit and the gizmo stand aside (see EditorOrbitControls and Gizmo).
   const plan = useEditorStore((s) => s.editorProjection === 'plan')
@@ -89,7 +88,7 @@ export function Viewport({ holdGestures = false }: { holdGestures?: boolean } = 
   const picker = useRef<HoldPick | null>(null)
   useEffect(() => {
     const el = root.current
-    if (!el || !holdGestures) return
+    if (!el) return
     // Holds and right-clicks in the editor view only, as all input (the camera view's are ignored; their browser menu is still prevented),
     // and none in wall mode (see `editorHoldAccepts`).
     const inEditor = editorHoldAccepts(el)
@@ -103,7 +102,7 @@ export function Viewport({ holdGestures = false }: { holdGestures?: boolean } = 
       dropGesturePointer,
       { accepts: inEditor },
     )
-  }, [holdGestures])
+  }, [])
   useEffect(() => {
     const el = root.current
     if (!el) return
