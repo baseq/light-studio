@@ -10,6 +10,7 @@ import { setLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
 import { SideView } from './SideView'
+import type { PlacedNode } from '../../core/schema/types'
 
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
@@ -25,7 +26,7 @@ function rig(kind: 'light' | 'camera' = 'light', target: { x: number; y: number;
     if (target) setTarget(d, null, 'n', target)
   })
   S().load(S().doc)
-  const t = S().doc.nodes.n!.transform
+  const t = (S().doc.nodes.n as PlacedNode).transform
   const g = new THREE.Group()
   g.position.set(t.position.x, t.position.y, t.position.z)
   g.quaternion.set(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w)
@@ -102,9 +103,9 @@ describe('SideView', () => {
     act(() => notePlanFrame())
     // Live: the object rose and turned before anything is committed.
     expect(g.position.y).toBeCloseTo(2.9, 9)
-    expect(S().doc.nodes.n!.transform.position.y).toBe(2.4)
+    expect((S().doc.nodes.n as PlacedNode).transform.position.y).toBe(2.4)
     fireEvent.pointerUp(handle, { pointerId: 3, clientX: 100, clientY: y0 - 0.5 * pxPerMetre })
-    const n = S().doc.nodes.n!
+    const n = S().doc.nodes.n as PlacedNode
     expect(n.transform.position.y).toBeCloseTo(2.9, 9)
     expect(n.kind === 'light' && n.target).toEqual({ x: 2.9, y: 1.6, z: 0 })
     const f = forwardOf(n.transform.rotation)
@@ -115,7 +116,7 @@ describe('SideView', () => {
     // atan(1.3 / 2.9) = 24.1 degrees.
     expect(screen.getByTestId('side-tilt')).toHaveTextContent('tilt 24° down')
     S().undo()
-    expect(S().doc.nodes.n!.transform.position.y).toBe(2.4)
+    expect((S().doc.nodes.n as PlacedNode).transform.position.y).toBe(2.4)
     expect(S().canUndo).toBe(false)
   })
 
@@ -128,7 +129,7 @@ describe('SideView', () => {
     // Far below the floor: held at 0.
     fireEvent.pointerMove(handle, { pointerId: 4, clientX: 300, clientY: y0 + 5000 })
     fireEvent.pointerUp(handle, { pointerId: 4, clientX: 300, clientY: y0 + 5000 })
-    const n = S().doc.nodes.n!
+    const n = S().doc.nodes.n as PlacedNode
     expect(n.kind === 'light' && n.target).toEqual({ x: 2.9, y: 0, z: 0 })
     S().undo()
     expect(S().doc.nodes.n).toMatchObject({ target: { x: 2.9, y: 1.6, z: 0 } })

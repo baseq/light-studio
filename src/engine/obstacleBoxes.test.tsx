@@ -1,7 +1,7 @@
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 import ReactThreeTestRenderer from '@react-three/test-renderer'
 import { addNode } from '../core/scene/edit'
-import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
+import { createEmptyScene, createLight, createProp, createWall } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { getObstacleBoxes, ObstacleBoxesRegistrar } from './obstacleBoxes'
@@ -41,4 +41,21 @@ it('gives the world boxes of the visible props, without hidden ones, lights or t
   ])
   await r.unmount()
   expect(getObstacleBoxes()).toBeNull()
+})
+
+it('gives a wall’s world box too, marked as a wall (a new light is not aimed at one); props and models are marked as such', async () => {
+  S().apply((d) => {
+    addNode(d, { ...createProp('box', 'Box'), id: 'B' })
+    addNode(d, { ...createWall({ x: 1, z: 2 }, { x: 4, z: 2 }, 'Wall 1')!, id: 'W' })
+  })
+  const r = await ReactThreeTestRenderer.create(
+    <>
+      <SceneNodes />
+      <ObstacleBoxesRegistrar />
+    </>,
+  )
+  const boxes = getObstacleBoxes()!
+  expect(boxes.map((b) => b.kind)).toEqual(['prop', 'wall'])
+  expect(round(boxes[1]!)).toEqual([1, 0, 1.95, 4, 2.5, 2.05])
+  await r.unmount()
 })

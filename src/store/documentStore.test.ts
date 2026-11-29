@@ -3,6 +3,7 @@ import { addNode, removeNode, setTarget, setTransform } from '../core/scene/edit
 import { createEmptyScene, createLight, createProp } from '../core/schema/factory';
 import { IDENTITY_TRANSFORM } from '../core/schema/types';
 import { useDocumentStore } from './documentStore';
+import type { PlacedNode } from '../core/schema/types';
 
 const S = () => useDocumentStore.getState();
 const add = (name = 'Box') => {
@@ -53,9 +54,9 @@ describe('document store', () => {
     S().apply((d) => setTransform(d, null, p.id, { ...IDENTITY_TRANSFORM, position: { x: 2, y: 0, z: 0 } }));
     S().endGesture();
     S().undo();
-    expect(S().doc.nodes[p.id]?.transform).toEqual(p.transform);
+    expect((S().doc.nodes[p.id] as PlacedNode | undefined)?.transform).toEqual(p.transform);
     S().redo();
-    expect(S().doc.nodes[p.id]?.transform.position.x).toBe(2);
+    expect((S().doc.nodes[p.id] as PlacedNode | undefined)?.transform.position.x).toBe(2);
   });
   it('merges a gesture into one entry', () => {
     const p = add();
@@ -65,9 +66,9 @@ describe('document store', () => {
     }
     S().endGesture();
     S().undo();
-    expect(S().doc.nodes[p.id]?.transform).toEqual(p.transform);
+    expect((S().doc.nodes[p.id] as PlacedNode | undefined)?.transform).toEqual(p.transform);
     S().redo();
-    expect(S().doc.nodes[p.id]?.transform.position.x).toBe(3);
+    expect((S().doc.nodes[p.id] as PlacedNode | undefined)?.transform.position.x).toBe(3);
   });
   it('load clears history', () => {
     add();
@@ -140,7 +141,7 @@ describe('aiming is one undo step per edit (M3 Task 4)', () => {
     const added = S().doc;
     S().apply((d) => setTarget(d, null, light.id, { x: 2, y: 1.6, z: 0 }));
     const aimed = S().doc;
-    S().apply((d) => setTransform(d, null, light.id, { ...d.nodes[light.id]!.transform, position: { x: -1, y: 2.5, z: 1 } }));
+    S().apply((d) => setTransform(d, null, light.id, { ...(d.nodes[light.id] as PlacedNode).transform, position: { x: -1, y: 2.5, z: 1 } }));
     S().undo();
     expect(S().doc).toEqual(aimed);
     S().undo();

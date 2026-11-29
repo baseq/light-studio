@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { produce } from 'immer';
 import { addNode, addShot, setEnvironment, updateNode } from './edit';
 import { createCamera, createEmptyScene, createLight, createProp } from '../schema/factory';
-import type { SceneDocument } from '../schema/types';
+import type { SceneDocument, PlacedNode } from '../schema/types';
 import { CAMERA_EXPOSURE_KEYS, CAMERA_OPTICS_KEYS, onlyCameraExposureChanged, onlyCameraSettingsChanged } from './cameraSettings';
 
 const base = (): SceneDocument =>
@@ -51,7 +51,7 @@ describe('onlyCameraExposureChanged: the camera view may present its kept image 
       ['focus', (x) => updateNode(x, null, 'c', { focusDistance: 5 })],
       ['aperture', (x) => updateNode(x, null, 'c', { fNumber: 4 })],
       ['focal length', (x) => updateNode(x, null, 'c', { focalLength: 85 })],
-      ['camera moved', (x) => void (x.nodes.c!.transform.position.x += 1)],
+      ['camera moved', (x) => void ((x.nodes.c as PlacedNode).transform.position.x += 1)],
       ['camera hidden', (x) => updateNode(x, null, 'c', { visible: false })],
       ['camera renamed', (x) => void (x.nodes.c!.name = 'E')],
       ['exposure and focus together', (x) => updateNode(x, null, 'c', { iso: 1600, focusDistance: 5 })],
@@ -104,11 +104,11 @@ describe('onlyCameraSettingsChanged: no shadow map needs drawing again', () => {
     const a = base();
     expect(onlyCameraSettingsChanged(a, a)).toBe(false);
     const edits: [string, (x: SceneDocument) => void][] = [
-      ['camera moved', (x) => void (x.nodes.c!.transform.position.x += 1)],
-      ['camera moved in a shot', (x) => updateNode(x, 's', 'c', { transform: { ...x.nodes.c!.transform, position: { x: 9, y: 1, z: 1 } } })],
+      ['camera moved', (x) => void ((x.nodes.c as PlacedNode).transform.position.x += 1)],
+      ['camera moved in a shot', (x) => updateNode(x, 's', 'c', { transform: { ...(x.nodes.c as PlacedNode).transform, position: { x: 9, y: 1, z: 1 } } })],
       ['camera hidden', (x) => updateNode(x, null, 'c', { visible: false })],
       ['a light', (x) => updateNode(x, null, 'l', { intensity: 2 })],
-      ['a prop', (x) => void (x.nodes.b!.transform.position.x += 1)],
+      ['a prop', (x) => void ((x.nodes.b as PlacedNode).transform.position.x += 1)],
       ['environment', (x) => setEnvironment(x, { illuminanceLux: 10 })],
       ['focus and a prop', (x) => {
         updateNode(x, null, 'c', { focusDistance: 5 });

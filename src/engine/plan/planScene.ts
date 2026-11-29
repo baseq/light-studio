@@ -4,7 +4,8 @@ import { horizontalFovDeg } from '../../core/optics/lens'
 import { yawOfRotation } from '../../core/scene/aim'
 import { isAimable, setTarget } from '../../core/scene/edit'
 import { resolveNode } from '../../core/scene/resolve'
-import type { LightType, SceneNode, Vec3 } from '../../core/schema/types'
+import { jointsAt, moveCorner, wallLength, wallTransform } from '../../core/scene/walls'
+import type { FloorPoint, LightType, SceneNode, Vec3 } from '../../core/schema/types'
 import { boxOfPoints, convexHull, planToScreen, screenToPlan, segmentDistance, yawFromHandle, type FloorBox, type PlanPoint } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { useDocumentStore } from '../../store/documentStore'
@@ -76,6 +77,30 @@ export function subscribePlanFrames(listener: () => void): () => void {
   frameListeners.add(listener)
   return () => frameListeners.delete(listener)
 }
+
+// ---- A tool that takes the plan's one-finger presses (wall mode) ----
+
+/**
+ * A tool that owns the plan's one-finger (or left-button) presses while it is set (wall mode, src/ui/plan/WallTool.tsx), in floor points:
+ * `press` where the finger went down; `drag` at each move once it has moved past the tap allowance; `release` where it came up (`tap`: it
+ * never moved past the allowance); `cancel` when the gesture is abandoned (a second finger begins a pinch, a hold drops the pointer, the
+ * plan's input goes away). Two fingers still pinch and pan; a read-only scene ignores the tool.
+ */
+export type PlanTool = {
+  press(at: PlanPoint): void
+  drag(at: PlanPoint): void
+  release(at: PlanPoint, tap: boolean): void
+  cancel(): void
+}
+
+let tool: PlanTool | null = null
+
+/** Sets (or clears, with null) the tool that takes the plan's presses. */
+export function setPlanTool(t: PlanTool | null): void {
+  tool = t
+}
+
+export const planTool = (): PlanTool | null => tool
 
 /** The object being dragged on the plan now (its distance to the nearest object is shown), or null. */
 let dragging: string | null = null
@@ -201,14 +226,14 @@ export function planEdgeOnSegments(): { id: string; a: PlanPoint; b: PlanPoint }
   return out
 }
 
-/** The other shown objects a dragged one can be measured to: not itself, its children or its parents; no sun or moon. */
+/** The other shown objects a dragged one can be measured to: not itself, its children or its parents; no sun or moon, and no wall. */
 export function measurableFrom(id: string): { id: string; name: string; box: FloorBox }[] {
   const doc = useDocumentStore.getState().doc
   const related = new Set<string>([id])
   for (let p = Object.hasOwn(doc.nodes, id) ? doc.nodes[id]!.parentId : null; p !== null && Object.hasOwn(doc.nodes, p); p = doc.nodes[p]!.parentId) related.add(p)
   const out: { id: string; name: string; box: FloorBox }[] = []
   for (const { node } of shownNodes()) {
-    if (inSky(node) || related.has(node.id)) continue
+    if (inSky(node) || node.kind === 'wall' || related.has(node.id)) continue
     let ancestor = false
     for (let p = node.parentId; p !== null && Object.hasOwn(doc.nodes, p); p = doc.nodes[p]!.parentId) if (p === id) ancestor = true
     if (ancestor) continue
@@ -397,5 +422,61 @@ export function setHeightLive(id: string, object: THREE.Object3D, y: number): vo
   object.position.set(local.x, local.y, local.z)
   object.updateMatrixWorld()
   aimLive(id, object)
+  objectChanged()
+}
+
+// ---- Walls (M3 Task 5): dragging a corner ----
+
+/** The corner being dragged now (where it was and where it is shown), or null. */
+let cornerDrag: { from: FloorPoint; to: FloorPoint } | null = null
+
+export const wallCornerDragging = (): { from: FloorPoint; to: FloorPoint } | null => cornerDrag
+
+/** Puts a wall's object where the wall would be with its ends `start` and `end` (nothing for a wall of no length). */
+function placeWall(id: string, start: FloorPoint, end: FloorPoint): void {
+  const object = getObject(id)
+  const node = useDocumentStore.getState().doc.nodes[id]
+  if (!object || node?.kind !== 'wall' || wallLength({ start, end }) === 0) return
+  const t = wallTransform({ ...node, start, end })
+  object.position.set(t.position.x, t.position.y, t.position.z)
+  object.quaternion.set(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w)
+  object.scale.set(t.scale.x, t.scale.y, t.scale.z)
+  object.updateMatrixWorld()
+}
+
+/** Shows the corner at `from` (every wall end there) moved to `to`, without a document change: the walls meeting there follow. */
+export function previewWallCorner(from: FloorPoint, to: FloorPoint): void {
+  const doc = useDocumentStore.getState().doc
+  cornerDrag = { from, to }
+  for (const j of jointsAt(doc, from)) {
+    const w = doc.nodes[j.wallId]
+    if (w?.kind !== 'wall') continue
+    placeWall(j.wallId, j.end === 'start' ? to : w.start, j.end === 'end' ? to : w.end)
+  }
+  objectChanged()
+}
+
+/**
+ * Ends a corner drag: `to` moves the corner at `from` there as one undo step (`moveCorner`; none when it did not move, and nothing when it
+ * would leave a wall with no length), null abandons it. Either way the walls' objects end where the document puts them.
+ */
+export function endWallCorner(from: FloorPoint, to: FloorPoint | null): void {
+  cornerDrag = null
+  const store = useDocumentStore.getState()
+  const ids = jointsAt(store.doc, from).map((j) => j.wallId)
+  if (to && (to.x !== from.x || to.z !== from.z) && !store.readOnly) {
+    try {
+      store.apply((draft) => moveCorner(draft, activeShot(), from, to))
+    } catch {
+      // Refused (a wall would have no length): the walls go back.
+    }
+  }
+  for (const id of ids) {
+    const object = getObject(id)
+    if (object) {
+      restoreTransform(id, object)
+      object.updateMatrixWorld()
+    }
+  }
   objectChanged()
 }

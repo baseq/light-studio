@@ -75,6 +75,7 @@ export function Gizmo() {
     return n?.kind === 'light' ? n.lightType : null
   })
   const isCamera = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'camera')
+  const isWall = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'wall')
   // The plan moves and turns objects by direct drags and its rotate handle (PlanControls, PlanOverlay): no gizmo there.
   const plan = useEditorStore((s) => s.editorProjection === 'plan')
   useLayoutEffect(() => {
@@ -82,13 +83,15 @@ export function Gizmo() {
   }, [selectedId, object])
   if (readOnly || plan || selectedId === null || !object) return null
   // A light or a camera has no size to scale, and a sun is aimed by where it is, not by turning it: those show the move handles instead.
-  const shown = ((lightType !== null || isCamera) && mode === 'scale') || (lightType === 'sun' && mode === 'rotate') ? 'translate' : mode
+  // A wall (M3 Task 5) is shaped by its corners in the plan: the move handle only, along the floor.
+  const shown = isWall || ((lightType !== null || isCamera) && mode === 'scale') || (lightType === 'sun' && mode === 'rotate') ? 'translate' : mode
   return (
     <TransformControls
       ref={setEditorControls}
       domElement={standIn}
       object={object}
       mode={shown}
+      showY={!isWall}
       size={coarsePointer() ? 1.5 : 1}
       translationSnap={snap ? translateStep : null}
       rotationSnap={snap ? degToRad(rotateStepDeg) : null}

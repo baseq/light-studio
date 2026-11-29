@@ -1,8 +1,8 @@
 import { addNode, setActiveCamera } from '../../core/scene/edit'
-import { createCamera, createEmptyScene, createLight, createModel, createProp } from '../../core/schema/factory'
+import { createCamera, createEmptyScene, createLight, createModel, createProp, createWall } from '../../core/schema/factory'
 import type { CameraPose } from '../../engine/cameraPose'
-import type { SceneNode } from '../../core/schema/types'
-import type { Box } from '../../core/scene/placement'
+import type { PlacedNode, SceneNode } from '../../core/schema/types'
+import type { ObstacleBox } from '../../engine/obstacleBoxes'
 import { forwardOf } from '../../core/scene/aim'
 import { setTarget } from '../../core/scene/edit'
 import { useDocumentStore } from '../../store/documentStore'
@@ -12,14 +12,14 @@ import { addRingItems, objectRingItems, runRingItem } from './stageRings'
 const camera = vi.hoisted(() => ({ pose: null as CameraPose | null }))
 vi.mock('../../engine/cameraPose', () => ({ getCameraPose: () => camera.pose }))
 // The props and models a new light or camera can be aimed at (none unless a test sets them).
-const obstacles = vi.hoisted(() => ({ boxes: null as Box[] | null }))
+const obstacles = vi.hoisted(() => ({ boxes: null as ObstacleBox[] | null }))
 vi.mock('../../engine/obstacleBoxes', () => ({ getObstacleBoxes: () => obstacles.boxes }))
 
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
 const labels = (items: { label: string }[]) => items.map((i) => i.label)
 const item = (items: { label: string; disabled?: boolean; on?: boolean }[], label: string) => items.find((i) => i.label === label)!
-const nodes = () => Object.values(S().doc.nodes)
+const nodes = () => Object.values(S().doc.nodes) as PlacedNode[]
 const add = (n: SceneNode) => {
   S().apply((d) => addNode(d, n))
   S().load(S().doc) // a clean history: what a ring item does is then the only undo step
@@ -37,7 +37,7 @@ beforeEach(() => {
 
 describe('add rings: each stage’s items in the order of the spec’s table (7.2)', () => {
   it('Set', () => {
-    expect(labels(addRingItems('set'))).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'])
+    expect(labels(addRingItems('set'))).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'])
   })
   it('Light', () => {
     expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'])
@@ -193,8 +193,8 @@ describe('runRingItem: adding', () => {
   })
   it('a light from a ring near a box is aimed at the box’s centre at 1.6 m, in the add’s one undo step; a sun is not aimed', () => {
     obstacles.boxes = [
-      { min: { x: 2, y: 0, z: 1 }, max: { x: 3, y: 1, z: 2 } },
-      { min: { x: -9, y: 0, z: -9 }, max: { x: -8, y: 1, z: -8 } },
+      { kind: 'prop', min: { x: 2, y: 0, z: 1 }, max: { x: 3, y: 1, z: 2 } },
+      { kind: 'model', min: { x: -9, y: 0, z: -9 }, max: { x: -8, y: 1, z: -8 } },
     ]
     runRingItem('Fresnel spot', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
     const l = nodes()[0]!
@@ -363,7 +363,7 @@ describe('runRingItem: Aim (M3 Task 4)', () => {
   it('gives a free light a target 3 m ahead at its own height (it turns level), in one undo step', () => {
     const l = add({ ...createLight('spot', 'L'), transform: { position: { x: 1, y: 2.5, z: 0 }, rotation: { x: 0, y: Math.sin(-Math.PI / 4), z: 0, w: Math.cos(-Math.PI / 4) }, scale: { x: 1, y: 1, z: 1 } } })
     runRingItem('Aim', { floorPoint: null, nodeId: l.id })
-    const n = S().doc.nodes[l.id]!
+    const n = S().doc.nodes[l.id] as PlacedNode
     // Facing east (yaw -90 degrees): 3 m east.
     const t = n.kind === 'light' ? n.target! : null
     expect(t!.x).toBeCloseTo(4, 9)
@@ -383,5 +383,39 @@ describe('runRingItem: Aim (M3 Task 4)', () => {
     const sun = add({ ...createLight('sun', 'S') })
     runRingItem('Aim', { floorPoint: null, nodeId: sun.id })
     expect(S().canUndo).toBe(false)
+  })
+})
+
+describe('walls (M3 Task 5)', () => {
+  it('"Wall" in the Set ring starts wall mode in the plan, from 3D too; disabled in a read-only scene', () => {
+    expect(E().editorProjection).toBe('perspective')
+    runRingItem('Wall', none)
+    expect(E().wallMode).toBe(true)
+    expect(E().editorProjection).toBe('plan')
+    expect(nodes()).toHaveLength(0)
+    S().setReadOnly(true)
+    expect(item(addRingItems('set'), 'Wall').disabled).toBe(true)
+  })
+
+  it('a wall’s object ring has Move, Duplicate, Delete, Hide and Settings: no Rotate, Scale, Aim or Drop to floor', () => {
+    const w = createWall({ x: 0, z: 0 }, { x: 3, z: 0 }, 'Wall 1')!
+    expect(labels(objectRingItems(w, false))).toEqual(['Move', 'Duplicate', 'Delete', 'Hide', 'Settings'])
+  })
+
+  it('Move on a wall selects it (in 3D the move handle, in the plan its corners and middle)', () => {
+    const w = add({ ...createWall({ x: 0, z: 0 }, { x: 3, z: 0 }, 'Wall 1')!, id: 'w' })
+    runRingItem('Move', { floorPoint: null, nodeId: w.id })
+    expect(E().selectedId).toBe('w')
+    expect(E().gizmoMode).toBe('translate')
+  })
+
+  it('a light added from a ring beside a wall is aimed at the nearest object that is not a wall', () => {
+    obstacles.boxes = [
+      { kind: 'wall', min: { x: 0, y: 0, z: 2.95 }, max: { x: 4, y: 2.5, z: 3.05 } },
+      { kind: 'prop', min: { x: 5, y: 0, z: 5 }, max: { x: 6, y: 1, z: 6 } },
+    ]
+    runRingItem('Fresnel spot', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
+    const l = nodes()[0]!
+    expect(l.kind === 'light' && l.target).toEqual({ x: 5.5, y: 1.6, z: 5.5 })
   })
 })

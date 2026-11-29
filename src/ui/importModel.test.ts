@@ -3,6 +3,7 @@ import { createEmptyScene } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { importModelFile, MAX_MODEL_BYTES, type ImportDeps } from './importModel'
+import type { PlacedNode } from '../core/schema/types'
 
 const S = () => useDocumentStore.getState()
 
@@ -146,7 +147,7 @@ it('rests the model on the floor using its bounding box', async () => {
   deps.parseModel = async () => parsed
   const r = await importModelFile(good(), deps)
   if (!r.ok) throw new Error(r.message)
-  expect(S().doc.nodes[r.nodeId]!.transform.position.y).toBeCloseTo(0.5, 5)
+  expect((S().doc.nodes[r.nodeId] as PlacedNode).transform.position.y).toBeCloseTo(0.5, 5)
 })
 
 it('with a floor point (from a ring), stands the model over it, resting on the floor', async () => {
@@ -156,7 +157,7 @@ it('with a floor point (from a ring), stands the model over it, resting on the f
   deps.parseModel = async () => parsed
   const r = await importModelFile(good(), deps, { x: 1, y: 0, z: -2 })
   if (!r.ok) throw new Error(r.message)
-  const p = S().doc.nodes[r.nodeId]!.transform.position
+  const p = (S().doc.nodes[r.nodeId] as PlacedNode).transform.position
   expect(p.x).toBe(1)
   expect(p.y).toBeCloseTo(0.5, 5)
   expect(p.z).toBe(-2)

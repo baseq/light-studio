@@ -70,12 +70,14 @@ export function aimRotation(position: Vec3, target: Vec3, fallbackYaw = 0): Quat
 
 /**
  * Where a light or camera added at `at` (a floor point, or where it stands) aims first: the centre of the object nearest to it (measured on
- * the floor) at 1.6 m; on an empty floor, 3 m along `facingYaw` (the way it faces when added) at 1.6 m.
+ * the floor) at 1.6 m; on an empty floor, 3 m along `facingYaw` (the way it faces when added) at 1.6 m. Walls (`kind` 'wall') are left out:
+ * the middle of a wall is not what a light added beside it is for.
  */
-export function defaultTarget(at: Vec3, objects: readonly { centre: Vec3 }[], facingYaw: number): Vec3 {
+export function defaultTarget(at: Vec3, objects: readonly { centre: Vec3; kind?: string }[], facingYaw: number): Vec3 {
   let best: Vec3 | null = null;
   let bestDistance = Infinity;
-  for (const { centre } of objects) {
+  for (const { centre, kind } of objects) {
+    if (kind === 'wall') continue;
     const d = Math.hypot(centre.x - at.x, centre.z - at.z);
     if (d < bestDistance) {
       best = centre;

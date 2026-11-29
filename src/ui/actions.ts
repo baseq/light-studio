@@ -4,10 +4,11 @@ import { LIGHT_PRESETS } from '../core/light/presets'
 import { clearOfBoxes, floorPointInView, aimAtTarget, freeCameraPosition } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/optics/exposure'
-import { createCamera, createLight, createProp, newId } from '../core/schema/factory'
+import { createCamera, createLight, createProp, createWall, newId } from '../core/schema/factory'
 import { resolveNode } from '../core/scene/resolve'
+import { transformOf } from '../core/scene/walls'
 import { canAddCamera, canDuplicate } from '../core/scene/cameraLimit'
-import type { PropShape, SceneDocument, Transform, Vec3 } from '../core/schema/types'
+import type { FloorPoint, PropShape, SceneDocument, Transform, Vec3 } from '../core/schema/types'
 import { getCameraPose } from '../engine/cameraPose'
 import { getObstacleBoxes } from '../engine/obstacleBoxes'
 import { afterNextFrame, hasMeterProbe, meterAverageLuminance } from '../engine/metering'
@@ -51,6 +52,22 @@ export function addProp(shape: PropShape, at?: Vec3): void {
   if (created) editor().select(created)
 }
 
+/**
+ * Adds a wall from `start` to `end` on the floor (the wall tool, M3 Task 5), named "Wall 1", "Wall 2" ..., in one undo step, without
+ * selecting it (drawing goes on). Returns its id, or null when nothing was added: a wall of no length, or a read-only scene.
+ */
+export function addWall(start: FloorPoint, end: FloorPoint): string | null {
+  if (doc().readOnly) return null
+  let created: string | null = null
+  doc().apply((draft) => {
+    const wall = createWall(start, end, nextName(draft.nodes, 'Wall'))
+    if (!wall) return
+    addNode(draft, wall)
+    created = wall.id
+  })
+  return created
+}
+
 /** Where addLight places a new sun or moon: 5 m from the centre of the grid, 45 degrees up, to the south-east. It shines from there toward the centre. */
 const NEW_SUN = { elevationDeg: 45, azimuthDeg: 135, distance: 5 }
 
@@ -67,15 +84,16 @@ const FIRST_LIGHT_METER_TIMEOUT_MS = 2000
  * cannot be metered (no canvas, no float render targets, nothing lit) the exposure is left alone.
  */
 /**
- * Aims a light or camera just added (from a ring) at its default target (spec 7.6, `defaultTarget`): the centre of the prop or model nearest
+ * Aims a light or camera just added (from a ring) at its default target (spec 7.6, `defaultTarget`): the centre of the prop or model (not wall) nearest
  * to `from` (where it was added: the ring's floor point, else where it stands), at 1.6 m, or 3 m ahead of it at 1.6 m on an empty floor.
  * Inside the add's own edit, so the add stays one undo step.
  */
 function aimNew(draft: SceneDocument, id: string, from: Vec3): void {
   const node = draft.nodes[id]
   if (!node || !isAimable(node)) return
-  const objects = (getObstacleBoxes() ?? []).map((b) => ({ centre: { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 } }))
-  setTarget(draft, null, id, defaultTarget(from, objects, yawOfRotation(node.transform.rotation)))
+  // Walls are passed with their kind: `defaultTarget` leaves them out.
+  const objects = (getObstacleBoxes() ?? []).map((b) => ({ kind: b.kind, centre: { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 } }))
+  setTarget(draft, null, id, defaultTarget(from, objects, yawOfRotation(transformOf(node).rotation)))
 }
 
 export function addLight(presetId: string, at?: Vec3, { aimed = false }: { aimed?: boolean } = {}): void {
@@ -200,7 +218,7 @@ export function addCamera(at?: Vec3, { aimed = false }: { aimed?: boolean } = {}
     const shot = activeShot()
     const existing = Object.values(draft.nodes)
       .filter((n) => n.kind === 'camera')
-      .map((n) => resolveNode(draft, shot, n.id).transform.position)
+      .map((n) => transformOf(resolveNode(draft, shot, n.id)).position)
     camera.transform = newCameraTransform(existing, camera.transform, at)
     addNode(draft, camera)
     if (aimed) aimNew(draft, camera.id, at ?? camera.transform.position)

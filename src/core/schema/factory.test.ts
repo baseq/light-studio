@@ -5,7 +5,7 @@ import { parseScene } from './parse';
 describe('factory', () => {
   it('creates an empty scene', () => {
     expect(createEmptyScene('My scene', 5)).toEqual({
-      version: 6,
+      version: 7,
       metadata: { title: 'My scene', author: '', created: 5, modified: 5 },
       nodes: {}, nodeOrder: [], shots: {}, shotOrder: [], assets: {}, environment: DEFAULT_ENVIRONMENT, activeCameraId: null,
     });

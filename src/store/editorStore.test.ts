@@ -289,3 +289,36 @@ describe('a scene left without light falls back to Layout view', () => {
     expect(viewModeFor(S().doc)).toBe('layout');
   });
 });
+
+describe('wall mode (M3 Task 5)', () => {
+  it('is off by default; starting it shows the plan, clears the selection, the add point and an open ring', () => {
+    expect(E().wallMode).toBe(false);
+    useEditorStore.setState({ selectedId: 'x', drawer: 'open', addPoint: { x: 1, y: 0, z: 1 }, ring: { kind: 'add', at: { x: 1, y: 1 }, nodeId: null, floorPoint: null, pointerId: null } });
+    E().setWallMode(true);
+    expect(E()).toMatchObject({ wallMode: true, editorProjection: 'plan', selectedId: null, drawer: 'closed', addPoint: null, ring: null });
+    E().setWallMode(false);
+    expect(E().wallMode).toBe(false);
+    expect(E().editorProjection).toBe('plan');
+  });
+  it('ends when the stage leaves Set, when the editor view goes to 3D, and when a scene is loaded', () => {
+    E().setWallMode(true);
+    E().setStage('set');
+    expect(E().wallMode).toBe(true);
+    E().setStage('light');
+    expect(E().wallMode).toBe(false);
+    E().setStage('set');
+    E().setWallMode(true);
+    E().setEditorProjection('plan');
+    expect(E().wallMode).toBe(true);
+    E().setEditorProjection('perspective');
+    expect(E().wallMode).toBe(false);
+    E().setWallMode(true);
+    S().apply((d) => addNode(d, createProp('box', 'B')));
+    expect(E().wallMode).toBe(true);
+    S().load(createEmptyScene('Other', 1));
+    expect(E().wallMode).toBe(false);
+  });
+  it('is overlay-only editor state (drawing needs no new frame of the scene)', () => {
+    expect(OVERLAY_ONLY_KEYS).toContain('wallMode');
+  });
+});

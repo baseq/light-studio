@@ -1,4 +1,5 @@
 import { sunAnglesOf, sunPositionFor } from '../light/sunAngles';
+import { JOIN_EPSILON_M, wallLength } from '../scene/walls';
 import { EXPOSURE_SHIFT_V4, freshEnvironment, V2_DEFAULT_EXPOSURE_EV } from './factory';
 import { CAMERA_OVERRIDABLE_KEYS, LIGHT_ONLY_OVERRIDE_KEYS, NODE_FIELD_SCHEMAS, SCENE_VERSION, SceneDocumentSchema } from './types';
 import type { SceneDocument } from './types';
@@ -82,6 +83,8 @@ const MIGRATIONS: Migrations = {
     );
     return { ...doc, nodes };
   },
+  // 6 -> 7: walls (M3 Task 5). A new node kind: a scene saved before has none, so nothing changes but the version.
+  6: (old) => old,
 };
 
 /** Where a sun saved before version 3 is moved by the migration: see migration 2. A malformed transform is left for validation to reject. */
@@ -116,6 +119,8 @@ function checkIntegrity(doc: SceneDocument): string | null {
     if (node.parentId !== null && !Object.hasOwn(doc.nodes, node.parentId)) {
       return `node ${key} has a missing parent ${node.parentId}`;
     }
+    if (node.parentId !== null && doc.nodes[node.parentId]?.kind === 'wall') return `node ${key} is under a wall, which cannot be a parent`;
+    if (node.kind === 'wall' && !(wallLength(node) >= JOIN_EPSILON_M)) return `wall ${key} has no length`;
   }
   for (const start of nodeIds) {
     const seen = new Set<string>();
@@ -151,6 +156,7 @@ function checkIntegrity(doc: SceneDocument): string | null {
     for (const nodeId of Object.keys(shot.overrides)) {
       const target = Object.hasOwn(doc.nodes, nodeId) ? doc.nodes[nodeId] : undefined;
       if (!target) return `shot ${key} overrides a missing node ${nodeId}`;
+      if (target.kind === 'wall') return `shot ${key} overrides wall ${nodeId}: walls are the same in every shot`;
       const override = shot.overrides[nodeId] as Record<string, unknown>;
       if (target.kind !== 'light' && LIGHT_ONLY_OVERRIDE_KEYS.some((k) => override[k] !== undefined)) {
         return `shot ${key} overrides a light-only field of ${nodeId}`;

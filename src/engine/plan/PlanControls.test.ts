@@ -6,7 +6,10 @@ import { planToScreen, planViewForPinch, screenToPlan, type PlanView } from '../
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
 import { registerObject } from '../objectRegistry'
+import { resetTapClaim, tapClaimed } from '../tap'
 import { PlanGesture } from './PlanControls'
+import { setPlanTool } from './planScene'
+import type { PlacedNode } from '../../core/schema/types'
 
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
@@ -87,11 +90,11 @@ describe('PlanGesture', () => {
     for (let i = 1; i <= 10; i++) move(1, at.x + 10 * i, at.y + 3 * i)
     expect(g.position.x).toBeCloseTo(2, 12)
     up(1, at.x + 100, at.y + 30)
-    expect(S().doc.nodes.L!.transform.position).toEqual({ x: 1 + 100 * 0.01, y: 2, z: 1 + 30 * 0.01 })
+    expect((S().doc.nodes.L as PlacedNode).transform.position).toEqual({ x: 1 + 100 * 0.01, y: 2, z: 1 + 30 * 0.01 })
     expect(E().selectedId).toBe('L')
     expect(E().planView).toBe(VIEW)
     S().undo()
-    expect(S().doc.nodes.L!.transform.position).toEqual({ x: 1, y: 2, z: 1 })
+    expect((S().doc.nodes.L as PlacedNode).transform.position).toEqual({ x: 1, y: 2, z: 1 })
     expect(S().canUndo).toBe(false)
   })
 
@@ -102,7 +105,7 @@ describe('PlanGesture', () => {
     down(1, at.x, at.y)
     move(1, at.x + 33, at.y + 11)
     up(1, at.x + 33, at.y + 11)
-    expect(S().doc.nodes.L!.transform.position).toEqual({ x: 1.25, y: 2, z: 1 })
+    expect((S().doc.nodes.L as PlacedNode).transform.position).toEqual({ x: 1.25, y: 2, z: 1 })
   })
 
   it('a pointer dropped by a hold puts back what its press began: the view of a pan, the object of a drag (no undo step)', () => {
@@ -123,7 +126,7 @@ describe('PlanGesture', () => {
     gesture.drop(2)
     expect(g.position.x).toBe(1)
     pointer('pointercancel', 2, at.x + 7, at.y, document)
-    expect(S().doc.nodes.L!.transform.position.x).toBe(1)
+    expect((S().doc.nodes.L as PlacedNode).transform.position.x).toBe(1)
     expect(S().canUndo).toBe(false)
   })
 
@@ -164,5 +167,86 @@ describe('PlanGesture', () => {
     const now = planToScreen(E().planView, RECT, under)
     expect(now.x).toBeCloseTo(at.x, 9)
     expect(now.y).toBeCloseTo(at.y, 9)
+  })
+})
+
+describe('PlanGesture with a plan tool (wall mode)', () => {
+  type Call = [string, ...unknown[]]
+  let calls: Call[]
+  const at = (x: number, y: number) => screenToPlan(VIEW, RECT, { x, y })
+  beforeEach(() => {
+    calls = []
+    setPlanTool({
+      press: (p) => calls.push(['press', p]),
+      drag: (p) => calls.push(['drag', p]),
+      release: (p, tap) => calls.push(['release', p, tap]),
+      cancel: () => calls.push(['cancel']),
+    })
+  })
+  afterEach(() => setPlanTool(null))
+
+  it('a press-drag-lift goes to the tool in floor points; it neither pans nor moves an object under it', () => {
+    const g = light('L', 1, 1)
+    const from = planToScreen(VIEW, RECT, { x: 1, z: 1 })
+    down(1, from.x, from.y)
+    move(1, from.x + 50, from.y)
+    move(1, from.x + 100, from.y + 20)
+    up(1, from.x + 100, from.y + 20)
+    expect(calls).toEqual([
+      ['press', at(from.x, from.y)],
+      ['drag', at(from.x + 50, from.y)],
+      ['drag', at(from.x + 100, from.y + 20)],
+      ['release', at(from.x + 100, from.y + 20), false],
+    ])
+    expect(E().planView).toBe(VIEW)
+    expect(g.position.x).toBe(1)
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('a tap goes to the tool as a tap and is claimed (nothing selected, no add point); a wobble within the allowance is still a tap', () => {
+    light('L', 1, 1)
+    const p = planToScreen(VIEW, RECT, { x: 1, z: 1 })
+    resetTapClaim()
+    down(1, p.x, p.y)
+    move(1, p.x + 3, p.y)
+    up(1, p.x + 3, p.y)
+    expect(calls).toEqual([['press', at(p.x, p.y)], ['release', at(p.x + 3, p.y), true]])
+    expect(tapClaimed()).toBe(true)
+    expect(E().selectedId).toBeNull()
+  })
+
+  it('two fingers still pinch and pan; the first finger’s tool gesture is cancelled', () => {
+    const a0 = { x: 300, y: 400 }
+    const b0 = { x: 500, y: 400 }
+    down(1, a0.x, a0.y)
+    down(2, b0.x, b0.y)
+    move(1, 330, 380)
+    move(2, 450, 380)
+    expect(E().planView).toEqual(planViewForPinch(RECT, VIEW, a0, b0, { x: 330, y: 380 }, { x: 450, y: 380 }))
+    expect(calls).toEqual([['press', at(a0.x, a0.y)], ['cancel']])
+    // The finger left after the pinch pans, as without a tool; its release is no tool gesture.
+    up(1, 330, 380)
+    up(2, 450, 380)
+    expect(calls).toEqual([['press', at(a0.x, a0.y)], ['cancel']])
+  })
+
+  it('a tool gesture dropped (by a hold, or the controls going away) is cancelled', () => {
+    down(1, 100, 100)
+    move(1, 150, 100)
+    gesture.drop(1)
+    expect(calls.at(-1)).toEqual(['cancel'])
+    down(2, 100, 100)
+    move(2, 150, 100)
+    gesture.dispose()
+    expect(calls.at(-1)).toEqual(['cancel'])
+  })
+
+  it('a read-only scene leaves the plan as it is without a tool', () => {
+    S().setReadOnly(true)
+    down(1, 200, 600)
+    move(1, 300, 550)
+    up(1, 300, 550)
+    expect(calls).toEqual([])
+    expect(E().planView).not.toBe(VIEW)
   })
 })

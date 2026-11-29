@@ -4,7 +4,8 @@ import * as THREE from 'three'
 import { gelTint, linearToSrgbHex } from '../../core/light/gels'
 import { forwardOf } from '../../core/scene/aim'
 import { addNode, setTarget } from '../../core/scene/edit'
-import { createCamera, createEmptyScene, createLight, createProp } from '../../core/schema/factory'
+import { createCamera, createEmptyScene, createLight, createProp, createWall } from '../../core/schema/factory'
+import { wallTransform } from '../../core/scene/walls'
 import { planToScreen } from '../../core/view/plan'
 import { registerObject } from '../../engine/objectRegistry'
 import { endTargetPreview, notePlanFrame, setPlanDragging } from '../../engine/plan/planScene'
@@ -12,6 +13,7 @@ import { setLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
 import { PlanOverlay } from './PlanOverlay'
+import type { PlacedNode, WallNode } from '../../core/schema/types'
 
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
@@ -222,7 +224,7 @@ describe('PlanOverlay', () => {
     fireEvent.pointerMove(handle, { pointerId: 5, clientX: centre.x + 60, clientY: centre.y - 60 })
     fireEvent.pointerMove(handle, { pointerId: 5, clientX: centre.x + 90, clientY: centre.y })
     fireEvent.pointerUp(handle, { pointerId: 5, clientX: centre.x + 90, clientY: centre.y })
-    const q = S().doc.nodes.b!.transform.rotation
+    const q = (S().doc.nodes.b as PlacedNode).transform.rotation
     const want = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2)
     expect(q.x).toBeCloseTo(want.x, 9)
     expect(q.y).toBeCloseTo(want.y, 9)
@@ -230,7 +232,7 @@ describe('PlanOverlay', () => {
     expect(q.w).toBeCloseTo(want.w, 9)
     expect(g.quaternion.y).toBeCloseTo(want.y, 9)
     S().undo()
-    expect(S().doc.nodes.b!.transform.rotation).toEqual({ x: 0, y: 0, z: 0, w: 1 })
+    expect((S().doc.nodes.b as PlacedNode).transform.rotation).toEqual({ x: 0, y: 0, z: 0, w: 1 })
     expect(S().canUndo).toBe(false)
   })
 
@@ -274,7 +276,7 @@ describe('PlanOverlay: aiming (M3 Task 4)', () => {
       if (target) setTarget(d, null, 'n', target)
     })
     S().load(S().doc)
-    const q = S().doc.nodes.n!.transform.rotation
+    const q = (S().doc.nodes.n as PlacedNode).transform.rotation
     const g = place('n', p)
     g.quaternion.set(q.x, q.y, q.z, q.w)
     g.updateMatrixWorld(true)
@@ -340,7 +342,7 @@ describe('PlanOverlay: aiming (M3 Task 4)', () => {
     expect(live.z).toBeCloseTo(want.z / len, 9)
     expect(S().doc.nodes.n).toMatchObject({ target: { x: 2, y: 1.6, z: 0 } })
     fireEvent.pointerUp(handle, { pointerId: 7, clientX: t0.x, clientY: t0.y + 100 })
-    const n = S().doc.nodes.n!
+    const n = S().doc.nodes.n as PlacedNode
     expect(n.kind === 'light' && n.target).toEqual({ x: 2, y: 1.6, z: 1 })
     const f = forwardOf(n.transform.rotation)
     expect(f.x).toBeCloseTo(want.x / len, 9)
@@ -369,7 +371,7 @@ describe('PlanOverlay: aiming (M3 Task 4)', () => {
     fireEvent.pointerDown(handle, { pointerId: 9, clientX: hx, clientY: hy, isPrimary: true })
     fireEvent.pointerMove(handle, { pointerId: 9, clientX: centre.x + 90, clientY: centre.y })
     fireEvent.pointerUp(handle, { pointerId: 9, clientX: centre.x + 90, clientY: centre.y })
-    const n = S().doc.nodes.n!
+    const n = S().doc.nodes.n as PlacedNode
     expect(n.kind === 'light' && n.target).toBeNull()
     expect(forwardOf(n.transform.rotation).x).toBeGreaterThan(0.9)
     expect(g.quaternion.y).toBeCloseTo(n.transform.rotation.y, 9)
@@ -417,5 +419,140 @@ describe('PlanOverlay: names stay in the visible plan (fix round 1)', () => {
     place('c', [(470 - 400) * 0.01, 1.6, 0])
     render(<PlanOverlay visible={visible} />)
     expect(screen.getByText('Camera 1').getAttribute('text-anchor')).toBe('end')
+  })
+})
+
+describe('PlanOverlay: walls (M3 Task 5)', () => {
+  /** An L of walls a (0,0)->(4,0) and b (4,0)->(4,3), their objects placed as SceneNodes would (a unit box in a group at wallTransform). */
+  function lWalls() {
+    S().apply((d) => {
+      addNode(d, { ...createWall({ x: 0, z: 0 }, { x: 4, z: 0 }, 'Wall 1')!, id: 'a' })
+      addNode(d, { ...createWall({ x: 4, z: 0 }, { x: 4, z: 3 }, 'Wall 2')!, id: 'b' })
+    })
+    S().load(S().doc)
+    const groups: Record<string, THREE.Group> = {}
+    for (const id of ['a', 'b']) {
+      const t = wallTransform(S().doc.nodes[id] as WallNode)
+      const g = place(id, [t.position.x, t.position.y, t.position.z], 0, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)))
+      g.quaternion.set(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w)
+      g.scale.set(t.scale.x, t.scale.y, t.scale.z)
+      g.updateMatrixWorld(true)
+      groups[id] = g
+    }
+    return groups
+  }
+  const wall = (id: string) => S().doc.nodes[id] as WallNode
+
+  it('a selected wall shows a 44 px handle on each of its corners and no rotate handle', () => {
+    lWalls()
+    act(() => E().select('a'))
+    render(<PlanOverlay />)
+    const start = screen.getByRole('button', { name: 'Corner of Wall 1 at its start' })
+    const end = screen.getByRole('button', { name: 'Corner of Wall 1 at its end' })
+    const s = planToScreen(VIEW, RECT, { x: 0, z: 0 })
+    const e = planToScreen(VIEW, RECT, { x: 4, z: 0 })
+    expect([Number(start.getAttribute('data-x')), Number(start.getAttribute('data-y'))]).toEqual([s.x, s.y])
+    expect([Number(end.getAttribute('data-x')), Number(end.getAttribute('data-y'))]).toEqual([e.x, e.y])
+    expect(Number(start.querySelector('circle')!.getAttribute('r'))).toBe(22)
+    expect(screen.queryByRole('slider', { name: /^Turn/ })).toBeNull()
+    expect(screen.getByTestId('selection-a')).toBeInTheDocument()
+  })
+
+  it('dragging a shared corner moves both walls (live, then committed) in one undo step', () => {
+    const g = lWalls()
+    act(() => E().select('a'))
+    useEditorStore.setState({ snapEnabled: false })
+    render(<PlanOverlay />)
+    const handle = screen.getByRole('button', { name: 'Corner of Wall 1 at its end' })
+    const e = planToScreen(VIEW, RECT, { x: 4, z: 0 })
+    fireEvent.pointerDown(handle, { pointerId: 3, clientX: e.x, clientY: e.y, isPrimary: true })
+    // 100 px right, 50 px down: +1 m x, +0.5 m z.
+    fireEvent.pointerMove(handle, { pointerId: 3, clientX: e.x + 100, clientY: e.y + 50 })
+    // Live: both walls' objects follow before anything is committed.
+    expect(wall('a').end).toEqual({ x: 4, z: 0 })
+    expect(g.a!.scale.x).toBeCloseTo(Math.hypot(5, 0.5), 9)
+    expect(g.b!.position.x).toBeCloseTo(4.5, 9)
+    expect(g.b!.position.z).toBeCloseTo(1.75, 9)
+    fireEvent.pointerUp(handle, { pointerId: 3, clientX: e.x + 100, clientY: e.y + 50 })
+    expect(wall('a').end).toEqual({ x: 5, z: 0.5 })
+    expect(wall('b').start).toEqual({ x: 5, z: 0.5 })
+    expect(wall('b').end).toEqual({ x: 4, z: 3 })
+    S().undo()
+    expect(wall('a').end).toEqual({ x: 4, z: 0 })
+    expect(wall('b').start).toEqual({ x: 4, z: 0 })
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('a corner dragged onto another wall end within 15 cm snaps onto it; a tap on a corner changes nothing', () => {
+    lWalls()
+    act(() => E().select('b'))
+    useEditorStore.setState({ snapEnabled: false })
+    render(<PlanOverlay />)
+    const handle = screen.getByRole('button', { name: 'Corner of Wall 2 at its end' })
+    const e = planToScreen(VIEW, RECT, { x: 4, z: 3 })
+    fireEvent.pointerDown(handle, { pointerId: 4, clientX: e.x, clientY: e.y, isPrimary: true })
+    fireEvent.pointerUp(handle, { pointerId: 4, clientX: e.x, clientY: e.y })
+    expect(S().canUndo).toBe(false)
+    // Onto (0, 0), Wall 1's start, from 10 cm off.
+    const to = planToScreen(VIEW, RECT, { x: 0.1, z: -0.05 })
+    fireEvent.pointerDown(handle, { pointerId: 4, clientX: e.x, clientY: e.y, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 4, clientX: to.x, clientY: to.y })
+    fireEvent.pointerUp(handle, { pointerId: 4, clientX: to.x, clientY: to.y })
+    expect(wall('b').end).toEqual({ x: 0, z: 0 })
+  })
+
+  it('a corner drag that would leave a wall with no length, or that is cancelled, puts the walls back', () => {
+    const g = lWalls()
+    act(() => E().select('a'))
+    useEditorStore.setState({ snapEnabled: false })
+    render(<PlanOverlay />)
+    const handle = screen.getByRole('button', { name: 'Corner of Wall 1 at its end' })
+    const e = planToScreen(VIEW, RECT, { x: 4, z: 0 })
+    const onStart = planToScreen(VIEW, RECT, { x: 0, z: 0 })
+    fireEvent.pointerDown(handle, { pointerId: 3, clientX: e.x, clientY: e.y, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 3, clientX: onStart.x, clientY: onStart.y })
+    fireEvent.pointerUp(handle, { pointerId: 3, clientX: onStart.x, clientY: onStart.y })
+    expect(wall('a').end).toEqual({ x: 4, z: 0 })
+    expect(g.a!.scale.x).toBeCloseTo(4, 9)
+    fireEvent.pointerDown(handle, { pointerId: 3, clientX: e.x, clientY: e.y, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 3, clientX: e.x + 100, clientY: e.y })
+    fireEvent.pointerCancel(handle, { pointerId: 3, clientX: e.x + 100, clientY: e.y })
+    expect(wall('a').end).toEqual({ x: 4, z: 0 })
+    expect(g.a!.scale.x).toBeCloseTo(4, 9)
+    expect(g.b!.position.x).toBeCloseTo(4, 9)
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('no corner handles in a read-only scene, or while the wall is dragged', () => {
+    lWalls()
+    act(() => E().select('a'))
+    S().setReadOnly(true)
+    const { unmount } = render(<PlanOverlay />)
+    expect(screen.queryByRole('button', { name: /^Corner/ })).toBeNull()
+    unmount()
+    S().setReadOnly(false)
+    render(<PlanOverlay />)
+    act(() => {
+      setPlanDragging('a')
+      notePlanFrame()
+    })
+    expect(screen.queryByRole('button', { name: /^Corner/ })).toBeNull()
+  })
+
+  it('a dragged object is measured to other objects, not to walls', () => {
+    lWalls()
+    S().apply((d) => {
+      addNode(d, { ...createProp('box', 'A'), id: 'p' })
+      addNode(d, { ...createProp('box', 'B'), id: 'q' })
+    })
+    place('p', [2, 0.5, 1], 0, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)))
+    place('q', [2, 0.5, 4], 0, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)))
+    render(<PlanOverlay />)
+    act(() => {
+      setPlanDragging('p')
+      notePlanFrame()
+    })
+    // Wall 1 is 0.45 m away; B is 2 m away.
+    expect(screen.getByTestId('drag-distance')).toHaveTextContent('2.00 m')
   })
 })

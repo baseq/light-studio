@@ -2,9 +2,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import userEvent from '@testing-library/user-event'
-import { addNode, setTransform } from '../core/scene/edit'
-import { createCamera, createEmptyScene, createLight, createProp } from '../core/schema/factory'
-import type { PropNode } from '../core/schema/types'
+import { addNode, setTransform, updateNode } from '../core/scene/edit'
+import { createCamera, createEmptyScene, createLight, createProp, createWall } from '../core/schema/factory'
+import type { PropNode, WallNode, PlacedNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { InspectorPanel } from './InspectorPanel'
@@ -42,10 +42,10 @@ it('editing Position X is one undoable edit', async () => {
   useEditorStore.getState().select('p')
   render(<InspectorPanel />)
   await commit('Position X', '1.5')
-  expect(S().doc.nodes.p!.transform.position.x).toBe(1.5)
+  expect((S().doc.nodes.p as PlacedNode).transform.position.x).toBe(1.5)
   expect(S().canUndo).toBe(true)
   S().undo()
-  expect(S().doc.nodes.p!.transform.position.x).toBe(0)
+  expect((S().doc.nodes.p as PlacedNode).transform.position.x).toBe(0)
   expect(S().canUndo).toBe(false)
 })
 
@@ -53,7 +53,7 @@ it('rejects zero scale and creates no history entry', async () => {
   useEditorStore.getState().select('p')
   render(<InspectorPanel />)
   await commit('Scale X', '0')
-  expect(S().doc.nodes.p!.transform.scale.x).toBe(1)
+  expect((S().doc.nodes.p as PlacedNode).transform.scale.x).toBe(1)
   expect(S().canUndo).toBe(false)
   expect(screen.getByLabelText('Scale X')).toHaveValue('1')
 })
@@ -63,7 +63,7 @@ it('rotation round-trips through degrees', async () => {
   render(<InspectorPanel />)
   await commit('Rotation Y', '90')
   expect(screen.getByLabelText('Rotation Y')).toHaveValue('90')
-  const q = S().doc.nodes.p!.transform.rotation
+  const q = (S().doc.nodes.p as PlacedNode).transform.rotation
   expect(q.y).toBeCloseTo(Math.SQRT1_2)
   expect(q.w).toBeCloseTo(Math.SQRT1_2)
 })
@@ -91,7 +91,7 @@ describe('rotation fields at X = 90 (gimbal lock in the readback)', () => {
     new THREE.Quaternion().setFromEuler(new THREE.Euler(deg.x * DEG, deg.y * DEG, deg.z * DEG, 'YXZ'))
   const DEG = Math.PI / 180
   const expectStored = (deg: { x: number; y: number; z: number }) => {
-    const q = S().doc.nodes.p!.transform.rotation
+    const q = (S().doc.nodes.p as PlacedNode).transform.rotation
     const e = quatOf(deg)
     // q and -q are the same rotation
     const sign = Math.sign(q.x * e.x + q.y * e.y + q.z * e.z + q.w * e.w) || 1
@@ -113,7 +113,7 @@ describe('rotation fields at X = 90 (gimbal lock in the readback)', () => {
     await commit('Rotation X', '90')
     await commit('Rotation Z', '30')
     const q = quatOf({ x: 0, y: 45, z: 0 })
-    act(() => S().apply((d) => setTransform(d, null, 'p', { ...d.nodes.p!.transform, rotation: { x: q.x, y: q.y, z: q.z, w: q.w } })))
+    act(() => S().apply((d) => setTransform(d, null, 'p', { ...(d.nodes.p as PlacedNode).transform, rotation: { x: q.x, y: q.y, z: q.z, w: q.w } })))
     expect([value('Rotation X'), value('Rotation Y'), value('Rotation Z')]).toEqual([0, 45, 0])
     act(() => S().undo())
     expect(value('Rotation X')).toBe(90) // back to the typed rotation's quaternion
@@ -181,7 +181,7 @@ describe('colour field', () => {
     pick('#0000ff')
     await commit('Position X', '2')
     act(() => S().undo())
-    expect(S().doc.nodes.p!.transform.position.x).toBe(0)
+    expect((S().doc.nodes.p as PlacedNode).transform.position.x).toBe(0)
     expect((S().doc.nodes.p as PropNode).color).toBe('#0000ff')
   })
 
@@ -254,4 +254,46 @@ it('with four cameras, a camera’s Duplicate is disabled with the reason shown;
   useEditorStore.getState().select('p')
   render(<InspectorPanel />)
   expect(screen.getByRole('button', { name: 'Duplicate' })).toBeEnabled()
+})
+
+describe('a wall', () => {
+  beforeEach(() => {
+    const w = { ...createWall({ x: 0, z: 0 }, { x: 3, z: 4 }, 'Wall 1')!, id: 'w' }
+    S().apply((d) => addNode(d, w))
+    S().load(S().doc)
+    useEditorStore.getState().select('w')
+  })
+  const wall = () => S().doc.nodes.w as WallNode
+
+  it('shows its length read-only, and its height, thickness and colour; no position, rotation or scale', () => {
+    render(<InspectorPanel />)
+    expect(screen.getByLabelText('Length')).toHaveTextContent('5.00 m')
+    expect(screen.getByLabelText('Height')).toHaveValue('2.5')
+    expect(screen.getByLabelText('Thickness')).toHaveValue('0.1')
+    expect(screen.getByLabelText('Colour')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Position X')).toBeNull()
+    expect(screen.queryByLabelText('Rotation Y')).toBeNull()
+    expect(screen.queryByLabelText('Scale X')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Drop to floor' })).toBeNull()
+  })
+
+  it('editing its height or thickness is one undoable edit each; out of range is refused', async () => {
+    render(<InspectorPanel />)
+    await commit('Height', '3')
+    expect(wall().height).toBe(3)
+    await commit('Thickness', '0.25')
+    expect(wall().thickness).toBe(0.25)
+    S().undo()
+    expect(wall().thickness).toBe(0.1)
+    expect(wall().height).toBe(3)
+    await commit('Height', '0')
+    expect(wall().height).toBe(3)
+    expect(screen.getByLabelText('Height')).toHaveValue('3')
+  })
+
+  it('the length follows its ends', async () => {
+    render(<InspectorPanel />)
+    await act(async () => S().apply((d) => updateNode(d, null, 'w', { end: { x: 0, z: 2 } })))
+    expect(screen.getByLabelText('Length')).toHaveTextContent('2.00 m')
+  })
 })

@@ -1,11 +1,12 @@
 import type { z } from 'zod';
 import { AssetEntrySchema, EnvironmentSchema, NODE_FIELD_SCHEMAS, OVERRIDABLE_KEYS } from '../schema/types';
-import type { AssetEntry, Environment, NodeOverride, SceneDocument, SceneNode, Shot, Transform, Vec3 } from '../schema/types';
+import type { AssetEntry, Environment, NodeOverride, SceneDocument, SceneNode, Shot, Transform, Vec3, WallNode } from '../schema/types';
 import { MIN_SCALE } from '../math/snap';
 import { SENSOR_PRESETS } from '../optics/sensors';
 import { aimRotation, sameRotation, yawOfRotation } from './aim';
 import { resolveNode } from './resolve';
 import { descendantsOf, isAncestor } from './tree';
+import { JOIN_EPSILON_M, moveWall, wallLength, wallTransform } from './walls';
 
 // Every function mutates `doc` in place (intended for Immer drafts) and validates its
 // arguments before the first write, so a thrown Error leaves the document untouched.
@@ -73,6 +74,8 @@ function copyOverrides(overrides: Shot['overrides']): Shot['overrides'] {
 }
 
 function copyNode(node: SceneNode): SceneNode {
+  // A wall's ends are objects: the copy gets its own (it has no transform).
+  if (node.kind === 'wall') return { ...node, start: { ...node.start }, end: { ...node.end } };
   const copy = { ...node, transform: copyTransform(node.transform) };
   // A light's gel and a light's or camera's target are objects too: the copy gets its own.
   if (copy.kind === 'light') copy.gel = copyPlain(copy.gel);
@@ -93,7 +96,8 @@ function targetOf(node: SceneNode): Vec3 | null {
 export function addNode(doc: SceneDocument, node: SceneNode): void {
   requireFreeKey(doc.nodes, node.id, 'node');
   requireName(node.name);
-  if (node.parentId !== null) requireNode(doc, node.parentId);
+  if (node.parentId !== null && requireNode(doc, node.parentId).kind === 'wall') throw new Error('A wall cannot be a parent');
+  if (node.kind === 'wall') requireWallShape(node);
   if (node.kind === 'model') {
     const asset = Object.hasOwn(doc.assets, node.assetId) ? doc.assets[node.assetId] : undefined;
     if (!asset || asset.kind !== 'model') throw new Error(`Not a known model asset: ${node.assetId}`);
@@ -140,11 +144,17 @@ function withSensorRule(node: SceneNode, clean: Record<string, unknown>): Record
 }
 
 const IDENTITY_KEYS = ['id', 'kind', 'parentId'];
+
+/** A wall must have a length (its ends at least `JOIN_EPSILON_M` apart): see walls.ts. */
+function requireWallShape(w: Pick<WallNode, 'start' | 'end'>): void {
+  if (!(wallLength(w) >= JOIN_EPSILON_M)) throw new Error('A wall must have a length');
+}
 const isOverridable = (key: string): boolean => (OVERRIDABLE_KEYS as readonly string[]).includes(key);
 
 /**
  * Sets fields of a node. Overridable keys go to the shot's override when `shotId` is not null, every
- * other key to the base node. Every key and value is checked before anything is written.
+ * other key to the base node. Every key and value is checked before anything is written. A wall is the same in every shot: all of its
+ * fields go to the base node, and its ends must stay apart.
  */
 export function updateNode(doc: SceneDocument, shotId: string | null, id: string, patch: Record<string, unknown>): void {
   const node = requireNode(doc, id);
@@ -167,7 +177,8 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
   const shot = shotId === null ? null : requireShot(doc, shotId);
   const writes: Record<string, unknown> = {};
   const overrideWrites: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(withSensorRule(node, clean))) (shot && isOverridable(key) ? overrideWrites : writes)[key] = value;
+  if (node.kind === 'wall') requireWallShape({ start: (clean.start as WallNode['start'] | undefined) ?? node.start, end: (clean.end as WallNode['end'] | undefined) ?? node.end });
+  for (const [key, value] of Object.entries(withSensorRule(node, clean))) (shot && node.kind !== 'wall' && isOverridable(key) ? overrideWrites : writes)[key] = value;
   Object.assign(node, writes);
   if (shot && Object.keys(overrideWrites).length > 0) {
     shot.overrides[id] = { ...(Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined), ...overrideWrites };
@@ -183,8 +194,16 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
  */
 export function setTransform(doc: SceneDocument, shotId: string | null, id: string, t: Transform): void {
   const seen = resolveNode(doc, shotId, id);
+  if (seen.kind === 'wall') {
+    // A wall moves along the floor only (spec 7.5): by the change of its centre. Its height, turn and size are its own fields.
+    requireTransform(t);
+    const c = wallTransform(seen).position;
+    const [dx, dz] = [t.position.x - c.x, t.position.z - c.z];
+    if (dx !== 0 || dz !== 0) moveWall(doc, id, dx, dz);
+    return;
+  }
   const target = targetOf(seen);
-  if (target === null) return updateNode(doc, shotId, id, { transform: t });
+  if (target === null || (seen.kind !== 'light' && seen.kind !== 'camera')) return updateNode(doc, shotId, id, { transform: t });
   requireTransform(t);
   if (sameRotation(t.rotation, seen.transform.rotation)) {
     return updateNode(doc, shotId, id, { transform: { ...t, rotation: aimRotation(t.position, target, yawOfRotation(seen.transform.rotation)) } });
@@ -210,7 +229,9 @@ export function setTarget(doc: SceneDocument, shotId: string | null, id: string,
   if (target === null) return updateNode(doc, shotId, id, { target: null });
   for (const [axis, n] of Object.entries(target)) if (!Number.isFinite(n)) throw new Error(`Invalid target.${axis}: ${n}`);
   if (fallbackYaw !== undefined && !Number.isFinite(fallbackYaw)) throw new Error(`Invalid yaw: ${fallbackYaw}`);
-  const seen = resolveNode(doc, shotId, id).transform;
+  const resolved = resolveNode(doc, shotId, id);
+  if (resolved.kind !== 'light' && resolved.kind !== 'camera') throw new Error(`A ${resolved.kind} cannot be aimed`);
+  const seen = resolved.transform;
   const rotation = aimRotation(seen.position, target, fallbackYaw ?? yawOfRotation(seen.rotation));
   const at = { x: target.x, y: target.y, z: target.z };
   updateNode(doc, shotId, id, { target: at, transform: { ...copyTransform(seen), rotation } });
@@ -235,8 +256,9 @@ export function setTitle(doc: SceneDocument, title: string): void {
 export function reparent(doc: SceneDocument, id: string, parentId: string | null, local: Transform): void {
   const node = requireNode(doc, id);
   requireTransform(local);
+  if (node.kind === 'wall') throw new Error('A wall stands on the floor at the top level: it cannot be put under a parent');
   if (parentId !== null) {
-    requireNode(doc, parentId);
+    if (requireNode(doc, parentId).kind === 'wall') throw new Error('A wall cannot be a parent');
     if (parentId === id || isAncestor(doc, id, parentId)) throw new Error('Cannot parent a node under itself or its descendant');
   }
   node.parentId = parentId;
@@ -267,11 +289,16 @@ export function duplicateNode(doc: SceneDocument, id: string, makeId: () => stri
     copy.id = idMap.get(sid) as string;
     if (sid === id) {
       copy.name = `${root.name} copy`;
+      if (copy.kind === 'wall') {
+        copy.start.x += 0.5;
+        copy.end.x += 0.5;
+        return copy;
+      }
       copy.transform.position.x += 0.5;
       // An aimed copy stays aimed at the same target from where it stands.
       const target = targetOf(copy);
       if (target) copy.transform.rotation = aimRotation(copy.transform.position, target, yawOfRotation(copy.transform.rotation));
-    } else {
+    } else if (copy.kind !== 'wall') {
       copy.parentId = idMap.get(copy.parentId as string) as string;
     }
     return copy;

@@ -93,6 +93,15 @@ describe('defaultTarget', () => {
     expect(defaultTarget({ x: 3, y: 2, z: 0 }, objects, 0)).toEqual({ x: 4, y: 1.6, z: 0 });
   });
 
+  it('leaves walls out: the nearest object that is not a wall, or 3 m ahead when there are only walls', () => {
+    const wall = { kind: 'wall' as const, centre: { x: 0.2, y: 1.25, z: 0 } };
+    expect(defaultTarget({ x: 0, y: 0, z: 0 }, [wall, ...objects], 0)).toEqual({ x: 1, y: 1.6, z: 1.5 });
+    expect(defaultTarget({ x: 0, y: 0, z: 0 }, [wall, { kind: 'prop', centre: { x: 2, y: 0.5, z: 0 } }], 0)).toEqual({ x: 2, y: 1.6, z: 0 });
+    const ahead = defaultTarget({ x: 1, y: 2, z: 1 }, [wall], 0);
+    expect(ahead.x).toBeCloseTo(1, 12);
+    expect(ahead.z).toBeCloseTo(-2, 12);
+  });
+
   it('on an empty floor, is 3 m along the facing yaw at 1.6 m', () => {
     const north = defaultTarget({ x: 1, y: 2, z: 1 }, [], 0);
     expect(north.x).toBeCloseTo(1, 12);

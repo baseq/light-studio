@@ -1,7 +1,8 @@
 import { EXPOSURE_CONSTANT } from '../optics/exposure';
 import { SENSOR_PRESETS } from '../optics/sensors';
+import { JOIN_EPSILON_M, WALL_DEFAULTS } from '../scene/walls';
 import { IDENTITY_TRANSFORM, SCENE_VERSION } from './types';
-import type { CameraNode, Environment, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument } from './types';
+import type { CameraNode, Environment, FloorPoint, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument, WallNode } from './types';
 
 /** The default exposure of a new scene in versions 2 and 3. */
 export const V2_DEFAULT_EXPOSURE_EV = 8;
@@ -131,5 +132,24 @@ export function createCamera(name: string): CameraNode {
     ndStops: 0,
     frameGuide: '16:9',
     target: null,
+  };
+}
+
+/**
+ * A wall from `start` to `end` on the floor (see `WallNode`): 2.5 m high, 10 cm thick, matte 70% grey. Null for a wall of no length (ends
+ * closer than `JOIN_EPSILON_M`) or ends that are not finite: nothing is made.
+ */
+export function createWall(start: FloorPoint, end: FloorPoint, name: string): WallNode | null {
+  if (![start.x, start.z, end.x, end.z].every(Number.isFinite)) return null;
+  if (!(Math.hypot(end.x - start.x, end.z - start.z) >= JOIN_EPSILON_M)) return null;
+  return {
+    id: newId(),
+    kind: 'wall',
+    name,
+    parentId: null,
+    visible: true,
+    start: { x: start.x, z: start.z },
+    end: { x: end.x, z: end.z },
+    ...WALL_DEFAULTS,
   };
 }

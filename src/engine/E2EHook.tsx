@@ -13,6 +13,7 @@ import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewL
 import { liveViews } from './views/viewState'
 import { cameraImage, probePresent, renderFrameNow, setForcedDofScale, setForcedImageScale, viewStats } from './views/viewStats'
 import { luminanceOf } from '../core/light/luminance'
+import { transformOf } from '../core/scene/walls'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore, type QualityTier } from '../store/editorStore'
 import { cameraPipeline } from './views/cameraView'
@@ -370,7 +371,7 @@ export function E2EHook() {
       },
       /** The scene's nodes as the document holds them (the new layout has no hierarchy on screen to read them from). */
       sceneNodes(): { id: string; name: string; kind: string; visible: boolean; position: { x: number; y: number; z: number }; color: string | null }[] {
-        return Object.values(useDocumentStore.getState().doc.nodes).map((n) => ({ id: n.id, name: n.name, kind: n.kind, visible: n.visible, position: { ...n.transform.position }, color: n.kind === 'prop' ? n.color : null }))
+        return Object.values(useDocumentStore.getState().doc.nodes).map((n) => ({ id: n.id, name: n.name, kind: n.kind, visible: n.visible, position: { ...transformOf(n).position }, color: n.kind === 'prop' || n.kind === 'wall' ? n.color : null }))
       },
       /** The selection, stage and drawer of the editor (the new layout's state). */
       editorState(): { selectedId: string | null; stage: string; drawer: string; projection: string } {
@@ -380,7 +381,19 @@ export function E2EHook() {
       /** The scene's nodes' stored rotations (quaternions), by id. */
       nodeRotation(nodeId: string): { x: number; y: number; z: number; w: number } | null {
         const n = useDocumentStore.getState().doc.nodes[nodeId]
-        return n ? { ...n.transform.rotation } : null
+        return n ? { ...transformOf(n).rotation } : null
+      },
+      /** A wall's stored geometry (its ends on the floor, height and thickness), or null for anything else. */
+      wall(nodeId: string): { start: { x: number; z: number }; end: { x: number; z: number }; height: number; thickness: number } | null {
+        const n = useDocumentStore.getState().doc.nodes[nodeId]
+        return n?.kind === 'wall' ? { start: { ...n.start }, end: { ...n.end }, height: n.height, thickness: n.thickness } : null
+      },
+      /** The world box of a node's meshes as drawn now (its object and everything under it), or null without an object or meshes. */
+      nodeWorldBox(nodeId: string): { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } } | null {
+        const object = getObject(nodeId)
+        if (!object) return null
+        const box = new THREE.Box3().setFromObject(object)
+        return box.isEmpty() ? null : { min: { x: box.min.x, y: box.min.y, z: box.min.z }, max: { x: box.max.x, y: box.max.y, z: box.max.z } }
       },
       /** A light's or camera's stored target (the base node's; null when free, undefined for anything else). */
       nodeTarget(nodeId: string): { x: number; y: number; z: number } | null | undefined {

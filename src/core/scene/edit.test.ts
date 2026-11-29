@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { produce } from 'immer';
-import type { AssetEntry, CameraNode, PropNode, SceneDocument, SceneNode, Shot } from '../schema/types';
+import type { AssetEntry, CameraNode, PropNode, SceneDocument, SceneNode, Shot, PlacedNode } from '../schema/types';
 import { createCamera, createEmptyScene, createLight, createModel, createProp } from '../schema/factory';
 
 const prop = (id: string, parentId: string | null): PropNode => ({ ...createProp('box', id), id, parentId });
@@ -18,9 +18,9 @@ function scene(): SceneDocument {
 }
 
 // Test-only accessors: the ids are known to exist.
-const node = (d: SceneDocument, id: string): SceneNode => {
+const node = (d: SceneDocument, id: string): PlacedNode => {
   const n = d.nodes[id];
-  if (!n) throw new Error(`no node ${id}`);
+  if (!n || n.kind === 'wall') throw new Error(`no node ${id} with a transform`);
   return n;
 };
 const shot = (d: SceneDocument, id: string): Shot => {
@@ -219,7 +219,7 @@ describe('scene edits inside Immer produce', () => {
     const out = produce(base, (d) => {
       applyToAllShots(d, 's1', 'A', 'transform');
     });
-    expect(out.nodes.A?.transform).toEqual(moved);
+    expect((out.nodes.A as PlacedNode | undefined)?.transform).toEqual(moved);
     expect(out.shots.s1?.overrides).toEqual({});
   });
   it('setTransform and reparent accept values read from the draft', () => {
@@ -228,9 +228,9 @@ describe('scene edits inside Immer produce', () => {
       setTransform(d, 's1', 'B', t);
       reparent(d, 'B', null, node(d, 'A').transform);
     });
-    expect(out.shots.s1?.overrides.B).toEqual({ transform: scene().nodes.A?.transform });
+    expect(out.shots.s1?.overrides.B).toEqual({ transform: (scene().nodes.A as PlacedNode | undefined)?.transform });
     expect(out.nodes.B?.parentId).toBeNull();
-    expect(out.nodes.B?.transform).toEqual(out.nodes.A?.transform);
+    expect((out.nodes.B as PlacedNode | undefined)?.transform).toEqual((out.nodes.A as PlacedNode | undefined)?.transform);
   });
 });
 
@@ -613,7 +613,7 @@ describe('aiming (M3 Task 4)', () => {
     d.shotOrder.push('s1');
     return d;
   }
-  const aimOf = (n: SceneNode) => forwardOf(n.transform.rotation);
+  const aimOf = (n: SceneNode) => forwardOf((n as PlacedNode).transform.rotation);
   /** The unit direction from a node's position to its target. */
   const towards = (p: Vec3, t: Vec3) => {
     const l = Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z);
@@ -621,7 +621,7 @@ describe('aiming (M3 Task 4)', () => {
   };
   const expectPointsAt = (n: SceneNode, t: Vec3) => {
     const f = aimOf(n);
-    const d = towards(n.transform.position, t);
+    const d = towards((n as PlacedNode).transform.position, t);
     expect(f.x).toBeCloseTo(d.x, 9);
     expect(f.y).toBeCloseTo(d.y, 9);
     expect(f.z).toBeCloseTo(d.z, 9);
@@ -718,7 +718,7 @@ describe('aiming (M3 Task 4)', () => {
     const o = shot(d, 's1').overrides.L!;
     expect(o.target).toEqual(t);
     expect(o.transform!.position).toEqual(shotPosition);
-    const seen = resolveNode(d, 's1', 'L');
+    const seen = resolveNode(d, 's1', 'L') as PlacedNode;
     expectPointsAt(seen, t);
     // A move in the shot keeps it aimed there.
     setTransform(d, 's1', 'L', { ...seen.transform, position: { x: 4, y: 2, z: 2 } });
@@ -746,7 +746,7 @@ describe('aiming (M3 Task 4)', () => {
   it('aiming works on an Immer draft', () => {
     const d = produce(aimRig(), (draft) => {
       setTarget(draft, null, 'L', { x: 1, y: 0, z: 1 });
-      setTransform(draft, null, 'L', { ...draft.nodes.L!.transform, position: { x: 0, y: 3, z: 0 } });
+      setTransform(draft, null, 'L', { ...(draft.nodes.L as PlacedNode).transform, position: { x: 0, y: 3, z: 0 } });
     });
     expectPointsAt(node(d, 'L'), { x: 1, y: 0, z: 1 });
   });
@@ -806,7 +806,7 @@ describe('aiming: fix round 1 (review I-1, M-1, M-2)', () => {
     const s2Before = structuredClone(shot(d, 's2').overrides.L);
     const t2 = { x: 3, y: 1, z: -2 };
     setTarget(d, null, 'L', t2);
-    const seen = resolveNode(d, 's1', 'L');
+    const seen = resolveNode(d, 's1', 'L') as PlacedNode;
     expect(lightTarget(seen)).toEqual(t2);
     const f = forwardOf(seen.transform.rotation);
     const to = { x: 3 - -2, y: 1 - 3, z: -2 - 1 };

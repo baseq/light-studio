@@ -1,6 +1,7 @@
 import { memo, useCallback } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { childrenOf } from '../core/scene/tree'
+import { transformOf } from '../core/scene/walls'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { useResolvedNode } from '../store/resolvedNode'
@@ -10,6 +11,7 @@ import { CameraObject } from './CameraObject'
 import { LightObject } from './LightObject'
 import { ModelMesh } from './ModelMesh'
 import { PropMesh } from './PropMesh'
+import { WallMesh } from './WallMesh'
 import { effectivelyVisible } from './scenePick'
 import { claimTap, isTap } from './tap'
 import type * as THREE from 'three'
@@ -35,7 +37,8 @@ const NodeView = memo(function NodeView({ id }: { id: string }) {
     [id],
   )
   if (!node) return null
-  const { position: p, rotation: q, scale: s } = node.transform
+  // A wall's transform is derived from its ends, height and thickness (it stands on the floor, at the top level).
+  const { position: p, rotation: q, scale: s } = transformOf(node)
   return (
     <group
       ref={register}
@@ -50,6 +53,7 @@ const NodeView = memo(function NodeView({ id }: { id: string }) {
       {node.kind === 'model' && <ModelMesh node={node} />}
       {node.kind === 'light' && <LightObject node={node} />}
       {node.kind === 'camera' && <CameraObject node={node} />}
+      {node.kind === 'wall' && <WallMesh node={node} />}
       {childIds.map((c) => (
         <NodeView key={c} id={c} />
       ))}

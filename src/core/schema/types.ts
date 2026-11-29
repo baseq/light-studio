@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { GEL_IDS } from '../light/gels';
 import { MAX_EV, MIN_EV } from '../optics/exposure';
+import { WALL_HEIGHT_RANGE, WALL_THICKNESS_RANGE } from '../scene/walls';
 
-export const SCENE_VERSION = 6;
+export const SCENE_VERSION = 7;
 
 const num = z.number().finite();
 const nonEmpty = z.string().refine((s) => s.trim().length > 0, 'must not be blank');
@@ -117,8 +118,31 @@ const CameraNodeSchema = z.object({
   target: TargetSchema,
 });
 
+/** A point on the floor (metres): world X and Z. */
+const FloorPointSchema = z.object({ x: num, z: num });
+
+/**
+ * A wall (M3 spec 7.5, 7.8): a straight box standing on the floor between two floor points, `height` tall and `thickness` thick, centred on
+ * the line between them. Its geometry is its two ends, height and thickness; it has no transform in the document (its 3D transform is derived:
+ * src/core/scene/walls.ts `wallTransform`). Always at the top level (no parent, never a parent). Walls drawn as a chain, or whose ends were
+ * snapped together, share a corner (ends within 1 mm), which moves both. Not overridable per shot. A wall of no length is refused when the
+ * scene is opened (see parse.ts).
+ */
+const WallNodeSchema = z.object({
+  id: nodeBase.id,
+  name: nodeBase.name,
+  parentId: z.null(),
+  visible: z.boolean(),
+  kind: z.literal('wall'),
+  start: FloorPointSchema,
+  end: FloorPointSchema,
+  height: num.min(WALL_HEIGHT_RANGE.min).max(WALL_HEIGHT_RANGE.max),
+  thickness: num.min(WALL_THICKNESS_RANGE.min).max(WALL_THICKNESS_RANGE.max),
+  color: HexColourSchema,
+});
+
 // Every light field is always present, so lights are told apart by `lightType`, not by a nested union.
-export const SceneNodeSchema = z.discriminatedUnion('kind', [PropNodeSchema, ModelNodeSchema, LightNodeSchema, CameraNodeSchema]);
+export const SceneNodeSchema = z.discriminatedUnion('kind', [PropNodeSchema, ModelNodeSchema, LightNodeSchema, CameraNodeSchema, WallNodeSchema]);
 
 /** Field schemas by node kind, used to validate one field of an edit. */
 export const NODE_FIELD_SCHEMAS = {
@@ -126,6 +150,7 @@ export const NODE_FIELD_SCHEMAS = {
   model: ModelNodeSchema.shape,
   light: LightNodeSchema.shape,
   camera: CameraNodeSchema.shape,
+  wall: WallNodeSchema.shape,
 } as const;
 
 /** Override keys that only a light has. */
@@ -228,6 +253,10 @@ export type ModelNode = z.infer<typeof ModelNodeSchema>;
 export type LightNode = z.infer<typeof LightNodeSchema>;
 export type LightType = z.infer<typeof LightTypeSchema>;
 export type CameraNode = z.infer<typeof CameraNodeSchema>;
+export type WallNode = z.infer<typeof WallNodeSchema>;
+/** A node placed by a transform of its own: every kind but a wall (whose transform is derived from its ends). */
+export type PlacedNode = Exclude<SceneNode, WallNode>;
+export type FloorPoint = z.infer<typeof FloorPointSchema>;
 export type SensorPreset = z.infer<typeof SensorPresetSchema>;
 export type FrameGuide = z.infer<typeof FrameGuideSchema>;
 export type ShadowMapSize = z.infer<typeof ShadowMapSizeSchema>;

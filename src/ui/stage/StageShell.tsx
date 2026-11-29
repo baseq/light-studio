@@ -17,6 +17,7 @@ import type { ImportResult } from '../importModel'
 import { NodeSettings } from '../InspectorPanel'
 import { PlanOverlay } from '../plan/PlanOverlay'
 import { SideView } from '../plan/SideView'
+import { WallTool } from '../plan/WallTool'
 import { QualitySettings } from '../QualityControl'
 import { Ring, ringRadius } from '../ring/Ring'
 import { ringBesideButton } from '../ring/ringLayout'
@@ -209,6 +210,7 @@ export function StageShell(props: ShellProps) {
         {props.viewport}
         <PlanOverlay visible={(editor) => ringArea(editor, g, open)} />
         <SideView visible={(editor) => ringArea(editor, g, open)} />
+        <WallTool top={g.bar + (props.banner ? 52 : 8)} />
         <FrameGuides />
         <FalseColourLegend />
         <CameraViewOverlay />

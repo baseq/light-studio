@@ -1,5 +1,6 @@
 import { LIGHT_PRESETS } from '../../core/light/presets'
 import { resolveNode } from '../../core/scene/resolve'
+import { transformOf } from '../../core/scene/walls'
 import { CAMERA_LIMIT_REASON, canAddCamera, canDuplicate } from '../../core/scene/cameraLimit'
 import { setVisible } from '../../core/scene/edit'
 import type { PropShape, SceneNode, Vec3 } from '../../core/schema/types'
@@ -41,6 +42,7 @@ export function addRingItems(stage: Stage, { canImport = false }: { canImport?: 
   if (stage === 'set')
     return [
       ...SHAPES.map(([, label]) => item(label, { disabled: readOnly })),
+      item('Wall', { disabled: readOnly }),
       item('Import model', { disabled: readOnly || !canImport }),
       ...BALLS.map(([, label]) => item(label, { disabled: readOnly })),
       item('Snap', { on: e.snapEnabled }),
@@ -73,10 +75,19 @@ export const AIMED_REASON = 'Already aimed: drag its target in the plan'
  * The object ring of a node (press and hold on it): Move, Rotate, Aim, Scale, Duplicate, Delete, Drop to floor, Hide, Settings, as the
  * toolbar and inspector offer them: no Scale for lights and cameras, no Rotate for a sun (disabled), Aim for lights and cameras but not a
  * sun (disabled while aimed already), Drop to floor for props and models only, and Look through for cameras (marked on the active camera).
- * Editing items are disabled in a read-only scene. `node` is the node as seen in the active shot.
+ * Editing items are disabled in a read-only scene. `node` is the node as seen in the active shot. A wall (M3 Task 5) is shaped by its corners
+ * and stands on the floor: Move, Duplicate, Delete, Hide and Settings only.
  */
 export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingItem[] {
   const readOnly = doc().readOnly
+  if (node.kind === 'wall')
+    return [
+      item('Move'),
+      item('Duplicate', { disabled: readOnly }),
+      item('Delete', { disabled: readOnly }),
+      item('Hide', { disabled: readOnly || !node.visible }),
+      item('Settings'),
+    ]
   const sized = node.kind !== 'light' && node.kind !== 'camera'
   const sun = node.kind === 'light' && node.lightType === 'sun'
   const aimable = (node.kind === 'light' && !sun) || node.kind === 'camera'
@@ -132,6 +143,10 @@ export function runRingItem(id: string, ctx: RingContext): void {
   switch (id) {
     case 'Import model':
       return ctx.importModel?.(ctx.floorPoint)
+    case 'Wall':
+      // Wall mode: walls are drawn in the plan (WallTool), which this shows.
+      if (doc().readOnly) return
+      return e.setWallMode(true)
     case 'Camera':
       return addCamera(at, { aimed: true })
     case 'Layout view':
@@ -180,7 +195,7 @@ export function runRingItem(id: string, ctx: RingContext): void {
       return deleteSelected()
     case 'Drop to floor':
       selectOnly(nodeId)
-      return dropSelectedToFloor(resolveNode(doc().doc, activeShot(), nodeId).transform)
+      return dropSelectedToFloor(transformOf(resolveNode(doc().doc, activeShot(), nodeId)))
     case 'Hide':
       if (doc().readOnly) return
       return doc().apply((d) => setVisible(d, activeShot(), nodeId, false))

@@ -1,6 +1,7 @@
 import type * as THREE from 'three'
 import { MIN_SCALE } from '../core/math/snap'
 import { resolveNode } from '../core/scene/resolve'
+import { transformOf } from '../core/scene/walls'
 import { setTransform } from '../core/scene/edit'
 import type { Transform } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
@@ -29,7 +30,7 @@ export function commitTransform(id: string, object: THREE.Object3D): void {
   useDocumentStore.getState().apply((draft) => {
     if (!Object.hasOwn(draft.nodes, id)) return
     // A tap on a handle, or a drag that snaps back, changes nothing and must not add an undo step.
-    if (sameTransform(resolveNode(draft, shot, id).transform, next)) return
+    if (sameTransform(transformOf(resolveNode(draft, shot, id)), next)) return
     setTransform(draft, shot, id, next)
   })
 }
@@ -38,7 +39,7 @@ export function commitTransform(id: string, object: THREE.Object3D): void {
 export function restoreTransform(id: string, object: THREE.Object3D): void {
   const doc = useDocumentStore.getState().doc
   if (!Object.hasOwn(doc.nodes, id)) return
-  const { position: p, rotation: q, scale: s } = resolveNode(doc, activeShot(), id).transform
+  const { position: p, rotation: q, scale: s } = transformOf(resolveNode(doc, activeShot(), id))
   object.position.set(p.x, p.y, p.z)
   object.quaternion.set(q.x, q.y, q.z, q.w)
   object.scale.set(s.x, s.y, s.z)

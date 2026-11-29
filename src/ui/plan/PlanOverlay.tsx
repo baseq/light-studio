@@ -1,12 +1,15 @@
 import { useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { degToRad } from '../../core/math/snap'
 import { distanceToTarget } from '../../core/scene/aim'
+import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
+import type { FloorPoint, WallNode } from '../../core/schema/types'
 import { boxGap, directionOfYaw, movedOnPlan, planToScreen, planWedge, scaleBarLength, screenToPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import {
   commitPlanEdit,
   endTargetPreview,
+  endWallCorner,
   footprintOf,
   headingOf,
   measurableFrom,
@@ -18,8 +21,10 @@ import {
   planSymbols,
   planTargetDragging,
   previewTarget,
+  previewWallCorner,
   subscribePlanFrames,
   turnOnFloor,
+  wallCornerDragging,
   worldPositionOf,
   yawOf,
   type PlanSymbol,
@@ -92,8 +97,10 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
   const selectedId = useEditorStore((s) => s.selectedId)
   const addPoint = useEditorStore((s) => s.addPoint)
   const readOnly = useDocumentStore((s) => s.readOnly)
+  const wallMode = useEditorStore((s) => s.wallMode)
   // Names and settings are read from the document when drawn.
-  useDocumentStore((s) => s.doc)
+  const doc = useDocumentStore((s) => s.doc)
+  const selectedWall = selectedId !== null && Object.hasOwn(doc.nodes, selectedId) && doc.nodes[selectedId]?.kind === 'wall' ? (doc.nodes[selectedId] as WallNode) : null
   const rect = planRect()
   if (!rect || rect.width <= 0 || rect.height <= 0) return null
   const local = (p: PlanPoint): Local => {
@@ -123,7 +130,9 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
       {symbols.map((s) => (s.kind === 'camera' ? <CameraSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} /> : <LightSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} />))}
       {dragging !== null && <DragDistance id={dragging} local={local} />}
       {symbols.map((s) => ((s.id === dragging || s.id === targetDragging) && s.target ? <TargetDistance key={`distance-${s.id}`} s={s} local={local} /> : null))}
-      {selectedId !== null && !readOnly && dragging === null && targetDragging === null && <RotateHandle id={selectedId} symbols={symbols} view={view} rect={rect} local={local} />}
+      {/* A wall is turned by its corners, not a rotate handle. */}
+      {selectedId !== null && !selectedWall && !readOnly && dragging === null && targetDragging === null && <RotateHandle id={selectedId} symbols={symbols} view={view} rect={rect} local={local} />}
+      {selectedWall && !readOnly && !wallMode && dragging === null && <WallCorners wall={selectedWall} view={view} rect={rect} local={local} />}
       {symbols.map((s) => (s.target && s.id === selectedId && !readOnly && dragging === null ? <TargetHandle key={`target-${s.id}`} s={s} view={view} rect={rect} local={local} /> : null))}
       <ScaleBar view={view} rect={rect} area={visible ? visible(rect) : null} />
     </svg>
@@ -359,6 +368,78 @@ function TargetHandle({ s, view, rect, local }: { s: PlanSymbol; view: PlanView;
     >
       <circle cx={t.x} cy={t.y} r={22} fill="transparent" />
       <circle cx={t.x} cy={t.y} r={8} fill="white" stroke={SELECTION} strokeWidth={2.5} />
+    </g>
+  )
+}
+
+/** The angle a corner snaps to from the wall's other end with snapping on (degrees), as when drawing (WallTool). */
+const WALL_ANGLE_STEP_DEG = 15
+
+/**
+ * The selected wall's corner handles (spec 7.5; M3 Task 5), 44 px targets on its two ends. Dragging one moves that corner and every wall
+ * end that shares it (`moveCorner`), so walls drawn as a chain stay joined; the walls follow live, and the drag is one undo step when the
+ * finger lifts (none if it did not move, nor when it would leave a wall with no length). The corner snaps onto another wall's end within
+ * 15 cm, else (with snapping on) to 15 degree steps from the wall's other end. Moving the wall's middle is a plain plan drag (PlanControls).
+ */
+function WallCorners({ wall, view, rect, local }: { wall: WallNode; view: PlanView; rect: Rect; local: (p: PlanPoint) => Local }) {
+  return (
+    <g>
+      <CornerHandle wall={wall} end="start" view={view} rect={rect} local={local} />
+      <CornerHandle wall={wall} end="end" view={view} rect={rect} local={local} />
+    </g>
+  )
+}
+
+function CornerHandle({ wall, end, view, rect, local }: { wall: WallNode; end: 'start' | 'end'; view: PlanView; rect: Rect; local: (p: PlanPoint) => Local }) {
+  const drag = useRef<{ pointerId: number; from: { x: number; y: number }; corner: FloorPoint; other: FloorPoint; except: string[]; mpp: number; to: FloorPoint | null } | null>(null)
+  const corner = wall[end]
+  const live = wallCornerDragging()
+  const shown = live && live.from.x === corner.x && live.from.z === corner.z ? live.to : corner
+  const at = local(shown)
+  const onPointerDown = (e: ReactPointerEvent) => {
+    if (drag.current) return
+    e.stopPropagation()
+    e.preventDefault()
+    const doc = useDocumentStore.getState().doc
+    // The walls meeting at this corner are not snapped to: their own ends would give them no length.
+    const except = jointsAt(doc, corner).map((j) => j.wallId)
+    drag.current = { pointerId: e.pointerId, from: { x: e.clientX, y: e.clientY }, corner: { ...corner }, other: { ...(end === 'start' ? wall.end : wall.start) }, except, mpp: view.metresPerPixel, to: null }
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId)
+    } catch {
+      // Not capturable (a synthetic event): the moves still come to the handle.
+    }
+  }
+  const onPointerMove = (e: ReactPointerEvent) => {
+    const d = drag.current
+    if (d?.pointerId !== e.pointerId) return
+    const p = movedOnPlan(d.corner, d.from, { x: e.clientX, y: e.clientY }, d.mpp, null)
+    const step = useEditorStore.getState().snapEnabled ? WALL_ANGLE_STEP_DEG : 0
+    d.to = snapWallPoint(p, d.other, wallEnds(useDocumentStore.getState().doc, d.except), step)
+    previewWallCorner(d.corner, d.to)
+  }
+  const onPointerEnd = (e: ReactPointerEvent) => {
+    const d = drag.current
+    if (d?.pointerId !== e.pointerId) return
+    drag.current = null
+    endWallCorner(d.corner, e.type !== 'pointercancel' ? d.to : null)
+  }
+  return (
+    <g
+      role="button"
+      aria-label={`Corner of ${wall.name} at its ${end}`}
+      data-x={at.x + rect.x}
+      data-y={at.y + rect.y}
+      className="pointer-events-auto cursor-grab outline-none"
+      style={{ touchAction: 'none' }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
+      onLostPointerCapture={onPointerEnd}
+    >
+      <circle cx={at.x} cy={at.y} r={22} fill="transparent" />
+      <rect x={at.x - 7} y={at.y - 7} width={14} height={14} rx={2} fill="white" stroke={SELECTION} strokeWidth={2.5} />
     </g>
   )
 }

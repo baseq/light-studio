@@ -6,7 +6,7 @@ import * as THREE from 'three'
 import { cameraEv100, cameraExposureScale, shutterSeconds } from '../../core/optics/exposure'
 import { addNode, updateNode } from '../../core/scene/edit'
 import { createCamera, createEmptyScene } from '../../core/schema/factory'
-import type { CameraNode } from '../../core/schema/types'
+import type { CameraNode, PlacedNode } from '../../core/schema/types'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
 import { FrameRequester } from '../FrameRequester'
@@ -710,7 +710,7 @@ describe('editor-only frames: the camera view presents the image it kept', () =>
 
   // Each of these, arriving with an orbit's request, draws the camera view again.
   const changes: [string, () => void][] = [
-    ['a node moves', () => S().apply((d) => void (d.nodes.C!.transform.position.x += 0.1))],
+    ['a node moves', () => S().apply((d) => void ((d.nodes.C as PlacedNode).transform.position.x += 0.1))],
     ['a camera setting', () => S().apply((d) => void Object.assign(d.nodes.C!, { focusDistance: 3 }))],
     ['the environment', () => S().apply((d) => void (d.environment.illuminanceLux = 1234))],
     ['the depth-of-field toggle', () => useEditorStore.getState().setDepthOfField(false)],
@@ -868,7 +868,7 @@ describe('editor-only frames: the camera view presents the image it kept', () =>
 
     it('a camera moved: the shadows are drawn again (any other change still redraws them)', async () => {
       const r = await withShadows()
-      await ReactThreeTestRenderer.act(async () => S().apply((d) => void (d.nodes.C!.transform.position.x += 0.5)))
+      await ReactThreeTestRenderer.act(async () => S().apply((d) => void ((d.nodes.C as PlacedNode).transform.position.x += 0.5)))
       await r.advanceFrames(1, 16)
       expect(viewStats.cameraRendersLastFrame).toBe(1)
       expect(viewStats.shadowPassesLastFrame).toBe(1)

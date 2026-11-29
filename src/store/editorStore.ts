@@ -122,6 +122,14 @@ export type EditorState = {
    */
   addPoint: Vec3 | null;
   setAddPoint(p: Vec3 | null): void;
+  /**
+   * Wall mode (M3 Task 5): the Set stage's "Wall" draws walls in the plan, and the plan's presses are the wall tool's (src/ui/plan/WallTool.tsx):
+   * no ring opens on a hold, a tap neither selects nor marks the add point, and one finger does not pan (two still pan and pinch). Starting it
+   * shows the plan and clears the selection, the add point and an open ring; it ends with Done or a double-tap, and when the stage leaves Set,
+   * the editor view goes to 3D or a scene is loaded. Not saved, not undoable.
+   */
+  wallMode: boolean;
+  setWallMode(on: boolean): void;
   setStage(s: Stage): void;
   setDrawer(d: 'closed' | 'open'): void;
   setEditorProjection(p: EditorProjection): void;
@@ -176,6 +184,7 @@ export const EDITOR_DEFAULTS = {
   editorProjection: 'perspective',
   planView: DEFAULT_PLAN_VIEW,
   addPoint: null,
+  wallMode: false,
 } as const satisfies Partial<EditorState>;
 
 export const useEditorStore = create<EditorState>()((set) => ({
@@ -201,11 +210,12 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setCentreCross: (on) => set({ centreCross: on }),
   openRing: (ring) => set({ ring }),
   closeRing: () => set({ ring: null }),
-  setStage: (stage) => set({ stage }),
+  setStage: (stage) => set(stage === 'set' ? { stage } : { stage, wallMode: false }),
   setDrawer: (drawer) => set({ drawer }),
   setPlanView: (planView) => set({ planView }),
   setAddPoint: (addPoint) => set({ addPoint }),
-  setEditorProjection: (editorProjection) => set({ editorProjection }),
+  setEditorProjection: (editorProjection) => set(editorProjection === 'plan' ? { editorProjection } : { editorProjection, wallMode: false }),
+  setWallMode: (on) => set(on ? { wallMode: true, editorProjection: 'plan', selectedId: null, drawer: 'closed', addPoint: null, ring: null } : { wallMode: false }),
 }));
 
 /**
@@ -214,7 +224,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
  * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), the open ring, and the new layout's
  * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only).
  */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint'] as const satisfies readonly (keyof EditorState)[];
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint', 'wallMode'] as const satisfies readonly (keyof EditorState)[];
 
 /**
  * Editor state that only the editor view shows: changing it needs a frame of the editor view alone, in which the camera view presents the
@@ -272,6 +282,8 @@ useDocumentStore.subscribe((state, prev) => {
     else fellBackToLayout = false;
   }
   if (loads !== ringLoads && useEditorStore.getState().addPoint !== null) useEditorStore.setState({ addPoint: null });
+  // Another scene ends wall mode: its walls are not the ones being drawn.
+  if (loads !== ringLoads && useEditorStore.getState().wallMode) useEditorStore.setState({ wallMode: false });
   if (ring && (loads !== ringLoads || (ring.nodeId !== null && !Object.hasOwn(state.doc.nodes, ring.nodeId)))) useEditorStore.setState({ ring: null });
   ringLoads = loads;
   // A camera's last reading describes the scene and the settings it was taken with: any other change makes it stale.

@@ -225,7 +225,7 @@ describe('rings', () => {
     shell()
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     const ring = screen.getByRole('menu', { name: 'Add' })
-    expect(within(ring).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball'])
+    expect(within(ring).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball'])
     expect(within(ring).getByRole('menuitemcheckbox', { name: 'Snap' })).toBeInTheDocument()
     fireEvent.click(within(ring).getByRole('menuitem', { name: 'Sphere' }))
     expect(screen.queryByRole('menu')).toBeNull()
@@ -366,5 +366,18 @@ describe('geometry', () => {
     expect(ringArea(editor, g, true)).toEqual({ x: 0, y: g.bar, width: 1194 - 380, height: 834 - g.bar })
     const s = stageGeometry(600, 900)
     expect(ringArea({ x: 0, y: 0, width: 600, height: 900 }, s, true)).toEqual({ x: 0, y: s.bar, width: 600, height: s.drawer.y - s.bar })
+  })
+})
+
+describe('wall mode (M3 Task 5)', () => {
+  it('"Wall" in the Set ring shows the wall banner over the plan; Done ends it', () => {
+    shell()
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Add' })).getByRole('menuitem', { name: 'Wall' }))
+    expect(useEditorStore.getState()).toMatchObject({ wallMode: true, editorProjection: 'plan' })
+    expect(screen.getByRole('status')).toHaveTextContent('Drawing walls · double-tap to finish')
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(useEditorStore.getState().wallMode).toBe(false)
+    expect(screen.queryByText('Drawing walls · double-tap to finish')).toBeNull()
   })
 })

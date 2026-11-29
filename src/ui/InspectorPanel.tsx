@@ -2,7 +2,8 @@ import { useState } from 'react'
 import * as THREE from 'three'
 import { updateNode, setTransform, setVisible } from '../core/scene/edit'
 import { CAMERA_LIMIT_REASON, canDuplicate } from '../core/scene/cameraLimit'
-import type { Quat, SceneNode, Transform, Vec3 } from '../core/schema/types'
+import { WALL_HEIGHT_RANGE, WALL_THICKNESS_RANGE, wallLength } from '../core/scene/walls'
+import type { Quat, SceneNode, Transform, Vec3, WallNode } from '../core/schema/types'
 import { parseFiniteNumber, parseScale } from '../core/validate'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
@@ -111,7 +112,63 @@ function ModelSize({ id, scale }: { id: string; scale: Vec3 }) {
   )
 }
 
+/** A number within a range, or null (the field then shows its value again). */
+const inRange = (range: { min: number; max: number }) => (text: string) => {
+  const n = parseFiniteNumber(text)
+  return n !== null && n >= range.min && n <= range.max ? n : null
+}
+const parseWallHeight = inRange(WALL_HEIGHT_RANGE)
+const parseWallThickness = inRange(WALL_THICKNESS_RANGE)
+
+/**
+ * A wall's settings (spec 7.5): its name, its length (read-only: it is drawn and dragged in the plan), height, thickness and colour, and
+ * whether it is shown. No position, rotation or scale: a wall is moved in the plan (or by the 3D move handle) and shaped by its ends.
+ * Walls are the same in every shot, so each edit goes to the wall itself.
+ */
+function WallInspector({ node }: { node: WallNode }) {
+  const readOnly = useDocumentStore((s) => s.readOnly)
+  const id = node.id
+  const set = (patch: Record<string, unknown>) => useDocumentStore.getState().apply((d) => updateNode(d, null, id, patch))
+  return (
+    <div className="flex flex-col gap-3 p-3">
+      <Row title="Name">
+        <TextField label="Name" value={node.name} disabled={readOnly} onCommit={(name) => set({ name })} />
+      </Row>
+      <Row title="Length">
+        <output aria-label="Length" className="text-sm tabular-nums">
+          {`${metres(wallLength(node))} m`}
+        </output>
+      </Row>
+      <div className="grid grid-cols-2 gap-2">
+        <Row title="Height (m)">
+          <NumberField label="Height" value={node.height} parse={parseWallHeight} disabled={readOnly} onCommit={(height) => set({ height })} />
+        </Row>
+        <Row title="Thickness (m)">
+          <NumberField label="Thickness" value={node.thickness} parse={parseWallThickness} disabled={readOnly} onCommit={(thickness) => set({ thickness })} />
+        </Row>
+      </div>
+      <div className="flex flex-wrap items-center gap-4">
+        <Row title="Colour">
+          <ColourField value={node.color} disabled={readOnly} onCommit={(color) => set({ color })} />
+        </Row>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" aria-label="Visible" disabled={readOnly} checked={node.visible} className="size-11" onChange={(ev) => set({ visible: ev.target.checked })} />
+          Visible
+        </label>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={readOnly} onClick={duplicateSelected}>Duplicate</Button>
+        <Button variant="destructive" disabled={readOnly} onClick={deleteSelected}>Delete</Button>
+      </div>
+    </div>
+  )
+}
+
 function NodeInspector({ node, kindFirst = false }: { node: SceneNode; kindFirst?: boolean }) {
+  return node.kind === 'wall' ? <WallInspector node={node} /> : <TransformedNodeInspector node={node} kindFirst={kindFirst} />
+}
+
+function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<SceneNode, WallNode>; kindFirst?: boolean }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
   const t = node.transform
   const id = node.id

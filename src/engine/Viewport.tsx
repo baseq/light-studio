@@ -89,7 +89,9 @@ export function Viewport({ holdGestures = false }: { holdGestures?: boolean } = 
     const el = root.current
     if (!el || !holdGestures) return
     // Holds and right-clicks in the editor view only, as all input (the camera view's are ignored; their browser menu is still prevented).
+    // In wall mode the plan's presses are the wall tool's (M3 Task 5): a held finger opens no ring (it may be about to draw).
     const inEditor = (x: number, y: number) => {
+      if (useEditorStore.getState().wallMode) return false
       const canvas = el.querySelector('canvas')
       return canvas !== null && inEditorView(x, y, canvas.getBoundingClientRect())
     }

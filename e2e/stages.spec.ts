@@ -209,7 +209,7 @@ test('a hold on the box: Duplicate, then Delete, each one undo step', async ({ p
 test('each stage’s rings: the add rings in the spec’s order, and the object rings of a light and a camera', async ({ page }) => {
   await freshNewLayout(page)
   const want = {
-    Set: ['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'],
+    Set: ['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'],
     Light: ['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'],
     Camera: ['Camera', 'Editor view', 'Camera view', 'Split view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'],
   }

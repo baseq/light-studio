@@ -1,19 +1,19 @@
 import { addNode, addShot, reparent, updateNode } from '../core/scene/edit'
 import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
-import type { LightNode, SceneDocument } from '../core/schema/types'
+import type { LightNode, SceneDocument, PlacedNode } from '../core/schema/types'
 import { resolvedLights, shadowCasterIdsOf } from './shadowCasters'
 
 function scene(): SceneDocument {
   const doc = createEmptyScene('t', 0)
   addNode(doc, { ...createProp('box', 'parent'), id: 'parent' })
   addNode(doc, { ...createProp('box', 'grand'), id: 'grand' })
-  reparent(doc, 'grand', 'parent', doc.nodes.grand!.transform)
+  reparent(doc, 'grand', 'parent', (doc.nodes.grand as PlacedNode).transform)
   return doc
 }
 
 const addSpot = (doc: SceneDocument, id: string, parentId: string | null = null) => {
   addNode(doc, { ...createLight('spot', id), id })
-  if (parentId) reparent(doc, id, parentId, doc.nodes[id]!.transform)
+  if (parentId) reparent(doc, id, parentId, (doc.nodes[id] as PlacedNode).transform)
 }
 
 it('a light under a hidden parent is not visible and takes no slot', () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { PropNode, SceneDocument, SceneNode } from '../schema/types';
+import type { PlacedNode, PropNode, SceneDocument } from '../schema/types';
 import { createEmptyScene, createProp } from '../schema/factory';
 
 const prop = (id: string, parentId: string | null): PropNode => ({ ...createProp('box', id), id, parentId });
@@ -17,9 +17,9 @@ function scene(): SceneDocument {
 }
 
 // Test-only accessors: the ids are known to exist.
-const node = (d: SceneDocument, id: string): SceneNode => {
+const node = (d: SceneDocument, id: string): PlacedNode => {
   const n = d.nodes[id];
-  if (!n) throw new Error(`no node ${id}`);
+  if (!n || n.kind === 'wall') throw new Error(`no node ${id} with a transform`);
   return n;
 };
 
@@ -60,6 +60,6 @@ describe('applyOverride', () => {
     const o = { visible: false, transform: undefined, color: '#00ff00' } as unknown as NodeOverride;
     const r = applyOverride(node(d, 'A'), o);
     expect(r).toEqual({ ...node(d, 'A'), visible: false, color: '#00ff00' });
-    expect(r.transform).toBe(node(d, 'A').transform);
+    expect((r as PlacedNode).transform).toBe(node(d, 'A').transform);
   });
 });

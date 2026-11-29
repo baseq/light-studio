@@ -5,13 +5,17 @@ import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_ONLY } from './metering'
 import { getObject } from './objectRegistry'
 
-let provider: (() => Box[]) | null = null
+/** An obstacle's world box, and what kind of node it is (a light is not aimed at a wall: see `defaultTarget`). */
+export type ObstacleBox = Box & { kind: 'prop' | 'model' | 'wall' }
+
+let provider: (() => ObstacleBox[]) | null = null
 
 /**
- * The world boxes of the visible prop and model nodes as they are drawn now (shot overrides and gizmo moves included), or null when there is
- * no canvas. Light helpers and editor-only objects are left out. For `ui/`, which places new objects clear of them and cannot reach the scene.
+ * The world boxes of the visible prop, model and wall nodes as they are drawn now (shot overrides and gizmo moves included), or null when
+ * there is no canvas. Light helpers and editor-only objects are left out. For `ui/`, which places new objects clear of them and cannot reach
+ * the scene.
  */
-export function getObstacleBoxes(): Box[] | null {
+export function getObstacleBoxes(): ObstacleBox[] | null {
   return provider ? provider() : null
 }
 
@@ -43,13 +47,13 @@ function nodeBox(id: string, object: THREE.Object3D): THREE.Box3 {
 export function ObstacleBoxesRegistrar() {
   useEffect(() => {
     provider = () => {
-      const boxes: Box[] = []
+      const boxes: ObstacleBox[] = []
       for (const [id, node] of Object.entries(useDocumentStore.getState().doc.nodes)) {
-        if (node.kind !== 'prop' && node.kind !== 'model') continue
+        if (node.kind !== 'prop' && node.kind !== 'model' && node.kind !== 'wall') continue
         const object = getObject(id)
         if (!object || !visibleUpward(object)) continue
         const b = nodeBox(id, object)
-        if (!b.isEmpty()) boxes.push({ min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } })
+        if (!b.isEmpty()) boxes.push({ kind: node.kind, min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } })
       }
       return boxes
     }

@@ -6,6 +6,7 @@ import { IDENTITY_TRANSFORM } from '../core/schema/types'
 import { useDocumentStore } from './documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from './editorStore'
 import { activeShot, useResolvedNode } from './resolvedNode'
+import type { PlacedNode } from '../core/schema/types';
 
 const S = () => useDocumentStore.getState()
 const moved = (x: number) => ({ ...IDENTITY_TRANSFORM, position: { x, y: 0, z: 0 } })
@@ -43,7 +44,7 @@ describe('useResolvedNode', () => {
     const { result } = renderHook(() => useResolvedNode('A'))
     expect(result.current).toMatchObject({ visible: false, transform: moved(7) })
     act(() => S().apply((d) => removeShot(d, 's1')))
-    expect(result.current).toMatchObject({ visible: true, transform: S().doc.nodes.A!.transform })
+    expect(result.current).toMatchObject({ visible: true, transform: (S().doc.nodes.A as PlacedNode).transform })
   })
   it('keeps the same object while unrelated data changes', () => {
     S().apply((d) => setVisible(d, 's1', 'A', false))

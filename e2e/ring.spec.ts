@@ -58,7 +58,7 @@ test('a hold on empty floor opens the Add ring where the finger was, and the edi
   // The open ring is the page's alone: the idle scene draws no frame for it.
   expect(await framesRenderedDuring(page)).toBe(0)
   // Released away from every item, the ring stays open for a tap; the tap picks (the Set stage's add ring: it adds the sphere) and closes it.
-  await expect(ring(page, 'Add').getByRole('menuitem')).toHaveText(['Box', 'Sphere', 'Cylinder', 'Plane', 'Import model', 'Grey ball', 'Chrome ball'])
+  await expect(ring(page, 'Add').getByRole('menuitem')).toHaveText(['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball'])
   await activate(page, page.getByRole('menuitem', { name: 'Sphere', exact: true }))
   await expect(ring(page, 'Add')).toHaveCount(0)
   expect((await sceneNodes(page)).map((n) => n.name)).toEqual(['Sphere 1'])
@@ -106,8 +106,9 @@ test('a hold near the left edge opens a ring wholly inside the editor view, whic
   const inside = (r: { x: number; y: number; width: number; height: number }) => r.x >= b.x - 0.5 && r.y >= b.y - 0.5 && r.x + r.width <= b.x + b.width + 0.5 && r.y + r.height <= b.y + b.height + 0.5
   expect(inside((await menu.boundingBox())!)).toBe(true)
   const items = menu.locator('[role^="menuitem"]')
-  await expect(items).toHaveCount(8)
-  for (let i = 0; i < 8; i++) {
+  // The Set ring: eight items and Snap.
+  await expect(items).toHaveCount(9)
+  for (let i = 0; i < 9; i++) {
     const r = (await items.nth(i).boundingBox())!
     expect(inside(r), `item ${i} at ${JSON.stringify(r)}`).toBe(true)
     expect(r.width).toBeGreaterThanOrEqual(44)
