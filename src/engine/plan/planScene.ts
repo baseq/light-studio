@@ -5,6 +5,7 @@ import { yawOfRotation } from '../../core/scene/aim'
 import { isAimable, setTarget } from '../../core/scene/edit'
 import { resolveNode } from '../../core/scene/resolve'
 import { clampFloorToBounds, clampToBounds } from '../../core/scene/bounds'
+import { boardSurface, panelMetres, type BoardSurface } from '../../core/scene/modifiers'
 import { jointsAt, moveCorner, wallLength, wallTransform } from '../../core/scene/walls'
 import type { FloorPoint, LightType, SceneNode, Vec3 } from '../../core/schema/types'
 import { boxOfPoints, convexHull, planToScreen, screenToPlan, segmentDistance, yawFromHandle, type FloorBox, type PlanPoint } from '../../core/view/plan'
@@ -244,7 +245,7 @@ export function measurableFrom(id: string): { id: string; name: string; box: Flo
   return out
 }
 
-/** A light or a camera as the plan draws it: a symbol at its floor position, turned to its heading, with its name. */
+/** A light, a camera or a bounce board as the plan draws it: a symbol at its floor position, turned to its heading, with its name. */
 export type PlanSymbol =
   | {
       kind: 'light'
@@ -268,19 +269,44 @@ export type PlanSymbol =
       target: Vec3 | null
     }
   | { kind: 'camera'; id: string; name: string; at: PlanPoint; yaw: number; active: boolean; fovRad: number; focusDistance: number; height: number; aimable: true; target: Vec3 | null }
+  | {
+      /** A bounce board (M3 Task 5c): its panel seen edge-on from above, a line from `a` to `b` (its width along the floor), in its surface's colour. */
+      kind: 'board'
+      id: string
+      name: string
+      at: PlanPoint
+      yaw: number
+      height: number
+      a: PlanPoint
+      b: PlanPoint
+      surface: BoardSurface
+      colour: string
+      aimable: true
+      target: Vec3 | null
+    }
 
-/** The shown lights and cameras. */
+/** The ends of a panel (its local X, `side` metres wide) seen from above. */
+function panelEnds(object: THREE.Object3D, side: number): { a: PlanPoint; b: PlanPoint } {
+  const c = worldPositionOf(object)
+  const x = new THREE.Vector3(side / 2, 0, 0).applyMatrix3(new THREE.Matrix3().setFromMatrix4(object.matrixWorld))
+  return { a: { x: c.x - x.x, z: c.z - x.z }, b: { x: c.x + x.x, z: c.z + x.z } }
+}
+
+/** The shown lights, cameras and bounce boards. */
 export function planSymbols(): PlanSymbol[] {
   const activeCameraId = useDocumentStore.getState().doc.activeCameraId
   const out: PlanSymbol[] = []
   for (const { node, object } of shownNodes()) {
-    if (node.kind !== 'light' && node.kind !== 'camera') continue
+    if (node.kind !== 'light' && node.kind !== 'camera' && node.kind !== 'board') continue
     const p = worldPositionOf(object)
     const at = { x: p.x, z: p.z }
     const yaw = yawOf(object)
     const t = liveTargetOf(node.id, node)
     const target = t ? parentToWorld(object, t) : null
-    if (node.kind === 'light') {
+    if (node.kind === 'board') {
+      const { a, b } = panelEnds(object, panelMetres(node.size))
+      out.push({ kind: 'board', id: node.id, name: node.name, at, yaw, height: p.y, a, b, surface: node.surface, colour: boardSurface(node.surface).color, aimable: true, target })
+    } else if (node.kind === 'light') {
       const aim = new THREE.Vector3(0, 0, -1).transformDirection(object.matrixWorld)
       out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node), lightType: node.lightType, coneDeg: node.coneDeg, height: p.y, aim: { x: aim.x, y: aim.y, z: aim.z }, gelColour: node.gel.kind === 'none' ? null : linearToSrgbHex(gelTint(node.colorKelvin, node.gel)), aimable: isAimable(node), target })
     }
@@ -293,8 +319,9 @@ export function planSymbols(): PlanSymbol[] {
 export const SYMBOL_HIT_PX = 22
 
 /**
- * What a press at a page point of the plan picks, as a tap would select it: the light or camera whose symbol is nearest within
- * `SYMBOL_HIT_PX`, else the topmost shown object under it, else the nearest edge-on object's line within `SYMBOL_HIT_PX`; and the floor point under it (exactly, at y = 0).
+ * What a press at a page point of the plan picks, as a tap would select it: the light, camera or bounce board whose symbol (a board's line)
+ * is nearest within `SYMBOL_HIT_PX`, else the topmost shown object under it, else the nearest edge-on object's line within `SYMBOL_HIT_PX`;
+ * and the floor point under it (exactly, at y = 0).
  */
 export function pickPlan(clientX: number, clientY: number): { nodeId: string | null; floorPoint: Vec3 | null } {
   const rect = planRect()
@@ -306,7 +333,7 @@ export function pickPlan(clientX: number, clientY: number): { nodeId: string | n
   let bestPx = SYMBOL_HIT_PX
   for (const s of planSymbols()) {
     const p = planToScreen(view, rect, s.at)
-    const d = Math.hypot(p.x - clientX, p.y - clientY)
+    const d = s.kind === 'board' ? segmentDistance(f, s.a, s.b) / view.metresPerPixel : Math.hypot(p.x - clientX, p.y - clientY)
     if (d <= bestPx) {
       best = s.id
       bestPx = d

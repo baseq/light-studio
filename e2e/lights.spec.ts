@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, deselect, distinctPixelColours, dragFromNode, fill, gizmoHandleAt, holdDrag, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, storedNodes, type StoredNode, tapNode, uncheck, requireFloatTargets, runAtTier, tierTitle } from './helpers.js'
+import { test, expect, activate, bounceOff, deselect, distinctPixelColours, dragFromNode, fill, gizmoHandleAt, holdDrag, importModel, luminanceAt, luminanceAtWorld, nodeIdOf, pixelColour, press, readStoredScene, screenPointAtWorld, screenPointOf, settled as settledFrames, framesRenderedDuring, shadowStats, storedNodes, type StoredNode, tapNode, uncheck, requireFloatTargets, runAtTier, tierTitle } from './helpers.js'
 
 
 /** The tiers the light calibration and shadow checks run at (the brief asks for Low; Medium lies between). */
@@ -21,6 +21,9 @@ async function stage(page: Page, preset: string, z: number, colour: string | nul
     for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
   })
   await page.goto('/?e2e')
+  // The direct light alone: the floor's bounce (M3 Task 5c) would add to what the plane receives.
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+  await bounceOff(page)
   await press(page, 'Add')
   await press(page, 'Plane')
   await fill(page, 'Position Y', '1')
@@ -617,6 +620,8 @@ const reading = async (page: Page, world: { x: number; y: number; z: number }): 
 
 test('clay mode removes colour and comes back off', async ({ page }) => {
   await emptyScene(page)
+  // The box's own colour, lit directly: the floor's neutral bounce (M3 Task 5c) would wash it out.
+  await bounceOff(page)
   await press(page, 'Add')
   await press(page, 'Box')
   for (const axis of ['X', 'Y', 'Z']) await fill(page, `Scale ${axis}`, '3')

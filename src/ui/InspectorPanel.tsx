@@ -13,6 +13,7 @@ import { useModelStatus } from '../engine/assets/modelStatus'
 import { activeShot, useResolvedNode } from '../store/resolvedNode'
 import { deleteSelected, dropSelectedToFloor, duplicateSelected } from './actions'
 import { Button } from './components/ui/button'
+import { BoardSection } from './BoardSection'
 import { CameraSection } from './CameraSection'
 import { ColourField } from './ColourField'
 import { LightSection } from './LightSection'
@@ -249,7 +250,7 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
     useEditorStore.getState().setTypedRotation(id, typed)
   }
   const setScale = (i: number, v: number) => commitNodeTransform(id, { ...t, scale: { ...t.scale, [AXES[i] as 'x']: v } })
-  const kindSection = node.kind === 'light' ? <LightSection node={node} /> : node.kind === 'camera' ? <CameraSection node={node} /> : null
+  const kindSection = node.kind === 'light' ? <LightSection node={node} /> : node.kind === 'camera' ? <CameraSection node={node} /> : node.kind === 'board' ? <BoardSection node={node} /> : null
 
   return (
     <div className="flex flex-col gap-3 p-3">
@@ -265,8 +266,8 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
       )}
       {/* A sun is aimed by where it is (its Elevation and Azimuth), not by its rotation. */}
       {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />}
-      {/* Lights and cameras have no size to scale. */}
-      {node.kind !== 'light' && node.kind !== 'camera' && <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />}
+      {/* Lights and cameras have no size to scale; a bounce board has a standard size (its Size). */}
+      {(node.kind === 'prop' || node.kind === 'model') && <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />}
       {!kindFirst && kindSection}
       {node.kind === 'model' && <ModelSize id={id} scale={t.scale} />}
       <div className="flex flex-wrap items-center gap-4">

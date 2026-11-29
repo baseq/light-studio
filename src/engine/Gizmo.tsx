@@ -74,7 +74,8 @@ export function Gizmo() {
     const n = selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? s.doc.nodes[selectedId] : undefined
     return n?.kind === 'light' ? n.lightType : null
   })
-  const isCamera = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'camera')
+  // A camera, and a bounce board (whose size is a standard one), have no size to scale either.
+  const isCamera = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && (s.doc.nodes[selectedId]?.kind === 'camera' || s.doc.nodes[selectedId]?.kind === 'board'))
   const isWall = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'wall')
   // The plan moves and turns objects by direct drags and its rotate handle (PlanControls, PlanOverlay): no gizmo there.
   const plan = useEditorStore((s) => s.editorProjection === 'plan')

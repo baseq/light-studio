@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { aimRotation, yawOfRotation } from '../core/scene/aim'
-import { isAimable } from '../core/scene/edit'
+import { hasTarget, isAimable } from '../core/scene/edit'
 import { resolveNode } from '../core/scene/resolve'
 import type { SceneNode, Vec3 } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
@@ -35,7 +35,7 @@ export function liveTargetOf(id: string, seen?: SceneNode): Vec3 | null {
   const doc = useDocumentStore.getState().doc
   if (!Object.hasOwn(doc.nodes, id)) return null
   const node = seen ?? resolveNode(doc, activeShot(), id)
-  return isAimable(node) && (node.kind === 'light' || node.kind === 'camera') ? node.target : null
+  return isAimable(node) && hasTarget(node) ? node.target : null
 }
 
 const w = new THREE.Vector3()

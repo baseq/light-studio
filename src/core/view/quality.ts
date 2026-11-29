@@ -46,12 +46,17 @@ export type TierSettings = {
    */
   imageBudgetBytes: number
   dofBudgetBytes: number
+  /**
+   * How many derived area lights the approximate bounce keeps (src/core/light/bounce.ts): the strongest by flux. Each is a RectAreaLight
+   * every lit pixel shades, so it costs fill rate on every frame that draws the lit scene.
+   */
+  bounceSources: number
 }
 
 export const QUALITY_TIERS: Readonly<Record<QualityTier, Readonly<TierSettings>>> = {
-  high: { maxPixelRatio: 2, shadowMapCap: null, dof: { samples: 64, halfResolution: false, maxBlurFraction: 0.16 }, imageBudgetBytes: 192 * MIB, dofBudgetBytes: 128 * MIB },
-  medium: { maxPixelRatio: 1.5, shadowMapCap: 2048, dof: { samples: 32, halfResolution: true, maxBlurFraction: 0.16 }, imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB },
-  low: { maxPixelRatio: 1, shadowMapCap: 1024, dof: { samples: 16, halfResolution: true, maxBlurFraction: 0.12 }, imageBudgetBytes: 64 * MIB, dofBudgetBytes: 32 * MIB },
+  high: { maxPixelRatio: 2, shadowMapCap: null, dof: { samples: 64, halfResolution: false, maxBlurFraction: 0.16 }, imageBudgetBytes: 192 * MIB, dofBudgetBytes: 128 * MIB, bounceSources: 12 },
+  medium: { maxPixelRatio: 1.5, shadowMapCap: 2048, dof: { samples: 32, halfResolution: true, maxBlurFraction: 0.16 }, imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB, bounceSources: 8 },
+  low: { maxPixelRatio: 1, shadowMapCap: 1024, dof: { samples: 16, halfResolution: true, maxBlurFraction: 0.12 }, imageBudgetBytes: 64 * MIB, dofBudgetBytes: 32 * MIB, bounceSources: 4 },
 }
 
 /** The canvas's pixel ratio at a tier on a device of `deviceRatio`: the device's, held to the tier's maximum and to at least 1. */

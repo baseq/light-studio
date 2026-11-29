@@ -1,0 +1,369 @@
+import type { Bounds, LightType, Vec3 } from '../schema/types';
+import { gelledLightRgb, type Gel } from './gels';
+import type { LinearRgb } from './kelvin';
+import { luminanceOf } from './luminance';
+import { pointCandela, softboxNits, spotCandela } from './photometry';
+
+// One bounce of light, approximated (M3 Task 5c). The renderer has no global illumination: instead, this pass derives a small set of extra
+// area lights from the scene's lights and surfaces. For each direct light and each surface that bounces, the illuminance at the surface's
+// centre (one ray to it decides whether it is lit at all) makes the surface a Lambertian source of luminance E x reflectance / pi, in the
+// light's colour times the surface's. The strongest sources by flux are kept.
+// Bounce sources cast no shadows (an area light cannot): light can leak through a wall from a bounce on its other side.
+//
+// Everything here is in world space, in metres, lux and nits. Pure: the engine gathers the input from the scene as it is drawn (so a drag in
+// progress is seen) and turns the result into area lights. Never run per frame: only when the scene, or a drag preview, changes.
+
+/** A rectangle in space: its centre, its unit normal, a unit axis along its width (perpendicular to the normal), its width and height. */
+export type Rect3 = { centre: Vec3; normal: Vec3; xAxis: Vec3; width: number; height: number };
+
+/** A direct light as the bounce pass sees it: where it is in the world and where it shines (its -Z), and its settings. */
+export type BounceLight = {
+  id: string;
+  lightType: LightType;
+  position: Vec3;
+  /** The unit world direction it shines along (a spot's or soft box's -Z). A sun's is taken from its position (toward the origin). */
+  direction: Vec3;
+  /** Lumens; lux for a sun. */
+  intensity: number;
+  colorKelvin: number;
+  gel: Gel;
+  coneDeg: number;
+  penumbra: number;
+  width: number;
+  height: number;
+};
+
+/**
+ * A surface that bounces light: a rectangle (a face), lit on its normal's side only, or on either side when `twoSided` (a board, a plane),
+ * of `reflectance` (0 to 1) in linear colour `color` (its hue: any brightness, the reflectance says how much it sends back). `nodeId` is the
+ * node it belongs to (its own occluder is not in the way of the light reaching it); null for the floor.
+ */
+export type BounceSurface = Rect3 & { id: string; nodeId: string | null; twoSided: boolean; reflectance: number; color: LinearRgb };
+
+/** An oriented box that stops light: its centre, three unit axes and its half sizes along them. */
+export type Occluder = { nodeId: string; centre: Vec3; axes: readonly [Vec3, Vec3, Vec3]; half: Vec3 };
+
+/** The floor: what it reflects, and the scene's bounds (a patch is held inside them). `content` is the box of the scene's content (a sun lights the floor around it). */
+export type BounceFloor = { reflectance: number; color: LinearRgb; bounds: Bounds; content: { min: Vec3; max: Vec3 } | null };
+
+export type BounceInput = {
+  lights: readonly BounceLight[];
+  surfaces: readonly BounceSurface[];
+  occluders: readonly Occluder[];
+  /** Null: no floor (nothing to bounce off it). */
+  floor: BounceFloor | null;
+  /** Whether surfaces bounce at all ("Bounce light"). */
+  bounce: boolean;
+  /** How many sources are kept (the quality tier's `bounceSources`). */
+  budget: number;
+};
+
+/**
+ * A derived area light: a rectangle emitting from its `normal` side (toward where the light goes), of `luminance` nits in linear `color` (whose
+ * Rec. 709 luminance is 1). `irradiance` is the illuminance (lux, through the light's gel) that made it, `flux` what ranks it (luminance x
+ * area), `lightId` the direct light it comes from.
+ */
+export type BounceSource = Rect3 & { id: string; kind: 'bounce'; lightId: string; luminance: number; color: LinearRgb; irradiance: number; flux: number };
+
+/** The sources kept, strongest by flux first. */
+export type BounceResult = { sources: BounceSource[] };
+
+/** The floor's reflectance and colour when the environment says nothing of it (it does not yet): neutral, 0.3. */
+export const DEFAULT_FLOOR = Object.freeze({ reflectance: 0.3, color: Object.freeze({ r: 1, g: 1, b: 1 }) });
+/** How far in front of its surface a source is put (metres), so a face does not light itself (past a board's 1 cm half thickness too). */
+export const SOURCE_OFFSET_M = 0.02;
+/** How far a ray toward the sun is followed (metres). */
+const SUN_RAY_M = 500;
+/** A soft box lights the floor as a spot of this half angle would (degrees): a broad pool. */
+const SOFTBOX_FLOOR_HALF_DEG = 60;
+/** The widest half angle a floor pool is sized with (degrees), so a pool aimed almost level stays finite. */
+const MAX_POOL_HALF_DEG = 80;
+/** A light aimed less steeply down than this (the downward part of its unit direction) lights the floor below it instead of along its axis. */
+const MIN_DOWN = 0.05;
+/** Along the floor a pool is longer by 1 / (the downward part), held to at most this many times its width. */
+const MAX_POOL_STRETCH = 1 / 0.3;
+/** The patch a sun lights reaches this far past the scene's content on each side (metres); a sun over an empty scene lights this much around the origin. */
+const SUN_PATCH_MARGIN_M = 1;
+const EMPTY_SUN_PATCH_HALF_M = 2;
+const EPS = 1e-9;
+
+// ---- Vectors ----
+
+const add = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
+const sub = (a: Vec3, b: Vec3): Vec3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+// Adding 0 keeps a zero a plain zero (never -0), so results compare equal to written-out vectors.
+const scale = (a: Vec3, s: number): Vec3 => ({ x: a.x * s + 0, y: a.y * s + 0, z: a.z * s + 0 });
+const dot = (a: Vec3, b: Vec3): number => a.x * b.x + a.y * b.y + a.z * b.z;
+const cross = (a: Vec3, b: Vec3): Vec3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+const length = (a: Vec3): number => Math.hypot(a.x, a.y, a.z);
+function normalise(a: Vec3): Vec3 {
+  const l = length(a);
+  return l > EPS ? scale(a, 1 / l) : { x: 0, y: 0, z: 0 };
+}
+const finite = (v: Vec3) => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+
+/** A rectangle's second axis (along its height): normal x xAxis. */
+export function rectYAxis(r: Rect3): Vec3 {
+  return cross(r.normal, r.xAxis);
+}
+
+// ---- Light ----
+
+/** The unit direction a sun's light travels: from where it stands toward the origin, or straight down from the origin. */
+export function sunTravel(position: Vec3): Vec3 {
+  return length(position) < 1e-6 ? { x: 0, y: -1, z: 0 } : normalise(scale(position, -1));
+}
+
+/** The light's linear colour through its gel: luminance 1 without a gel, the gel's output factor with one. */
+export function bounceLightColour(light: Pick<BounceLight, 'colorKelvin' | 'gel'>): LinearRgb {
+  return gelledLightRgb(light.colorKelvin, light.gel);
+}
+
+/** three.js's spot fall-off: full inside half x (1 - penumbra), smoothstep to 0 at the half angle (as photometry.ts integrates it). */
+function spotProfile(cosTheta: number, coneDeg: number, penumbra: number): number {
+  const half = (Math.min(160, Math.max(2, coneDeg)) * Math.PI) / 360;
+  const coneCos = Math.cos(half);
+  const penumbraCos = Math.cos(half * (1 - Math.min(1, Math.max(0, penumbra))));
+  if (cosTheta >= penumbraCos) return 1;
+  if (cosTheta <= coneCos) return 0;
+  const t = (cosTheta - coneCos) / (penumbraCos - coneCos);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * The light's luminous intensity (candela, before its gel) toward unit direction `toward` (from the light): a spot's on-axis candela times
+ * its fall-off, a point light's candela, a soft box as a Lambertian rectangle (its luminance x area x the cosine off its axis, nothing behind).
+ */
+function candelaToward(light: BounceLight, toward: Vec3): number {
+  switch (light.lightType) {
+    case 'spot':
+      return spotCandela(light.intensity, light.coneDeg, light.penumbra) * spotProfile(dot(normalise(light.direction), toward), light.coneDeg, light.penumbra);
+    case 'point':
+      return pointCandela(light.intensity);
+    case 'softbox': {
+      const w = Math.min(10, Math.max(0.05, light.width));
+      const h = Math.min(10, Math.max(0.05, light.height));
+      return softboxNits(light.intensity, w, h) * w * h * Math.max(0, dot(normalise(light.direction), toward));
+    }
+    case 'sun':
+      return 0;
+  }
+}
+
+/**
+ * The illuminance (lux, before the light's gel) the light gives a point with unit normal `normal`, ignoring what is in the way: a sun's lux
+ * times the cosine at the surface; any other light's intensity toward the point times the cosine over the distance squared. Zero for a
+ * surface facing away. Also the unit direction from the point toward the light, and the distance to it (a sun's ray length).
+ */
+export function illuminanceAt(light: BounceLight, point: Vec3, normal: Vec3): { lux: number; toLight: Vec3; distance: number } {
+  if (light.lightType === 'sun') {
+    const toLight = scale(sunTravel(light.position), -1);
+    const cos = dot(normal, toLight);
+    return { lux: cos > 0 && light.intensity > 0 ? light.intensity * cos : 0, toLight, distance: SUN_RAY_M };
+  }
+  const d = sub(light.position, point);
+  const distance = length(d);
+  if (!(distance > 1e-6)) return { lux: 0, toLight: normal, distance: 0 };
+  const toLight = scale(d, 1 / distance);
+  const cos = dot(normal, toLight);
+  if (!(cos > 0)) return { lux: 0, toLight, distance };
+  const lux = (candelaToward(light, scale(toLight, -1)) * cos) / (distance * distance);
+  return { lux: Number.isFinite(lux) && lux > 0 ? lux : 0, toLight, distance };
+}
+
+// ---- Visibility ----
+
+/** Where a ray from `origin` along unit `dir` enters an oriented box (its distance), or null when it misses it within `maxT`. */
+function rayEntersBox(origin: Vec3, dir: Vec3, maxT: number, box: Occluder): number | null {
+  let tMin = -Infinity;
+  let tMax = Infinity;
+  const rel = sub(origin, box.centre);
+  const halves = [box.half.x, box.half.y, box.half.z];
+  for (let i = 0; i < 3; i++) {
+    const axis = box.axes[i]!;
+    const h = Math.max(0, halves[i]!);
+    const o = dot(rel, axis);
+    const d = dot(dir, axis);
+    if (Math.abs(d) < 1e-12) {
+      if (o < -h || o > h) return null;
+      continue;
+    }
+    let t1 = (-h - o) / d;
+    let t2 = (h - o) / d;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return null;
+  }
+  if (tMax < 0 || tMin > maxT) return null;
+  return Math.max(0, tMin);
+}
+
+/**
+ * Whether anything stops light on the straight line from `from` to `to` (a coarse test against the occluders' boxes), leaving out the
+ * boxes of `ignore` (the lit surface's own node, the light's). Touching the far end does not count.
+ */
+export function blocked(from: Vec3, to: Vec3, occluders: readonly Occluder[], ignore: ReadonlySet<string> = new Set()): boolean {
+  const d = sub(to, from);
+  const distance = length(d);
+  if (!(distance > 1e-6)) return false;
+  const dir = scale(d, 1 / distance);
+  const end = distance - 1e-4;
+  for (const o of occluders) {
+    if (ignore.has(o.nodeId)) continue;
+    // A box the line starts inside (a light inside an object) is not in its way: the object is lit from within.
+    const inside = rayEntersBox(from, dir, end, o);
+    if (inside !== null && inside > 1e-4) return true;
+  }
+  return false;
+}
+
+/**
+ * The illuminance a light gives a point on a surface, with what is in the way: 0 when the line from the light to the point (just in front
+ * of the surface) is blocked.
+ */
+function visibleIlluminance(light: BounceLight, point: Vec3, normal: Vec3, occluders: readonly Occluder[], ignore: ReadonlySet<string>): number {
+  const e = illuminanceAt(light, point, normal);
+  if (e.lux <= 0) return 0;
+  const front = add(point, scale(normal, 1e-3));
+  const from = light.lightType === 'sun' ? add(front, scale(e.toLight, e.distance)) : light.position;
+  return blocked(from, front, occluders, ignore) ? 0 : e.lux;
+}
+
+// ---- Colour ----
+
+/** A colour scaled to Rec. 709 luminance 1 (its hue); white for a colour with no luminance. */
+export function hueOf(c: LinearRgb): LinearRgb {
+  const y = luminanceOf(c.r, c.g, c.b);
+  return y > 0 ? { r: c.r / y, g: c.g / y, b: c.b / y } : { r: 1, g: 1, b: 1 };
+}
+
+const multiply = (a: LinearRgb, b: LinearRgb): LinearRgb => ({ r: a.r * b.r, g: a.g * b.g, b: a.b * b.b });
+
+/**
+ * A Lambertian source lit with `lux` (before the gel) by a light of colour `light` (through its gel), reflecting `reflectance` in colour
+ * `surface`: its luminance E x reflectance / pi times what the gel and the surface's hue together let through, and its colour (luminance 1).
+ */
+function lambertian(lux: number, reflectance: number, light: LinearRgb, surface: LinearRgb): { luminance: number; color: LinearRgb } {
+  const product = multiply(light, hueOf(surface));
+  const through = luminanceOf(product.r, product.g, product.b);
+  return { luminance: ((lux * Math.max(0, reflectance)) / Math.PI) * through, color: hueOf(product) };
+}
+
+// ---- The floor ----
+
+/** The axis-aligned box of the floor inside the bounds (x and z). */
+const boundsBox = (b: Bounds) => ({ minX: -b.width / 2, maxX: b.width / 2, minZ: -b.depth / 2, maxZ: b.depth / 2 });
+
+/**
+ * The patch of floor a light lights, as an axis-aligned rectangle held inside the bounds, or null when none (aimed away from the floor, a
+ * light under it, or a patch wholly outside the bounds). A spot or soft box: where its axis meets the floor, as wide as its beam there and
+ * longer along the floor as it slants; aimed level or up, the floor below it as for a bulb. A bulb: the floor below it, twice its height
+ * across. A sun: the floor around the scene's content.
+ */
+export function floorPatch(light: BounceLight, floor: BounceFloor): Rect3 | null {
+  const b = boundsBox(floor.bounds);
+  let box: { minX: number; maxX: number; minZ: number; maxZ: number };
+  if (light.lightType === 'sun') {
+    const c = floor.content;
+    box = c
+      ? { minX: c.min.x - SUN_PATCH_MARGIN_M, maxX: c.max.x + SUN_PATCH_MARGIN_M, minZ: c.min.z - SUN_PATCH_MARGIN_M, maxZ: c.max.z + SUN_PATCH_MARGIN_M }
+      : { minX: -EMPTY_SUN_PATCH_HALF_M, maxX: EMPTY_SUN_PATCH_HALF_M, minZ: -EMPTY_SUN_PATCH_HALF_M, maxZ: EMPTY_SUN_PATCH_HALF_M };
+  } else {
+    const p = light.position;
+    if (!(p.y > 0)) return null;
+    const d = normalise(light.direction);
+    const aimed = light.lightType !== 'point' && -d.y >= MIN_DOWN;
+    if (aimed) {
+      const t = p.y / -d.y;
+      const centre = add(p, scale(d, t));
+      const halfDeg = Math.min(MAX_POOL_HALF_DEG, light.lightType === 'spot' ? light.coneDeg / 2 : SOFTBOX_FLOOR_HALF_DEG);
+      const across = t * Math.tan((halfDeg * Math.PI) / 180);
+      const along = across * Math.min(MAX_POOL_STRETCH, 1 / -d.y);
+      // The pool, an ellipse along its slant, and the box around it.
+      const flat = Math.hypot(d.x, d.z);
+      const ax = flat > 1e-6 ? d.x / flat : 1;
+      const az = flat > 1e-6 ? d.z / flat : 0;
+      const ex = Math.hypot(ax * along, az * across);
+      const ez = Math.hypot(az * along, ax * across);
+      box = { minX: centre.x - ex, maxX: centre.x + ex, minZ: centre.z - ez, maxZ: centre.z + ez };
+    } else {
+      const r = p.y;
+      box = { minX: p.x - r, maxX: p.x + r, minZ: p.z - r, maxZ: p.z + r };
+    }
+  }
+  const minX = Math.max(box.minX, b.minX);
+  const maxX = Math.min(box.maxX, b.maxX);
+  const minZ = Math.max(box.minZ, b.minZ);
+  const maxZ = Math.min(box.maxZ, b.maxZ);
+  if (!(maxX - minX > 1e-3 && maxZ - minZ > 1e-3)) return null;
+  return { centre: { x: (minX + maxX) / 2, y: 0, z: (minZ + maxZ) / 2 }, normal: { x: 0, y: 1, z: 0 }, xAxis: { x: 1, y: 0, z: 0 }, width: maxX - minX, height: maxZ - minZ };
+}
+
+/** The flux a light sends out (lumens) into the beam that lands on the floor or is bounced: a spot's and soft box's all, a bulb's lower half. */
+function beamFlux(light: BounceLight): number {
+  if (light.lightType === 'sun') return Infinity;
+  const lm = Number.isFinite(light.intensity) && light.intensity > 0 ? light.intensity : 0;
+  return light.lightType === 'point' ? lm / 2 : lm;
+}
+
+// ---- The pass ----
+
+/** The side of a rectangle that faces `toward` (a direction from its centre): its normal, or the normal reversed. */
+const sideToward = (normal: Vec3, toward: Vec3): Vec3 => (dot(normal, toward) >= 0 ? normal : scale(normal, -1));
+
+function offset(r: Rect3, normal: Vec3): Rect3 {
+  return { centre: add(r.centre, scale(normal, SOURCE_OFFSET_M)), normal, xAxis: r.xAxis, width: r.width, height: r.height };
+}
+
+const area = (r: Rect3) => r.width * r.height;
+const usable = (r: Rect3) => finite(r.centre) && finite(r.normal) && finite(r.xAxis) && r.width > 0 && r.height > 0 && Number.isFinite(r.width) && Number.isFinite(r.height);
+
+/** A floor patch's illuminance: the mean over a 3 x 3 grid of points across it (at the middles of its ninths), each 0 where its ray is blocked. */
+export function floorIlluminance(light: BounceLight, patch: Rect3, occluders: readonly Occluder[], ignore: ReadonlySet<string>): number {
+  const y = rectYAxis(patch);
+  let sum = 0;
+  for (const u of [-1 / 3, 0, 1 / 3]) {
+    for (const v of [-1 / 3, 0, 1 / 3]) {
+      const p = add(patch.centre, add(scale(patch.xAxis, u * patch.width), scale(y, v * patch.height)));
+      sum += visibleIlluminance(light, p, patch.normal, occluders, ignore);
+    }
+  }
+  return sum / 9;
+}
+
+/**
+ * The bounce pass (see the top of this file): every candidate source from every enabled direct light, ranked and cut to the budget.
+ */
+export function computeBounce(input: BounceInput): BounceResult {
+  const bounceSources: BounceSource[] = [];
+  const budget = Math.max(0, Math.floor(input.budget));
+  if (!input.bounce) return { sources: [] };
+  for (const light of input.lights) {
+    if (!(light.intensity > 0) || !finite(light.position)) continue;
+    const colour = bounceLightColour(light);
+    const ignoreLight = new Set([light.id]);
+    const surfaces: BounceSurface[] = [...input.surfaces];
+    const patch = input.floor ? floorPatch(light, input.floor) : null;
+    if (patch && input.floor) surfaces.push({ ...patch, id: 'floor', nodeId: null, twoSided: false, reflectance: input.floor.reflectance, color: input.floor.color });
+    for (const s of surfaces) {
+      if (!usable(s)) continue;
+      const toward = light.lightType === 'sun' ? scale(sunTravel(light.position), -1) : sub(light.position, s.centre);
+      const facing = s.twoSided ? sideToward(s.normal, toward) : s.normal;
+      if (!(dot(facing, toward) > 0)) continue;
+      const ignore = s.nodeId === null ? ignoreLight : new Set([light.id, s.nodeId]);
+      // A floor patch is centred where the light is aimed, which is mostly under the subject it is aimed at: its light is the mean of a 3 x 3
+      // grid of points over it, each with its own ray, so a subject shades only its part. Any other surface: one ray, to its centre.
+      let lux = s.nodeId === null ? floorIlluminance(light, s, input.occluders, ignore) : visibleIlluminance(light, s.centre, facing, input.occluders, ignore);
+      if (!(lux > 0)) continue;
+      // A floor patch holds no more light than the beam brings it.
+      if (s.nodeId === null) lux = Math.min(lux, beamFlux(light) / area(s));
+      const { luminance, color } = lambertian(lux, s.reflectance, colour, s.color);
+      if (!(luminance > 0)) continue;
+      bounceSources.push({ ...offset(s, facing), id: `${s.id}:${light.id}`, kind: 'bounce', lightId: light.id, luminance, color, irradiance: lux * luminanceOf(colour.r, colour.g, colour.b), flux: luminance * area(s) });
+    }
+  }
+  const byFlux = (a: BounceSource, b: BounceSource) => b.flux - a.flux || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  bounceSources.sort(byFlux);
+  return { sources: bounceSources.slice(0, budget) };
+}

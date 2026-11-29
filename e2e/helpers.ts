@@ -969,3 +969,14 @@ export async function setSnap(page: Page, on: boolean): Promise<void> {
   await activate(page, sheet.getByRole('button', { name: 'Close snap settings', exact: true }))
   await expect(sheet).toHaveCount(0)
 }
+
+/**
+ * Turns "Bounce light" (M3 Task 5c, on in every new and migrated scene) off in the classic layout's Environment panel, and closes it: for
+ * tests that measure the direct light alone (its photometric accuracy, a colour on a surface), which the floor's and walls' bounce would add to.
+ */
+export async function bounceOff(page: Page): Promise<void> {
+  await activate(page, page.getByRole('button', { name: 'Environment', exact: true }))
+  await uncheck(page, 'Bounce light')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('region', { name: 'Environment panel' })).toBeHidden()
+}

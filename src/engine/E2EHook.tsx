@@ -8,6 +8,8 @@ import { getCameraPose, type CameraPose } from './cameraPose'
 import { lastHold, type HoldEvent } from './hold'
 import { getObject } from './objectRegistry'
 import { shadowFitCount } from './ShadowFitter'
+import { lastBounceSources } from './BounceLights'
+import { hasTarget } from '../core/scene/edit'
 import { prepareCineCamera } from './views/activeCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
 import { liveViews } from './views/viewState'
@@ -395,10 +397,10 @@ export function E2EHook() {
         const box = new THREE.Box3().setFromObject(object)
         return box.isEmpty() ? null : { min: { x: box.min.x, y: box.min.y, z: box.min.z }, max: { x: box.max.x, y: box.max.y, z: box.max.z } }
       },
-      /** A light's or camera's stored target (the base node's; null when free, undefined for anything else). */
+      /** A light's, camera's or board's stored target (the base node's; null when free, undefined for anything else). */
       nodeTarget(nodeId: string): { x: number; y: number; z: number } | null | undefined {
         const n = useDocumentStore.getState().doc.nodes[nodeId]
-        return n && (n.kind === 'light' || n.kind === 'camera') ? (n.target ? { ...n.target } : null) : undefined
+        return n && hasTarget(n) ? (n.target ? { ...n.target } : null) : undefined
       },
       /** The world direction a node's object looks along now (its local -Z; a drag in progress turns it before it is committed). */
       worldForward(nodeId: string): { x: number; y: number; z: number } | null {
@@ -539,6 +541,10 @@ export function E2EHook() {
       /** Shadow bookkeeping: how often the shadow cameras were refitted, and whether the renderer redraws the maps every frame. */
       shadowStats(): { fits: number; autoUpdate: boolean; enabled: boolean } {
         return { fits: shadowFitCount(), autoUpdate: gl.shadowMap.autoUpdate, enabled: gl.shadowMap.enabled }
+      },
+      /** The bounce light the last bounce pass derived (M3 Task 5c): each source kept, strongest first. */
+      bounceSources(): { id: string; kind: string; lightId: string; luminance: number; irradiance: number; width: number; height: number; centre: { x: number; y: number; z: number }; normal: { x: number; y: number; z: number } }[] {
+        return lastBounceSources().map((b) => ({ id: b.id, kind: b.kind, lightId: b.lightId, luminance: b.luminance, irradiance: b.irradiance, width: b.width, height: b.height, centre: { ...b.centre }, normal: { ...b.normal } }))
       },
       /** Like `luminanceAt`, at a world point, located with the camera the frame was rendered with (a resizing canvas cannot move it). */
       luminanceAtWorld(world: { x: number; y: number; z: number }): number | null {

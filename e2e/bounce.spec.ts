@@ -1,0 +1,218 @@
+import { type Page } from '@playwright/test'
+import {
+  test,
+  expect,
+  activate,
+  addFromAddButton,
+  dragWithoutHover,
+  fill,
+  framesRenderedDuring,
+  luminanceAtWorld,
+  openSceneDocument,
+  requireFloatTargets,
+  savedToStorage,
+  readStoredScene,
+  sceneNodes,
+  settled,
+  atQualityTier,
+} from './helpers.js'
+
+// M3 Task 5c: approximate one-bounce light. A CPU pass turns lit surfaces (walls, the floor, objects, bounce boards) into a budgeted set of
+// area lights; a black board (a flag) cuts light instead.
+
+const ID = { x: 0, y: 0, z: 0, w: 1 }
+const ONE = { x: 1, y: 1, z: 1 }
+type V = { x: number; y: number; z: number }
+
+/** A grey box 1 m on a side standing on the floor at `at`. */
+const box = (id: string, at: V = { x: 0, y: 0.5, z: 0 }) => ({ id, kind: 'prop', name: 'Box 1', parentId: null, transform: { position: at, rotation: ID, scale: ONE }, visible: true, shape: 'box', color: '#808080', surface: 'paint', castShadow: true, receiveShadow: true })
+
+/** A Fresnel (a spot of `coneDeg`) at `at`, aimed at `target` (its rotation is derived from them when the scene opens and the light is next moved; set here directly). */
+function spot(id: string, name: string, at: V, target: V, coneDeg = 70, intensity = 15000) {
+  const dx = target.x - at.x
+  const dy = target.y - at.y
+  const dz = target.z - at.z
+  const yaw = Math.atan2(-dx, -dz)
+  const pitch = Math.atan2(dy, Math.hypot(dx, dz))
+  const [sy, cy, sp, cp] = [Math.sin(yaw / 2), Math.cos(yaw / 2), Math.sin(pitch / 2), Math.cos(pitch / 2)]
+  return {
+    id, kind: 'light', name, parentId: null, transform: { position: at, rotation: { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp }, scale: ONE }, visible: true,
+    lightType: 'spot', enabled: true, colorKelvin: 3200, intensity, coneDeg, penumbra: 0.2, width: 1, height: 1, gel: { kind: 'none' }, castShadow: true, shadowMapSize: 1024, target,
+  }
+}
+
+const wall = (id: string, start: { x: number; z: number }, end: { x: number; z: number }, height = 2.5) => ({ id, kind: 'wall', name: 'Wall 1', parentId: null, visible: true, start, end, height, thickness: 0.1, color: '#e6e6e6' })
+
+function scene(title: string, nodes: Record<string, unknown>[], bounce = true, environment: Record<string, unknown> = {}) {
+  return {
+    version: 9,
+    metadata: { title, author: '', created: 1, modified: 1 },
+    nodes: Object.fromEntries(nodes.map((n) => [(n as { id: string }).id, n])),
+    nodeOrder: nodes.map((n) => (n as { id: string }).id),
+    shots: {},
+    shotOrder: [],
+    assets: {},
+    environment: { source: { kind: 'none' }, illuminanceLux: 0, rotationDeg: 0, showBackground: true, exposureEv: 9.5, ...environment },
+    activeCameraId: null,
+    bounds: { width: 20, depth: 20, height: 8 },
+    bounce,
+  }
+}
+
+/** The key: a Fresnel front left and above the box, lighting its front (+Z) and top; its right side (+X), which the editor camera sees, is in shadow. */
+const KEY = spot('key', 'Fresnel spot 1', { x: -2, y: 2.5, z: 2 }, { x: 0, y: 0.5, z: 0 })
+/** The middle of the box's shadowed side (+X), just in front of it. */
+const SHADOW_SIDE = { x: 0.501, y: 0.45, z: 0.05 }
+
+async function shadowSide(page: Page): Promise<number> {
+  await settled(page)
+  const l = await luminanceAtWorld(page, SHADOW_SIDE)
+  requireFloatTargets(l === null)
+  return l as number
+}
+
+type Source = { id: string; kind: string; lightId: string; luminance: number }
+const bounceSources = (page: Page): Promise<Source[]> => page.evaluate(() => (window as unknown as { __lightStudioE2E: { bounceSources(): Source[] } }).__lightStudioE2E.bounceSources())
+
+/** The stored scene's bounce setting, or undefined while it is being written. */
+async function storedBounce(page: Page): Promise<unknown> {
+  try {
+    return JSON.parse(await readStoredScene(page)).bounce
+  } catch {
+    return undefined
+  }
+}
+
+/** A room's ambient light: the bundled interior sky at 300 lx, so the shadow side is not black (as on a real set). */
+const ROOM = { source: { kind: 'builtin', name: 'interior' }, illuminanceLux: 300, showBackground: false }
+
+test('a white bounce board on the shadow side fills it; switched to a black flag it adds nothing', async ({ page }) => {
+  await openSceneDocument(page, scene('Board', [box('box'), KEY], true, ROOM))
+  await page.goto('/?e2e&layout=new')
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+  await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Light', exact: true }))
+  // Lit view (one of the Light stage ring's view items).
+  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  await activate(page, page.getByRole('menu', { name: 'Add', exact: true }).getByRole('menuitemcheckbox', { name: 'Lit view', exact: true }))
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): { hasEnvironment: boolean } } }).__lightStudioE2E.sceneEnvironment().hasEnvironment), { timeout: 15_000 }).toBe(true)
+  const before = await shadowSide(page)
+  expect(before).toBeGreaterThan(0)
+
+  // A white board to the right of the box, facing it (and so the light, which reaches it past the box's top).
+  await addFromAddButton(page, 'Bounce board')
+  const drawer = page.getByRole('complementary', { name: 'Settings', exact: true })
+  await expect(drawer.getByRole('button', { name: 'White poly', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await fill(page, 'Position X', '1.6')
+  await fill(page, 'Position Y', '0.7')
+  await fill(page, 'Position Z', '0.4')
+  await fill(page, 'Target X', '0')
+  await fill(page, 'Target Y', '0.5')
+  await fill(page, 'Target Z', '0')
+  await expect.poll(async () => (await bounceSources(page)).some((s) => s.id.endsWith(':panel:key'))).toBe(true)
+  const white = await shadowSide(page)
+  expect(white / before, `shadow side ${before} -> ${white} nits with a white board`).toBeGreaterThan(1.1)
+
+  // Black: a flag reflects 4%; the side is no brighter than without the board (within 2%: a flag still bounces that little).
+  await activate(page, drawer.getByRole('button', { name: 'Black (flag)', exact: true }))
+  const black = await shadowSide(page)
+  expect(black / before, `shadow side ${before} -> ${black} nits with a black flag`).toBeLessThanOrEqual(1.02)
+})
+
+test('a wall beside the box on its shadow side brightens that side with Bounce light on; off, it does not; one undo step', async ({ page }) => {
+  // A light wall 1.5 m to the right of the box, running back (it stops short of the editor camera's view of the box).
+  await openSceneDocument(page, scene('Wall', [box('box'), KEY, wall('w', { x: 1.5, z: -2 }, { x: 1.5, z: 1.2 })]))
+  await activate(page, page.getByRole('button', { name: 'Lit', exact: true }))
+  const on = await shadowSide(page)
+  const sources = await bounceSources(page)
+  expect(sources.some((s) => s.id.startsWith('w:') && s.lightId === 'key')).toBe(true)
+
+  await activate(page, page.getByRole('button', { name: 'Environment', exact: true }))
+  const toggle = page.getByRole('checkbox', { name: 'Bounce light', exact: true })
+  await expect(toggle).toBeChecked()
+  await expect(page.getByText('Approximate: one bounce, no bounce shadows', { exact: true })).toBeVisible()
+  const t = (await toggle.boundingBox())!
+  expect(Math.min(t.width, t.height)).toBeGreaterThanOrEqual(44)
+  await activate(page, toggle)
+  await expect(toggle).not.toBeChecked()
+  const off = await shadowSide(page)
+  expect(on / Math.max(off, 1e-6), `shadow side ${off} nits off, ${on} on`).toBeGreaterThan(1.1)
+  expect(await bounceSources(page)).toEqual([])
+  await expect.poll(() => storedBounce(page)).toBe(false)
+
+  await page.keyboard.press('Escape')
+  await activate(page, page.getByRole('button', { name: 'Undo', exact: true }))
+  await expect.poll(() => storedBounce(page)).toBe(true)
+  await savedToStorage(page)
+})
+
+test('idle with bounce light on renders no frames', async ({ page }) => {
+  await openSceneDocument(page, scene('Idle', [box('box'), KEY, wall('w', { x: 1.5, z: -2 }, { x: 1.5, z: 1.2 })]))
+  await activate(page, page.getByRole('button', { name: 'Lit', exact: true }))
+  await settled(page)
+  expect((await bounceSources(page)).length).toBeGreaterThan(0)
+  expect(await framesRenderedDuring(page, 90)).toBe(0)
+})
+
+test('in the plan a board is drawn as its panel with its name, and can be dragged', async ({ page }) => {
+  const board = { id: 'b', kind: 'board', name: 'Bounce board 1', parentId: null, transform: { position: { x: 1.6, y: 0.7, z: 0.4 }, rotation: ID, scale: ONE }, visible: true, size: '8x8', surface: 'white', target: null }
+  await openSceneDocument(page, scene('Plan', [box('box'), KEY, board]))
+  await page.goto('/?e2e&layout=new')
+  await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
+  await activate(page, page.getByRole('radiogroup', { name: 'View', exact: true }).getByRole('radio', { name: 'Plan', exact: true }))
+  await settled(page)
+  // (An SVG line has no area: it is checked as drawn, not as visible.)
+  const line = page.getByTestId('board-b')
+  await expect(line).toHaveCount(1)
+  await expect(page.getByTestId('plan-overlay').getByText('Bounce board 1', { exact: true })).toBeVisible()
+  // 8x8 ft: a 2.44 m line along x (it faces north).
+  const zoom = await page.evaluate(() => (window as unknown as { __lightStudioE2E: { planZoom(): { metresPerPixel: number } } }).__lightStudioE2E.planZoom().metresPerPixel)
+  const x1 = Number(await line.getAttribute('x1'))
+  const x2 = Number(await line.getAttribute('x2'))
+  expect(Math.abs(x2 - x1) * zoom).toBeCloseTo(2.44, 2)
+
+  // Dragged by a press on its line, off its centre: moved 1 m east, in one undo step.
+  const svg = (await page.getByTestId('plan-overlay').boundingBox())!
+  const from = { x: svg.x + (x1 * 3 + x2) / 4, y: svg.y + Number(await line.getAttribute('y1')) }
+  await dragWithoutHover(page, from, { x: from.x + 1 / zoom, y: from.y })
+  await expect.poll(async () => (await sceneNodes(page)).find((n) => n.id === 'b')!.position.x).toBeCloseTo(2.6, 1)
+  await activate(page, page.getByRole('button', { name: 'Undo', exact: true }))
+  await expect.poll(async () => (await sceneNodes(page)).find((n) => n.id === 'b')!.position.x).toBeCloseTo(1.6, 6)
+})
+
+test('speed: an orbit frame with 8 bounce sources, against bounce off (measured and reported, on the iPad project)', async ({ page }) => {
+  test.skip(test.info().project.name !== 'ipad', 'measured on the iPad project')
+  await atQualityTier(page, 'medium')
+  // Three Fresnels in a walled corner with boxes: far more than 8 candidate sources, so Medium's budget of 8 is full.
+  const nodes = [
+    box('b1'),
+    { ...box('b2', { x: -1.5, y: 0.5, z: -1 }), name: 'Box 2' },
+    { ...box('b3', { x: 1.2, y: 0.5, z: -1.5 }), name: 'Box 3' },
+    KEY,
+    spot('k2', 'Fresnel spot 2', { x: 2.5, y: 2.5, z: 2 }, { x: 0, y: 0.5, z: -1 }),
+    spot('k3', 'Fresnel spot 3', { x: 0, y: 3, z: 3 }, { x: 0, y: 0, z: -1 }),
+    wall('w1', { x: -3, z: -3 }, { x: 3, z: -3 }),
+    { ...wall('w2', { x: -3, z: -3 }, { x: -3, z: 2 }), name: 'Wall 2' },
+  ]
+  await openSceneDocument(page, scene('Speed', nodes))
+  await activate(page, page.getByRole('button', { name: 'Lit', exact: true }))
+  await settled(page)
+  expect((await bounceSources(page)).length).toBe(8)
+  type Hook = { timeFrames(n: number, editorOnly?: boolean): number[] }
+  const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]!
+  const orbitFrames = async () => {
+    // As orbit frames (the editor view only); the first few compile and warm up.
+    await page.evaluate(() => (window as unknown as { __lightStudioE2E: Hook }).__lightStudioE2E.timeFrames(5, true))
+    return median(await page.evaluate(() => (window as unknown as { __lightStudioE2E: Hook }).__lightStudioE2E.timeFrames(40, true)))
+  }
+  const withBounce = await orbitFrames()
+  await activate(page, page.getByRole('button', { name: 'Environment', exact: true }))
+  await activate(page, page.getByRole('checkbox', { name: 'Bounce light', exact: true }))
+  await page.keyboard.press('Escape')
+  await settled(page)
+  expect(await bounceSources(page)).toEqual([])
+  const without = await orbitFrames()
+  const note = `orbit frame median: ${withBounce.toFixed(2)} ms with 8 bounce sources, ${without.toFixed(2)} ms with bounce off (x${(withBounce / without).toFixed(2)})`
+  test.info().annotations.push({ type: 'bounce-speed', description: note })
+  console.log(note)
+  expect(withBounce).toBeGreaterThan(0)
+})

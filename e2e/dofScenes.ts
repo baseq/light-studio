@@ -1,4 +1,4 @@
-// Scenes for the depth-of-field tests, as whole scene documents (version 6) opened with `openSceneDocument`. Plain objects matching the
+// Scenes for the depth-of-field tests, as whole scene documents (version 9) opened with `openSceneDocument`. Plain objects matching the
 // schema (src/core/schema/types.ts): the e2e build resolves imports as Node does, which the app's factories do not support.
 
 type Vec = { x: number; y: number; z: number }
@@ -47,7 +47,7 @@ export function dofScene(cameraAt: Vec, lookAt: Vec, lens: Lens, sunFrom: Vec | 
     iso: lens.iso ?? 100, shutterAngle: lens.shutterAngle ?? 180, frameRate: 24, ndStops: lens.ndStops ?? 0, frameGuide: 'gate', target: null,
   })
   const doc: Doc = {
-    version: 6,
+    version: 9,
     metadata: { title: 'Depth of field', author: '', created: 0, modified: 0 },
     nodes,
     nodeOrder,
@@ -56,6 +56,10 @@ export function dofScene(cameraAt: Vec, lookAt: Vec, lens: Lens, sunFrom: Vec | 
     assets: {},
     environment: { source: { kind: 'none' }, illuminanceLux: 0, rotationDeg: 0, showBackground: true, exposureEv: 14 },
     activeCameraId: 'camera',
+    // The largest bounds (no object of these scenes is near them), and no bounce light (M3 Task 5c): these scenes measure the depth of
+    // field of the direct light's picture, as they did before bounce existed.
+    bounds: { width: 200, depth: 200, height: 50 },
+    bounce: false,
   }
   let n = 0
   return {

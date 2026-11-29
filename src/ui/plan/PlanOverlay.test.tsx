@@ -3,17 +3,17 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import { gelTint, linearToSrgbHex } from '../../core/light/gels'
 import { forwardOf } from '../../core/scene/aim'
-import { addNode, setTarget } from '../../core/scene/edit'
-import { createCamera, createEmptyScene, createLight, createProp, createWall } from '../../core/schema/factory'
+import { addNode, setTarget, updateNode } from '../../core/scene/edit'
+import { createBoard, createCamera, createEmptyScene, createLight, createProp, createWall } from '../../core/schema/factory'
 import { wallTransform } from '../../core/scene/walls'
 import { planToScreen } from '../../core/view/plan'
 import { registerObject } from '../../engine/objectRegistry'
-import { endTargetPreview, notePlanFrame, setPlanDragging } from '../../engine/plan/planScene'
+import { endTargetPreview, notePlanFrame, pickPlan, setPlanDragging } from '../../engine/plan/planScene'
 import { setLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
 import { PlanOverlay } from './PlanOverlay'
-import type { PlacedNode, WallNode } from '../../core/schema/types'
+import type { BoardNode, PlacedNode, WallNode } from '../../core/schema/types'
 
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
@@ -588,5 +588,67 @@ describe('PlanOverlay: the scene bounds (M3 Task 5b)', () => {
     expect(Number(screen.getByTestId('plan-bounds-outline').getAttribute('width'))).toBeCloseTo(20 / 0.01, 9)
     act(() => S().load({ ...S().doc, bounds: { width: 10, depth: 20, height: 8 } }))
     expect(Number(screen.getByTestId('plan-bounds-outline').getAttribute('width'))).toBeCloseTo(10 / 0.01, 9)
+  })
+})
+
+describe('PlanOverlay: bounce boards (M3 Task 5c)', () => {
+  /** A board 'b' standing at `p`, turned to `yaw` (or aimed at `target`), its object placed where the document says. */
+  function board(p: [number, number, number], over: Partial<BoardNode> = {}, target: { x: number; y: number; z: number } | null = null) {
+    S().apply((d) => {
+      addNode(d, { ...createBoard('Bounce board 1'), id: 'b', ...over, transform: { position: { x: p[0], y: p[1], z: p[2] }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })
+      if (target) setTarget(d, null, 'b', target)
+    })
+    const q = (S().doc.nodes.b as PlacedNode).transform.rotation
+    const g = place('b', p)
+    g.quaternion.set(q.x, q.y, q.z, q.w)
+    g.updateMatrixWorld(true)
+    return g
+  }
+
+  it('draws a board as a thick line of its width, edge-on, turned to its heading, in its surface colour with a dark outline, and its name', () => {
+    // Free, facing north (-Z): its panel runs east-west, 1.22 m (122 px) long.
+    board([1, 1.3, 0])
+    render(<PlanOverlay />)
+    const line = screen.getByTestId('board-b')
+    const a = planToScreen(VIEW, RECT, { x: 1 - 0.61, z: 0 })
+    const b = planToScreen(VIEW, RECT, { x: 1 + 0.61, z: 0 })
+    expect(Number(line.getAttribute('x1'))).toBeCloseTo(a.x, 6)
+    expect(Number(line.getAttribute('x2'))).toBeCloseTo(b.x, 6)
+    expect(Number(line.getAttribute('y1'))).toBeCloseTo(a.y, 6)
+    expect(line.getAttribute('stroke')).toBe('#ffffff')
+    expect(Number(line.getAttribute('stroke-width'))).toBeGreaterThanOrEqual(5)
+    // White and silver get a dark outline under them.
+    expect(screen.getByTestId('board-outline-b').getAttribute('stroke')).toBe('#1f2328')
+    expect(screen.getByText('Bounce board 1')).toBeTruthy()
+  })
+
+  it('a gold board is drawn gold with no outline; a black flag black', () => {
+    board([0, 1.3, 0], { surface: 'gold' })
+    const { unmount } = render(<PlanOverlay />)
+    expect(screen.getByTestId('board-b').getAttribute('stroke')).toBe('#f0c36a')
+    expect(screen.queryByTestId('board-outline-b')).toBeNull()
+    unmount()
+    S().apply((d) => updateNode(d, null, 'b', { surface: 'black' }))
+    render(<PlanOverlay />)
+    expect(screen.getByTestId('board-b').getAttribute('stroke')).toBe('#111111')
+  })
+
+  it('an aimed board shows its target dot and the line to it; turned to face east, its line runs north-south', () => {
+    board([0, 1.3, 0], {}, { x: 3, y: 1.3, z: 0 })
+    render(<PlanOverlay />)
+    const dot = screen.getByTestId('target-dot-b')
+    const t = planToScreen(VIEW, RECT, { x: 3, z: 0 })
+    expect(Number(dot.getAttribute('cx'))).toBeCloseTo(t.x, 6)
+    const line = screen.getByTestId('board-b')
+    expect(Number(line.getAttribute('x1'))).toBeCloseTo(Number(line.getAttribute('x2')), 6)
+    expect(Math.abs(Number(line.getAttribute('y1')) - Number(line.getAttribute('y2')))).toBeCloseTo(122, 6)
+  })
+
+  it('a press near the board’s line, away from its centre, picks it', () => {
+    board([0, 1.3, 0])
+    const end = planToScreen(VIEW, RECT, { x: 0.55, z: 0.05 })
+    expect(pickPlan(end.x, end.y).nodeId).toBe('b')
+    const away = planToScreen(VIEW, RECT, { x: 0.55, z: 0.6 })
+    expect(pickPlan(away.x, away.y).nodeId).toBeNull()
   })
 })

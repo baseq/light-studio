@@ -43,7 +43,7 @@ type World = { x: number; y: number; z: number }
 type Drag = { pointerId: number; fromY: number; start: number; layout: SideViewLayout; target: World }
 
 /**
- * The side view (spec 7.5, decision H3): for the selected light or camera with a target, in the plan, a small side-on view along the line
+ * The side view (spec 7.5, decision H3): for the selected light, camera or bounce board with a target, in the plan, a small side-on view along the line
  * from it to its target: the floor, the object and the target at their heights (in metres), the dashed line between them and the tilt in
  * degrees. Dragging the object or the target up or down sets its height (from the floor to the top of the scene's bounds, snapped to the move step when snapping is on), the
  * object turning to stay aimed as it goes; one undo step per drag. The arrow keys on either step it by the move step.
@@ -71,7 +71,7 @@ function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => R
   const editor = planRect()
   const object = getObject(id)
   const target = worldTargetOf(id)
-  if (!node || (node.kind !== 'light' && node.kind !== 'camera') || !editor || !object || !target) return null
+  if (!node || (node.kind !== 'light' && node.kind !== 'camera' && node.kind !== 'board') || !editor || !object || !target) return null
   const area = visible ? visible(editor) : editor
   const size = sideViewSize(editor.width, area.width - 2 * SIDE_VIEW_MARGIN_PX)
   if (size.width <= 0) return null
@@ -86,7 +86,7 @@ function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => R
   const ty = layout.floorY - target.y * layout.scale
   const tilt = tiltDegrees(p, target)
   const tiltText = Math.round(Math.abs(tilt)) === 0 ? 'level' : `tilt ${Math.round(Math.abs(tilt))}° ${tilt > 0 ? 'down' : 'up'}`
-  const colour = node.kind === 'light' ? LIGHT : CAMERA
+  const colour = node.kind === 'camera' ? CAMERA : LIGHT
   const name = node.name
   const shared = { id, readOnly, layout, page: { x: left, y: top }, target, onDragging: setFrozen, onMoved: redraw }
 
@@ -120,6 +120,9 @@ function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => R
         <HeightHandle {...shared} which="object" at={{ x: ox, y: oy }} height={p.y} label={`Height of ${name}`}>
           {node.kind === 'light' ? (
             <circle cx={ox} cy={oy} r={8} fill={LIGHT_FILL} stroke={LIGHT} strokeWidth={2.5} />
+          ) : node.kind === 'board' ? (
+            // A board's panel, seen from the side: a short upright bar.
+            <rect x={ox - 3} y={oy - 12} width={6} height={24} rx={1} fill={PAPER} stroke={INK} strokeWidth={1.5} />
           ) : (
             <rect x={ox - 8} y={oy - 7} width={16} height={14} rx={2} fill={CAMERA} stroke={INK} strokeWidth={1} />
           )}

@@ -1,14 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { createCamera, createEmptyScene, createLight, createModel, createProp, DEFAULT_ENVIRONMENT, EXPOSURE_SHIFT_V4, freshEnvironment, newId, V2_DEFAULT_EXPOSURE_EV } from './factory';
+import { createBoard, createCamera, createEmptyScene, createLight, createModel, createProp, DEFAULT_ENVIRONMENT, EXPOSURE_SHIFT_V4, freshEnvironment, newId, V2_DEFAULT_EXPOSURE_EV } from './factory';
 import { parseScene } from './parse';
 
 describe('factory', () => {
   it('creates an empty scene', () => {
     expect(createEmptyScene('My scene', 5)).toEqual({
-      version: 8,
+      version: 9,
       metadata: { title: 'My scene', author: '', created: 5, modified: 5 },
       nodes: {}, nodeOrder: [], shots: {}, shotOrder: [], assets: {}, environment: DEFAULT_ENVIRONMENT, activeCameraId: null,
       bounds: { width: 20, depth: 20, height: 8 },
+      bounce: true,
     });
   });
   it('creates an empty scene with the bounds it is given, its own copy', () => {
@@ -65,6 +66,16 @@ describe('model and light factories', () => {
       focalLength: 35, fNumber: 2.8, focusDistance: 3, iso: 800, shutterAngle: 180, frameRate: 24, ndStops: 0, frameGuide: '16:9', target: null,
     });
     expect(createCamera('x').id).not.toBe(c.id);
+  });
+});
+
+describe('bounce boards', () => {
+  it('creates a white 4x4 ft board on its stand, free (no target), at the top level', () => {
+    const b = createBoard('Bounce board 1');
+    expect(b).toMatchObject({ kind: 'board', name: 'Bounce board 1', parentId: null, visible: true, size: '4x4', surface: 'white', target: null });
+    expect(b.transform.position).toEqual({ x: 0, y: 1.3, z: 0 });
+    expect(b.transform.scale).toEqual({ x: 1, y: 1, z: 1 });
+    expect(parseScene(JSON.stringify({ ...createEmptyScene('T', 1), nodes: { [b.id]: b }, nodeOrder: [b.id] }))).toMatchObject({ ok: true });
   });
 });
 

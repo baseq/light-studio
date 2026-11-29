@@ -2,9 +2,10 @@ import { z } from 'zod';
 import { GEL_IDS } from '../light/gels';
 import { MAX_EV, MIN_EV } from '../optics/exposure';
 import { BOUNDS_LIMITS } from '../scene/bounds';
+import { BOARD_SURFACE_IDS, PANEL_SIZE_IDS } from '../scene/modifiers';
 import { WALL_HEIGHT_RANGE, WALL_THICKNESS_RANGE } from '../scene/walls';
 
-export const SCENE_VERSION = 8;
+export const SCENE_VERSION = 9;
 
 const num = z.number().finite();
 const nonEmpty = z.string().refine((s) => s.trim().length > 0, 'must not be blank');
@@ -142,8 +143,21 @@ const WallNodeSchema = z.object({
   color: HexColourSchema,
 });
 
+/**
+ * A bounce board (M3 Task 5c, scene version 9): a square panel of a standard size (4x4, 8x8 or 12x12 ft) on a stand, in white poly, silver,
+ * gold or black (a flag, which also cuts light). Placed like an object and aimed like a light: it faces its target (its local -Z points at
+ * it). Each side bounces light (src/core/light/bounce.ts).
+ */
+const BoardNodeSchema = z.object({
+  ...nodeBase,
+  kind: z.literal('board'),
+  size: z.enum(PANEL_SIZE_IDS),
+  surface: z.enum(BOARD_SURFACE_IDS),
+  target: TargetSchema,
+});
+
 // Every light field is always present, so lights are told apart by `lightType`, not by a nested union.
-export const SceneNodeSchema = z.discriminatedUnion('kind', [PropNodeSchema, ModelNodeSchema, LightNodeSchema, CameraNodeSchema, WallNodeSchema]);
+export const SceneNodeSchema = z.discriminatedUnion('kind', [PropNodeSchema, ModelNodeSchema, LightNodeSchema, CameraNodeSchema, WallNodeSchema, BoardNodeSchema]);
 
 /** Field schemas by node kind, used to validate one field of an edit. */
 export const NODE_FIELD_SCHEMAS = {
@@ -152,6 +166,7 @@ export const NODE_FIELD_SCHEMAS = {
   light: LightNodeSchema.shape,
   camera: CameraNodeSchema.shape,
   wall: WallNodeSchema.shape,
+  board: BoardNodeSchema.shape,
 } as const;
 
 /** Override keys that only a light has. */
@@ -253,6 +268,11 @@ export const SceneDocumentSchema = z.object({
   /** The camera the camera view looks through: null, or the id of a camera node. Not overridable per shot. */
   activeCameraId: z.string().nullable(),
   bounds: BoundsSchema,
+  /**
+   * Whether surfaces bounce light (M3 Task 5c, scene version 9): an approximate single bounce from walls, the floor, objects and bounce
+   * boards, without bounce shadows (src/core/light/bounce.ts). Not overridable per shot.
+   */
+  bounce: z.boolean(),
 });
 
 export type Vec3 = z.infer<typeof Vec3Schema>;
@@ -266,6 +286,7 @@ export type LightNode = z.infer<typeof LightNodeSchema>;
 export type LightType = z.infer<typeof LightTypeSchema>;
 export type CameraNode = z.infer<typeof CameraNodeSchema>;
 export type WallNode = z.infer<typeof WallNodeSchema>;
+export type BoardNode = z.infer<typeof BoardNodeSchema>;
 /** A node placed by a transform of its own: every kind but a wall (whose transform is derived from its ends). */
 export type PlacedNode = Exclude<SceneNode, WallNode>;
 export type FloorPoint = z.infer<typeof FloorPointSchema>;

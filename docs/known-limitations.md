@@ -175,3 +175,21 @@
 - **What:** after scenes move from IndexedDB to OPFS, a marker in OPFS records when the last copy finished; only IndexedDB scenes changed after it are copied again (which happens only if the browser's local storage is cleared and OPFS fails to open, so the app falls back to IndexedDB for a session). Two rarer combinations remain: if the device clock was set backwards between such sessions, a scene made in the fallback session can be dated before the marker and stay hidden (it is still in IndexedDB, not lost); and if a catch-up copy itself fails, that session runs on IndexedDB and shows the older copies there, and an edit made to such a copy replaces the newer OPFS scene at the next boot.
 - **Status:** accepted on 2026-11-26; each needs cleared local storage, an OPFS failure and a second fault at once.
 
+
+## Bounce light is one approximate bounce, and casts no shadows
+
+"Bounce light" (on by default, in the Environment settings) is not global illumination. Whenever the scene changes (not every frame), each
+enabled light is traced with one ray to the centre of each wall face, flat prop face (box faces, a plane, a cylinder's top), imported model's
+bounding-box face and bounce board; a surface it reaches becomes a soft rectangular light the size of that face, of luminance
+illuminance x reflectance / pi, in the light's colour times the surface's. The floor bounces from the patch each light lights (its pool, held
+to the scene's bounds), measured at nine points. Only the strongest sources by flux are kept: 12 at High quality, 8 at Medium, 4 at Low.
+
+- **No bounce shadows.** The derived lights cannot cast shadows, so bounce light passes through objects: a wall lit on one side can light a
+  box on its other side. Treat it as fill, not as a shadow-accurate reading.
+- **All or nothing per face.** One ray to a face's centre decides whether a face is lit: a face half in shadow bounces as if fully lit, or not
+  at all.
+- **One bounce.** Light bounced once does not bounce again.
+- **Fixed reflectances.** A painted prop reflects half its colour's luminance, a wall its colour's luminance, an imported model 25% (neutral),
+  the floor 30% (neutral; the Lit floor itself is drawn at 18%). A black flag reflects 4%, so it adds a little light rather than taking any
+  away (real negative fill needs the ambient light it blocks, which the renderer does not shadow).
+- Readings: metering and false colour include bounce (they read rendered pixels); "Beam centre" is the direct light's figure alone.

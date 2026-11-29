@@ -345,3 +345,32 @@ describe('the Boundaries group (M3 Task 5b)', () => {
     expect(bounds().height).toBe(50)
   })
 })
+
+describe('Bounce light (M3 Task 5c)', () => {
+  beforeEach(() => {
+    useEditorStore.setState({ ...EDITOR_DEFAULTS })
+    S().load(createEmptyScene('t', 0))
+  })
+
+  it('is on by default, says what it approximates, and turning it off and on is one undo step each', () => {
+    render(<EnvironmentPanel bundled={BUNDLED} onImportHdri={null} />)
+    const box = screen.getByRole('checkbox', { name: 'Bounce light' })
+    expect(box).toBeChecked()
+    expect(screen.getByText('Approximate: one bounce, no bounce shadows')).toBeInTheDocument()
+    expect(box.className).toMatch(/\bsize-11\b/)
+    fireEvent.click(box)
+    expect(S().doc.bounce).toBe(false)
+    expect(screen.getByRole('checkbox', { name: 'Bounce light' })).not.toBeChecked()
+    fireEvent.click(box)
+    expect(S().doc.bounce).toBe(true)
+    expect(undoDepth()).toBe(2)
+    expect(S().doc.bounce).toBe(true)
+  })
+
+  it('is disabled in a read-only scene', () => {
+    S().setReadOnly(true)
+    render(<EnvironmentPanel bundled={BUNDLED} onImportHdri={null} />)
+    expect(screen.getByRole('checkbox', { name: 'Bounce light' })).toBeDisabled()
+    S().setReadOnly(false)
+  })
+})

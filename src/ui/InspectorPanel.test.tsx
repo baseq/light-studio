@@ -4,8 +4,8 @@ import { Profiler } from 'react'
 import * as THREE from 'three'
 import userEvent from '@testing-library/user-event'
 import { addNode, setTransform, updateNode } from '../core/scene/edit'
-import { createCamera, createEmptyScene, createLight, createProp, createWall } from '../core/schema/factory'
-import type { PropNode, WallNode, PlacedNode } from '../core/schema/types'
+import { createBoard, createCamera, createEmptyScene, createLight, createProp, createWall } from '../core/schema/factory'
+import type { BoardNode, PropNode, WallNode, PlacedNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { InspectorPanel } from './InspectorPanel'
@@ -414,5 +414,50 @@ describe('position as slider and number, within the scene bounds (M3 Task 5b)', 
     render(<InspectorPanel />)
     await commit('Height', '8')
     expect((S().doc.nodes.w as WallNode).height).toBe(3)
+  })
+})
+
+describe('a bounce board (M3 Task 5c)', () => {
+  const board = () => S().doc.nodes.b as BoardNode
+  beforeEach(() => {
+    S().apply((d) => addNode(d, { ...createBoard('Bounce board 1'), id: 'b' }))
+    S().load(S().doc)
+    useEditorStore.getState().select('b')
+  })
+
+  it('shows its size (in feet) and surface as choices, its position and rotation, and no scale', () => {
+    render(<InspectorPanel />)
+    const size = screen.getByRole('group', { name: 'Size' })
+    expect(Array.from(size.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['4×4 ft', '8×8 ft', '12×12 ft'])
+    const surface = screen.getByRole('group', { name: 'Surface' })
+    expect(Array.from(surface.querySelectorAll('button')).map((b) => b.textContent)).toEqual(['White poly', 'Silver', 'Gold', 'Black (flag)'])
+    expect(screen.getByRole('button', { name: 'White poly' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Position X')).toBeInTheDocument()
+    expect(screen.getByLabelText('Rotation Y')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Scale X')).toBeNull()
+    for (const b of [...size.querySelectorAll('button'), ...surface.querySelectorAll('button')]) expect(b.className).toMatch(/\bh-11\b|\bmin-h-11\b|\bsize-11\b/)
+  })
+
+  it('choosing a size or a surface is one undo step each', () => {
+    render(<InspectorPanel />)
+    fireEvent.click(screen.getByRole('button', { name: 'Gold' }))
+    expect(board().surface).toBe('gold')
+    fireEvent.click(screen.getByRole('button', { name: '8×8 ft' }))
+    expect(board().size).toBe('8x8')
+    S().undo()
+    expect(board()).toMatchObject({ size: '4x4', surface: 'gold' })
+    S().undo()
+    expect(board().surface).toBe('white')
+    expect(S().canUndo).toBe(false)
+  })
+
+  it('a free board offers Aim; an aimed one shows its target, and a typed target is one undo step that turns it', async () => {
+    render(<InspectorPanel />)
+    fireEvent.click(screen.getByRole('button', { name: 'Aim' }))
+    expect(board().target).toEqual({ x: 0, y: 1.3, z: -3 })
+    await commit('Target X', '3')
+    expect(board().target).toEqual({ x: 3, y: 1.3, z: -3 })
+    S().undo()
+    expect(board().target).toEqual({ x: 0, y: 1.3, z: -3 })
   })
 })

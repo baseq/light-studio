@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { produce } from 'immer';
+import { createBoard, createEmptyScene, createProp } from '../schema/factory';
+import { parseScene, serializeScene } from '../schema/parse';
+import type { BoardNode, SceneDocument } from '../schema/types';
+import { forwardOf } from './aim';
+import { addNode, duplicateNode, isAimable, reparent, setBounce, setTarget, setTransform, updateNode } from './edit';
+
+function sceneWithBoard(): { doc: SceneDocument; board: BoardNode } {
+  const doc = createEmptyScene('T', 1);
+  const board = { ...createBoard('Bounce board 1'), id: 'b' };
+  addNode(doc, board);
+  return { doc, board };
+}
+
+const boardOf = (doc: SceneDocument) => doc.nodes.b as BoardNode;
+
+describe('bounce light and bounce boards (M3 Task 5c)', () => {
+  it('turns bounce light off and on, in one edit each, and the scene still opens', () => {
+    const doc = createEmptyScene('T', 1);
+    const off = produce(doc, (d) => setBounce(d, false));
+    expect(off.bounce).toBe(false);
+    expect(produce(off, (d) => setBounce(d, true)).bounce).toBe(true);
+    expect(parseScene(serializeScene(off))).toEqual({ ok: true, doc: off });
+  });
+
+  it('a board is aimed like a light: it turns to face its target, stays aimed when moved, and is freed by a direct turn', () => {
+    const { doc } = sceneWithBoard();
+    expect(isAimable(boardOf(doc))).toBe(true);
+    const aimed = produce(doc, (d) => setTarget(d, null, 'b', { x: 3, y: 1.3, z: 0 }));
+    expect(boardOf(aimed).target).toEqual({ x: 3, y: 1.3, z: 0 });
+    const f = forwardOf(boardOf(aimed).transform.rotation);
+    expect(f.x).toBeCloseTo(1, 9);
+    expect(f.z).toBeCloseTo(0, 9);
+    // Moved toward -X: still facing the target, now farther along +X.
+    const moved = produce(aimed, (d) => setTransform(d, null, 'b', { ...boardOf(aimed).transform, position: { x: 0, y: 1.3, z: 3 } }));
+    const g = forwardOf(boardOf(moved).transform.rotation);
+    expect(g.x).toBeCloseTo(Math.SQRT1_2, 9);
+    expect(g.z).toBeCloseTo(-Math.SQRT1_2, 9);
+    expect(boardOf(moved).target).toEqual({ x: 3, y: 1.3, z: 0 });
+    // A direct turn frees it.
+    const turned = produce(aimed, (d) => setTransform(d, null, 'b', { ...boardOf(aimed).transform, rotation: { x: 0, y: 1, z: 0, w: 0 } }));
+    expect(boardOf(turned).target).toBeNull();
+  });
+
+  it('a duplicate keeps its own copy of the target; a board put under a parent is freed', () => {
+    const { doc } = sceneWithBoard();
+    const aimed = produce(doc, (d) => setTarget(d, null, 'b', { x: 3, y: 1.3, z: 0 }));
+    let copyId = ''
+    const dup = produce(aimed, (d) => {
+      copyId = duplicateNode(d, 'b', () => 'b2');
+    });
+    const copy = dup.nodes[copyId] as BoardNode;
+    expect(copy.target).toEqual({ x: 3, y: 1.3, z: 0 });
+    expect(copy.target).not.toBe(boardOf(dup).target);
+    const box = { ...createProp('box', 'Box 1'), id: 'p' };
+    const parented = produce(aimed, (d) => {
+      addNode(d, box);
+      reparent(d, 'b', 'p', boardOf(aimed).transform);
+    });
+    expect(boardOf(parented).target).toBeNull();
+  });
+
+  it('a board’s size and surface are edited as fields; an unknown one is refused with nothing written', () => {
+    const { doc } = sceneWithBoard();
+    const flag = produce(doc, (d) => updateNode(d, null, 'b', { surface: 'black', size: '12x12' }));
+    expect(boardOf(flag)).toMatchObject({ surface: 'black', size: '12x12' });
+    expect(() => produce(doc, (d) => updateNode(d, null, 'b', { surface: 'mirror' }))).toThrow(/surface/);
+    expect(() => produce(doc, (d) => updateNode(d, null, 'b', { size: '6x6', surface: 'gold' }))).toThrow(/size/);
+    expect(() => produce(doc, (d) => updateNode(d, null, 'b', { intensity: 5 }))).toThrow(/no editable field intensity/);
+  });
+});

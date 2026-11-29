@@ -98,6 +98,9 @@ const MIGRATIONS: Migrations = {
     }
     return { ...doc, bounds };
   },
+  // 8 -> 9: bounce light (M3 Task 5c). Surfaces bounce light from now on (`bounce: true`); bounce boards are a new node kind, of which a scene
+  // saved before has none. Nothing else changes.
+  8: (old) => ({ ...(old as Record<string, unknown>), bounce: true }),
 };
 
 /** Where a sun saved before version 3 is moved by the migration: see migration 2. A malformed transform is left for validation to reject. */

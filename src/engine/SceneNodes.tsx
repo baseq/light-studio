@@ -7,6 +7,7 @@ import { useEditorStore } from '../store/editorStore'
 import { useResolvedNode } from '../store/resolvedNode'
 import type { ThreeEvent } from '@react-three/fiber'
 import { registerObject, SCENE_ROOT_ID } from './objectRegistry'
+import { BoardMesh } from './BoardMesh'
 import { CameraObject } from './CameraObject'
 import { LightObject } from './LightObject'
 import { ModelMesh } from './ModelMesh'
@@ -54,6 +55,7 @@ const NodeView = memo(function NodeView({ id }: { id: string }) {
       {node.kind === 'light' && <LightObject node={node} />}
       {node.kind === 'camera' && <CameraObject node={node} />}
       {node.kind === 'wall' && <WallMesh node={node} />}
+      {node.kind === 'board' && <BoardMesh node={node} />}
       {childIds.map((c) => (
         <NodeView key={c} id={c} />
       ))}

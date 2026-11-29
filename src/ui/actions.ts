@@ -1,10 +1,11 @@
-import { addNode, duplicateNode, isAimable, removeNode, setActiveCamera, setEnvironment, setTarget, setTransform, updateNode } from '../core/scene/edit'
+import { addNode, duplicateNode, hasTarget, isAimable, removeNode, setActiveCamera, setBounce, setEnvironment, setTarget, setTransform, updateNode } from '../core/scene/edit'
+import type { BoardSurface } from '../core/scene/modifiers'
 import { defaultTarget, focusDistanceToTarget, targetAhead, yawOfRotation } from '../core/scene/aim'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { clearOfBoxes, floorPointInView, aimAtTarget, freeCameraPosition } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/optics/exposure'
-import { createCamera, createLight, createProp, createWall, newId } from '../core/schema/factory'
+import { createBoard, createCamera, createLight, createProp, createWall, newId } from '../core/schema/factory'
 import { resolveNode } from '../core/scene/resolve'
 import { transformOf } from '../core/scene/walls'
 import { canAddCamera, canDuplicate } from '../core/scene/cameraLimit'
@@ -348,7 +349,7 @@ export function aimAhead(id: string): void {
   doc().apply((draft) => {
     if (!Object.hasOwn(draft.nodes, id)) return
     const seen = resolveNode(draft, shot, id)
-    if (!isAimable(seen) || (seen.kind !== 'light' && seen.kind !== 'camera') || seen.target !== null) return
+    if (!isAimable(seen) || !hasTarget(seen) || seen.target !== null) return
     setTarget(draft, shot, id, targetAhead(seen.transform.position, seen.transform.rotation))
   })
 }
@@ -367,4 +368,32 @@ export function focusOnTarget(id: string): void {
     const focusDistance = focusDistanceToTarget(seen.transform, seen.target, seen.focalLength)
     if (focusDistance !== seen.focusDistance) updateNode(draft, shot, id, { focusDistance })
   })
+}
+
+/** What the Light stage's ring calls a bounce board of each kind it adds: a white board, or a black flag. */
+export const BOARD_LABELS: Partial<Record<BoardSurface, string>> = { white: 'Bounce board', black: 'Flag' }
+
+/**
+ * Adds a bounce board (M3 Task 5c) of `surface`, named "Bounce board 1" (or "Flag 1" for a black one), its centre 1.3 m above `at` (a point
+ * on the floor, from a ring) or the origin, aimed like a light from a ring at the nearest object (`defaultTarget`), and selects it. One undo
+ * step.
+ */
+export function addBoard(surface: BoardSurface, at?: Vec3): void {
+  if (doc().readOnly) return
+  const label = BOARD_LABELS[surface] ?? 'Bounce board'
+  let created = ''
+  doc().apply((draft) => {
+    const board = { ...createBoard(nextName(draft.nodes, label)), surface }
+    if (at) board.transform = { ...board.transform, position: { ...board.transform.position, x: at.x, z: at.z } }
+    addNode(draft, board)
+    aimNew(draft, board.id, at ?? board.transform.position)
+    created = board.id
+  })
+  if (created) editor().select(created)
+}
+
+/** Turns bounce light on or off for the scene ("Bounce light"). One undo step. */
+export function setBounceLight(on: boolean): void {
+  if (doc().readOnly || doc().doc.bounce === on) return
+  doc().apply((draft) => setBounce(draft, on))
 }

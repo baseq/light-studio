@@ -2,12 +2,12 @@ import { LIGHT_PRESETS } from '../../core/light/presets'
 import { resolveNode } from '../../core/scene/resolve'
 import { transformOf } from '../../core/scene/walls'
 import { CAMERA_LIMIT_REASON, canAddCamera, canDuplicate } from '../../core/scene/cameraLimit'
-import { setVisible } from '../../core/scene/edit'
+import { hasTarget, isAimable, setVisible } from '../../core/scene/edit'
 import type { PropShape, SceneNode, Vec3 } from '../../core/schema/types'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore, type GizmoMode, type Stage, type ViewLayout } from '../../store/editorStore'
 import { activeShot } from '../../store/resolvedNode'
-import { addCamera, addLight, addProp, addReferenceSphere, aimAhead, deleteSelected, dropSelectedToFloor, duplicateSelected, lookThrough, REFERENCE_LABELS, SHAPE_LABELS } from '../actions'
+import { addBoard, addCamera, addLight, addProp, addReferenceSphere, aimAhead, deleteSelected, dropSelectedToFloor, duplicateSelected, lookThrough, REFERENCE_LABELS, SHAPE_LABELS } from '../actions'
 import type { RingItem } from '../ring/ringLayout'
 
 const doc = () => useDocumentStore.getState()
@@ -24,6 +24,11 @@ const BALLS = [
 /** The Light ring's lights in the order of the spec's table (7.2): sun, moon, Fresnel, soft box, LED panel, practical. */
 const LIGHT_ORDER = ['sun', 'moon', 'fresnel', 'softbox', 'led-panel', 'practical']
 const LIGHTS = LIGHT_ORDER.map((id) => LIGHT_PRESETS.find((p) => p.id === id)!)
+/** The Light ring's light modifiers, after the lights: a bounce board (white) and a flag (black). */
+const MODIFIERS = [
+  ['white', 'Bounce board'],
+  ['black', 'Flag'],
+] as const
 const VIEW_LAYOUTS: [ViewLayout, string][] = [
   ['editor', 'Editor view'],
   ['camera', 'Camera view'],
@@ -50,6 +55,8 @@ export function addRingItems(stage: Stage, { canImport = false }: { canImport?: 
   if (stage === 'light')
     return [
       ...LIGHTS.map((p) => item(p.label, { disabled: readOnly })),
+      // Light modifiers (M3 Task 5c): a white bounce board and a black flag.
+      ...MODIFIERS.map(([, label]) => item(label, { disabled: readOnly })),
       item('Snap', { on: e.snapEnabled }),
       item('Environment'),
       item('Layout view', { on: e.viewMode === 'layout' }),
@@ -88,10 +95,11 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingI
       item('Hide', { disabled: readOnly || !node.visible }),
       item('Settings'),
     ]
-  const sized = node.kind !== 'light' && node.kind !== 'camera'
+  // A board (M3 Task 5c) has a standard size, not a scale; it is aimed like a light.
+  const sized = node.kind === 'prop' || node.kind === 'model'
   const sun = node.kind === 'light' && node.lightType === 'sun'
-  const aimable = (node.kind === 'light' && !sun) || node.kind === 'camera'
-  const aimed = (node.kind === 'light' || node.kind === 'camera') && node.target !== null
+  const aimable = isAimable(node)
+  const aimed = hasTarget(node) && node.target !== null
   return [
     item('Move'),
     item('Rotate', { disabled: sun }),
@@ -137,6 +145,8 @@ export function runRingItem(id: string, ctx: RingContext): void {
   const light = LIGHTS.find((p) => p.label === id)
   // Lights and cameras added from a ring arrive aimed (spec 7.6).
   if (light) return addLight(light.id, at, { aimed: true })
+  const modifier = MODIFIERS.find(([, label]) => label === id)
+  if (modifier) return addBoard(modifier[0], at)
   const layout = VIEW_LAYOUTS.find(([, label]) => label === id)
   if (layout) return editor().setViewLayout(layout[0])
   const e = editor()

@@ -1,5 +1,5 @@
 import { addNode, setActiveCamera } from '../../core/scene/edit'
-import { createCamera, createEmptyScene, createLight, createModel, createProp, createWall } from '../../core/schema/factory'
+import { createBoard, createCamera, createEmptyScene, createLight, createModel, createProp, createWall } from '../../core/schema/factory'
 import type { CameraPose } from '../../engine/cameraPose'
 import type { PlacedNode, SceneNode } from '../../core/schema/types'
 import type { ObstacleBox } from '../../engine/obstacleBoxes'
@@ -40,7 +40,7 @@ describe('add rings: each stage’s items in the order of the spec’s table (7.
     expect(labels(addRingItems('set'))).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'])
   })
   it('Light', () => {
-    expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'])
+    expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'])
   })
   it('Camera', () => {
     expect(labels(addRingItems('camera'))).toEqual(['Camera', 'Editor view', 'Camera view', 'Split view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'])
@@ -417,5 +417,31 @@ describe('walls (M3 Task 5)', () => {
     runRingItem('Fresnel spot', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
     const l = nodes()[0]!
     expect(l.kind === 'light' && l.target).toEqual({ x: 5.5, y: 1.6, z: 5.5 })
+  })
+})
+
+describe('bounce boards and flags (M3 Task 5c)', () => {
+  it('a board: Move, Rotate, Aim, Duplicate, Delete, Hide, Settings (no Scale, no Drop to floor); Aim disabled once aimed', () => {
+    expect(labels(objectRingItems(createBoard('B'), false))).toEqual(['Move', 'Rotate', 'Aim', 'Duplicate', 'Delete', 'Hide', 'Settings'])
+    expect(item(objectRingItems({ ...createBoard('B'), target: { x: 1, y: 1.6, z: 0 } }, false), 'Aim').disabled).toBe(true)
+  })
+  it('“Bounce board” at a floor point: a white 4x4 board standing over it, aimed at the nearest object at 1.6 m, selected, in one undo step', () => {
+    obstacles.boxes = [{ kind: 'prop', min: { x: 2, y: 0, z: 1 }, max: { x: 3, y: 1, z: 2 } }]
+    runRingItem('Bounce board', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
+    const b = nodes()[0]!
+    expect(b).toMatchObject({ kind: 'board', name: 'Bounce board 1', surface: 'white', size: '4x4' })
+    expect(b.transform.position).toEqual({ x: 1, y: 1.3, z: 2 })
+    expect(b.kind === 'board' && b.target).toEqual({ x: 2.5, y: 1.6, z: 1.5 })
+    expect(E().selectedId).toBe(b.id)
+    S().undo()
+    expect(nodes()).toHaveLength(0)
+  })
+  it('“Flag” adds a black board named Flag 1; read-only scenes disable both', () => {
+    runRingItem('Flag', none)
+    expect(nodes()[0]).toMatchObject({ kind: 'board', name: 'Flag 1', surface: 'black' })
+    S().setReadOnly(true)
+    const light = addRingItems('light')
+    expect(item(light, 'Bounce board').disabled).toBe(true)
+    expect(item(light, 'Flag').disabled).toBe(true)
   })
 })

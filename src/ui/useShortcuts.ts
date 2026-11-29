@@ -46,7 +46,7 @@ export function useShortcuts({ stages = false }: { stages?: boolean } = {}): voi
       const light = selected?.kind === 'light'
       // A wall is shaped by its corners: neither scaled nor turned.
       const wall = selected?.kind === 'wall'
-      const unscalable = light || wall || selected?.kind === 'camera'
+      const unscalable = light || wall || selected?.kind === 'camera' || selected?.kind === 'board'
       const sun = light && selected.lightType === 'sun'
       if (key === 'w') editor.setGizmoMode('translate')
       else if (key === 'e') {

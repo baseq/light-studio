@@ -1,9 +1,10 @@
 import { EXPOSURE_CONSTANT } from '../optics/exposure';
 import { SENSOR_PRESETS } from '../optics/sensors';
 import { DEFAULT_BOUNDS } from '../scene/bounds';
+import { PANEL_HEIGHT_M } from '../scene/modifiers';
 import { JOIN_EPSILON_M, WALL_DEFAULTS } from '../scene/walls';
 import { IDENTITY_TRANSFORM, SCENE_VERSION } from './types';
-import type { Bounds, CameraNode, Environment, FloorPoint, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument, WallNode } from './types';
+import type { BoardNode, Bounds, CameraNode, Environment, FloorPoint, LightNode, LightType, ModelNode, PropNode, PropShape, SceneDocument, WallNode } from './types';
 
 /** The default exposure of a new scene in versions 2 and 3. */
 export const V2_DEFAULT_EXPOSURE_EV = 8;
@@ -50,6 +51,7 @@ export function createEmptyScene(title: string, now: number, bounds: Bounds = DE
     environment: freshEnvironment(),
     activeCameraId: null,
     bounds: { width: bounds.width, depth: bounds.depth, height: bounds.height },
+    bounce: true,
   };
 }
 
@@ -154,5 +156,24 @@ export function createWall(start: FloorPoint, end: FloorPoint, name: string): Wa
     start: { x: start.x, z: start.z },
     end: { x: end.x, z: end.z },
     ...WALL_DEFAULTS,
+  };
+}
+
+/**
+ * A bounce board (M3 Task 5c): white poly, 4x4 ft, its centre 1.3 m above the floor at the origin, free (no target: it faces -Z). Added from
+ * the Light stage's ring it is placed and aimed like a light.
+ */
+export function createBoard(name: string): BoardNode {
+  const { rotation, scale } = IDENTITY_TRANSFORM;
+  return {
+    id: newId(),
+    kind: 'board',
+    name,
+    parentId: null,
+    transform: { position: { x: 0, y: PANEL_HEIGHT_M, z: 0 }, rotation: { ...rotation }, scale: { ...scale } },
+    visible: true,
+    size: '4x4',
+    surface: 'white',
+    target: null,
   };
 }

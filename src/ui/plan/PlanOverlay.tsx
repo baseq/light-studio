@@ -134,7 +134,15 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
       {symbols.map((s) => (
         <Aim key={`aim-${s.id}`} s={s} local={local} />
       ))}
-      {symbols.map((s) => (s.kind === 'camera' ? <CameraSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} /> : <LightSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} />))}
+      {symbols.map((s) =>
+        s.kind === 'camera' ? (
+          <CameraSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} />
+        ) : s.kind === 'board' ? (
+          <BoardSymbol key={s.id} s={s} local={local} rightEdge={rightEdge} />
+        ) : (
+          <LightSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} />
+        ),
+      )}
       {dragging !== null && <DragDistance id={dragging} local={local} />}
       {symbols.map((s) => ((s.id === dragging || s.id === targetDragging) && s.target ? <TargetDistance key={`distance-${s.id}`} s={s} local={local} /> : null))}
       {/* A wall is turned by its corners, not a rotate handle. */}
@@ -279,8 +287,30 @@ function CameraSymbol({ s, view, local, rightEdge }: { s: Extract<PlanSymbol, { 
   )
 }
 
-/** The colour a light's or camera's aim is drawn in. */
-const aimColour = (s: PlanSymbol) => (s.kind === 'light' ? LIGHT : s.active ? ACTIVE_CAMERA : CAMERA)
+/** How thick a bounce board's panel is drawn (CSS px), and its dark outline (white and silver only, which would not show on the paper). */
+const BOARD_PX = 6
+const BOARD_OUTLINE_PX = 9
+
+/**
+ * A bounce board (M3 Task 5c) seen from above: its panel edge-on, a thick line of its width turned to its heading, in its surface's colour
+ * (a white or silver board over a dark outline, so it shows on the paper), with its name.
+ */
+function BoardSymbol({ s, local, rightEdge }: { s: Extract<PlanSymbol, { kind: 'board' }>; local: (p: PlanPoint) => Local; rightEdge: number }) {
+  const a = local(s.a)
+  const b = local(s.b)
+  const outlined = s.surface === 'white' || s.surface === 'silver'
+  const line = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, strokeLinecap: 'butt' as const }
+  return (
+    <g>
+      {outlined && <line data-testid={`board-outline-${s.id}`} {...line} stroke={INK} strokeWidth={BOARD_OUTLINE_PX} />}
+      <line data-testid={`board-${s.id}`} {...line} stroke={s.colour} strokeWidth={BOARD_PX} />
+      <Label at={local(s.at)} text={s.name} colour={INK} facing={directionOfYaw(s.yaw)} rightEdge={rightEdge} />
+    </g>
+  )
+}
+
+/** The colour a light's, camera's or board's aim is drawn in. */
+const aimColour = (s: PlanSymbol) => (s.kind === 'light' || s.kind === 'board' ? LIGHT : s.active ? ACTIVE_CAMERA : CAMERA)
 
 /**
  * Where a light or camera is aimed (spec 7.5, 7.6): an aimed one's target dot with a dashed line to it; a free one's short direction tick
@@ -466,6 +496,12 @@ function AddPoint({ at }: { at: Local }) {
 /** The selection: the outline of the selected object seen from above (its footprint), or a ring around a light's or camera's symbol. */
 function Selection({ id, symbols, local }: { id: string; symbols: PlanSymbol[]; local: (p: PlanPoint) => Local }) {
   const symbol = symbols.find((s) => s.id === id)
+  if (symbol?.kind === 'board') {
+    // A board's panel: a wide band along its line.
+    const a = local(symbol.a)
+    const b = local(symbol.b)
+    return <line data-testid={`selection-${id}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={SELECTION} strokeOpacity={0.35} strokeWidth={18} strokeLinecap="round" />
+  }
   if (symbol) {
     const at = local(symbol.at)
     return <circle data-testid={`selection-${id}`} cx={at.x} cy={at.y} r={20} fill="none" stroke={SELECTION} strokeWidth={2} />

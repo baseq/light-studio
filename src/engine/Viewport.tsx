@@ -13,6 +13,7 @@ import { Exposure } from './Exposure'
 import { FrameRequester } from './FrameRequester'
 import { E2EHook } from './E2EHook'
 import { Gizmo } from './Gizmo'
+import { BounceLights } from './BounceLights'
 import { GroundPlane } from './GroundPlane'
 import { debugNote } from './debugNote'
 import { dropGesturePointer } from './gesturePointers'
@@ -205,6 +206,7 @@ export function Viewport({ holdGestures = false }: { holdGestures?: boolean } = 
         {litSomewhere && (
           <>
             <GroundPlane />
+            <BounceLights />
             <LitSceneMarker />
           </>
         )}

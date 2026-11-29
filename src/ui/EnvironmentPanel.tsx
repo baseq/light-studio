@@ -7,6 +7,7 @@ import { useEnvironmentClipped, useEnvironmentStatus } from '../engine/assets/en
 import { afterNextFrame, meterAverageLuminance } from '../engine/metering'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
+import { setBounceLight } from './actions'
 import { BoundariesGroup } from './BoundsFields'
 import { Button, buttonVariants } from './components/ui/button'
 import type { ImportHdriResult } from './importHdri'
@@ -48,7 +49,7 @@ const commit = (patch: Partial<Environment>) => useDocumentStore.getState().appl
 /**
  * The environment controls: where the sky comes from, how bright it is (in lux, on an upward-facing surface), its rotation, whether it
  * is the background, and the viewer exposure (the editor view's; each camera has its own), with a one-shot Auto that meters the editor view;
- * and the scene's boundaries (M3 Task 5b).
+ * whether surfaces bounce light (M3 Task 5c), and the scene's boundaries (M3 Task 5b).
  */
 export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHdri[]; onImportHdri: ((file: File) => Promise<ImportHdriResult>) | null }) {
   const env = useDocumentStore((s) => s.doc.environment)
@@ -196,7 +197,31 @@ export function EnvironmentPanel({ bundled, onImportHdri }: { bundled: BundledHd
         </div>
       </div>
 
+      <BounceToggle />
+
       <BoundariesGroup />
+    </div>
+  )
+}
+
+export const BOUNCE_HELP = 'Approximate: one bounce, no bounce shadows'
+
+/**
+ * "Bounce light" (M3 Task 5c): whether walls, the floor, objects and bounce boards bounce light (an approximate single bounce, whose light
+ * casts no shadows, so it can leak through a wall). Stored on the scene; each change one undo step.
+ */
+function BounceToggle() {
+  const on = useDocumentStore((s) => s.doc.bounce)
+  const readOnly = useDocumentStore((s) => s.readOnly)
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" aria-label="Bounce light" aria-describedby="bounce-help" disabled={readOnly} checked={on} className="size-11" onChange={(e) => setBounceLight(e.target.checked)} />
+        Bounce light
+      </label>
+      <p id="bounce-help" className="text-xs text-muted-foreground">
+        {BOUNCE_HELP}
+      </p>
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { onlyCameraSettingsChanged } from '../core/scene/cameraSettings'
 import { onlyViewerExposureChanged } from '../core/scene/viewerExposure'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
+import { invalidateBounce } from './BounceLights'
 import { requestFrame } from './frames'
 import { EDITOR_ONLY } from './metering'
 import { getObject, SCENE_ROOT_ID, subscribeRegistry } from './objectRegistry'
@@ -22,10 +23,12 @@ export function shadowFitCount(): number {
 
 /**
  * Something that shadows depend on changed (a transform, visibility, a model finishing loading, a light's settings): the shadow cameras
- * are refitted and the shadow maps redrawn on the next frame, once however many changes arrive before it.
+ * are refitted and the shadow maps redrawn on the next frame, once however many changes arrive before it. Bounce light (BounceLights)
+ * depends on the same changes, and is computed again before that frame too.
  */
 export function invalidateShadows(): void {
   dirty = true
+  invalidateBounce()
   requestFrame() // the refit and the redraw happen in the next frame
 }
 

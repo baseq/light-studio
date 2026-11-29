@@ -79,15 +79,22 @@ function copyNode(node: SceneNode): SceneNode {
   // A wall's ends are objects: the copy gets its own (it has no transform).
   if (node.kind === 'wall') return { ...node, start: { ...node.start }, end: { ...node.end } };
   const copy = { ...node, transform: copyTransform(node.transform) };
-  // A light's gel and a light's or camera's target are objects too: the copy gets its own.
+  // A light's gel and a light's, camera's or board's target are objects too: the copy gets its own.
   if (copy.kind === 'light') copy.gel = copyPlain(copy.gel);
-  if (copy.kind === 'light' || copy.kind === 'camera') copy.target = copyPlain(copy.target);
+  if (hasTarget(copy)) copy.target = copyPlain(copy.target);
   return copy;
 }
 
-/** Whether a node can be aimed at a target: a light (not a sun or moon, which keep their sky placement) or a camera. */
+/** The kinds of node that have a target: lights, cameras and (M3 Task 5c) bounce boards, which are turned to face something. */
+export type TargetedNode = Extract<SceneNode, { target: unknown }>;
+
+export function hasTarget(node: SceneNode): node is TargetedNode {
+  return node.kind === 'light' || node.kind === 'camera' || node.kind === 'board';
+}
+
+/** Whether a node can be aimed at a target: a light (not a sun or moon, which keep their sky placement), a camera or a bounce board. */
 export function isAimable(node: SceneNode): boolean {
-  return (node.kind === 'light' && node.lightType !== 'sun') || node.kind === 'camera';
+  return (node.kind === 'light' && node.lightType !== 'sun') || node.kind === 'camera' || node.kind === 'board';
 }
 
 /** A sun or moon stands far off in the sky: the scene's bounds do not hold it. */
@@ -97,7 +104,7 @@ function inSky(node: SceneNode): boolean {
 
 /** A node's target as seen (in a shot, with its overrides), or null when it is free or cannot be aimed. */
 function targetOf(node: SceneNode): Vec3 | null {
-  return isAimable(node) && (node.kind === 'light' || node.kind === 'camera') ? node.target : null;
+  return isAimable(node) && hasTarget(node) ? node.target : null;
 }
 
 /**
@@ -242,7 +249,7 @@ export function setTransform(doc: SceneDocument, shotId: string | null, id: stri
     return;
   }
   const target = targetOf(seen);
-  if (target === null || (seen.kind !== 'light' && seen.kind !== 'camera')) return updateNode(doc, shotId, id, { transform: t });
+  if (target === null || !hasTarget(seen)) return updateNode(doc, shotId, id, { transform: t });
   requireTransform(t);
   if (sameRotation(t.rotation, seen.transform.rotation)) {
     return updateNode(doc, shotId, id, { transform: { ...t, rotation: aimRotation(t.position, target, yawOfRotation(seen.transform.rotation)) } });
@@ -269,7 +276,7 @@ export function setTarget(doc: SceneDocument, shotId: string | null, id: string,
   for (const [axis, n] of Object.entries(target)) if (!Number.isFinite(n)) throw new Error(`Invalid target.${axis}: ${n}`);
   if (fallbackYaw !== undefined && !Number.isFinite(fallbackYaw)) throw new Error(`Invalid yaw: ${fallbackYaw}`);
   const resolved = resolveNode(doc, shotId, id);
-  if (resolved.kind !== 'light' && resolved.kind !== 'camera') throw new Error(`A ${resolved.kind} cannot be aimed`);
+  if (!hasTarget(resolved)) throw new Error(`A ${resolved.kind} cannot be aimed`);
   const seen = resolved.transform;
   // A target is held inside the scene's bounds, as a move is.
   const inside = clampLocalToBounds(doc, shotId, resolved.parentId, target);
@@ -306,7 +313,7 @@ export function reparent(doc: SceneDocument, id: string, parentId: string | null
   node.transform = copyTransform(local);
   // A target is a point in the parent's space: under another parent it would mean another point, so the node is freed (its orientation is
   // the one `local` gives, as the caller keeps it).
-  if (node.kind === 'light' || node.kind === 'camera') node.target = null;
+  if (hasTarget(node)) node.target = null;
   for (const shot of Object.values(doc.shots)) {
     const o = Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined;
     if (!o || o.target === undefined) continue;
@@ -467,4 +474,10 @@ export function setBounds(doc: SceneDocument, patch: Partial<Bounds>): Partial<B
   if (!parsed.success) throw new Error(`Invalid bounds: ${parsed.error.message}`);
   doc.bounds = parsed.data;
   return raised;
+}
+
+/** Turns bounce light (M3 Task 5c) on or off for the scene. */
+export function setBounce(doc: SceneDocument, on: boolean): void {
+  if (typeof on !== 'boolean') throw new Error(`Invalid bounce: ${String(on)}`);
+  doc.bounce = on;
 }
