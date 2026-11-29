@@ -122,3 +122,21 @@ export function moveWall(doc: SceneDocument, id: string, dx: number, dz: number)
   w.start = { x: w.start.x + dx, z: w.start.z + dz };
   w.end = { x: w.end.x + dx, z: w.end.z + dz };
 }
+
+/**
+ * How far a wall is drawn past each of its ends (metres): half its thickness at an end joined to another wall (another wall's end within
+ * `JOIN_EPSILON_M`), so an L or a chain closes at its outer corner with no notch; 0 at a free end. The document keeps the true ends; only
+ * the drawn box (and so its shadow and picking) changes. At a sharp angle the extended boxes overlap a little inside the corner.
+ */
+export function wallEndExtensions(doc: SceneDocument, w: WallNode): { start: number; end: number } {
+  const joined = (p: FloorPoint) => jointsAt(doc, p).some((j) => j.wallId !== w.id);
+  return { start: joined(w.start) ? w.thickness / 2 : 0, end: joined(w.end) ? w.thickness / 2 : 0 };
+}
+
+/**
+ * The drawn box of a wall of `length` metres in its unit box's own space (x from -0.5 at the start to 0.5 at the end, as `wallTransform`
+ * scales it): its x scale and offset, to reach `extensions` past its ends.
+ */
+export function drawnWallBox(length: number, extensions: { start: number; end: number }): { scaleX: number; offsetX: number } {
+  return { scaleX: 1 + (extensions.start + extensions.end) / length, offsetX: (extensions.end - extensions.start) / (2 * length) };
+}

@@ -85,7 +85,7 @@ test('draws an L of two walls in the plan, joined at the corner; a double-tap en
   await expect(banner(page)).toHaveCount(0)
   expect((await walls(page)).length).toBe(2)
 
-  // In 3D both stand on the floor, 2.5 m tall, 10 cm thick.
+  // In 3D both stand on the floor, 2.5 m tall, 10 cm thick, reaching past the corner.
   await activate(page, radio(page, 'View', '3D'))
   await expect(radio(page, 'View', '3D')).toHaveAttribute('aria-checked', 'true')
   await settled(page)
@@ -95,7 +95,8 @@ test('draws an L of two walls in the plan, joined at the corner; a double-tap en
     expect(box.max.y).toBeCloseTo(2.5, 6)
     const along = w === wa ? box.max.x - box.min.x : box.max.z - box.min.z
     const across = w === wa ? box.max.z - box.min.z : box.max.x - box.min.x
-    expect(along).toBeCloseTo(Math.hypot(w.end.x - w.start.x, w.end.z - w.start.z), 6)
+    // Each is drawn half its thickness past the shared corner, so the L closes with no notch.
+    expect(along).toBeCloseTo(Math.hypot(w.end.x - w.start.x, w.end.z - w.start.z) + 0.05, 6)
     expect(across).toBeCloseTo(0.1, 6)
   }
 })

@@ -5,7 +5,7 @@ import { parseScene, serializeScene } from '../schema/parse';
 import type { SceneDocument, WallNode } from '../schema/types';
 import { rotateVector } from './aim';
 import { addNode, duplicateNode, removeNode, reparent, setTransform, updateNode } from './edit';
-import { JOIN_EPSILON_M, jointsAt, moveCorner, moveWall, snapWallPoint, transformOf, wallLength, wallTransform } from './walls';
+import { drawnWallBox, JOIN_EPSILON_M, jointsAt, moveCorner, moveWall, snapWallPoint, transformOf, wallEndExtensions, wallLength, wallTransform } from './walls';
 
 const wall = (id: string, start: { x: number; z: number }, end: { x: number; z: number }): WallNode => ({ ...createWall(start, end, id)!, id });
 
@@ -194,5 +194,32 @@ describe('walls in the scene edits', () => {
   it('a scene with walls saves and opens unchanged', () => {
     const d = lScene();
     expect(parseScene(serializeScene(d))).toEqual({ ok: true, doc: d });
+  });
+});
+
+describe('wallEndExtensions (closing outer corners)', () => {
+  it('extends an end joined to another wall by half the wall’s thickness, and leaves a free end as it is', () => {
+    const d = lScene();
+    expect(wallEndExtensions(d, w(d, 'a'))).toEqual({ start: 0, end: 0.05 });
+    expect(wallEndExtensions(d, w(d, 'b'))).toEqual({ start: 0.05, end: 0 });
+    // A thicker wall extends by its own half thickness.
+    updateNode(d, null, 'b', { thickness: 0.3 });
+    expect(wallEndExtensions(d, w(d, 'b'))).toEqual({ start: 0.15, end: 0 });
+  });
+  it('a lone wall has no extensions; one end of a closed loop meeting two walls is extended once', () => {
+    const d = createEmptyScene('T', 1);
+    addNode(d, wall('x', { x: 0, z: 0 }, { x: 2, z: 0 }));
+    expect(wallEndExtensions(d, w(d, 'x'))).toEqual({ start: 0, end: 0 });
+    addNode(d, wall('y', { x: 2, z: 0 }, { x: 2, z: 2 }));
+    addNode(d, wall('z', { x: 2, z: 0 }, { x: 4, z: 1 }));
+    expect(wallEndExtensions(d, w(d, 'x'))).toEqual({ start: 0, end: 0.05 });
+  });
+  it('the drawn box of a joined end reaches half a thickness past it; the document keeps the true ends', () => {
+    const d = lScene();
+    const box = drawnWallBox(wallTransform(w(d, 'a')).scale.x, wallEndExtensions(d, w(d, 'a')));
+    // In the unit box's own space (x from -0.5 at the start to 0.5 at the end of a 4 m wall): 4.05 m long, shifted 2.5 cm toward the end.
+    expect(box.scaleX * 4).toBeCloseTo(4.05, 12);
+    expect(box.offsetX * 4).toBeCloseTo(0.025, 12);
+    expect(w(d, 'a').end).toEqual({ x: 4, z: 0 });
   });
 });

@@ -78,3 +78,24 @@ it('follows an edit of its ends, height and thickness', async () => {
   expect(box.max.y).toBeCloseTo(3, 9)
   await r.unmount()
 })
+
+it('a joined end is drawn half a thickness longer, closing the outer corner; a free end is not; the wall’s ends stay', async () => {
+  loadWall()
+  useDocumentStore.getState().apply((d) => addNode(d, { ...createWall({ x: 4, z: 0 }, { x: 4, z: 3 }, 'Wall 2')!, id: 'v' }))
+  const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+  const box = worldBox(wallMesh())
+  expect(box.min.x).toBeCloseTo(0, 9)
+  expect(box.max.x).toBeCloseTo(4.05, 9)
+  let v: THREE.Mesh | null = null
+  getObject('v')!.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) v = o as THREE.Mesh
+  })
+  const bv = worldBox(v!)
+  expect(bv.min.z).toBeCloseTo(-0.05, 9)
+  expect(bv.max.z).toBeCloseTo(3, 9)
+  expect((useDocumentStore.getState().doc.nodes.w as WallNode).end).toEqual({ x: 4, z: 0 })
+  // Moved apart, the ends are free again.
+  await ReactThreeTestRenderer.act(async () => useDocumentStore.getState().apply((d) => updateNode(d, null, 'v', { start: { x: 4, z: 1 } })))
+  expect(worldBox(wallMesh()).max.x).toBeCloseTo(4, 9)
+  await r.unmount()
+})
