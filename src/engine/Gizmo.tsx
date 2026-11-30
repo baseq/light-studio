@@ -13,7 +13,8 @@ import { fineDrag } from './fineGizmo'
 import { requestFrame } from './frames'
 import { useGestureElement } from './gesturePointers'
 import { getObject, subscribeRegistry } from './objectRegistry'
-import { orientPlaneBeforePress } from './gizmoPress'
+import { NEAR_MISS_PX, PICKER_WIDTH, widenPickers } from './gizmoPickers'
+import { grabNearMiss, orientPlaneBeforePress } from './gizmoPress'
 import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
 import { claimTap } from './tap'
@@ -84,11 +85,21 @@ export function Gizmo() {
       current.current = c as unknown as { dragging?: boolean; axis?: string | null } | null
       if (c) {
         c.userData[EDITOR_ONLY] = true
-        ;(c as unknown as { getPointer: (e: PointerEvent) => { x: number; y: number; button: number } }).getPointer = editorGizmoPointer(canvas, (p) => {
-          pointer.current = p
-        })
+        // A press near a handle grabs it from there (grabNearMiss): the page point given to three, and recorded, is moved by `offset`.
+        const offset = { dx: 0, dy: 0 }
+        ;(c as unknown as { getPointer: (e: PointerEvent) => { x: number; y: number; button: number } }).getPointer = editorGizmoPointer(
+          canvas,
+          (p) => {
+            pointer.current = p
+          },
+          () => offset,
+        )
         // A press with no hover before it (every touch) must start the drag on the plane for the handle it picks, not the last frame's.
         orientPlaneBeforePress(c)
+        // Wider grab areas (2.5x on touch, 1.5x with a mouse), and a press that misses every handle grabs the nearest one within
+        // 24 px (a finger) or 10 px (a mouse). It then counts as taken (onMouseDown below): the selection stays.
+        widenPickers((c as unknown as { gizmo: Parameters<typeof widenPickers>[0] }).gizmo, coarsePointer() ? PICKER_WIDTH.touch : PICKER_WIDTH.mouse)
+        grabNearMiss(c, { offset, radiusPx: (type) => (type === 'mouse' ? NEAR_MISS_PX.mouse : NEAR_MISS_PX.touch) })
       }
       setControls(c)
     },
@@ -124,7 +135,7 @@ export function Gizmo() {
       object={object}
       mode={shown}
       showY={!isWall}
-      size={coarsePointer() ? 1.5 : 1}
+      size={coarsePointer() ? 1.6 : 1}
       // Moves and turns snap in steps from the drag's start (fineGizmo.ts), not to three's world grid; scale keeps three's snapping.
       translationSnap={null}
       rotationSnap={null}

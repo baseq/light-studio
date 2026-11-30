@@ -433,3 +433,144 @@ test('a turn whose finger crosses behind the centre does not flip', async ({ pag
   const yaw = (((await yawOf(page, id)) + 540) % 360) - 180
   expect(Math.abs(yaw - -90), `turned ${yaw} degrees`).toBeLessThanOrEqual(10)
 })
+
+// ---- Wider grab areas and the near-miss press (fine transform, Task 3) ----
+
+const touchProject = () => test.info().project.name !== 'desktop'
+const sub = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y })
+const along = (a: Point, d: Point, k: number): Point => ({ x: a.x + d.x * k, y: a.y + d.y * k })
+const handleAt = (page: Page, p: Point) => call<string | null>(page, 'gizmoHandleAtPoint', p)
+
+/**
+ * Box 1 at the origin, selected, and Box 2 added. Returns the X arrow's middle (world, and on the page) and the arrow's on-page direction.
+ */
+async function twoBoxes(page: Page): Promise<{ on: Vec; middle: Point; dir: Point }> {
+  await addBox(page)
+  await fill(page, 'Position X', '0')
+  await fill(page, 'Position Z', '0')
+  await press(page, 'Add')
+  await press(page, 'Box')
+  await expect(field(page, 'Name')).toHaveValue('Box 2')
+  await reselect(page)
+  return arrowX(page)
+}
+
+async function arrowX(page: Page): Promise<{ on: Vec; middle: Point; dir: Point }> {
+  await settled(page)
+  const on = await gizmoHandleAlong(page, await position(page), v(1, 0, 0), 'X')
+  const middle = await screenPointAtWorld(page, on)
+  const ahead = sub(await screenPointAtWorld(page, plus(on, v(0.1, 0, 0))), middle)
+  const len = Math.hypot(ahead.x, ahead.y)
+  return { on, middle, dir: { x: ahead.x / len, y: ahead.y / len } }
+}
+
+/** The page point `px` pixels beyond the end of the X arrow's grab area, out along the arrow from its middle. */
+async function pastXGrabArea(page: Page, a: { middle: Point; dir: Point }, px: number): Promise<Point> {
+  let s = 0
+  while ((await handleAt(page, along(a.middle, a.dir, s))) === 'X') s += 1
+  expect(await handleAt(page, along(a.middle, a.dir, s)), 'nothing else just past the X arrow').toBeNull()
+  return along(a.middle, a.dir, s + px)
+}
+
+/**
+ * Moves Box 2 between the editor camera and page point `p`, a third of the way from the scene near `near` (world): a press at `p` that
+ * nothing else takes selects it. Then selects Box 1 again.
+ */
+async function box2Under(page: Page, p: Point, near: Vec): Promise<void> {
+  // The world point near `near`, in the plane of Y and Z through it, that lands on `p` (two Newton steps on the page projection).
+  let w = near
+  for (let i = 0; i < 2; i++) {
+    const at = await screenPointAtWorld(page, w)
+    const jy = sub(await screenPointAtWorld(page, plus(w, v(0, 0.01, 0))), at)
+    const jz = sub(await screenPointAtWorld(page, plus(w, v(0, 0, 0.01))), at)
+    const e = sub(p, at)
+    const det = jy.x * jz.y - jy.y * jz.x
+    w = plus(w, v(0, ((e.x * jz.y - e.y * jz.x) / det) * 0.01, ((jy.x * e.y - jy.y * e.x) / det) * 0.01))
+  }
+  const eye = (await call<{ position: Vec }>(page, 'editorCamera')).position
+  const box = plus(w, plus(eye, w, -1), 1 / 3)
+  await selectNode(page, 'Box 2')
+  for (const axis of ['X', 'Y', 'Z'] as const) await fill(page, `Position ${axis}`, box[axis.toLowerCase() as 'x' | 'y' | 'z'].toFixed(3))
+  await reselect(page)
+}
+
+/** Taps (or clicks) at `p`, tucking the drawer away first when it covers `p`. */
+async function tapClear(page: Page, p: Point): Promise<void> {
+  if (await underDrawer(page, [p])) await tuckDrawer(page)
+  if (touchProject()) await page.touchscreen.tap(p.x, p.y)
+  else await page.mouse.click(p.x, p.y)
+}
+
+/** The point of the X axis through `origin` (world) that lands nearest page point `p`, to a centimetre. */
+async function xAxisPointNear(page: Page, origin: Vec, p: Point): Promise<Vec> {
+  const t = await page.evaluate(
+    ([o, q]) => {
+      const hook = (window as unknown as { __lightStudioE2E: { screenPointAt(w: Vec): Point } }).__lightStudioE2E
+      let best = { t: 0, d: Infinity }
+      for (let i = -500; i <= 500; i++) {
+        const s = hook.screenPointAt({ x: o.x + i / 100, y: o.y, z: o.z })
+        const d = Math.hypot(s.x - q.x, s.y - q.y)
+        if (d < best.d) best = { t: i / 100, d }
+      }
+      return best.t
+    },
+    [origin, p] as const,
+  )
+  return plus(origin, v(t, 0, 0))
+}
+
+/**
+ * Drags from `from` along the X axis's page direction by the length of `metres` of X there (at the axis point nearest `from`), and checks
+ * Box 1 moved along X only, about that far.
+ */
+async function dragsBox1AlongX(page: Page, from: Point, metres: number): Promise<void> {
+  const before = await position(page)
+  const at = await xAxisPointNear(page, before, from)
+  const delta = sub(await screenPointAtWorld(page, plus(at, v(metres, 0, 0))), await screenPointAtWorld(page, at))
+  await dragWithoutHover(page, from, { x: from.x + delta.x, y: from.y + delta.y })
+  await expect.poll(() => num(page, 'Position X')).not.toBe(before.x)
+  // The press was taken by the gizmo: Box 1 is still the one selected, and it moved along X alone, about as far as the pointer went.
+  await expect(field(page, 'Name')).toHaveValue('Box 1')
+  const after = await position(page)
+  expect(Math.abs(after.x - before.x - metres), `moved ${after.x - before.x} m along X, expected ${metres}`).toBeLessThanOrEqual(0.05 * metres)
+  expect(after.y).toBe(before.y)
+  expect(after.z).toBe(before.z)
+  await press(page, 'Undo')
+  await expect.poll(async () => JSON.stringify(await position(page))).toBe(JSON.stringify(before))
+}
+
+test('a press just off the X arrow grabs it and keeps the selection', async ({ page }) => {
+  const a = await twoBoxes(page)
+  // Beside the arrow's middle, square to it, on the side up the page.
+  const normal = { x: -a.dir.y, y: a.dir.x }
+  const up = normal.y <= 0 ? normal : { x: -normal.x, y: -normal.y }
+  const p = along(a.middle, up, touchProject() ? 16 : 8)
+  await box2Under(page, p, a.on)
+  const again = await arrowX(page)
+  expect(Math.hypot(again.middle.x - a.middle.x, again.middle.y - a.middle.y)).toBeLessThan(1)
+  await dragsBox1AlongX(page, p, 0.4)
+  // Without the gizmo, the same press selects Box 2: it is what lies under that point.
+  await deselect(page)
+  await expect(field(page, 'Name')).toHaveCount(0)
+  await tapClear(page, p)
+  await expect(field(page, 'Name')).toHaveValue('Box 2')
+})
+
+test('a press beyond the grab area but within the near-miss radius grabs the nearest handle', async ({ page }) => {
+  const a = await twoBoxes(page)
+  // Past the end of the X arrow's (widened) grab area, where three-stdlib alone picks nothing: 12 px for a finger (24 px radius), 5 px for
+  // a mouse (10 px).
+  const p = await pastXGrabArea(page, a, touchProject() ? 12 : 5)
+  expect(await handleAt(page, p)).toBeNull()
+  await box2Under(page, p, plus(a.on, v(0.5, 0, 0)))
+  await dragsBox1AlongX(page, p, 0.4)
+})
+
+test('a tap beyond the radius selects what is under it', async ({ page }) => {
+  const a = await twoBoxes(page)
+  const p = await pastXGrabArea(page, a, 40)
+  expect(await handleAt(page, p)).toBeNull()
+  await box2Under(page, p, plus(a.on, v(0.8, 0, 0)))
+  await tapClear(page, p)
+  await expect(field(page, 'Name')).toHaveValue('Box 2')
+})

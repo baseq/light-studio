@@ -35,12 +35,14 @@ export type GizmoPointer = { editorPx: { x: number; y: number }; page: { x: numb
 
 /**
  * The pointer as three-stdlib's TransformControls wants it (`getPointer`), measured across the editor view of `canvas`. `record` is handed
- * every pointer given to three, in the same place it is computed (the swept-angle turn and the drag readout follow it).
+ * every pointer given to three, in the same place it is computed (the swept-angle turn and the drag readout follow it). `offset` moves the
+ * page point first (a press near a handle grabs it from there, see `grabNearMiss`): three and the record both get the moved point.
  */
-export function editorGizmoPointer(canvas: HTMLCanvasElement, record?: (p: GizmoPointer) => void) {
+export function editorGizmoPointer(canvas: HTMLCanvasElement, record?: (p: GizmoPointer) => void, offset?: () => { dx: number; dy: number }) {
   return (event: PointerEvent): { x: number; y: number; button: number } => {
     const rect = canvas.getBoundingClientRect()
-    const page = { x: event.clientX, y: event.clientY }
+    const o = offset?.() ?? { dx: 0, dy: 0 }
+    const page = { x: event.clientX + o.dx, y: event.clientY + o.dy }
     const p = editorPointer(page.x, page.y, rect) ?? { x: 0, y: 0 }
     if (record) {
       const editor = editorRectOnPage(rect)

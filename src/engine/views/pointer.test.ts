@@ -83,6 +83,22 @@ it("the gizmo's pointer is recorded as given to three: in editor-view pixels, on
   ])
 })
 
+it("a near-miss offset moves the page point: three's pointer and the one recorded follow it together", () => {
+  setLiveViews(stacked())
+  const canvas = { getBoundingClientRect: () => canvasRect } as unknown as HTMLCanvasElement
+  const seen: GizmoPointer[] = []
+  let offset = { dx: 0, dy: 0 }
+  const pointer = editorGizmoPointer(canvas, (p) => seen.push(p), () => offset)
+  const event = { clientX: 480, clientY: 520, button: 0, shiftKey: false, ctrlKey: false, metaKey: false } as PointerEvent
+  const plain = pointer(event)
+  expect(plain.x).toBeCloseTo(-0.05, 9)
+  expect(plain.y).toBeCloseTo(-0.2 / 1.5, 9)
+  offset = { dx: 20, dy: -20 }
+  // (500, 500) is the editor view's centre.
+  expect(pointer(event)).toEqual({ x: 0, y: 0, button: 0 })
+  expect(seen[1]).toEqual({ editorPx: { x: 400, y: 150 }, page: { x: 500, y: 500 }, shift: false, ctrl: false })
+})
+
 describe("the editor view's rectangle on the page (where a ring may lie)", () => {
   it('is the whole canvas before the views are measured, the editor rectangle in split, and null with no editor view', () => {
     expect(editorRectOnPage(canvasRect)).toEqual({ x: 100, y: 50, width: 800, height: 600 })
