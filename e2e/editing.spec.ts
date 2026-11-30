@@ -1,4 +1,4 @@
-import { test, expect, activate, addRing, deselect, displayFrames, dragEmptyArea, dragFromNode, expectNothingSelected, fill, inStage, isOn, nodeIdOf, nodeNames, pixelColour, press, ringItem, screenPointOf, selectNode, tapAt, tapNode } from './helpers.js'
+import { test, expect, activate, addRing, deselect, displayFrames, dragEmptyArea, dragFromNode, expectNothingSelected, fill, inStage, isOn, nodeIdOf, nodeNames, pixelColour, press, ringItem, screenPointOf, selectNode, setSnap, tapAt, tapNode } from './helpers.js'
 
 async function addBox(page: import('@playwright/test').Page) {
   await page.goto('/?e2e')
@@ -25,6 +25,8 @@ test('add, select in the viewport, edit, undo, redo', async ({ page }) => {
 test('a gizmo drag is one snapped, undoable edit', async ({ page }) => {
   const id = await addBox(page)
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Box 1')
+  // Snapping is off by default (fine transform): on explicitly.
+  await setSnap(page, true)
   await dragFromNode(page, id, { dx: 120, dy: 0 })
   await expect
     .poll(async () => {
@@ -97,6 +99,8 @@ test('gizmo drag moves the selected prop when another prop overlaps it', async (
   const sphere = await nodeIdOf(page, 'Sphere 1')
   const pos = async () => [0, 1, 2].map(() => 0).length && (await Promise.all(['X', 'Y', 'Z'].map((a) => page.getByLabel(`Position ${a}`, { exact: true }).inputValue())))
   const before = await pos()
+  // Snapping is off by default (fine transform): on explicitly.
+  await setSnap(page, true)
   await dragFromNode(page, sphere, { dx: 120, dy: 0 })
   await expect.poll(pos).not.toEqual(before)
   const after = (await pos()) as string[]

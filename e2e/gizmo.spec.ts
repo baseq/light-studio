@@ -24,6 +24,8 @@ async function expectOneUndoStep(page: Page, label: string, before: string) {
 test('a rotate gizmo drag snaps to 15 degree steps and is one undo step', async ({ page }) => {
   const id = await addBox(page)
   await press(page, 'Rotate')
+  // Snapping is off by default (fine transform): on explicitly.
+  await setSnap(page, true)
   // The Y ring turns the box about the vertical axis; a sideways drag turns it.
   await dragGizmoHandle(page, id, 'Y', { dx: 140, dy: 0 })
   await expect.poll(async () => Math.abs(await num(page, 'Rotation Y'))).toBeGreaterThan(0)
@@ -34,6 +36,8 @@ test('a rotate gizmo drag snaps to 15 degree steps and is one undo step', async 
 test('a scale gizmo drag snaps to 0.1 steps and is one undo step', async ({ page }) => {
   const id = await addBox(page)
   await press(page, 'Scale')
+  // Snapping is off by default (fine transform): on explicitly.
+  await setSnap(page, true)
   const dir = await screenAxisOf(page, id, 'x')
   await dragGizmoHandle(page, id, 'X', { dx: dir.x * 120, dy: dir.y * 120 })
   await expect.poll(() => num(page, 'Scale X')).not.toBe(1)

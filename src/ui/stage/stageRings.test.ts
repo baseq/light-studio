@@ -80,6 +80,8 @@ describe('add rings: each stage’s items in the order of the spec’s table (7.
     expect([item(cam, 'Depth of field').on, item(cam, 'False colour').on]).toEqual([true, false])
   })
   it('Snap (Set and Light) shows whether snapping is on', () => {
+    // Snapping is off by default (fine transform): on explicitly.
+    useEditorStore.setState({ snapEnabled: true })
     for (const stage of ['set', 'light'] as const) {
       expect(item(addRingItems(stage), 'Snap').on).toBe(true)
       useEditorStore.setState({ snapEnabled: false })
@@ -306,6 +308,8 @@ describe('runRingItem: views and settings (editor state, no undo step)', () => {
     expect(E()).toMatchObject({ selectedId: 'c1', drawer: 'open' })
   })
   it('Snap asks for the snap settings (it does not toggle snapping itself)', () => {
+    // Snapping is off by default (fine transform): on explicitly, so a toggle would show.
+    useEditorStore.setState({ snapEnabled: true })
     const showSnap = vi.fn()
     runRingItem('Snap', { ...none, showSnap })
     expect(showSnap).toHaveBeenCalledOnce()

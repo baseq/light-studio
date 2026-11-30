@@ -12,6 +12,7 @@ import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { useResolvedNode } from '../../store/resolvedNode'
 import { CameraViewOverlay } from '../CameraViewOverlay'
+import { DragReadout } from '../DragReadout'
 import { Button } from '../components/ui/button'
 import { EnvironmentPanel, type BundledHdri } from '../EnvironmentPanel'
 import { editorInsetHole, FalseColourLegend, FrameGuides } from '../FrameGuides'
@@ -26,6 +27,7 @@ import { QualitySettings } from '../QualitySettings'
 import { Ring, ringRadius } from '../ring/Ring'
 import { ringBesideButton } from '../ring/ringLayout'
 import { SnapControls } from '../SnapControls'
+import { TransformBar } from '../TransformBar'
 import { useShortcuts } from '../useShortcuts'
 import { Drawer, DrawerHandle } from './Drawer'
 import { ringArea, stageGeometry, type StageGeometry } from './geometry'
@@ -299,8 +301,9 @@ function useEntryTitle(entry: Entry | null): string {
 /**
  * The app's screen (M3, the only one since Task 7): the scene fills the window (in the plan, with its overlay of symbols, handles and
  * labels); fixed over it only the scene pill (top left), the stage switch (top centre), the Plan/3D switch and the object list (top right), and a round Add button (bottom right) that opens the
- * stage's add ring; press and hold opens the rings on the scene itself. The settings drawer slides in from the right on selection (a bottom
- * sheet in narrow portrait), with today's inspector sections in one column. Banners and modal dialogs are shown over the scene.
+ * stage's add ring, with the Fine and Snap bar beside it while an object is selected; press and hold opens the rings on the scene itself.
+ * The settings drawer slides in from the right on selection (a bottom sheet in narrow portrait), with today's inspector sections in one
+ * column. Banners and modal dialogs are shown over the scene.
  */
 export function StageShell(props: ShellProps) {
   useShortcuts()
@@ -429,6 +432,9 @@ export function StageShell(props: ShellProps) {
         <Plus size={28} strokeWidth={2.5} />
       </button>
 
+      {/* Fine and Snap, beside the Add button while an object is selected. */}
+      <TransformBar right={addRight} bottom={addBottom} windowWidth={win.width} />
+
       <StageRing area={area} canImport={canImport} importModel={importModel} showQuality={showQuality} showSnap={showSnap} addButton={addButton} />
 
       {/* The ring's "Import model" opens this picker; it is never shown (the e2e tests set files on it). */}
@@ -487,6 +493,7 @@ export function StageShell(props: ShellProps) {
           <QualitySettings onChosen={closeSheet} />
         </Sheet>
       )}
+      <DragReadout />
       {props.dialog}
     </div>
   )

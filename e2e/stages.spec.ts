@@ -15,6 +15,7 @@ import {
   sceneMenuButton,
   screenPointOf,
   settled,
+  setSnap,
   tapAt,
   tapEmptyScene,
 } from './helpers.js'
@@ -303,6 +304,8 @@ test('every interactive control on the page is at least 44 by 44 px, in every st
 
 test('the Snap settings: snapping off and on, and the move and rotate steps, from the Set ring; the ring shows the state', async ({ page }) => {
   await freshNewLayout(page)
+  // Snapping is off by default (fine transform): on explicitly.
+  await setSnap(page, true)
   await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
   const item = ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Snap', exact: true })
   await expect(item).toHaveAttribute('aria-checked', 'true')

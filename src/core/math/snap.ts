@@ -2,7 +2,7 @@ import type { Vec3 } from '../schema/types';
 
 export const TRANSLATE_STEPS = [0.01, 0.05, 0.1, 0.25, 0.5, 1] as const; // metres
 export const DEFAULT_TRANSLATE_STEP = 0.1;
-export const ROTATE_STEPS_DEG = [5, 15, 45, 90] as const;
+export const ROTATE_STEPS_DEG = [1, 5, 15, 45, 90] as const;
 export const DEFAULT_ROTATE_STEP_DEG = 15;
 export const SCALE_STEP = 0.1;
 export const MIN_SCALE = 0.001;

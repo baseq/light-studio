@@ -40,7 +40,17 @@ export type EditorProjection = 'perspective' | 'plan';
 export type EditorState = {
   selectedId: string | null;
   gizmoMode: GizmoMode;
+  /** Snapping (off by default): moves and turns go in steps of the move and rotate step from where the drag started. Not saved, not undoable. */
   snapEnabled: boolean;
+  /** Fine (off by default): moves and turns follow the pointer at a tenth of their normal amount. Not saved, not undoable. */
+  fineEnabled: boolean;
+  /**
+   * The live readout of a drag (the change from its start), set by the drag code while a drag runs and null otherwise, with the page point the
+   * pointer last gave the drag (null: none known). Not saved, not undoable.
+   */
+  dragReadout: { text: string; at: { x: number; y: number } | null } | null;
+  setFineEnabled(on: boolean): void;
+  setDragReadout(text: string | null, at?: { x: number; y: number }): void;
   translateStep: number;
   rotateStepDeg: number;
   activeShotId: string | null;
@@ -169,7 +179,9 @@ export type EditorState = {
 export const EDITOR_DEFAULTS = {
   selectedId: null,
   gizmoMode: 'translate',
-  snapEnabled: true,
+  snapEnabled: false,
+  fineEnabled: false,
+  dragReadout: null,
   translateStep: DEFAULT_TRANSLATE_STEP,
   rotateStepDeg: DEFAULT_ROTATE_STEP_DEG,
   activeShotId: null,
@@ -212,6 +224,8 @@ export const useEditorStore = create<EditorState>()((set) => ({
   select: (id) => set(id === null ? { selectedId: null, drawer: 'closed' } : { selectedId: id, drawer: 'open', addPoint: null }),
   setGizmoMode: (m) => set({ gizmoMode: m }),
   setSnapEnabled: (on) => set({ snapEnabled: on }),
+  setFineEnabled: (on) => set({ fineEnabled: on }),
+  setDragReadout: (text, at) => set({ dragReadout: text === null ? null : { text, at: at ?? null } }),
   setTranslateStep: (s) => set({ translateStep: s }),
   setRotateStepDeg: (s) => set({ rotateStepDeg: s }),
   setTypedRotation: (id, deg) => set((s) => ({ typedRotations: { ...s.typedRotations, [id]: deg } })),
@@ -252,9 +266,10 @@ export const useEditorStore = create<EditorState>()((set) => ({
  * Editor state that only the DOM reads: changing it needs no new frame of the viewport. The frame-guide overlays, what the camera view
  * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame, a camera's
  * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), the open ring, and the
- * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only).
+ * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only), Fine (read by the drag code
+ * when the pointer moves) and the drag readout.
  */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint', 'wallMode', 'stageLayouts'] as const satisfies readonly (keyof EditorState)[];
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint', 'wallMode', 'stageLayouts', 'fineEnabled', 'dragReadout'] as const satisfies readonly (keyof EditorState)[];
 
 /**
  * Editor state that only the editor view shows: changing it needs a frame of the editor view alone, in which the camera view presents the

@@ -143,6 +143,7 @@ test('dragging the light up 0.5 m in the side view sets its height and changes t
   const scale = Number(await view.getAttribute('data-scale'))
   const from = { x: Number(await handle.getAttribute('data-x')), y: Number(await handle.getAttribute('data-y')) }
   // Snapping is on (0.1 m steps): 0.5 m up lands on 2.5 m exactly.
+  await setSnap(page, true)
   await dragWithoutHover(page, from, { x: from.x, y: from.y - 0.5 * scale })
   await expect.poll(async () => (await positionOf(page, 'Fresnel spot 1')).y).toBe(2.5)
   await expect(view).toContainText('2.50 m')

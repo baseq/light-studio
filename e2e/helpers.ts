@@ -1307,8 +1307,22 @@ export async function tapEmptyScene(page: Page): Promise<void> {
   await tapAt(page, { x: b.x + 40, y: b.y + b.height - 40 })
 }
 
-/** Turns snapping on or off through the Set or Light add ring's Snap settings (the Add button, "Snap", the Snap toggle), then closes them. */
+/** The Transform bar (Fine and Snap), beside the Add button while an object is selected and the scene can be edited. */
+export const transformBar = (page: Page): Locator => page.getByRole('group', { name: 'Transform', exact: true })
+
+/** Sets one of the Transform bar's toggles, pressing it only when it is not already as asked. */
+async function setBarToggle(page: Page, name: 'Fine' | 'Snap', on: boolean): Promise<void> {
+  const toggle = transformBar(page).getByRole('button', { name, exact: true })
+  if ((await toggle.getAttribute('aria-pressed')) !== String(on)) await activate(page, toggle)
+  await expect(toggle).toHaveAttribute('aria-pressed', String(on))
+}
+
+/**
+ * Turns snapping on or off (off by default). With an object selected, through the Transform bar's Snap; with nothing selected (no bar),
+ * through the Set or Light add ring's Snap settings (the Add button, "Snap", the Snap toggle), then closes them. Selects nothing.
+ */
 export async function setSnap(page: Page, on: boolean): Promise<void> {
+  if (await transformBar(page).isVisible()) return setBarToggle(page, 'Snap', on)
   // The Camera stage's ring has no Snap: the Set stage's, and back.
   const before = await currentStage(page)
   if (before === 'camera') await inStage(page, 'set')
@@ -1321,6 +1335,12 @@ export async function setSnap(page: Page, on: boolean): Promise<void> {
   await activate(page, sheet.getByRole('button', { name: 'Close snap settings', exact: true }))
   await expect(sheet).toHaveCount(0)
   if (before === 'camera') await inStage(page, 'camera')
+}
+
+/** Turns Fine on or off with the Transform bar's Fine (shown while an object is selected: select one first). Selects nothing. */
+export async function setFine(page: Page, on: boolean): Promise<void> {
+  await expect(transformBar(page), 'Fine is on the Transform bar, shown while an object is selected').toBeVisible()
+  await setBarToggle(page, 'Fine', on)
 }
 
 /**

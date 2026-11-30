@@ -1,0 +1,166 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { addNode } from '../core/scene/edit'
+import { createEmptyScene, createProp } from '../core/schema/factory'
+import { setLiveViews } from '../engine/views/viewState'
+import { useDocumentStore } from '../store/documentStore'
+import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
+import { DragReadout } from './DragReadout'
+import { SnapControls } from './SnapControls'
+import { ADD_BUTTON_PX, TRANSFORM_BAR_COLUMN_WIDTH_PX, TRANSFORM_BAR_GAP_PX, TRANSFORM_BAR_WIDTH_PX, TransformBar } from './TransformBar'
+
+const S = () => useDocumentStore.getState()
+const E = () => useEditorStore.getState()
+
+beforeEach(() => {
+  useEditorStore.setState({ ...EDITOR_DEFAULTS })
+  S().setReadOnly(false)
+  S().load(createEmptyScene('t', 0))
+  S().apply((d) => addNode(d, { ...createProp('box', 'Box 1'), id: 'b' }))
+  S().load(S().doc)
+})
+afterEach(() => setLiveViews(null))
+
+const bar = (props: Partial<{ right: number; bottom: number; windowWidth: number }> = {}) =>
+  render(<TransformBar right={props.right ?? 16} bottom={props.bottom ?? 16} windowWidth={props.windowWidth ?? 1024} />)
+const group = () => screen.queryByRole('group', { name: 'Transform' })
+const button = (name: 'Fine' | 'Snap') => within(group()!).getByRole('button', { name })
+
+describe('the Transform bar', () => {
+  it('is not shown with nothing selected', () => {
+    bar()
+    expect(group()).toBeNull()
+  })
+  it('is shown while an object is selected: Fine and Snap toggles, both off by default', () => {
+    bar()
+    act(() => E().select('b'))
+    expect(group()).not.toBeNull()
+    expect(button('Fine')).toHaveAttribute('aria-pressed', 'false')
+    expect(button('Snap')).toHaveAttribute('aria-pressed', 'false')
+    act(() => E().select(null))
+    expect(group()).toBeNull()
+  })
+  it('is not shown while the scene is read-only', () => {
+    bar()
+    act(() => E().select('b'))
+    act(() => S().setReadOnly(true))
+    expect(group()).toBeNull()
+  })
+  it('is shown in every stage, in the plan and in 3D', () => {
+    bar()
+    act(() => E().select('b'))
+    for (const stage of ['set', 'light', 'camera'] as const) {
+      for (const projection of ['perspective', 'plan'] as const) {
+        act(() => {
+          E().setStage(stage)
+          E().setEditorProjection(projection)
+        })
+        expect(group(), `${stage} ${projection}`).not.toBeNull()
+      }
+    }
+  })
+  it('the toggles turn Fine and Snap on and off, without touching the document or its history', () => {
+    bar()
+    act(() => E().select('b'))
+    const doc = S().doc
+    fireEvent.click(button('Fine'))
+    expect(E().fineEnabled).toBe(true)
+    expect(button('Fine')).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(button('Snap'))
+    expect(E().snapEnabled).toBe(true)
+    expect(button('Snap')).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(button('Fine'))
+    fireEvent.click(button('Snap'))
+    expect(E()).toMatchObject({ fineEnabled: false, snapEnabled: false })
+    expect(S().doc).toBe(doc)
+    expect(S().canUndo).toBe(false)
+  })
+  it('its Snap and the Snap settings act on the same setting', () => {
+    render(
+      <>
+        <TransformBar right={16} bottom={16} windowWidth={1024} />
+        <div role="region" aria-label="Snap settings">
+          <SnapControls />
+        </div>
+      </>,
+    )
+    act(() => E().select('b'))
+    const settings = screen.getByRole('region', { name: 'Snap settings' }).querySelector('button')!
+    fireEvent.click(button('Snap'))
+    expect(settings).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(settings)
+    expect(button('Snap')).toHaveAttribute('aria-pressed', 'false')
+  })
+  it('its buttons are at least 44 px', () => {
+    bar()
+    act(() => E().select('b'))
+    for (const name of ['Fine', 'Snap'] as const) expect(button(name).className).toMatch(/\bmin-h-11\b.*\bmin-w-11\b|\bmin-w-11\b.*\bmin-h-11\b/)
+  })
+  it('sits left of the Add button, beside it, on its level', () => {
+    bar({ right: 400, bottom: 16 })
+    act(() => E().select('b'))
+    const g = group()!
+    expect(g.style.right).toBe(`${400 + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX}px`)
+    // Centred on the Add button's height (the bar is 54 px, the button 56).
+    expect(g.style.bottom).toBe(`${16 + 1}px`)
+  })
+  it('goes above the Add button, as a column in its width, where beside it would reach the inset', () => {
+    const windowWidth = 700
+    const right = 16 + 320
+    // The camera view as the inset, bottom left: 16 px in, 30% wide.
+    const small = { x: 16, y: 500, width: 210, height: 150 }
+    setLiveViews({ device: {} as never, css: { editor: { x: 0, y: 0, width: 700, height: 700 }, camera: small, gate: small, legend: null }, arrangement: 'inset', inset: 'camera', pixelRatio: 1 })
+    bar({ right, bottom: 16, windowWidth })
+    act(() => E().select('b'))
+    const g = group()!
+    // Beside the button it would have reached the inset.
+    expect(windowWidth - (right + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX) - TRANSFORM_BAR_WIDTH_PX).toBeLessThan(small.x + small.width + 8)
+    expect(g.dataset.place).toBe('above')
+    const left = windowWidth - Number.parseFloat(g.style.right) - TRANSFORM_BAR_COLUMN_WIDTH_PX
+    expect(left).toBeGreaterThanOrEqual(small.x + small.width + 8)
+    expect(g.style.right).toBe(`${right + 1}px`)
+    expect(g.style.bottom).toBe(`${16 + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX}px`)
+  })
+  it('stays beside the Add button where there is room clear of the inset', () => {
+    const small = { x: 16, y: 600, width: 307, height: 230 }
+    setLiveViews({ device: {} as never, css: { editor: small, camera: { x: 0, y: 0, width: 1024, height: 768 }, gate: null, legend: null }, arrangement: 'inset', inset: 'editor', pixelRatio: 1 })
+    bar({ right: 16, bottom: 16, windowWidth: 1024 })
+    act(() => E().select('b'))
+    expect(group()!.dataset.place).toBe('beside')
+    expect(group()!.style.right).toBe(`${16 + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX}px`)
+  })
+})
+
+describe('the drag readout', () => {
+  const readout = () => screen.queryByRole('status')
+  const setWindow = (width: number, height: number) => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: height })
+  }
+  beforeEach(() => setWindow(1024, 768))
+  it('shows nothing while no drag sets it', () => {
+    render(<DragReadout />)
+    expect(readout()).toBeNull()
+  })
+  it('shows the text in a status pill 64 px above the last pointer position, and goes when cleared', () => {
+    render(<DragReadout />)
+    act(() => E().setDragReadout('+12 cm along X · Fine', { x: 500, y: 400 }))
+    const r = readout()!
+    expect(r).toHaveTextContent('+12 cm along X · Fine')
+    // jsdom has no layout: the pill measures 0 by 0, so its top left is the point 64 px above the pointer.
+    expect(r.style.left).toBe('500px')
+    expect(r.style.top).toBe(`${400 - 64}px`)
+    act(() => E().setDragReadout(null))
+    expect(readout()).toBeNull()
+  })
+  it('stays on screen: clamped to the window, and below the pointer where there is no room above it', () => {
+    render(<DragReadout />)
+    act(() => E().setDragReadout('+3.5°', { x: 1020, y: 30 }))
+    const r = readout()!
+    expect(Number.parseFloat(r.style.left)).toBeLessThanOrEqual(1024 - 8)
+    expect(r.style.top).toBe(`${30 + 64}px`)
+    act(() => E().setDragReadout('+3.5°', { x: -40, y: 900 }))
+    expect(Number.parseFloat(r.style.left)).toBeGreaterThanOrEqual(8)
+    expect(Number.parseFloat(r.style.top)).toBeLessThanOrEqual(768 - 8)
+  })
+})

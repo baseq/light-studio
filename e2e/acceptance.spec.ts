@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, closeObjects, dragFromNode, fill, nodeIdOf, nodeNames, openObjects, press, selectNode, storedNodes } from './helpers.js'
+import { test, expect, activate, closeObjects, dragFromNode, fill, nodeIdOf, nodeNames, openObjects, press, selectNode, setSnap, storedNodes } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const status = (page: Page, text: string) => page.getByText(text, { exact: true })
@@ -28,6 +28,8 @@ test('M0 journey', async ({ page }) => {
   // Move the sphere with a real gizmo drag: select it through its row in the object list, so its gizmo sits on its origin.
   await select(page, 'Sphere 1')
   const sphereId = await nodeIdOf(page, 'Sphere 1')
+  // Snapping is off by default (fine transform): on explicitly.
+  await setSnap(page, true)
   await dragFromNode(page, sphereId, { dx: 120, dy: 0 })
   await expect
     .poll(async () => Math.abs(Number(await field(page, 'Position X').inputValue())) + Math.abs(Number(await field(page, 'Position Z').inputValue())))

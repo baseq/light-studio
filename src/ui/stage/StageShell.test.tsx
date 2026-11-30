@@ -200,6 +200,8 @@ describe('the drawer state follows what there is to show', () => {
 
 describe('snap settings', () => {
   it('the Set ring’s Snap opens them: the Snap toggle and the Move step and Rotate step choices, as in the toolbar', () => {
+    // Snapping is off by default (fine transform): on explicitly.
+    useEditorStore.setState({ snapEnabled: true })
     shell()
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     const item = within(screen.getByRole('menu', { name: 'Add' })).getByRole('menuitemcheckbox', { name: 'Snap' })
@@ -218,6 +220,28 @@ describe('snap settings', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close snap settings' }))
     expect(screen.queryByRole('region', { name: 'Snap settings' })).toBeNull()
     expect(E().selectedId).toBeNull()
+  })
+})
+
+describe('the Transform bar and the drag readout', () => {
+  it('the bar (Fine and Snap) is shown left of the Add button while an object is selected; its Snap is the Snap settings’ toggle', () => {
+    shell()
+    expect(screen.queryByRole('group', { name: 'Transform' })).toBeNull()
+    act(() => E().select('b'))
+    const bar = screen.getByRole('group', { name: 'Transform' })
+    const add = screen.getByRole('button', { name: 'Add' })
+    expect(Number.parseFloat(bar.style.right)).toBeGreaterThanOrEqual(Number.parseFloat(add.style.right) + 56)
+    fireEvent.click(within(bar).getByRole('button', { name: 'Snap' }))
+    expect(E().snapEnabled).toBe(true)
+    fireEvent.click(within(bar).getByRole('button', { name: 'Fine' }))
+    expect(E().fineEnabled).toBe(true)
+  })
+  it('the readout shows while a drag sets it', () => {
+    shell()
+    act(() => E().setDragReadout('+3.5° · Snap', { x: 300, y: 300 }))
+    expect(screen.getByTestId('drag-readout')).toHaveTextContent('+3.5° · Snap')
+    act(() => E().setDragReadout(null))
+    expect(screen.queryByTestId('drag-readout')).toBeNull()
   })
 })
 

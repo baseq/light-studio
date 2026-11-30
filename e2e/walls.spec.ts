@@ -44,11 +44,13 @@ function expectNear(got: Floor, want: Floor, metres = 0.03) {
 }
 
 /**
- * An empty scene, "Wall" from the Set ring (wall mode, in the plan), then an L: a drag from (2, -1) to (-1, -1) draws Wall 1 (the north wall),
+ * An empty scene with snapping on, "Wall" from the Set ring (wall mode, in the plan), then an L: a drag from (2, -1) to (-1, -1) draws Wall 1 (the north wall),
  * and a tap at (-1, 2) continues the chain with Wall 2 (the west wall) from its end. Wall mode is left on. Returns the walls' ids.
  */
 async function drawL(page: Page): Promise<{ a: string; b: string }> {
   await freshNewLayout(page)
+  // Snapping is off by default (fine transform): on explicitly, as these tests were written with it.
+  await setSnap(page, true)
   await addFromAddButton(page, 'Wall')
   await expect(banner(page)).toBeVisible()
   await expect(radio(page, 'View', 'Plan')).toHaveAttribute('aria-checked', 'true')

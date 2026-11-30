@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/optics/exposure.js'
-import { test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, isOn, pagePixels, press, runAtTier, screenPointAtWorld, selectNode, settled, tierTitle, viewRects } from './helpers.js'
+import { test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, isOn, pagePixels, press, runAtTier, screenPointAtWorld, selectNode, setSnap, settled, tierTitle, viewRects } from './helpers.js'
 
 // Tests of the camera view added in the review round of Task 4: pointer isolation with several fingers, the present pass's clipping and
 // arithmetic, the camera view's brightness against the editor view, editor objects never in the camera view, and panning in split.
@@ -124,6 +124,8 @@ test('a gizmo drag in the editor view ends where it would alone, as one undo ste
   const r = await splitScene(page)
   await selectNode(page, 'Box 1')
   await expect(field(page, 'Name')).toHaveValue('Box 1')
+  // Snapping is off by default (fine transform): on explicitly.
+  await setSnap(page, true)
   const startX = await field(page, 'Position X').inputValue()
   const origin = { x: Number(startX), y: Number(await field(page, 'Position Y').inputValue()), z: Number(await field(page, 'Position Z').inputValue()) }
   const camera = r.camera!
@@ -173,6 +175,8 @@ test('a second finger tapping a top-bar button during a gizmo drag: the drag fol
   // The top bar's Objects button (the stage screen's counterpart of the toolbar's Lit, which this tapped): closed.
   const objects = page.getByRole('button', { name: 'Objects', exact: true })
   await expect(objects).toHaveAttribute('aria-expanded', 'false')
+  // Snapping is off by default (fine transform): on explicitly.
+  await setSnap(page, true)
   const startX = await field(page, 'Position X').inputValue()
   const origin = { x: Number(startX), y: Number(await field(page, 'Position Y').inputValue()), z: Number(await field(page, 'Position Z').inputValue()) }
   // Snapped to 0.1 m, a drag 0.53 m along X ends 0.5 m along.

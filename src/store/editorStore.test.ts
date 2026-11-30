@@ -18,7 +18,9 @@ describe('editor store', () => {
     expect(E()).toMatchObject({
       selectedId: null,
       gizmoMode: 'translate',
-      snapEnabled: true,
+      snapEnabled: false,
+      fineEnabled: false,
+      dragReadout: null,
       translateStep: 0.1,
       rotateStepDeg: 15,
       activeShotId: null,
@@ -50,6 +52,21 @@ describe('editor store', () => {
     E().setRotateStepDeg(45);
     E().select('a');
     expect(E()).toMatchObject({ gizmoMode: 'rotate', snapEnabled: false, translateStep: 0.5, rotateStepDeg: 45, selectedId: 'a' });
+  });
+  it('Fine, Snap and the drag readout are editor state only: no document change, no undo step; Fine and the readout ask for no frame', () => {
+    const doc = S().doc;
+    E().setFineEnabled(true);
+    E().setSnapEnabled(true);
+    E().setDragReadout('+12 cm along X', { x: 10, y: 20 });
+    expect(E()).toMatchObject({ fineEnabled: true, snapEnabled: true, dragReadout: { text: '+12 cm along X', at: { x: 10, y: 20 } } });
+    E().setDragReadout('+3.5°');
+    expect(E().dragReadout).toEqual({ text: '+3.5°', at: null });
+    E().setDragReadout(null);
+    expect(E().dragReadout).toBeNull();
+    expect(S().doc).toBe(doc);
+    expect(S().canUndo).toBe(false);
+    expect(OVERLAY_ONLY_KEYS).toContain('fineEnabled');
+    expect(OVERLAY_ONLY_KEYS).toContain('dragReadout');
   });
   it('clears the selection when the selected node disappears', () => {
     const p = createProp('box', 'Box');
