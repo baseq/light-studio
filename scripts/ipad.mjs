@@ -43,7 +43,8 @@ const context = await webkit.launchPersistentContext(profile, { ...device, headl
 // Playwright's WebKit on Windows cannot write files in OPFS (createWritable fails with an UnknownError). iPad Safari before iOS 26 (the
 // owner's iPad runs 18) has no createWritable either, so removing it makes the app keep its scenes in IndexedDB, as on that iPad.
 await context.addInitScript(() => {
-  if (typeof FileSystemFileHandle !== 'undefined') delete FileSystemFileHandle.prototype.createWritable
+  const handle = globalThis.FileSystemFileHandle // runs in the page, not in Node
+  if (handle) delete handle.prototype.createWritable
 })
 const page = context.pages()[0] ?? (await context.newPage())
 page.on('pageerror', (e) => console.error('Page error:', e.message))
