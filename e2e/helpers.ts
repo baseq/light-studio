@@ -251,7 +251,8 @@ const environmentFrom = new WeakMap<Page, { stage: Stage; selected: string | nul
 export async function openEnvironment(page: Page): Promise<void> {
   const stage = await currentStage(page)
   const name = page.getByRole('complementary', { name: 'Settings', exact: true }).getByLabel('Name', { exact: true })
-  const selected = (await name.count()) > 0 ? await name.inputValue() : null
+  // The drawer may be closing from a deselect just before: a Name field that goes away while being read means nothing is selected.
+  const selected = (await name.count()) > 0 ? await name.inputValue({ timeout: 1000 }).catch(() => null) : null
   await inStage(page, 'light')
   await pickOnAddRing(page, 'Environment')
   await expect(page.getByRole('region', { name: 'Environment panel' })).toBeVisible()
