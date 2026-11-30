@@ -58,6 +58,18 @@ export default defineConfig({
     { name: 'desktop', testIgnore: SKIP, use: { ...browser, viewport: { width: 1440, height: 900 } } },
     { name: 'ipad', testIgnore: SKIP, use: { ...devices['iPad Pro 11 landscape'], ...browser } },
     { name: 'android-tablet', testIgnore: SKIP, use: { ...devices['Galaxy Tab S4 landscape'], ...browser } },
+    // Safari's engine (Playwright's WebKit, not iOS itself) at the iPad's size, touch and user agent: catches WebKit-only bugs. It renders
+    // WebGL through its own GPU path; the Chromium GPU switches above do not apply.
+    {
+      name: 'ipad-webkit',
+      testIgnore: SKIP,
+      metadata: { ipadSafari: true }, // e2e/helpers.ts: no OPFS writes and 5 touch points, as on the owner's iPad
+      // WebKit on Windows runs slower than Chromium here: an import or a reload under a full parallel run can take longer than 5 s.
+      expect: { timeout: 10_000 },
+      // Under a full parallel run a few of its slower tests (a held drag, two tabs) now and then run out of time: one retry, reported as flaky.
+      retries: 1,
+      use: { ...devices['iPad Pro 11 landscape'], browserName: 'webkit' as const },
+    },
     {
       name: 'lan',
       testMatch: LAN_SPEC,

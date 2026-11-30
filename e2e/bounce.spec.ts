@@ -136,7 +136,8 @@ test('a wall beside the box on its shadow side brightens that side with Bounce l
   await expect(toggle).toBeChecked()
   await expect(page.getByText('Approximate: one bounce, no bounce shadows', { exact: true })).toBeVisible()
   const t = (await toggle.boundingBox())!
-  expect(Math.min(t.width, t.height)).toBeGreaterThanOrEqual(44)
+  // 0.01 px for WebKit, which lays this toggle out at 43.9999 px.
+  expect(Math.min(t.width, t.height)).toBeGreaterThanOrEqual(44 - 0.01)
   await activate(page, toggle)
   await expect(toggle).not.toBeChecked()
   const off = await shadowSide(page)

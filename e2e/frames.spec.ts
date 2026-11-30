@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, closeObjects, dragEmptyArea, fill, framesRenderedDuring, gizmoHandleAt, holdDrag, importModel, isOn, nodeIdOf, nodeNames, openObjects, pixelColour, press, redPixelNear, removeStoredAssets, savedToStorage, screenAxisOf, screenPointAtWorld, settled, storedNodes } from './helpers.js'
+import { failStorageDeletes, clearStorage, test, expect, activate, closeObjects, dragEmptyArea, fill, framesRenderedDuring, gizmoHandleAt, holdDrag, importModel, isOn, nodeIdOf, nodeNames, openObjects, pixelColour, press, redPixelNear, removeStoredAssets, savedToStorage, screenAxisOf, screenPointAtWorld, settled, storedNodes } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const differs = (a: number[], b: number[]) => a.some((v, i) => Math.abs(v - b[i]!) > 6)
@@ -8,11 +8,7 @@ async function fresh(page: Page) {
   await page.goto('/?e2e')
   // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
+  await clearStorage(page)
   await page.goto('/?e2e')
 }
 
@@ -234,9 +230,7 @@ test('the gizmo disappears when the tab becomes read-only, without touching the 
   const handle = await gizmoHandleAt(page, id, 'X')
   const withGizmo = await pixelColour(page, handle)
   // Deleting the scene fails: the session gives up the scene and the tab stays open, read-only.
-  await page.evaluate(() => {
-    FileSystemDirectoryHandle.prototype.removeEntry = () => Promise.reject(new DOMException('refused', 'QuotaExceededError'))
-  })
+  await failStorageDeletes(page)
   await press(page, 'Scene menu')
   await press(page, 'Delete scene')
   await activate(page, page.getByRole('dialog', { name: 'Delete this scene?' }).getByRole('button', { name: 'Delete', exact: true }))

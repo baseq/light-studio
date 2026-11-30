@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/optics/exposure.js'
-import { test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, isOn, pagePixels, press, runAtTier, screenPointAtWorld, selectNode, setSnap, settled, tierTitle, viewRects } from './helpers.js'
+import { clearStorage, test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, isOn, pagePixels, press, runAtTier, screenPointAtWorld, selectNode, setSnap, settled, tierTitle, viewRects } from './helpers.js'
 
 // Tests of the camera view added in the review round of Task 4: pointer isolation with several fingers, the present pass's clipping and
 // arithmetic, the camera view's brightness against the editor view, editor objects never in the camera view, and panning in split.
@@ -20,11 +20,7 @@ async function fresh(page: Page) {
   await page.goto('/?e2e')
   // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
+  await clearStorage(page)
   await page.goto('/?e2e')
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
 }

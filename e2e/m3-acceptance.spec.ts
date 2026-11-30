@@ -130,12 +130,14 @@ test('M3 journey: a room, a table, a chair and an actor laid out in the plan; th
   await tapAt(page, corners[3]!)
   await tapAt(page, corners[3]!)
   await expect(page.getByRole('status').filter({ hasText: 'Drawing walls · double-tap to finish' })).toHaveCount(0)
-  // Each wall's ends are where the finger pressed and lifted (within 1 px in the plan), shared at the corners, and its 3D box stands there.
+  // Each wall's ends are where the finger pressed and lifted (within 1 px in the plan; 1.5 px on the WebKit project, whose presses land on
+  // whole pixels), shared at the corners, and its 3D box stands there.
+  const near = test.info().project.use.browserName === 'webkit' ? 1.5 : 1
   const wallIds = await Promise.all(['Wall 1', 'Wall 2', 'Wall 3'].map((n) => nodeIdNamed(page, n)))
   for (const [i, id] of wallIds.entries()) {
     const w = (await wallOf(page, id))!
-    expect(distance(await planPoint(page, w.start), corners[i]!), `Wall ${i + 1} start`).toBeLessThanOrEqual(1)
-    expect(distance(await planPoint(page, w.end), corners[i + 1]!), `Wall ${i + 1} end`).toBeLessThanOrEqual(1)
+    expect(distance(await planPoint(page, w.start), corners[i]!), `Wall ${i + 1} start`).toBeLessThanOrEqual(near)
+    expect(distance(await planPoint(page, w.end), corners[i + 1]!), `Wall ${i + 1} end`).toBeLessThanOrEqual(near)
     const box = (await worldBox(page, id))!
     const middle = { x: (box.min.x + box.max.x) / 2, z: (box.min.z + box.max.z) / 2 }
     const drawn = { x: (corners[i]!.x + corners[i + 1]!.x) / 2, y: (corners[i]!.y + corners[i + 1]!.y) / 2 }

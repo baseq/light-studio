@@ -1,4 +1,4 @@
-import { test, expect, activate, addRing, deselect, displayFrames, dragEmptyArea, dragFromNode, expectNothingSelected, fill, inStage, isOn, nodeIdOf, nodeNames, pixelColour, press, ringItem, screenPointOf, selectNode, setSnap, tapAt, tapNode } from './helpers.js'
+import { pickColour, test, expect, activate, addRing, deselect, displayFrames, dragEmptyArea, dragFromNode, expectNothingSelected, fill, inStage, isOn, nodeIdOf, nodeNames, pixelColour, press, ringItem, screenPointOf, selectNode, setSnap, tapAt, tapNode } from './helpers.js'
 
 async function addBox(page: import('@playwright/test').Page) {
   await page.goto('/?e2e')
@@ -123,9 +123,9 @@ test('changing the colour repaints the object, on every pick', async ({ page }) 
   const colour = page.getByLabel('Colour', { exact: true })
 
   // First pick: blue. Second pick: red. The second one is the case that used to be lost.
-  await colour.fill('#0000ff')
+  await pickColour(colour, '#0000ff')
   await expect(colour).toHaveValue('#0000ff')
-  await colour.fill('#ff0000')
+  await pickColour(colour, '#ff0000')
   await expect(colour).toHaveValue('#ff0000')
 
   // Deselect so the gizmo does not cover the object, then read the pixel at its centre.

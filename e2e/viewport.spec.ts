@@ -1,4 +1,4 @@
-import { test, expect, activate, closeEnvironment, deselect, distinctPixelColours, expectNothingSelected, fill, importModel, luminanceAtWorld, nodeIdOf, nodeNames, pixelColour, press, requireFloatTargets, screenPointOf } from './helpers.js'
+import { clearStorage, test, expect, activate, closeEnvironment, deselect, distinctPixelColours, expectNothingSelected, fill, importModel, luminanceAtWorld, nodeIdOf, nodeNames, pixelColour, press, requireFloatTargets, screenPointOf } from './helpers.js'
 
 test('draws something other than the background', async ({ page }) => {
   await page.goto('/')
@@ -58,11 +58,7 @@ test('shadows come back after a lost WebGL context is restored', async ({ page }
   await page.goto('/?e2e')
   // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
+  await clearStorage(page)
   await page.goto('/?e2e')
   await press(page, 'Add')
   await press(page, 'Box')
@@ -97,11 +93,7 @@ test('a model and an HDRI come back after a lost WebGL context', async ({ page }
   await page.goto('/?e2e')
   // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
+  await clearStorage(page)
   await page.goto('/?e2e')
   await importModel(page, 'e2e/fixtures/cube.glb')
   const id = await nodeIdOf(page, 'cube')

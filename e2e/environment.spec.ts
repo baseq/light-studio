@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test'
 import { EXPOSURE_CONSTANT, evForAverageLuminance } from '../src/core/optics/exposure.js'
 import { makeExr, makeHdr } from '../src/engine/assets/hdriTestData.js'
-import { test, expect, activate, closeEnvironment, closeObjects, deselect, dragEmptyArea, environmentStats, fill, importModel, isOn, luminanceAt, luminanceAtWorld, nodeIdOf, nodeNames, openObjects, pixelColour, press, readStoredScene, removeStoredAssets, requireFloatTargets, SCENE_ONLY, screenPointAtWorld, screenPointOf, settled, storedAssetIds, waitForQuietMainThread } from './helpers.js'
+import { asInputFile, type InputFile, failStorageDeletes, clearStorage, test, expect, activate, closeEnvironment, closeObjects, deselect, dragEmptyArea, environmentStats, fill, importModel, isOn, luminanceAt, luminanceAtWorld, nodeIdOf, nodeNames, openObjects, pixelColour, press, readStoredScene, removeStoredAssets, requireFloatTargets, SCENE_ONLY, screenPointAtWorld, screenPointOf, settled, storedAssetIds, waitForQuietMainThread } from './helpers.js'
 
 /** A new scene's exposure: M1's EV 8 raised by the version 4 shift, as `DEFAULT_ENVIRONMENT` computes it (src/core/schema/factory.ts). */
 const NEW_SCENE_EV = 8 + Math.log2(1.2 / EXPOSURE_CONSTANT)
@@ -41,11 +41,7 @@ async function fresh(page: Page): Promise<void> {
   await page.goto('/?e2e')
   // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
+  await clearStorage(page)
   await page.goto('/?e2e')
   await entered(page)
 }
@@ -90,11 +86,11 @@ async function environmentLit(page: Page): Promise<void> {
   await expect.poll(async () => (await sceneEnvironment(page)).hasEnvironment, { timeout: 20_000 }).toBe(true)
 }
 
-async function importHdri(page: Page, file: string | { name: string; mimeType: string; buffer: Buffer }): Promise<void> {
+async function importHdri(page: Page, file: InputFile): Promise<void> {
   await openPanel(page)
   const input = page.getByLabel('Import HDRI', { exact: true })
   await expect(input).toBeEnabled() // storage has opened
-  await input.setInputFiles(file)
+  await input.setInputFiles(asInputFile(page, file))
 }
 
 type StoredEnvironment = { source?: { kind: string; name?: string }; exposureEv?: number }
@@ -530,9 +526,7 @@ test('when the scene stops being saved nothing is called a missing file', async 
   requireFloatTargets(groundBefore === null)
   expect(Math.abs((groundBefore as number) / groundNits(10000) - 1)).toBeLessThan(0.1)
   // Deleting the scene fails: the session gives up its storage (assets become unavailable) and the scene stays open, read-only.
-  await page.evaluate(() => {
-    FileSystemDirectoryHandle.prototype.removeEntry = () => Promise.reject(new DOMException('refused', 'QuotaExceededError'))
-  })
+  await failStorageDeletes(page)
   await press(page, 'Scene menu')
   await press(page, 'Delete scene')
   await press(page, 'Delete')

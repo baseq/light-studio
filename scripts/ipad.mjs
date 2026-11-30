@@ -49,9 +49,11 @@ console.log(`Opening ${url} as an ${portrait ? 'iPad Pro 11 (portrait)' : 'iPad 
 const context = await webkit.launchPersistentContext(profile, { ...device, headless: false })
 // Playwright's WebKit on Windows cannot write files in OPFS (createWritable fails with an UnknownError). iPad Safari before iOS 26 (the
 // owner's iPad runs 18) has no createWritable either, so removing it makes the app keep its scenes in IndexedDB, as on that iPad.
+// It also reports no touch points (an iPad reports 5), so the app would size its camera view's memory as for a desktop.
 await context.addInitScript(() => {
   const handle = globalThis.FileSystemFileHandle // runs in the page, not in Node
   if (handle) delete handle.prototype.createWritable
+  Object.defineProperty(globalThis.Navigator.prototype, 'maxTouchPoints', { get: () => 5, configurable: true })
 })
 const page = context.pages()[0] ?? (await context.newPage())
 page.on('pageerror', (e) => console.error('Page error:', e.message))

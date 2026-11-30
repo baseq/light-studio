@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, closeEnvironment, dragGizmoHandle, fill, frameBrightness, importModel, isOn, luminanceAtWorld, nodeIdOf, nodeNames, nodeTarget, noteMissingFloatTargets, pixelColour, press, readStoredScene, screenPointOf, selectedName, selectNode, settled } from './helpers.js'
+import { clearStorage, test, expect, activate, closeEnvironment, dragGizmoHandle, fill, frameBrightness, importModel, isOn, luminanceAtWorld, nodeIdOf, nodeNames, nodeTarget, noteMissingFloatTargets, pixelColour, press, readStoredScene, screenPointOf, selectedName, selectNode, settled } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 
@@ -20,11 +20,7 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await page.goto('/?e2e')
   // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
+  await clearStorage(page)
   await page.goto('/?e2e')
 
   // 1. Import the cube.

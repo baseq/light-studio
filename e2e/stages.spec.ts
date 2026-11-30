@@ -1,5 +1,6 @@
 import { type Locator, type Page } from '@playwright/test'
 import {
+  onePointer,
   test,
   expect,
   activate,
@@ -45,12 +46,10 @@ async function swipeRight(page: Page, target: Locator) {
     await page.mouse.up()
     return
   }
-  const cdp = await page.context().newCDPSession(page)
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: Point) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] })
-  await touch('touchStart', from)
-  for (let i = 1; i <= 10; i++) await touch('touchMove', { x: from.x + 15 * i, y: from.y + 0.4 * i })
-  await touch('touchEnd')
-  await cdp.detach()
+  const finger = await onePointer(page)
+  await finger.down(from)
+  for (let i = 1; i <= 10; i++) await finger.move({ x: from.x + 15 * i, y: from.y + 0.4 * i })
+  await finger.up()
 }
 
 /** Waits until the drawer has finished sliding in (its box is then where it stays). */

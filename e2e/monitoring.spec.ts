@@ -2,7 +2,7 @@ import { type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, evForAverageLuminance, shutterSeconds } from '../src/core/optics/exposure.js'
 import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, bandPercentText, bandStopsText, falseColourOf, stopsFromGrey, videoSignalPercent } from '../src/core/optics/falseColour.js'
 import { ACTION_SAFE, TITLE_SAFE, deliveryFrame } from '../src/core/optics/frame.js'
-import { test, expect, activate, addRing, ALL_TIERS, chooseLayout, closeEnvironment, deselect, fill, frameCount, framesRenderedDuring, importModel, isOn, nodeIdOf, openSceneDocument, pagePixels, pickOnAddRing, press, rendererMemory, ringItem, runAtTier, savedToStorage, sceneNodes, selectNode, settled, storedNodes, tierTitle, turnToward, viewRects, type PageRect } from './helpers.js'
+import { clearStorage, test, expect, activate, addRing, ALL_TIERS, chooseLayout, closeEnvironment, deselect, fill, frameCount, framesRenderedDuring, importModel, isOn, nodeIdOf, openSceneDocument, pagePixels, pickOnAddRing, press, rendererMemory, ringItem, runAtTier, savedToStorage, sceneNodes, selectNode, settled, storedNodes, tierTitle, turnToward, viewRects, type PageRect } from './helpers.js'
 import { dofScene, type SceneBuilder } from './dofScenes.js'
 
 // The camera view's display pass (exposure, ACES Filmic, false colour from the Rec. 709 video signal) and its frame guides (Task 6). Display
@@ -420,7 +420,7 @@ test('where the legend shrinks the gate, toggling false colour reallocates the i
   // screen's full-window camera view on the tablets the depth of field's working image is capped (its `mask` target exists only then), and
   // after the legend's reallocation the change test's `hash-0` target is not made again until it is needed, so the round trip ends one
   // texture lighter: memory goes down, not up (no leak), but not back to the same count this test pins.
-  const classic: Record<string, { width: number; height: number }> = { desktop: { width: 880, height: 804 }, ipad: { width: 634, height: 738 }, 'android-tablet': { width: 578, height: 616 } }
+  const classic: Record<string, { width: number; height: number }> = { desktop: { width: 880, height: 804 }, ipad: { width: 634, height: 738 }, 'ipad-webkit': { width: 634, height: 738 }, 'android-tablet': { width: 578, height: 616 } }
   if (classic[testInfo.project.name]) await page.setViewportSize(classic[testInfo.project.name]!)
   const s = sunlit()
   exposeAt(s, 15)
@@ -671,11 +671,7 @@ test('a lost and restored context: both views come back with the same pixels (sp
   await page.goto('/?e2e')
   // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
+  await clearStorage(page)
   await page.goto('/?e2e')
   // A cube whose red comes only from its KTX2 base-colour texture (white material): red only while the texture is uploaded.
   await importModel(page, 'e2e/fixtures/cube-ktx2.glb')

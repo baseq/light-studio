@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test'
 import { cameraEv100, shutterSeconds } from '../src/core/optics/exposure.js'
-import { test, expect, cameraScreenPointAtWorld, chooseLayout, deselect, fill, importModel, nodeIdOf, nodeNames, pixelColour, press, savedToStorage, screenPointOf, settled, storedNodes } from './helpers.js'
+import { clearStorage, test, expect, cameraScreenPointAtWorld, chooseLayout, deselect, fill, importModel, nodeIdOf, nodeNames, pixelColour, press, savedToStorage, screenPointOf, settled, storedNodes } from './helpers.js'
 
 // Imported models keep their textures however soon after the page loads they are imported (KTX2 textures need the renderer before they can
 // be transcoded: src/engine/assets/loaders.ts), and the console stays clean.
@@ -19,11 +19,7 @@ async function freshPage(page: Page) {
   await page.goto('/?e2e')
   // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
+  await clearStorage(page)
   await page.goto('/?e2e')
 }
 

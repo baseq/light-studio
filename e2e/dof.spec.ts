@@ -607,7 +607,7 @@ test('a moderately blurred object in front of a strongly blurred background keep
   // working image (0.72 of a 2388 px image on the iPad project, 0.82 of 2136 px on the Android tablet), and the plate's blur, gathered there
   // and resampled back, spreads by about half a device pixel more than the prediction, which ignores that resampling (21 to 25%: the
   // budget's documented trade-off, docs/known-limitations.md).
-  const classic: Record<string, { width: number; height: number }> = { desktop: { width: 880, height: 804 }, ipad: { width: 634, height: 738 }, 'android-tablet': { width: 578, height: 616 } }
+  const classic: Record<string, { width: number; height: number }> = { desktop: { width: 880, height: 804 }, ipad: { width: 634, height: 738 }, 'ipad-webkit': { width: 634, height: 738 }, 'android-tablet': { width: 578, height: 616 } }
   if (classic[testInfo.project.name]) await page.setViewportSize(classic[testInfo.project.name]!)
   const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 2 }
   // The image width first (the camera layout's gate), then the plate's distance for a blur circle of 5 px: |d - s| / d = c N (s - f) / f^2.

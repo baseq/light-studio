@@ -1,4 +1,7 @@
-import { expect, test as base, type Locator, type Page } from '@playwright/test'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { expect, test as base, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from '@playwright/test'
 import { BENCHMARK } from '../src/core/view/quality.js'
 
 /**
@@ -9,7 +12,15 @@ import { BENCHMARK } from '../src/core/view/quality.js'
  */
 export const test = base.extend<{ qualityStartUp: 'stored-high' | 'real' }>({
   qualityStartUp: ['stored-high', { option: true }],
-  context: async ({ context, qualityStartUp }, provide) => {
+  context: async ({ context: ephemeral, qualityStartUp, playwright }, provide, testInfo) => {
+    const ipadSafari = testInfo.project.metadata.ipadSafari === true
+    // On the WebKit project each test gets a profile on disk of its own (removed after it): an ephemeral WebKit context cannot store a Blob
+    // in IndexedDB ("Error preparing Blob/File data"), so the app could not keep an imported model or HDRI there. Safari on the iPad keeps a
+    // profile on disk, where it can.
+    const profile = ipadSafari ? mkdtempSync(path.join(os.tmpdir(), 'light-studio-webkit-')) : null
+    const context: BrowserContext = profile
+      ? await playwright.webkit.launchPersistentContext(profile, { ...(testInfo.project.use as BrowserContextOptions), headless: true })
+      : ephemeral
     if (qualityStartUp === 'stored-high') {
       await context.addInitScript((version) => {
         try {
@@ -20,10 +31,179 @@ export const test = base.extend<{ qualityStartUp: 'stored-high' | 'real' }>({
         }
       }, BENCHMARK.version)
     }
+    // The WebKit project stands for iPad Safari on Playwright's WebKit for Windows, which differs from the iPad in two ways that matter here:
+    // - It cannot write OPFS files (createWritable fails with an UnknownError). iPad Safari before iOS 26 has no createWritable at all, so
+    //   without it the app keeps its scenes in IndexedDB, as on those iPads.
+    // - It reports no touch points (navigator.maxTouchPoints 0) although its pointer is coarse; an iPad reports 5.
+    if (ipadSafari) {
+      await context.addInitScript(() => {
+        const handle = globalThis.FileSystemFileHandle
+        if (handle) delete (handle.prototype as { createWritable?: unknown }).createWritable
+        Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5, configurable: true })
+      })
+    }
+    await context.addInitScript(installStorageAccess)
     await provide(context)
+    if (profile) {
+      await context.close()
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    }
   },
 })
 export { expect }
+
+// ---- Stored scenes and assets, on whichever backend the app uses ----
+
+/** The in-page API `installStorageAccess` puts on `window.__e2eStorage`. */
+type StorageAccess = {
+  /** Empties localStorage and the scenes and assets, in OPFS (where it opens) and in IndexedDB. */
+  clear(): Promise<void>
+  writeScene(id: string, text: string): Promise<void>
+  readScene(id: string): Promise<string>
+  /** The stored scenes' file names (`<id>.scene.json`, plus OPFS's `index.json`). */
+  sceneFiles(): Promise<string[]>
+  assetIds(): Promise<string[]>
+  removeAssets(): Promise<void>
+  /** While on, every scene or asset write rejects with a QuotaExceededError. */
+  failWrites(on: boolean): void
+  /** From now on, every removal from storage (an OPFS entry, an IndexedDB record) fails. */
+  failDeletes(): void
+  /** How many writes have been refused so far. */
+  failedWrites(): number
+}
+
+/**
+ * Installed on every page of every test (an init script): what the tests read and write in storage, on the app's own backend. The app keeps
+ * its scenes in OPFS where files can be written there (`createWritable`, as src/storage/index.ts decides) and otherwise in IndexedDB (iPad
+ * Safari before iOS 26, and the WebKit project, whose OPFS does not open at all). The layouts are the app's: OPFS `scenes/<id>.scene.json`
+ * and `assets/<id>`; IndexedDB databases `light-studio` (store `scenes`, values `{ summary, text }`) and `light-studio-assets` (store `assets`).
+ */
+function installStorageAccess(): void {
+  const usesOpfs = () => typeof FileSystemFileHandle !== 'undefined' && 'createWritable' in FileSystemFileHandle.prototype
+  const keysOf = async (dir: FileSystemDirectoryHandle) => {
+    const names: string[] = []
+    for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name)
+    return names
+  }
+  const opfsDir = async (name: string) => (await navigator.storage.getDirectory()).getDirectoryHandle(name, { create: true })
+  const request = <T,>(r: IDBRequest<T>) =>
+    new Promise<T>((resolve, reject) => {
+      r.onsuccess = () => resolve(r.result)
+      r.onerror = () => reject(r.error)
+    })
+  /** Runs `f` on the object store of the app's database (created as idb-keyval creates it, if it is not there yet). */
+  const withStore = async <T,>(database: string, store: string, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
+    const open = indexedDB.open(database)
+    open.onupgradeneeded = () => open.result.createObjectStore(store)
+    const db = await request(open)
+    try {
+      const tx = db.transaction(store, mode)
+      const done = new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error)
+      })
+      const result = await request(f(tx.objectStore(store)))
+      await done
+      return result
+    } finally {
+      db.close()
+    }
+  }
+  const SCENES = ['light-studio', 'scenes'] as const
+  const ASSETS = ['light-studio-assets', 'assets'] as const
+  let failing = false
+  let refused = 0
+  const quota = () => {
+    refused++
+    return new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+  }
+  const proto = typeof FileSystemFileHandle === 'undefined' ? undefined : (FileSystemFileHandle.prototype as unknown as { createWritable?: (...a: unknown[]) => Promise<unknown> })
+  const realCreateWritable = proto?.createWritable
+  if (proto && realCreateWritable)
+    proto.createWritable = function (this: FileSystemFileHandle, ...a: unknown[]) {
+      return failing ? Promise.reject(quota()) : realCreateWritable.apply(this, a)
+    }
+  const realPut = IDBObjectStore.prototype.put
+  IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...a: Parameters<IDBObjectStore['put']>) {
+    if (failing) throw quota()
+    return realPut.apply(this, a)
+  }
+  const access: StorageAccess = {
+    async clear() {
+      localStorage.clear()
+      try {
+        const root = await navigator.storage.getDirectory()
+        for (const name of await keysOf(root)) await root.removeEntry(name, { recursive: true })
+      } catch (e) {
+        if (usesOpfs()) throw e // the app's own backend must clear; elsewhere OPFS may not open at all
+      }
+      await withStore(...SCENES, 'readwrite', (s) => s.clear())
+      await withStore(...ASSETS, 'readwrite', (s) => s.clear())
+    },
+    async writeScene(id, text) {
+      if (usesOpfs()) {
+        const w = await (await (await opfsDir('scenes')).getFileHandle(`${id}.scene.json`, { create: true })).createWritable()
+        await w.write(text)
+        await w.close()
+        return
+      }
+      let title: string | undefined
+      try {
+        title = (JSON.parse(text) as { metadata?: { title?: string } }).metadata?.title
+      } catch {
+        // not a scene (a test damaging one): it keeps the title stored with it, as the app's summary would
+      }
+      title ??= (await withStore(...SCENES, 'readonly', (s) => s.get(id) as IDBRequest<{ summary?: { title?: string } } | undefined>))?.summary?.title ?? id
+      await withStore(...SCENES, 'readwrite', (s) => s.put({ summary: { id, title, modified: Date.now() }, text }, id))
+    },
+    async readScene(id) {
+      if (usesOpfs()) return (await (await (await opfsDir('scenes')).getFileHandle(`${id}.scene.json`)).getFile()).text()
+      const r = await withStore(...SCENES, 'readonly', (s) => s.get(id) as IDBRequest<{ text: string } | undefined>)
+      if (!r) throw new DOMException(`Scene ${id} not found`, 'NotFoundError')
+      return r.text
+    },
+    async sceneFiles() {
+      if (usesOpfs()) return keysOf(await opfsDir('scenes'))
+      return (await withStore(...SCENES, 'readonly', (s) => s.getAllKeys())).map((k) => `${String(k)}.scene.json`)
+    },
+    async assetIds() {
+      if (usesOpfs()) return keysOf(await opfsDir('assets'))
+      return (await withStore(...ASSETS, 'readonly', (s) => s.getAllKeys())).map(String)
+    },
+    async removeAssets() {
+      if (usesOpfs()) {
+        const dir = await opfsDir('assets')
+        for (const name of await keysOf(dir)) await dir.removeEntry(name)
+        return
+      }
+      await withStore(...ASSETS, 'readwrite', (s) => s.clear())
+    },
+    failWrites(on) {
+      failing = on
+    },
+    failDeletes() {
+      const refuse = () => new DOMException('refused', 'QuotaExceededError')
+      if (typeof FileSystemDirectoryHandle !== 'undefined') FileSystemDirectoryHandle.prototype.removeEntry = () => Promise.reject(refuse())
+      IDBObjectStore.prototype.delete = () => {
+        throw refuse()
+      }
+    },
+    failedWrites: () => refused,
+  }
+  ;(window as unknown as { __e2eStorage: StorageAccess }).__e2eStorage = access
+}
+
+type WithStorage = { __e2eStorage: StorageAccess }
+
+/** Empties the app's storage and localStorage (on a booted page: clearing mid-boot races the app's own first writes). */
+export function clearStorage(page: Page): Promise<void> {
+  return page.evaluate(() => (window as unknown as WithStorage).__e2eStorage.clear())
+}
+
+/** Writes a scene's text where the app keeps scenes. */
+export function writeStoredScene(page: Page, id: string, text: string): Promise<void> {
+  return page.evaluate(([i, t]) => (window as unknown as WithStorage).__e2eStorage.writeScene(i, t), [id, text] as const)
+}
 
 /**
  * The stylesheet a screenshot of the scene's pixels is taken with: the stage screen's floating controls over the canvas (the top bar, the
@@ -55,6 +235,63 @@ export async function distinctPixelColours(page: Page, element: Locator): Promis
 type Point = { x: number; y: number }
 
 const isTouch = (page: Page) => page.evaluate(() => navigator.maxTouchPoints > 0)
+
+/** One finger (or, on desktop, the mouse's left button): pressed, moved and lifted. */
+export type OnePointer = { down(p: Point): Promise<void>; move(p: Point): Promise<void>; up(): Promise<void> }
+
+/**
+ * One finger on touch projects, the mouse on desktop. Playwright drives real touch moves only in Chromium (through the DevTools protocol;
+ * its touchscreen only taps), so on the WebKit iPad project the finger is the mouse: the mouse acting as one finger, as in `npm run ipad`.
+ * The app reads a mouse there as a mouse (pointerType `mouse`): its touch-only sizes (the wider grab areas and near-miss distance) do not
+ * apply to those presses.
+ */
+export async function onePointer(page: Page): Promise<OnePointer> {
+  if ((await isTouch(page)) && cdpAvailable(page)) {
+    const cdp = await page.context().newCDPSession(page)
+    const send = async (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: Point): Promise<void> => void (await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] }))
+    return {
+      down: (p) => send('touchStart', p),
+      move: (p) => send('touchMove', p),
+      up: async () => {
+        await send('touchEnd')
+        await cdp.detach()
+      },
+    }
+  }
+  return {
+    down: async (p) => {
+      await page.mouse.move(p.x, p.y)
+      await page.mouse.down()
+    },
+    move: (p) => page.mouse.move(p.x, p.y),
+    up: () => page.mouse.up(),
+  }
+}
+
+/** Whether the DevTools protocol (real touch moves, several fingers) is there: Chromium only. */
+export function cdpAvailable(page: Page): boolean {
+  return page.context().browser()?.browserType().name() === 'chromium'
+}
+
+/** What the app reports a hold made by `holdAt` with (`lastHold().button`): a right-click on desktop, the mouse on the WebKit project. */
+export function holdButton(page: Page): 'right' | 'touch' | 'hold-mouse' {
+  if (test.info().project.name === 'desktop') return 'right'
+  return cdpAvailable(page) ? 'touch' : 'hold-mouse'
+}
+
+/** Skips the test where several fingers at once cannot be driven (the WebKit project: Playwright drives no multi-touch there). */
+export function needsMultiTouch(page: Page): void {
+  test.skip(!cdpAvailable(page), 'several fingers at once need the DevTools protocol (Chromium); the real iPad check covers them')
+}
+
+/**
+ * Picks a colour in a colour field, as closing the system picker does: `input`, then `change`. Playwright's WebKit fills a colour input
+ * with `input` alone, so there the `change` that ends the pick (and its undo step) is sent too.
+ */
+export async function pickColour(field: Locator, value: string): Promise<void> {
+  await field.fill(value)
+  if (!cdpAvailable(field.page())) await field.dispatchEvent('change')
+}
 
 /** Taps on touch projects, clicks on desktop. */
 export async function activate(page: Page, locator: Locator): Promise<void> {
@@ -444,14 +681,11 @@ async function dragBetween(page: Page, from: Point, to: Point): Promise<void> {
   const steps = 12
   const at = (i: number): Point => ({ x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps })
   if (await isTouch(page)) {
-    // page.touchscreen only taps, so drive a real touch drag through the DevTools protocol.
-    const cdp = await page.context().newCDPSession(page)
-    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: Point) =>
-      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] })
-    await send('touchStart', from)
-    for (let i = 1; i <= steps; i++) await send('touchMove', at(i))
-    await send('touchEnd')
-    await cdp.detach()
+    // page.touchscreen only taps, so a finger drag goes through `onePointer`.
+    const finger = await onePointer(page)
+    await finger.down(from)
+    for (let i = 1; i <= steps; i++) await finger.move(at(i))
+    await finger.up()
   } else {
     await page.mouse.move(from.x, from.y)
     await page.mouse.down()
@@ -530,12 +764,7 @@ type E2EHook = {
 
 /** Drags a gizmo handle (for example 'Y' in Rotate mode, 'X' in Scale mode) of the selected node by d. */
 export async function dragGizmoHandle(page: Page, nodeId: string, handle: string, d: { dx: number; dy: number }): Promise<void> {
-  const from = (await (
-    await page.waitForFunction(
-      ([id, h]) => (window as unknown as { __lightStudioE2E?: E2EHook }).__lightStudioE2E?.gizmoHandlePoint(id!, h!) ?? null,
-      [nodeId, handle],
-    )
-  ).jsonValue()) as Point
+  const from = await gizmoHandleAt(page, nodeId, handle)
   const to = { x: from.x + d.dx, y: from.y + d.dy }
   await clearOfDrawer(page, [from, to], () => dragBetween(page, from, to))
 }
@@ -583,24 +812,13 @@ async function lastSceneId(page: Page): Promise<string> {
 export async function corruptStoredScene(page: Page): Promise<void> {
   const id = await lastSceneId(page)
   damagedSceneIds.set(page, id)
-  await page.evaluate(async (sceneId) => {
-    const root = await navigator.storage.getDirectory()
-    const scenes = await root.getDirectoryHandle('scenes')
-    const file = await scenes.getFileHandle(`${sceneId}.scene.json`)
-    const w = await file.createWritable()
-    await w.write('{')
-    await w.close()
-  }, id)
+  await writeStoredScene(page, id, '{')
 }
 
 /** The stored text of the scene `corruptStoredScene` damaged, or else of the last opened scene. */
 export async function readStoredScene(page: Page): Promise<string> {
   const id = damagedSceneIds.get(page) ?? (await lastSceneId(page))
-  return page.evaluate(async (sceneId) => {
-    const root = await navigator.storage.getDirectory()
-    const scenes = await root.getDirectoryHandle('scenes')
-    return (await (await scenes.getFileHandle(`${sceneId}.scene.json`)).getFile()).text()
-  }, id)
+  return page.evaluate((sceneId) => (window as unknown as WithStorage).__e2eStorage.readScene(sceneId), id)
 }
 
 export type StoredNode = { name: string; visible: boolean; transform: { position: { x: number; y: number; z: number } } }
@@ -622,53 +840,50 @@ export async function storedNodes(page: Page): Promise<StoredNode[]> {
   }
 }
 
-/** While on, every write to a file in OPFS rejects with a QuotaExceededError. */
+/** While on, every write of a scene or asset to storage rejects with a QuotaExceededError. */
 export async function failStorageWrites(page: Page, on: boolean): Promise<void> {
-  await page.evaluate((fail) => {
-    const proto = FileSystemFileHandle.prototype as unknown as { createWritable: (...a: unknown[]) => Promise<unknown> }
-    const w = window as unknown as { __realCreateWritable?: typeof proto.createWritable; __failedWrites?: number }
-    w.__realCreateWritable ??= proto.createWritable
-    proto.createWritable = fail
-      ? () => {
-          w.__failedWrites = (w.__failedWrites ?? 0) + 1
-          return Promise.reject(new DOMException('The quota has been exceeded.', 'QuotaExceededError'))
-        }
-      : w.__realCreateWritable
-  }, on)
+  await page.evaluate((fail) => (window as unknown as WithStorage).__e2eStorage.failWrites(fail), on)
+}
+
+/** From now on every removal from storage fails (deleting a scene then fails: the session gives the scene up, read-only). */
+export async function failStorageDeletes(page: Page): Promise<void> {
+  await page.evaluate(() => (window as unknown as WithStorage).__e2eStorage.failDeletes())
 }
 
 /** How many writes `failStorageWrites` has refused so far. */
 export function failedWrites(page: Page): Promise<number> {
-  return page.evaluate(() => (window as unknown as { __failedWrites?: number }).__failedWrites ?? 0)
+  return page.evaluate(() => (window as unknown as WithStorage).__e2eStorage.failedWrites())
 }
 
 // ---- Model helpers ----
 
-/** Ids of the blobs stored in OPFS under `assets/`. */
+/** Ids of the stored blobs (OPFS `assets/`, or the IndexedDB asset store). */
 export function storedAssetIds(page: Page): Promise<string[]> {
-  return page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory()
-    const dir = await root.getDirectoryHandle('assets', { create: true })
-    const names: string[] = []
-    for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name)
-    return names
-  })
+  return page.evaluate(() => (window as unknown as WithStorage).__e2eStorage.assetIds())
 }
 
-/** Deletes every stored blob directly in OPFS, so the scene's model files are gone. */
+/** Deletes every stored blob directly in storage, so the scene's model files are gone. */
 export function removeStoredAssets(page: Page): Promise<void> {
-  return page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory()
-    const dir = await root.getDirectoryHandle('assets')
-    for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) await dir.removeEntry(name)
-  })
+  return page.evaluate(() => (window as unknown as WithStorage).__e2eStorage.removeAssets())
+}
+
+/** A file for `setInputFiles`. Path or payload, the page gets the same file. */
+export type InputFile = string | { name: string; mimeType: string; buffer: Buffer }
+
+/**
+ * Playwright's WebKit on Windows gives the page a file chosen by path that it then cannot always read (`arrayBuffer()` rejects with a
+ * NotFoundError, now and then under load). On that project a file is given by its bytes instead.
+ */
+export function asInputFile(page: Page, file: InputFile): InputFile {
+  if (typeof file !== 'string' || cdpAvailable(page)) return file
+  return { name: path.basename(file), mimeType: 'application/octet-stream', buffer: readFileSync(file) }
 }
 
 /** Imports a file through the model file input (the one the Set ring's "Import model" opens). */
-export async function importModel(page: Page, path: string): Promise<void> {
+export async function importModel(page: Page, file: string): Promise<void> {
   const input = page.getByLabel('Import model', { exact: true })
   await expect(input).toBeEnabled() // storage has opened
-  await input.setInputFiles(path)
+  await input.setInputFiles(asInputFile(page, file))
 }
 
 type MemoryHook = {
@@ -870,15 +1085,9 @@ export function displayFrames(page: Page, n: number): Promise<void> {
   return page.evaluate((count) => new Promise<void>((r) => { let i = 0; const f = () => (++i >= count ? r() : requestAnimationFrame(f)); requestAnimationFrame(f) }), n)
 }
 
-/** File names in the stored `scenes` directory. */
+/** File names in the stored `scenes` directory (on IndexedDB, `<id>.scene.json` for each stored scene). */
 export function storedSceneFiles(page: Page): Promise<string[]> {
-  return page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory()
-    const dir = await root.getDirectoryHandle('scenes', { create: true })
-    const names: string[] = []
-    for await (const name of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name)
-    return names
-  })
+  return page.evaluate(() => (window as unknown as WithStorage).__e2eStorage.sceneFiles())
 }
 
 /** The id of the scene the app last opened, from the page's local storage. */
@@ -892,17 +1101,10 @@ export type HeldDrag = { moveTo(p: Point): Promise<void>; release(): Promise<voi
 
 /** Presses at `from` (a finger on touch projects, the mouse on desktop) and returns handles to move and release, so a test can look at the page while the pointer is still down. */
 export async function holdDrag(page: Page, from: Point): Promise<HeldDrag> {
-  if (await isTouch(page)) {
-    const cdp = await page.context().newCDPSession(page)
-    const send = async (type: 'touchStart' | 'touchMove' | 'touchEnd', p?: Point): Promise<void> => void (await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p.x, y: p.y, id: 1 }] : [] }))
-    await send('touchStart', from)
-    return {
-      moveTo: (p) => send('touchMove', p),
-      release: async () => {
-        await send('touchEnd')
-        await cdp.detach()
-      },
-    }
+  if ((await isTouch(page)) && cdpAvailable(page)) {
+    const finger = await onePointer(page)
+    await finger.down(from)
+    return { moveTo: (p) => finger.move(p), release: () => finger.up() }
   }
   await page.mouse.move(from.x, from.y)
   await page.mouse.down()
@@ -924,23 +1126,39 @@ export async function holdAt(page: Page, p: Point, ms = 600): Promise<void> {
     return
   }
   const before = await holdCount(page)
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] })
+  const finger = await onePointer(page)
+  await finger.down(p)
   const start = Date.now()
   // Held for `ms` and until the app has taken the hold: the time the finger stays down is the gesture itself.
   await expect.poll(async () => Date.now() - start >= ms && (await holdCount(page)) > before, { intervals: [50] }).toBe(true)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  await cdp.detach()
+  await finger.up()
 }
 
 /** The page position of a gizmo handle of a node in the gizmo's current mode. */
 export async function gizmoHandleAt(page: Page, nodeId: string, handle: string): Promise<Point> {
-  return (await (
+  const p = (await (
     await page.waitForFunction(
       ([id, h]) => (window as unknown as { __lightStudioE2E?: E2EHook }).__lightStudioE2E?.gizmoHandlePoint(id!, h!) ?? null,
       [nodeId, handle],
     )
   ).jsonValue()) as Point
+  if (cdpAvailable(page)) return p
+  // Playwright's WebKit presses the mouse at whole pixels: a point on a thin ring rounded inwards lands on the trackball inside it. The
+  // nearest whole pixel (within 3 px) that still picks the handle stands for it.
+  const whole = await page.evaluate(
+    ([at, h]) => {
+      const hook = (window as unknown as { __lightStudioE2E: { gizmoHandleAtPoint(p: Point): string | null } }).__lightStudioE2E
+      const found: Point[] = []
+      for (let dy = -3; dy <= 3; dy++)
+        for (let dx = -3; dx <= 3; dx++) {
+          const q = { x: Math.round(at.x) + dx, y: Math.round(at.y) + dy }
+          if (hook.gizmoHandleAtPoint(q) === h) found.push(q)
+        }
+      return found.sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y))[0] ?? null
+    },
+    [p, handle] as const,
+  )
+  return whole ?? p
 }
 
 type World = { x: number; y: number; z: number }
@@ -1151,6 +1369,7 @@ export async function reddishNear(page: Page, p: Point, radius = 4): Promise<boo
  * down; a lift sends `touchEnd` with that one finger (measured: Chromium then releases just it; leaving a finger out of a move does not).
  */
 export async function fingers(page: Page): Promise<{ down(id: number, p: Point): Promise<void>; move(id: number, p: Point): Promise<void>; up(id: number): Promise<void>; done(): Promise<void> }> {
+  needsMultiTouch(page)
   const cdp = await page.context().newCDPSession(page)
   const active = new Map<number, Point>()
   const points = () => [...active].map(([id, p]) => ({ x: p.x, y: p.y, id }))
@@ -1185,11 +1404,7 @@ export async function freshScene(page: Page): Promise<void> {
   await page.goto('/?e2e')
   // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
+  await clearStorage(page)
   await page.goto('/?e2e')
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
 }
@@ -1197,24 +1412,16 @@ export async function freshScene(page: Page): Promise<void> {
 // ---- Scenes written straight into storage ----
 
 /**
- * Opens `doc` (a whole scene document) as the app's scene: clears storage, writes it where the app keeps scenes (OPFS `scenes/`), points the
+ * Opens `doc` (a whole scene document) as the app's scene: clears storage, writes it where the app keeps scenes (`writeStoredScene`), points the
  * next boot at it and reloads with `/?e2e`. For scenes whose exact geometry a test depends on.
  */
 export async function openSceneDocument(page: Page, doc: { metadata: { title: string } }): Promise<void> {
   await page.goto('/?e2e')
   // Booted first: the app remembers the scene it opened, which must not overwrite the pointer written here.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async (text) => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-    const id = 'e2e-scene'
-    const scenes = await root.getDirectoryHandle('scenes', { create: true })
-    const w = await (await scenes.getFileHandle(`${id}.scene.json`, { create: true })).createWritable()
-    await w.write(text)
-    await w.close()
-    localStorage.setItem('light-studio:lastSceneId', id)
-  }, JSON.stringify(doc))
+  await clearStorage(page)
+  await writeStoredScene(page, 'e2e-scene', JSON.stringify(doc))
+  await page.evaluate(() => localStorage.setItem('light-studio:lastSceneId', 'e2e-scene'))
   await page.goto('/?e2e')
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await expect(page.getByRole('button', { name: `Scene menu: ${doc.metadata.title}` })).toBeVisible()
@@ -1261,11 +1468,7 @@ export async function freshNewLayout(page: Page): Promise<void> {
   await page.goto('/?e2e')
   // Let the app finish opening storage first: clearing it mid-boot races the app's own writes (NoModificationAllowed).
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
+  await clearStorage(page)
   await page.goto('/?e2e')
   // The ring's model picker (hidden) is enabled once storage has opened.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()

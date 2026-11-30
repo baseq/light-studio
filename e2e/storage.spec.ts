@@ -45,6 +45,7 @@ test('with site data blocked the editor still works, and says nothing is saved',
 })
 
 test('when the storage used before fails to open, the app is read-only and Retry recovers', async ({ page }) => {
+  test.skip(test.info().project.metadata.ipadSafari === true, 'it makes OPFS fail to open; the WebKit project keeps its scenes in IndexedDB')
   await page.addInitScript(() => {
     // OPFS was used before; now it fails until the test lifts the block.
     localStorage.setItem('light-studio:storageBackend', 'opfs')

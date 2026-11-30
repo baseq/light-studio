@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test'
 import { horizontalFovDeg, verticalFovDeg } from '../src/core/optics/lens.js'
-import { test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, colourPixelNear, deselect, displayFrames, fill, framesRenderedDuring, holdDrag, isOn, nodeIdOf, nodeNames, nodeTarget, objectRing, openObjects, pagePixels, press, readStoredScene, reddishNear, rendererMemory, runAtTier, screenPointAtWorld, screenPointOf, selectedName, selectNode, settled, tapAt, tapNode, tierTitle, tuckDrawer, turnToward, viewRects, type PageRect, type ViewRects } from './helpers.js'
+import { clearStorage, test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, colourPixelNear, deselect, displayFrames, fill, framesRenderedDuring, holdDrag, isOn, nodeIdOf, nodeNames, nodeTarget, objectRing, openObjects, pagePixels, press, readStoredScene, reddishNear, rendererMemory, runAtTier, screenPointAtWorld, screenPointOf, selectedName, selectNode, settled, tapAt, tapNode, tierTitle, tuckDrawer, turnToward, viewRects, type PageRect, type ViewRects } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 
@@ -18,11 +18,7 @@ async function fresh(page: Page) {
   await page.goto('/?e2e')
   // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
-  await page.evaluate(async () => {
-    localStorage.clear()
-    const root = await navigator.storage.getDirectory()
-    for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) await root.removeEntry(name, { recursive: true })
-  })
+  await clearStorage(page)
   await page.goto('/?e2e')
 }
 

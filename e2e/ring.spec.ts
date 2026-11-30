@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, addFromAddButton, editorState, setSnap, framesRenderedDuring, freshNewLayout, gizmoHandleAt, holdAt, holdCount, holdDrag, press, sceneNodes, screenPointOf, settled, tapAt, tapEmptyScene } from './helpers.js'
+import { cdpAvailable, holdButton, test, expect, activate, addFromAddButton, editorState, setSnap, framesRenderedDuring, freshNewLayout, gizmoHandleAt, holdAt, holdCount, holdDrag, press, sceneNodes, screenPointOf, settled, tapAt, tapEmptyScene } from './helpers.js'
 
 // M3 Task 1: press-and-hold and the ring, on the stage screen. The plan's review focus: a held
 // finger versus an orbit, a ring near an edge, and the desktop right-click.
@@ -53,7 +53,7 @@ test('a hold on empty floor opens the Add ring where the finger was, and the edi
   // The floor point is on the floor plane, in front of the origin (the default camera looks at it from +X +Z).
   expect(hold.floorPoint).not.toBeNull()
   expect(hold.floorPoint!.y).toBe(0)
-  expect(hold.button).toBe(test.info().project.name === 'desktop' ? 'right' : 'touch')
+  expect(hold.button).toBe(holdButton(page))
   expectSamePose(before, await cameraPose(page))
   // The open ring is the page's alone: the idle scene draws no frame for it.
   expect(await framesRenderedDuring(page)).toBe(0)
@@ -77,7 +77,7 @@ test('a held finger that wobbles under the allowance opens the ring, and its wob
   await expect(ring(page, 'Add')).toBeVisible()
   expectSamePose(before, await cameraPose(page))
   const hold = (await lastHold(page))!
-  expect(hold.button).toBe(test.info().project.name === 'desktop' ? 'hold-mouse' : 'touch')
+  expect(hold.button).toBe(cdpAvailable(page) && test.info().project.name !== 'desktop' ? 'touch' : 'hold-mouse')
   await page.keyboard.press('Escape')
   await expect(ring(page, 'Add')).toHaveCount(0)
 })

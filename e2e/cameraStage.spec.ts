@@ -3,6 +3,7 @@ import { cameraEv100, shutterSeconds } from '../src/core/optics/exposure.js'
 import { deliveryFrame } from '../src/core/optics/frame.js'
 import { horizontalFovDeg } from '../src/core/optics/lens.js'
 import {
+  onePointer,
   test,
   expect,
   activate,
@@ -154,12 +155,11 @@ async function guideEdge(page: Page, cameraId: string | null): Promise<number> {
  */
 async function holdStill(page: Page, p: Point): Promise<void> {
   if (test.info().project.name === 'desktop') return page.mouse.click(p.x, p.y, { button: 'right' })
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 1 }] })
+  const finger = await onePointer(page)
+  await finger.down(p)
   const start = Date.now()
   await expect.poll(() => Date.now() - start >= 700, { intervals: [50] }).toBe(true)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  await cdp.detach()
+  await finger.up()
 }
 
 /** The page's canvas box. */

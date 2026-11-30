@@ -437,6 +437,8 @@ test('a turn whose finger crosses behind the centre does not flip', async ({ pag
 // ---- Wider grab areas and the near-miss press (fine transform, Task 3) ----
 
 const touchProject = () => test.info().project.name !== 'desktop'
+/** Whether a drag's press is a finger: not on the WebKit project, where Playwright drags with the mouse (`onePointer`). */
+const fingerPresses = () => touchProject() && test.info().project.use.browserName !== 'webkit'
 const sub = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y })
 const along = (a: Point, d: Point, k: number): Point => ({ x: a.x + d.x * k, y: a.y + d.y * k })
 const handleAt = (page: Page, p: Point) => call<string | null>(page, 'gizmoHandleAtPoint', p)
@@ -560,7 +562,7 @@ test('a press beyond the grab area but within the near-miss radius grabs the nea
   const a = await twoBoxes(page)
   // Past the end of the X arrow's (widened) grab area, where three-stdlib alone picks nothing: 12 px for a finger (24 px radius), 5 px for
   // a mouse (10 px).
-  const p = await pastXGrabArea(page, a, touchProject() ? 12 : 5)
+  const p = await pastXGrabArea(page, a, fingerPresses() ? 12 : 5)
   expect(await handleAt(page, p)).toBeNull()
   await box2Under(page, p, plus(a.on, v(0.5, 0, 0)))
   await dragsBox1AlongX(page, p, 0.4)

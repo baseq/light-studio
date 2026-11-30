@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test'
 import {
+  onePointer,
   test,
   expect,
   activate,
@@ -107,13 +108,12 @@ test('in wall mode a held finger (or a right-click) opens no ring, a tap neither
   const held = await planPoint(page, { x: 3, y: 0, z: 3 })
   const touch = await page.evaluate(() => navigator.maxTouchPoints > 0)
   if (touch) {
-    const cdp = await page.context().newCDPSession(page)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: held.x, y: held.y, id: 1 }] })
+    const finger = await onePointer(page)
+    await finger.down(held)
     // Held still for longer than a hold takes (400 ms): the time the finger stays down is the gesture itself.
     const start = Date.now()
     await expect.poll(() => Date.now() - start >= 700, { intervals: [50] }).toBe(true)
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await cdp.detach()
+    await finger.up()
   } else {
     await page.mouse.click(held.x, held.y, { button: 'right' })
   }
