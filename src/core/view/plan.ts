@@ -122,12 +122,10 @@ function yawToward(centre: PlanPoint, toward: PlanPoint): number {
 
 /**
  * The yaw (radians, about the vertical) that turns an object at `centre` to face its rotate handle at `handle`: the handle sits along the
- * object's local -Z, so a handle due east gives -pi/2. With `snapStep` (radians, the rotate step when snapping is on) the yaw is the nearest
- * multiple of it. Within (-pi, pi]; never -0.
+ * object's local -Z, so a handle due east gives -pi/2. Within (-pi, pi]; never -0. (Snapping counts from a drag's start: `turnedOnPlan`.)
  */
-export function yawFromHandle(centre: PlanPoint, handle: PlanPoint, snapStep: number | null = null): number {
+export function yawFromHandle(centre: PlanPoint, handle: PlanPoint): number {
   let yaw = yawToward(centre, handle)
-  if (snapStep !== null && snapStep > 0) yaw = Math.round(yaw / snapStep) * snapStep
   if (yaw <= -Math.PI) yaw += 2 * Math.PI
   if (yaw > Math.PI) yaw -= 2 * Math.PI
   return yaw === 0 ? 0 : yaw

@@ -22,7 +22,7 @@ Do each check in landscape unless the step says otherwise. Mark each step Pass o
 2. **Select by tapping.** Tap an empty part of the 3D view, then tap a shape.
    Expected: tapping empty space shows "Nothing selected"; tapping a shape selects it and shows its name in the Inspector.
 3. **Move with a finger.** Choose Move in the toolbar. Drag one arrow of the handle on the selected shape.
-   Expected: the shape follows your finger along that arrow, in small steps (snapping is on), and lets go cleanly when you lift.
+   Expected: the shape follows your finger along that arrow (snapping is off by default since the fine-transform work: smoothly, not in steps), and lets go cleanly when you lift.
 4. **Move with a stylus.** Repeat step 3 with a stylus (Apple Pencil or an Android stylus).
    Expected: the same result as with a finger.
 5. **Rotate.** Choose Rotate. Drag a ring of the handle with a finger, then with a stylus.

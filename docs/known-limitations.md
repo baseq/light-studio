@@ -166,7 +166,7 @@
 
 ## A button tapped while another finger is down does nothing (Chromium)
 
-- **What:** Chromium sends no click for a tap made while another finger is already down anywhere on the page (measured in the emulated tablets with the first finger on the hierarchy panel, so neither the canvas nor the editor controls are involved): its pointerdown and pointerup reach the button, but the button's action does not run. Tapping Undo or Snap with the other hand during a gizmo drag or an orbit therefore does nothing; since the M2 final fix wave it no longer ends or commits the drag or disturbs the orbit either (the editor controls follow only the pointers of their own gesture).
+- **What:** Chromium sends no click for a tap made while another finger is already down anywhere on the page (measured in the emulated tablets with the first finger on the hierarchy panel, so neither the canvas nor the editor controls are involved): its pointerdown and pointerup reach the button, but the button's action does not run. Tapping Undo, Snap or Fine with the other hand during a gizmo drag or an orbit therefore does nothing (so Fine cannot be turned on mid-drag that way: Shift on a keyboard can); since the M2 final fix wave it no longer ends or commits the drag or disturbs the orbit either (the editor controls follow only the pointers of their own gesture).
 - **Workaround:** lift the dragging finger, then tap.
 - **Status:** accepted on 2026-11-26 (browser behaviour); Safari on a real iPad is not checked.
 
@@ -252,6 +252,18 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
 - **Why:** the free turn's axis changes as the pointer moves, so there is no single angle to count steps of.
 - **Workaround:** turn on a ring when an exact angle matters, or type the rotation in the drawer.
 - **Status:** accepted on 2026-11-30 (fine transform, Task 2).
+
+## Scaling has no Fine, no readout, and snaps to a grid
+
+- **What:** Fine and Snap counted from the drag's start apply to moves and turns. Dragging a scale handle ignores Fine (the toggle or Shift) and Ctrl or Cmd, shows no readout, and with Snap on scales to multiples of 0.1, as before.
+- **Workaround:** type the scale in the drawer.
+- **Status:** accepted on 2026-11-30 (fine transform: the spec scopes Fine and Snap to moves and turns).
+
+## A two-finger pinch that starts on or near the gizmo can move the object
+
+- **What:** the gizmo's handles are easier to grab on a tablet (a press just beside an arrow or ring grabs it). So when a pinch or two-finger orbit begins with one finger on or near a handle, that finger can take the handle: the object moves or turns instead of the view zooming.
+- **Workaround:** one Undo puts the object back; start a pinch away from the gizmo, or deselect first.
+- **Status:** accepted on 2026-11-30 (fine transform, Task 3: the bigger grab areas are what the spec asks for). The owner's iPad check measures how often it happens (`docs/manual-checks/m3-tablet.md`, K6).
 
 ## Switching from one camera view to the grid briefly uses more memory
 

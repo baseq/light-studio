@@ -1,4 +1,5 @@
 import { useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { dragScaler, formatDragReadout, type DragScaler } from '../../core/math/fineDrag'
 import { tiltDegrees } from '../../core/scene/aim'
 import { planToScreen } from '../../core/view/plan'
 import { heightFromDrag, SIDE_VIEW_MARGIN_PX, SIDE_VIEW_MIN_HEIGHT_M, sideViewLayout, sideViewPlace, sideViewSize, type SideViewLayout } from '../../core/view/sideView'
@@ -18,6 +19,7 @@ import {
   worldPositionOf,
   worldTargetOf,
 } from '../../engine/plan/planScene'
+import { dragKeys, useReadoutClearedOnUnmount } from './planDrag'
 import { liveViews, subscribeLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
@@ -40,13 +42,15 @@ const consumeSideViewTouchMoves = (el: HTMLDivElement | null) => (el ? consumeTo
 
 type Which = 'object' | 'target'
 type World = { x: number; y: number; z: number }
-type Drag = { pointerId: number; fromY: number; start: number; layout: SideViewLayout; target: World }
+type Drag = { pointerId: number; fromY: number; start: number; layout: SideViewLayout; target: World; scale: DragScaler }
 
 /**
  * The side view (spec 7.5, decision H3): for the selected light, camera, board or frame with a target, in the plan, a small side-on view along the line
  * from it to its target: the floor, the object and the target at their heights (in metres), the dashed line between them and the tilt in
- * degrees. Dragging the object or the target up or down sets its height (from the floor to the top of the scene's bounds, snapped to the move step when snapping is on), the
- * object turning to stay aimed as it goes; one undo step per drag. The arrow keys on either step it by the move step.
+ * degrees. Dragging the object or the target up or down sets its height (from the floor to the top of the scene's bounds), as the plan's
+ * other drags: a tenth of the travel with Fine (the toggle, or Shift held), in whole move steps from where it started with Snap (the toggle,
+ * or Ctrl or Cmd held), with the live readout ("+12 cm along Y"); the object turns to stay aimed as it goes; one undo step per drag. The arrow
+ * keys on either step it by the move step from where it is.
  *
  * At the bottom right of the visible scene (`visible`, given the editor rectangle; the whole editor rectangle without it), 36% of the
  * editor view wide, above the Add button; at the bottom left when the selected symbol or its target dot would be under it there
@@ -157,6 +161,7 @@ type HandleProps = {
 /** The object or its target in the side view as a vertical slider (a 44 px target): see `SideView`. */
 function HeightHandle({ id, which, readOnly, layout, page, at, height, target, label, children, onDragging, onMoved }: HandleProps) {
   const drag = useRef<Drag | null>(null)
+  useReadoutClearedOnUnmount(drag)
   // From the floor to the top of the scene's bounds (M3 Task 5b).
   const boundsHeight = useDocumentStore((s) => s.doc.bounds.height)
   const maxHeight = () => useDocumentStore.getState().doc.bounds.height
@@ -183,6 +188,7 @@ function HeightHandle({ id, which, readOnly, layout, page, at, height, target, l
     const d = drag.current
     if (d?.pointerId !== e.pointerId) return
     drag.current = null
+    useEditorStore.getState().setDragReadout(null)
     finish(commit)
     onDragging(null)
   }
@@ -190,7 +196,7 @@ function HeightHandle({ id, which, readOnly, layout, page, at, height, target, l
     if (drag.current || readOnly) return
     e.stopPropagation()
     e.preventDefault()
-    drag.current = { pointerId: e.pointerId, fromY: e.clientY, start: heightNow(), layout, target: { ...target } }
+    drag.current = { pointerId: e.pointerId, fromY: e.clientY, start: heightNow(), layout, target: { ...target }, scale: dragScaler() }
     onDragging(layout)
     try {
       e.currentTarget.setPointerCapture?.(e.pointerId)
@@ -202,7 +208,11 @@ function HeightHandle({ id, which, readOnly, layout, page, at, height, target, l
     const d = drag.current
     if (d?.pointerId !== e.pointerId) return
     const editor = useEditorStore.getState()
-    moveTo(d.target, heightFromDrag(d.start, d.fromY, e.clientY, d.layout.scale, editor.snapEnabled ? editor.translateStep : null, maxHeight()))
+    const { fine, snap } = dragKeys(e)
+    // Held from the floor to the scene's height already: the readout shows the change the object or target gets (ruling R8).
+    const h = heightFromDrag(d.start, d.fromY, e.clientY, d.layout.scale, { snapStep: snap ? editor.translateStep : null, scale: d.scale, fine }, maxHeight())
+    moveTo(d.target, h)
+    editor.setDragReadout(formatDragReadout({ kind: 'move', delta: { x: 0, y: h - d.start, z: 0 } }, fine, snap), { x: e.clientX, y: e.clientY })
   }
   const onKeyDown = (e: KeyboardEvent) => {
     const by = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -1 : 0

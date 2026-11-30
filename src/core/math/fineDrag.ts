@@ -103,7 +103,11 @@ function distance(abs: number): string {
 
 const isZero = (metres: number) => Number.parseFloat(distance(Math.abs(metres))) === 0;
 
-/** The readout shown during a drag: the change from its start ("+12 cm along X", "X +12 cm · Z −4 cm", "+3.5°"), then " · Fine" and " · Snap" when on. */
+/**
+ * The readout shown during a drag: the change from its start ("+12 cm along X", "X +12 cm · Z −4 cm", "+3.5°"), then " · Fine" and " · Snap"
+ * when on. Contract (ruling R8): callers pass the change the object or target actually got, after every clamp (the scene's bounds, a
+ * height's floor and ceiling), never the one the pointer asked for.
+ */
 export function formatDragReadout(change: DragChange, fine: boolean, snap: boolean): string {
   let text: string;
   if (change.kind === 'turn') {

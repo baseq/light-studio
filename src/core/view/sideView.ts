@@ -1,5 +1,7 @@
 // The plan's side view (M3 spec 7.5, decision H3): a light or camera and its target seen side-on, along the line between them, to scale.
 
+import { snapRelative, type DragScaler } from '../math/fineDrag';
+
 /** How high a side view's drag may put the object or its target (metres). */
 export const SIDE_VIEW_MIN_HEIGHT_M = 0;
 
@@ -69,11 +71,19 @@ export function sideViewPlace(
 }
 
 /**
- * The height a vertical drag in the side view gives: `start` raised by the travel up the screen (`fromY` to `toY`, CSS px) at `scale`
- * pixels per metre, snapped to `snapStep` when given, and held from the floor to `maxHeight` (the scene's bounds' height).
+ * The height a vertical drag in the side view gives (fine transform 6, as the plan's other drags): `start` raised by the travel up the
+ * screen (`fromY` to `toY`, CSS px) at `pxPerMetre`, a tenth of it with `fine` (through the drag's running `scale`, so Fine turned on or off
+ * mid-drag never jumps), in whole steps of `snapStep` from `start` when given (Snap counts from the drag's start, not a grid), and held from
+ * the floor to `maxHeight` (the scene's bounds' height).
  */
-export function heightFromDrag(start: number, fromY: number, toY: number, scale: number, snapStep: number | null, maxHeight: number): number {
-  let h = start + (fromY - toY) / scale;
-  if (snapStep !== null && snapStep > 0) h = Math.round(Math.round((h / snapStep) * 1e9) / 1e9) * snapStep;
+export function heightFromDrag(
+  start: number,
+  fromY: number,
+  toY: number,
+  pxPerMetre: number,
+  opts: { snapStep: number | null; scale: DragScaler; fine: boolean },
+  maxHeight: number,
+): number {
+  const h = snapRelative(start, opts.scale.apply((fromY - toY) / pxPerMetre, opts.fine), opts.snapStep);
   return Math.min(maxHeight, Math.max(SIDE_VIEW_MIN_HEIGHT_M, h));
 }

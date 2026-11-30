@@ -495,13 +495,14 @@ export { aimLive, planTargetDragging, worldTargetOf } from '../aimLive'
  * Moves a node's target (a world point) while it is dragged: the object turns to it; nothing is committed yet. The target is held inside
  * the scene's bounds, as `setTarget` will store it.
  */
-export function previewTarget(id: string, world: Vec3): void {
+export function previewTarget(id: string, world: Vec3): Vec3 | null {
   const object = getObject(id)
-  if (!object) return
+  if (!object) return null
   const inside = clampToBounds(world, useDocumentStore.getState().doc.bounds)
   setTargetPreview({ id, target: worldToParent(object, inside) })
   aimLive(id, object)
   objectChanged()
+  return inside
 }
 
 /** Ends a target drag: commits it as one undo step (none if it did not move), or abandons it (the object turns back). */

@@ -120,6 +120,55 @@ describe('SideView', () => {
     expect(S().canUndo).toBe(false)
   })
 
+  it('Fine (the toggle, or Shift) raises it a tenth; Snap (or Ctrl or Cmd) in steps from its start; the readout shows the change along Y, cleared at the end; one undo step', () => {
+    const g = rig()
+    // A light at 1.23 m.
+    g.position.y = 1.23
+    g.updateMatrixWorld(true)
+    render(<SideView />)
+    act(() => notePlanFrame())
+    const handle = screen.getByRole('slider', { name: 'Height of Key' })
+    const pxPerMetre = Number(screen.getByRole('group', { name: 'Side view' }).getAttribute('data-scale'))
+    const y0 = Number(handle.getAttribute('data-y'))
+    act(() => E().setFineEnabled(true))
+    fireEvent.pointerDown(handle, { pointerId: 3, clientX: 100, clientY: y0, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 3, clientX: 100, clientY: y0 - 1 * pxPerMetre })
+    expect(g.position.y).toBeCloseTo(1.33, 9)
+    expect(E().dragReadout).toEqual({ text: '+10 cm along Y · Fine', at: { x: 100, y: y0 - 1 * pxPerMetre } })
+    fireEvent.pointerUp(handle, { pointerId: 3, clientX: 100, clientY: y0 - 1 * pxPerMetre })
+    expect(E().dragReadout).toBeNull()
+    expect((S().doc.nodes.n as PlacedNode).transform.position.y).toBeCloseTo(1.33, 9)
+    S().undo()
+    expect((S().doc.nodes.n as PlacedNode).transform.position.y).toBe(2.4)
+    // Fine off; Shift is Fine, Ctrl and Cmd are Snap (from where the drag started: 1.33 is a start like any other).
+    act(() => E().setFineEnabled(false))
+    act(() => notePlanFrame())
+    const y1 = Number(handle.getAttribute('data-y'))
+    fireEvent.pointerDown(handle, { pointerId: 4, clientX: 100, clientY: y1, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 4, clientX: 100, clientY: y1 - 0.5 * pxPerMetre, shiftKey: true })
+    expect(g.position.y).toBeCloseTo(1.38, 9)
+    fireEvent.pointerMove(handle, { pointerId: 4, clientX: 100, clientY: y1 - 0.87 * pxPerMetre, ctrlKey: true })
+    // 0.05 then 0.37 at full speed: 0.42, in whole 0.1 steps from 1.33: 1.73.
+    expect(g.position.y).toBeCloseTo(1.73, 9)
+    expect(E().dragReadout?.text).toBe('+40 cm along Y · Snap')
+    fireEvent.pointerMove(handle, { pointerId: 4, clientX: 100, clientY: y1 - 0.87 * pxPerMetre, metaKey: true })
+    expect(g.position.y).toBeCloseTo(1.73, 9)
+    fireEvent.pointerUp(handle, { pointerId: 4, clientX: 100, clientY: y1 - 0.87 * pxPerMetre })
+    expect(E().dragReadout).toBeNull()
+  })
+
+  it('a height handle taken away mid-drag leaves no readout', () => {
+    rig()
+    const view = render(<SideView />)
+    const handle = screen.getByRole('slider', { name: 'Height of Key' })
+    const y0 = Number(handle.getAttribute('data-y'))
+    fireEvent.pointerDown(handle, { pointerId: 3, clientX: 100, clientY: y0, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 3, clientX: 100, clientY: y0 - 30 })
+    expect(E().dragReadout).not.toBeNull()
+    view.unmount()
+    expect(E().dragReadout).toBeNull()
+  })
+
   it('dragging the light far up holds it at the top of the scene bounds (M3 Task 5b), not 10 m', () => {
     const g = rig()
     S().load({ ...S().doc, bounds: { width: 20, depth: 20, height: 3 } })

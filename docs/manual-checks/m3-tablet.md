@@ -167,7 +167,7 @@ The M2 list's timing test, per-tier feel and memory steps were never run on a ta
 
 ## K. Fine moves and turns
 
-**Fine** and **Snap** are the two toggles beside the Add button, shown while something is selected. With **Fine** on, a move or a turn follows your finger at a tenth of the usual amount. With **Snap** on, moves go in steps of the move step (0.1 m) and turns in steps of the rotate step, counted from where the drag started, not to a grid. Both start off. While you drag, a small readout above your finger shows the change ("+3 cm along X · Fine", "+4.5° · Fine"). Use the PC's address, the Set stage, and 3D unless a step says Plan. Add a camera and a box from the Add button.
+**Fine** and **Snap** are the two toggles beside the Add button, shown while something is selected (and while drawing walls, see step 5). With **Fine** on, a move or a turn follows your finger at a tenth of the usual amount. With **Snap** on, moves go in steps of the move step (0.1 m) and turns in steps of the rotate step, counted from where the drag started, not to a grid. Both start off. While you drag, a small readout above your finger shows the change ("+3 cm along X · Fine", "+4.5° · Fine"). Use the PC's address, the Set stage, and 3D unless a step says Plan. Add a camera and a box from the Add button.
 
 For each step, besides Pass or Fail, write down how it **felt**: **fine enough** (you could place it where you wanted) or **still coarse**.
 
@@ -183,10 +183,15 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 5. **The same in the plan.** Tap **Plan**.
    - With Fine on, drag the box: it moves a tenth as far as your finger. Drag the round rotate handle round the box: it turns a tenth of the angle swept. The readout shows each.
    - With Snap on (Fine off) and the box back at X 1.23 (drawer), drag it: X goes in 0.1 m steps from 1.23.
+   - The side view's heights: in the Light stage add a **Fresnel spot** and select it in the plan; the small side view shows it and its target. With Fine on, drag the light's height handle up: it rises a tenth as far as your finger, with "along Y · Fine" in the readout. With Snap on (Fine off) and its Position Y at 1.23 (drawer), drag it: 1.33, 1.43… never 1.3 or 1.4.
    - Walls: open the ring and pick **Wall**. With Fine off, walls still snap to 15° and onto each other's ends (Snap makes no difference). The Fine and Snap bar stays beside the Add button while you draw, with nothing selected: tap **Fine** there, and a wall can be drawn at any angle (ends still join). Check that the bar covers neither the "Drawing walls" banner nor its Done button, in landscape and in portrait.
    - Each drag or turn is one Undo.
 6. **A pinch that starts near the gizmo.** In 3D, select the box (Move). Put one finger just beside an arrow and a second finger elsewhere on the scene, and pinch to zoom several times.
    - Expected: the view zooms (and orbits); the box never moves. Write down whether a pinch ever became an arrow drag instead.
+7. **A pause before a precise drag.** In 3D, with the box on Move, press its X arrow, keep your finger still for about half a second, then drag.
+   - Write down whether its ring opened (the box goes back where it was and the drag ends) or the arrow moved. Then the same pressing just beside the arrow (step 3). The owner rules whether a press the arrow took should still become a hold.
+8. **Fine toggled mid-drag by touch.** Start dragging the box's X arrow with one finger and, with the finger still down, tap **Fine** with the other hand; keep dragging.
+   - Write down whether Fine turned on (the box slows to a tenth, without a jump, and the readout says "Fine") or the tap did nothing. In Chrome on Android it is expected to do nothing (see the known limitations); Safari is unmeasured.
 
 ## Results
 
@@ -219,6 +224,8 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K4, felt: fine enough / still coarse | | |
 | K5, felt: fine enough / still coarse | | |
 | K6, a pinch near the gizmo ever became a drag? | | |
+| K7, a pause on the arrow before dragging: ring opened / arrow moved (on it, and just beside it) | | |
+| K8, Fine tapped mid-drag with the other hand: turned on / did nothing | | |
 
 **Pass / Fail**
 
@@ -275,6 +282,8 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K4 | | | |
 | K5 | | | |
 | K6 | | | |
+| K7 | | | |
+| K8 | | | |
 
 Anything else odd: ______________
 

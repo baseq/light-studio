@@ -420,6 +420,23 @@ describe('PlanOverlay: aiming (M3 Task 4)', () => {
     expect(S().canUndo).toBe(false)
   })
 
+  it('a target dot dragged past the scene’s edge stops there, and the readout shows the move it got, not the pointer’s (ruling R8)', () => {
+    S().load({ ...S().doc, bounds: { width: 6, depth: 20, height: 8 } })
+    aimedLight([0, 2, 0], { x: 2, y: 1.6, z: 0 })
+    act(() => E().select('n'))
+    render(<PlanOverlay />)
+    const handle = screen.getByRole('button', { name: 'Target of Key' })
+    const t0 = planToScreen(VIEW, RECT, { x: 2, z: 0 })
+    fireEvent.pointerDown(handle, { pointerId: 7, clientX: t0.x, clientY: t0.y, isPrimary: true })
+    // 3 m east: past the edge at x = 3, so the target stops 1 m east.
+    fireEvent.pointerMove(handle, { pointerId: 7, clientX: t0.x + 300, clientY: t0.y })
+    expect(E().dragReadout?.text).toBe('+1.00 m along X')
+    fireEvent.pointerUp(handle, { pointerId: 7, clientX: t0.x + 300, clientY: t0.y })
+    expect(E().dragReadout).toBeNull()
+    const n = S().doc.nodes.n as PlacedNode
+    expect(n.kind === 'light' && n.target).toEqual({ x: 3, y: 1.6, z: 0 })
+  })
+
   it('an unselected light’s target dot is drawn but takes no presses (it would cover the object it is aimed at)', () => {
     aimedLight([0, 2, 0], { x: 2, y: 1.6, z: 0 })
     render(<PlanOverlay />)

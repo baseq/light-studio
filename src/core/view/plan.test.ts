@@ -152,18 +152,6 @@ describe('yawFromHandle', () => {
       expect(yawFromHandle(c, { x: c.x + 2 * d.x, z: c.z + 2 * d.z })).toBeCloseTo(yaw, 12)
     }
   })
-  it('snaps to 15° steps when a step is given', () => {
-    const step = (15 * Math.PI) / 180
-    const at = (deg: number) => {
-      const d = directionOfYaw((deg * Math.PI) / 180)
-      return { x: c.x + d.x, z: c.z + d.z }
-    }
-    expect(yawFromHandle(c, at(-50), step)).toBeCloseTo((-45 * Math.PI) / 180, 12)
-    expect(yawFromHandle(c, at(-53), step)).toBeCloseTo((-60 * Math.PI) / 180, 12)
-    expect(yawFromHandle(c, at(7), step)).toBeCloseTo(0, 12)
-    expect(Object.is(yawFromHandle(c, at(-3), step), -0)).toBe(false)
-    expect(yawFromHandle(c, { x: 3, z: 2 }, step)).toBe(-Math.PI / 2)
-  })
   it('gives 0 for a handle on the centre (no direction), never NaN', () => {
     expect(yawFromHandle(c, c)).toBe(0)
   })

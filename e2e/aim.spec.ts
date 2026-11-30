@@ -8,12 +8,14 @@ import {
   editorState,
   fill,
   freshNewLayout,
+  holdDrag,
   nodeIdNamed,
   openSceneDocument,
   press,
   readStoredScene,
   savedToStorage,
   sceneNodes,
+  setFine,
   setSnap,
   settled,
   tapAt,
@@ -155,6 +157,49 @@ test('dragging the light up 0.5 m in the side view sets its height and changes t
   await expect(tilt).toHaveText(tiltBefore!)
   // The step before is the add itself.
   expect((await sceneNodes(page)).some((n) => n.name === 'Fresnel spot 1')).toBe(true)
+})
+
+// Fine moves and turns (final review I1): the side view's height drag follows the plan's rules.
+test('in the side view, Fine raises the light a tenth and Snap counts from 1.23 m, with the readout; one undo step each', async ({ page }) => {
+  const id = await fresnelNearBox(page)
+  await fill(page, 'Position Y', '1.23')
+  await expect.poll(async () => (await positionOf(page, 'Fresnel spot 1')).y).toBe(1.23)
+  const view = page.getByRole('group', { name: 'Side view', exact: true })
+  const handle = page.getByRole('slider', { name: 'Height of Fresnel spot 1', exact: true })
+  await expect(view).toContainText('1.23 m')
+  await settled(page)
+  const scale = Number(await view.getAttribute('data-scale'))
+  const at = async () => ({ x: Number(await handle.getAttribute('data-x')), y: Number(await handle.getAttribute('data-y')) })
+  // Fine: 1 m of travel up the screen raises it 0.1 m; the readout shows it while the finger is down.
+  await setFine(page, true)
+  let from = await at()
+  let held = await holdDrag(page, from)
+  await held.moveTo({ x: from.x, y: from.y - 1 * scale })
+  await expect(page.getByTestId('drag-readout')).toHaveText(/^\+\d+(\.\d)? cm along Y · Fine$/)
+  await held.release()
+  await expect(page.getByTestId('drag-readout')).toHaveCount(0)
+  await expect.poll(async () => (await positionOf(page, 'Fresnel spot 1')).y).not.toBe(1.23)
+  expect(Math.abs((await positionOf(page, 'Fresnel spot 1')).y - 1.33)).toBeLessThan(0.002)
+  await press(page, 'Undo')
+  await expect.poll(async () => (await positionOf(page, 'Fresnel spot 1')).y).toBe(1.23)
+  // Snap (Fine off): 0.37 m up in steps, every height on the way 1.23 plus whole 0.1 m steps, never 1.3 or 1.6.
+  await setFine(page, false)
+  await setSnap(page, true)
+  await settled(page)
+  from = await at()
+  held = await holdDrag(page, from)
+  const seen: number[] = []
+  for (let i = 1; i <= 8; i++) {
+    await held.moveTo({ x: from.x, y: from.y - (0.37 * scale * i) / 8 })
+    seen.push((await call<World>(page, 'worldPositionOf', id)).y)
+  }
+  await expect(page.getByTestId('drag-readout')).toHaveText('+40 cm along Y · Snap')
+  await held.release()
+  for (const y of seen) expect(Math.abs((y - 1.23) / 0.1 - Math.round((y - 1.23) / 0.1)), `y ${y} during the drag`).toBeLessThan(1e-6)
+  await expect.poll(async () => (await positionOf(page, 'Fresnel spot 1')).y).not.toBe(1.23)
+  expect((await positionOf(page, 'Fresnel spot 1')).y).toBeCloseTo(1.63, 6)
+  await press(page, 'Undo')
+  await expect.poll(async () => (await positionOf(page, 'Fresnel spot 1')).y).toBe(1.23)
 })
 
 test('a camera from the Camera ring arrives aimed; Focus on target sets its focus to the target’s distance', async ({ page }) => {

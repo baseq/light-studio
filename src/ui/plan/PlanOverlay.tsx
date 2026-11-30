@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { angleTracker, dragScaler, formatDragReadout, type AngleTracker, type DragScaler } from '../../core/math/fineDrag'
 import { degToRad } from '../../core/math/snap'
 import { distanceToTarget } from '../../core/scene/aim'
@@ -9,6 +9,7 @@ import { boxGap, diffusionFan, directionOfYaw, FAN_SPREAD_DEG, movedOnPlan, plan
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import { PLAN_COLOURS } from '../../engine/plan/planLook'
+import { dragKeys, useReadoutClearedOnUnmount } from './planDrag'
 import {
   commitPlanEdit,
   endTargetPreview,
@@ -430,21 +431,8 @@ function TargetDistance({ s, local }: { s: PlanSymbol; local: (p: PlanPoint) => 
   )
 }
 
-/** Fine (the toggle, or Shift held) and Snap (the toggle, or Ctrl or Cmd held) for a plan drag's pointer event (fine transform 6). */
-function dragKeys(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): { fine: boolean; snap: boolean } {
-  const editor = useEditorStore.getState()
-  return { fine: editor.fineEnabled || e.shiftKey, snap: editor.snapEnabled || e.ctrlKey || e.metaKey }
-}
-
 /** A plan drag's running Fine scale per floor axis. */
 const floorScale = () => ({ x: dragScaler(), z: dragScaler() })
-
-/** A handle taken off the plan mid-drag (deselected, the plan left) leaves no readout behind. */
-function useReadoutClearedOnUnmount(drag: { current: unknown }): void {
-  useEffect(() => () => {
-    if (drag.current) useEditorStore.getState().setDragReadout(null)
-  }, [drag])
-}
 
 /**
  * The selected aimed light's or camera's target dot as a handle (a 44 px target): dragging it moves the target on the floor (its height
@@ -473,8 +461,9 @@ function TargetHandle({ s, view, rect, local }: { s: PlanSymbol; view: PlanView;
     const editor = useEditorStore.getState()
     const { fine, snap } = dragKeys(e)
     const p = movedOnPlan(d.start, d.from, { x: e.clientX, y: e.clientY }, d.mpp, { snapStep: snap ? editor.translateStep : null, scale: d.scale, fine })
-    previewTarget(s.id, { x: p.x, y: d.y, z: p.z })
-    editor.setDragReadout(formatDragReadout({ kind: 'move', delta: { x: p.x - d.start.x, y: 0, z: p.z - d.start.z } }, fine, snap), { x: e.clientX, y: e.clientY })
+    // The readout shows where the target went, after the scene's bounds held it (ruling R8).
+    const inside = previewTarget(s.id, { x: p.x, y: d.y, z: p.z })
+    if (inside) editor.setDragReadout(formatDragReadout({ kind: 'move', delta: { x: inside.x - d.start.x, y: 0, z: inside.z - d.start.z } }, fine, snap), { x: e.clientX, y: e.clientY })
   }
   const onPointerEnd = (e: ReactPointerEvent) => {
     if (drag.current?.pointerId !== e.pointerId) return

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { dragScaler } from '../math/fineDrag'
 import { heightFromDrag, SIDE_VIEW_MIN_SEPARATION_PX, SIDE_VIEW_PAD, sideViewLayout, sideViewPlace, sideViewSize } from './sideView'
 
 describe('sideViewSize', () => {
@@ -31,15 +32,27 @@ describe('sideViewLayout', () => {
 })
 
 describe('heightFromDrag', () => {
+  /** No Fine; Snap in `snapStep` steps when given. */
+  const opts = (snapStep: number | null = null, fine = false) => ({ snapStep, scale: dragScaler(), fine })
   it('raises by the travel up the screen at the scale', () => {
-    expect(heightFromDrag(2.4, 300, 250, 100, null, 8)).toBeCloseTo(2.9, 12)
+    expect(heightFromDrag(2.4, 300, 250, 100, opts(), 8)).toBeCloseTo(2.9, 12)
   })
-  it('snaps to the step, and holds to 0 to the bounds height (M3 Task 5b: no longer 10 m)', () => {
-    expect(heightFromDrag(2.4, 300, 246, 100, 0.1, 8)).toBeCloseTo(2.9, 12)
-    expect(heightFromDrag(1, 0, 10_000, 10, null, 8)).toBe(0)
-    expect(heightFromDrag(1, 10_000, 0, 10, null, 8)).toBe(8)
-    expect(heightFromDrag(1, 10_000, 0, 10, null, 3)).toBe(3)
-    expect(heightFromDrag(1, 10_000, 0, 10, null, 30)).toBe(30)
+  it('snaps in steps from the start, not to a grid: 1.23 raised 0.37 m at 0.1 is 1.63; and holds to 0 to the bounds height (M3 Task 5b)', () => {
+    expect(heightFromDrag(2.4, 300, 246, 100, opts(0.1), 8)).toBeCloseTo(2.9, 12)
+    expect(heightFromDrag(1.23, 300, 263, 100, opts(0.1), 8)).toBe(1.63)
+    expect(heightFromDrag(1.23, 300, 299, 100, opts(0.1), 8)).toBe(1.23)
+    expect(heightFromDrag(1, 0, 10_000, 10, opts(), 8)).toBe(0)
+    expect(heightFromDrag(1, 10_000, 0, 10, opts(), 8)).toBe(8)
+    expect(heightFromDrag(1, 10_000, 0, 10, opts(), 3)).toBe(3)
+    expect(heightFromDrag(1, 10_000, 0, 10, opts(), 30)).toBe(30)
+  })
+  it('with Fine follows a tenth of the travel, and turning Fine on mid-drag does not jump', () => {
+    expect(heightFromDrag(2, 300, 200, 100, opts(null, true), 8)).toBeCloseTo(2.1, 12)
+    const o = opts()
+    expect(heightFromDrag(2, 300, 250, 100, o, 8)).toBeCloseTo(2.5, 12)
+    o.fine = true
+    expect(heightFromDrag(2, 300, 250, 100, o, 8)).toBeCloseTo(2.5, 12)
+    expect(heightFromDrag(2, 300, 150, 100, o, 8)).toBeCloseTo(2.6, 12)
   })
 })
 
