@@ -1,6 +1,6 @@
 import { events as createPointerEvents, type EventManager, type RootStore } from '@react-three/fiber'
 import { useEditorStore } from '../../store/editorStore'
-import { editorPointer, inEditorView } from './viewState'
+import { editorPointer, editorRectOnPage, inEditorView } from './viewState'
 
 /**
  * Pointer input acts in the editor view only, in its own coordinates. One mechanism serves taps on nodes, the gizmo and orbiting:
@@ -30,10 +30,27 @@ export function createEditorEvents(store: RootStore): EventManager<HTMLElement> 
   }
 }
 
-/** The pointer as three-stdlib's TransformControls wants it (`getPointer`), measured across the editor view of `canvas`. */
-export function editorGizmoPointer(canvas: HTMLCanvasElement) {
+/** A gizmo pointer as given to three: in editor-view pixels (from the view's top left) and on the page (CSS px), with the drag's modifiers (Shift: Fine; Ctrl or Cmd: Snap). */
+export type GizmoPointer = { editorPx: { x: number; y: number }; page: { x: number; y: number }; shift: boolean; ctrl: boolean }
+
+/**
+ * The pointer as three-stdlib's TransformControls wants it (`getPointer`), measured across the editor view of `canvas`. `record` is handed
+ * every pointer given to three, in the same place it is computed (the swept-angle turn and the drag readout follow it).
+ */
+export function editorGizmoPointer(canvas: HTMLCanvasElement, record?: (p: GizmoPointer) => void) {
   return (event: PointerEvent): { x: number; y: number; button: number } => {
-    const p = editorPointer(event.clientX, event.clientY, canvas.getBoundingClientRect()) ?? { x: 0, y: 0 }
+    const rect = canvas.getBoundingClientRect()
+    const page = { x: event.clientX, y: event.clientY }
+    const p = editorPointer(page.x, page.y, rect) ?? { x: 0, y: 0 }
+    if (record) {
+      const editor = editorRectOnPage(rect)
+      record({
+        editorPx: { x: page.x - (editor?.x ?? rect.left), y: page.y - (editor?.y ?? rect.top) },
+        page,
+        shift: event.shiftKey === true,
+        ctrl: event.ctrlKey === true || event.metaKey === true,
+      })
+    }
     return { x: p.x, y: p.y, button: event.button }
   }
 }

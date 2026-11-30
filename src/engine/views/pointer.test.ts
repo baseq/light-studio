@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { RootState, RootStore } from '@react-three/fiber'
-import { createEditorEvents, editorGizmoPointer } from './pointer'
+import { createEditorEvents, editorGizmoPointer, type GizmoPointer } from './pointer'
 import { editorPointer, editorRectOnPage, inEditorView, liveViewsOf, setLiveViews } from './viewState'
 
 /** A canvas of 800 by 600 CSS px at (100, 50) on the page, split stacked at pixel ratio 2: camera view on top, editor view below. */
@@ -65,6 +65,22 @@ it("the gizmo's pointer is measured across the editor view", () => {
   const canvas = { getBoundingClientRect: () => canvasRect } as unknown as HTMLCanvasElement
   expect(editorGizmoPointer(canvas)({ clientX: 500, clientY: 500, button: 0 } as PointerEvent)).toEqual({ x: 0, y: 0, button: 0 })
   expect(editorGizmoPointer(canvas)({ clientX: 900, clientY: 350, button: 2 } as PointerEvent)).toEqual({ x: 1, y: 1, button: 2 })
+})
+
+it("the gizmo's pointer is recorded as given to three: in editor-view pixels, on the page, and with the drag's modifier keys", () => {
+  setLiveViews(stacked())
+  const canvas = { getBoundingClientRect: () => canvasRect } as unknown as HTMLCanvasElement
+  const seen: GizmoPointer[] = []
+  const pointer = editorGizmoPointer(canvas, (p) => seen.push(p))
+  pointer({ clientX: 500, clientY: 500, button: 0, shiftKey: true, ctrlKey: false, metaKey: false } as PointerEvent)
+  pointer({ clientX: 120, clientY: 360, button: -1, shiftKey: false, ctrlKey: false, metaKey: true } as PointerEvent)
+  pointer({ clientX: 120, clientY: 360, button: -1, shiftKey: false, ctrlKey: true, metaKey: false } as PointerEvent)
+  // The editor view's top left is at (100, 350) on the page.
+  expect(seen).toEqual([
+    { editorPx: { x: 400, y: 150 }, page: { x: 500, y: 500 }, shift: true, ctrl: false },
+    { editorPx: { x: 20, y: 10 }, page: { x: 120, y: 360 }, shift: false, ctrl: true },
+    { editorPx: { x: 20, y: 10 }, page: { x: 120, y: 360 }, shift: false, ctrl: true },
+  ])
 })
 
 describe("the editor view's rectangle on the page (where a ring may lie)", () => {
