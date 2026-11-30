@@ -26,7 +26,7 @@ Do each check in landscape unless the step says otherwise. Mark each step Pass o
 4. **Move with a stylus.** Repeat step 3 with a stylus (Apple Pencil or an Android stylus).
    Expected: the same result as with a finger.
 5. **Rotate.** Choose Rotate. Drag a ring of the handle with a finger, then with a stylus.
-   Expected: the shape turns in steps of 15 degrees.
+   Expected: the shape turns smoothly with your finger around it (snapping is off by default); with Snap on, in steps of 15 degrees.
 6. **Scale.** Choose Scale. Drag a handle with a finger, then with a stylus.
    Expected: the shape grows or shrinks and never flips inside out.
 7. **Zoom with a pinch.** Pinch two fingers apart and together over empty space in the 3D view.
