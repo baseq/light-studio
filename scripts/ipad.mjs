@@ -25,7 +25,14 @@ const option = (name) => {
 const portrait = flag('--portrait')
 const device = devices[portrait ? 'iPad Pro 11' : 'iPad Pro 11 landscape']
 const profile = path.join(os.tmpdir(), 'light-studio-ipad-sim')
-if (flag('--fresh')) rmSync(profile, { recursive: true, force: true })
+if (flag('--fresh')) {
+  try {
+    rmSync(profile, { recursive: true, force: true })
+  } catch {
+    console.error('The iPad window is still open (its saved scenes are in use): close it, then run this again.')
+    process.exit(1)
+  }
+}
 
 let server = null
 let url = option('--url')
