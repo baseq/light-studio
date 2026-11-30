@@ -21,17 +21,20 @@ const editor = () => useEditorStore.getState()
 
 /**
  * The Transform bar: the Fine and Snap toggles, floating beside the Add button (to its left, on its level), shown while an object is selected
- * and the scene can be edited, in every stage, in the plan and in 3D. Where beside the button would reach the inset (bottom left), it goes
+ * or the wall tool is drawing (where Fine frees a wall's angle: a tablet has no Shift, ruling R12), and the scene can be edited, in every
+ * stage, in the plan and in 3D. Where beside the button would reach the inset (bottom left), it goes
  * above the button instead, as a column in the button's own width. `right` and `bottom` are the Add button's (it already stands clear of
  * an open drawer). Its Snap is the same setting as the Snap settings' toggle. Editor state: not saved, not undoable.
  */
 export function TransformBar({ right, bottom, windowWidth }: { right: number; bottom: number; windowWidth: number }) {
   const selected = useEditorStore((s) => s.selectedId !== null)
+  // The wall tool is active (WallTool: wall mode, in the plan); it selects nothing.
+  const drawingWalls = useEditorStore((s) => s.wallMode && s.editorProjection === 'plan')
   const readOnly = useDocumentStore((s) => s.readOnly)
   const fine = useEditorStore((s) => s.fineEnabled)
   const snap = useEditorStore((s) => s.snapEnabled)
   const views = useSyncExternalStore(subscribeLiveViews, liveViews)
-  if (!selected || readOnly) return null
+  if ((!selected && !drawingWalls) || readOnly) return null
   // The small view of the inset, on the page (the canvas fills the window).
   const small = views?.inset ? (views.inset === 'editor' ? views.css.editor : views.css.camera) : null
   const besideRight = right + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX

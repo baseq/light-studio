@@ -161,9 +161,8 @@ describe('WallTool', () => {
     ])
   })
 
-  it('snaps a drawn end onto another wall’s end within 15 cm, and to 15 degrees with snapping on', () => {
+  it('snaps a drawn end onto another wall’s end within 15 cm, and to 15 degrees', () => {
     S().apply((d) => addNode(d, { ...createWall({ x: 5, z: 5 }, { x: 6, z: 5 }, 'Old')!, id: 'old' }))
-    useEditorStore.setState({ snapEnabled: true })
     act(() => E().setWallMode(true))
     render(<WallTool />)
     drag({ x: 5.1, z: 4.9 }, { x: 5, z: 2 })

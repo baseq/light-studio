@@ -21,7 +21,6 @@ import {
   movedOnPlan,
   scaleBarLength,
   screenToPlan,
-  snapPlanPoint,
   turnedOnPlan,
   yawFromHandle,
   type PlanView,
@@ -133,13 +132,6 @@ describe('planViewAbout', () => {
     expect(far.metresPerPixel).toBe(MAX_PLAN_MPP)
     expect(planToScreen(far, rect, world).x).toBeCloseTo(at.x, 9)
     expect(v.metresPerPixel).toBe(0.02)
-  })
-})
-
-describe('snapPlanPoint', () => {
-  it('snaps x and z to the step', () => {
-    expect(snapPlanPoint({ x: 1.26, z: -0.74 }, 0.25)).toEqual({ x: 1.25, z: -0.75 })
-    expect(snapPlanPoint({ x: 0.04, z: 0.06 }, 0.1)).toEqual({ x: 0, z: 0.1 })
   })
 })
 

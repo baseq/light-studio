@@ -104,11 +104,6 @@ export function planViewAbout(rect: Rect, at: { x: number; y: number }, world: P
   }
 }
 
-/** A floor point snapped to the move step (the editor's translate step), in X and Z. */
-export function snapPlanPoint(p: PlanPoint, step: number): PlanPoint {
-  return { x: snapScalar(p.x, step), z: snapScalar(p.z, step) }
-}
-
 /**
  * The direction (unit, on the floor) an object turned by `yaw` about the vertical faces: its local -Z, R_y(yaw) applied to (0, 0, -1),
  * which is (-sin yaw, 0, -cos yaw). Yaw 0 faces north (-Z), -pi/2 east (+X).

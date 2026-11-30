@@ -286,6 +286,22 @@ describe('PlanOverlay', () => {
       S().undo()
       expect(yawOfDoc()).toBeCloseTo(deg(-9), 9)
     })
+
+    it('a pan of the plan mid-turn keeps the turn about the object (the angle is measured on the floor)', () => {
+      const { handle, at } = turnedBox(0)
+      fireEvent.pointerDown(handle, { pointerId: 5, ...at(0), isPrimary: true })
+      // Another finger pans the plan 200 px right and 100 px down: the box is drawn there now.
+      const panned = { centre: { x: VIEW.centre.x - 2, z: VIEW.centre.z - 1 }, metresPerPixel: VIEW.metresPerPixel }
+      act(() => useEditorStore.setState({ planView: panned }))
+      const c = planToScreen(panned, RECT, { x: 1, z: 2 })
+      // East of the box where it is drawn now: a quarter turn clockwise.
+      for (const a of [-30, -60, -90]) {
+        const p = at(a)
+        fireEvent.pointerMove(handle, { pointerId: 5, clientX: p.clientX + c.x - planToScreen(VIEW, RECT, { x: 1, z: 2 }).x, clientY: p.clientY + c.y - planToScreen(VIEW, RECT, { x: 1, z: 2 }).y })
+      }
+      fireEvent.pointerUp(handle, { pointerId: 5, clientX: c.x + 90, clientY: c.y })
+      expect(yawOfDoc()).toBeCloseTo(deg(-90), 6)
+    })
   })
 
   it('an object seen edge-on (a standing plane) is drawn as a line between its ends', () => {

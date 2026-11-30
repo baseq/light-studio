@@ -14,7 +14,6 @@ import {
   savedToStorage,
   sceneNodes,
   setFine,
-  setSnap,
   settled,
   tapAt,
   uncheck,
@@ -196,7 +195,6 @@ test('dragging the shared corner in the plan moves both walls, in one undo step'
 test('dragging a wall’s middle in the plan moves the whole wall and detaches it from its neighbour, in one undo step', async ({ page }) => {
   const { a, b } = await drawL(page)
   await activate(page, page.getByRole('button', { name: 'Done', exact: true }))
-  await setSnap(page, false)
   await settled(page)
   const before = { a: (await wallOf(page, a))!, b: (await wallOf(page, b))! }
   const middle = await planPoint(page, { x: -1, y: 0, z: 1 })
@@ -212,14 +210,11 @@ test('dragging a wall’s middle in the plan moves the whole wall and detaches i
 
 test('with Fine on, a wall is drawn at the angle dragged; its end still snaps onto another wall’s end (ruling R5)', async ({ page }) => {
   await freshNewLayout(page)
-  // Fine is on the Transform bar, shown while something is selected: a box, Fine, the box undone (Fine stays on: an editor setting; the
-  // plan then fits the empty scene's bounds, as in `drawL`), then "Wall".
-  await addFromAddButton(page, 'Box')
-  await setFine(page, true)
-  await press(page, 'Undo')
-  await expect.poll(async () => (await sceneNodes(page)).some((n) => n.name === 'Box 1')).toBe(false)
   await addFromAddButton(page, 'Wall')
   await expect(banner(page)).toBeVisible()
+  // The Transform bar shows while drawing, with nothing selected (ruling R12): Fine from it.
+  await setFine(page, true)
+  expect((await editorState(page)).selectedId).toBeNull()
   await settled(page)
   // 3 m west and 0.5 m south: 9.5 degrees off the line, which a 15 degree snap would make level.
   await dragWithoutHover(page, await planPoint(page, { x: 2, y: 0, z: -1 }), await planPoint(page, { x: -1, y: 0, z: -0.5 }))
@@ -231,6 +226,35 @@ test('with Fine on, a wall is drawn at the angle dragged; its end still snaps on
   await dragWithoutHover(page, await planPoint(page, { x: 2, y: 0, z: 2 }), await planPoint(page, { x: 2.08, y: 0, z: -0.93 }))
   await expect.poll(async () => (await walls(page)).length).toBe(2)
   expect((await wallOf(page, await nodeIdNamed(page, 'Wall 2')))!.end).toEqual(w1.start)
+})
+
+test('in wall mode the Transform bar shows with nothing selected, clear of the banner and its Done, in landscape and portrait (ruling R12)', async ({ page }) => {
+  await freshNewLayout(page)
+  await addFromAddButton(page, 'Wall')
+  await expect(banner(page)).toBeVisible()
+  const landscape = page.viewportSize()!
+  const sizes = [landscape, { width: landscape.height, height: landscape.width }]
+  for (const size of sizes) {
+    await page.setViewportSize(size)
+    const bar = page.getByRole('group', { name: 'Transform', exact: true })
+    await expect(bar).toBeVisible()
+    await settled(page)
+    const b = (await bar.boundingBox())!
+    const name = `${size.width} x ${size.height}`
+    for (const other of [banner(page), page.getByRole('button', { name: 'Done', exact: true }), page.getByRole('button', { name: 'Add', exact: true })]) {
+      const o = (await other.boundingBox())!
+      const apart = b.x + b.width <= o.x || o.x + o.width <= b.x || b.y + b.height <= o.y || o.y + o.height <= b.y
+      expect(apart, `${name}: the bar ${JSON.stringify(b)} overlaps ${JSON.stringify(o)}`).toBe(true)
+    }
+    // Inside the window.
+    expect(b.x, name).toBeGreaterThanOrEqual(0)
+    expect(b.y, name).toBeGreaterThanOrEqual(0)
+    expect(b.x + b.width, name).toBeLessThanOrEqual(size.width)
+    expect(b.y + b.height, name).toBeLessThanOrEqual(size.height)
+  }
+  // Done ends wall mode, and with nothing selected the bar goes.
+  await activate(page, page.getByRole('button', { name: 'Done', exact: true }))
+  await expect(page.getByRole('group', { name: 'Transform', exact: true })).toHaveCount(0)
 })
 
 test('walls are saved and come back on a reload', async ({ page }) => {

@@ -40,6 +40,22 @@ describe('the Transform bar', () => {
     act(() => E().select(null))
     expect(group()).toBeNull()
   })
+  it('is shown while the wall tool draws, with nothing selected, so Fine can free a wall’s angle on a tablet (ruling R12)', () => {
+    bar()
+    act(() => {
+      E().setEditorProjection('plan')
+      E().setWallMode(true)
+    })
+    expect(E().selectedId).toBeNull()
+    expect(group()).not.toBeNull()
+    fireEvent.click(button('Fine'))
+    expect(E().fineEnabled).toBe(true)
+    act(() => E().setWallMode(false))
+    expect(group()).toBeNull()
+    act(() => E().setWallMode(true))
+    act(() => S().setReadOnly(true))
+    expect(group()).toBeNull()
+  })
   it('is not shown while the scene is read-only', () => {
     bar()
     act(() => E().select('b'))

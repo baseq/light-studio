@@ -5,7 +5,7 @@ import { distanceToTarget } from '../../core/scene/aim'
 import { clampFloorToBounds } from '../../core/scene/bounds'
 import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
 import type { FloorPoint, WallNode } from '../../core/schema/types'
-import { boxGap, diffusionFan, directionOfYaw, FAN_SPREAD_DEG, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, turnedOnPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
+import { boxGap, diffusionFan, directionOfYaw, FAN_SPREAD_DEG, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, screenToPlan, turnedOnPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import { PLAN_COLOURS } from '../../engine/plan/planLook'
@@ -545,7 +545,7 @@ function CornerHandle({ wall, end, view, rect, local }: { wall: WallNode; end: '
     const d = drag.current
     if (d?.pointerId !== e.pointerId) return
     // The corner follows the finger 1:1 (no Fine scaling, no move step): walls keep their own snapping.
-    const p = movedOnPlan(d.corner, d.from, { x: e.clientX, y: e.clientY }, d.mpp, { snapStep: null, scale: floorScale(), fine: false })
+    const p = { x: d.corner.x + (e.clientX - d.from.x) * d.mpp, z: d.corner.z + (e.clientY - d.from.y) * d.mpp }
     const step = dragKeys(e).fine ? 0 : WALL_ANGLE_STEP_DEG
     const doc = useDocumentStore.getState().doc
     // Held inside the scene's bounds, as `moveCorner` stores it.
@@ -638,7 +638,7 @@ function DragDistance({ id, local }: { id: string; local: (p: PlanPoint) => Loca
  * aims it).
  */
 function RotateHandle({ id, symbols, view, rect, local }: { id: string; symbols: PlanSymbol[]; view: PlanView; rect: Rect; local: (p: PlanPoint) => Local }) {
-  const turning = useRef<{ pointerId: number; startYaw: number; tracker: AngleTracker; scale: DragScaler } | null>(null)
+  const turning = useRef<{ pointerId: number; startYaw: number; tracker: AngleTracker; scale: DragScaler; toTracker: (clientX: number, clientY: number) => { x: number; y: number } } | null>(null)
   useReadoutClearedOnUnmount(turning)
   const name = useDocumentStore((s) => (Object.hasOwn(s.doc.nodes, id) ? s.doc.nodes[id]!.name : ''))
   const object = getObject(id)
@@ -661,7 +661,7 @@ function RotateHandle({ id, symbols, view, rect, local }: { id: string; symbols:
     const editor = useEditorStore.getState()
     const { fine, snap } = dragKeys(e)
     const at = { x: e.clientX, y: e.clientY }
-    const r = turnedOnPlan(t.startYaw, t.tracker.move(at), { snapStep: snap ? degToRad(editor.rotateStepDeg) : null, scale: t.scale, fine })
+    const r = turnedOnPlan(t.startYaw, t.tracker.move(t.toTracker(e.clientX, e.clientY)), { snapStep: snap ? degToRad(editor.rotateStepDeg) : null, scale: t.scale, fine })
     turnOnFloor(o, r.yaw)
     editor.setDragReadout(formatDragReadout({ kind: 'turn', radians: r.turn }, fine, snap), at)
     objectChanged()
@@ -679,10 +679,18 @@ function RotateHandle({ id, symbols, view, rect, local }: { id: string; symbols:
     if (!o) return
     e.stopPropagation()
     e.preventDefault()
-    // The turn's centre: the object's position on the screen, where the plan draws it now.
+    // The turn is about the object's position (its origin, which it turns about), not the middle of its outline the handle is drawn from;
+    // they differ only for an object whose origin is off its footprint's centre. The angle is measured on the floor, in the press's pixels
+    // (so the tracker's dead zone stays 8 px), so a pan or zoom by another finger mid-turn does not move the centre.
     const c = worldPositionOf(o)
-    const centre = planToScreen(useEditorStore.getState().planView, rect, { x: c.x, z: c.z })
-    turning.current = { pointerId: e.pointerId, startYaw: yawOf(o), tracker: angleTracker(centre, { x: e.clientX, y: e.clientY }), scale: dragScaler() }
+    const mpp = useEditorStore.getState().planView.metresPerPixel
+    const toTracker = (clientX: number, clientY: number) => {
+      const f = screenToPlan(useEditorStore.getState().planView, rect, { x: clientX, y: clientY })
+      // Plan +X is to the right and +Z down the screen, as the page's x and y.
+      return { x: f.x / mpp, y: f.z / mpp }
+    }
+    const centre = { x: c.x / mpp, y: c.z / mpp }
+    turning.current = { pointerId: e.pointerId, startYaw: yawOf(o), tracker: angleTracker(centre, toTracker(e.clientX, e.clientY)), scale: dragScaler(), toTracker }
     try {
       e.currentTarget.setPointerCapture?.(e.pointerId)
     } catch {

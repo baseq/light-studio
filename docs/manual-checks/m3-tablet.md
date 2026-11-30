@@ -183,7 +183,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 5. **The same in the plan.** Tap **Plan**.
    - With Fine on, drag the box: it moves a tenth as far as your finger. Drag the round rotate handle round the box: it turns a tenth of the angle swept. The readout shows each.
    - With Snap on (Fine off) and the box back at X 1.23 (drawer), drag it: X goes in 0.1 m steps from 1.23.
-   - Walls still snap to 15° and onto each other's ends with Snap off; with Fine on a wall can be drawn at any angle (ends still join).
+   - Walls: open the ring and pick **Wall**. With Fine off, walls still snap to 15° and onto each other's ends (Snap makes no difference). The Fine and Snap bar stays beside the Add button while you draw, with nothing selected: tap **Fine** there, and a wall can be drawn at any angle (ends still join). Check that the bar covers neither the "Drawing walls" banner nor its Done button, in landscape and in portrait.
    - Each drag or turn is one Undo.
 6. **A pinch that starts near the gizmo.** In 3D, select the box (Move). Put one finger just beside an arrow and a second finger elsewhere on the scene, and pinch to zoom several times.
    - Expected: the view zooms (and orbits); the box never moves. Write down whether a pinch ever became an arrow drag instead.
