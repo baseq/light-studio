@@ -83,6 +83,52 @@ describe('a translate drag', () => {
   })
 })
 
+describe('a translate drag under a turned parent (the gizmo drags in world space)', () => {
+  it('scales and snaps along the world axis, and reports world axes', () => {
+    const parent = new THREE.Object3D()
+    parent.quaternion.setFromAxisAngle(Y, deg(45))
+    parent.position.set(0.5, 0, 0)
+    const object = new THREE.Object3D()
+    parent.add(object)
+    parent.updateMatrixWorld(true)
+    object.position.set(1, 0, 0) // world (0.5 + cos 45°, 0, −sin 45°)
+    const start = object.getWorldPosition(new THREE.Vector3())
+    const drag = fineDrag()
+    drag.start(object, 'translate', { x: 0, y: 0 }, CENTRE)
+    // three moves it 0.26 m along world X (its offset taken into the parent's space).
+    object.position.copy(parent.worldToLocal(start.clone().add(new THREE.Vector3(0.26, 0, 0))))
+    const change = drag.update(object, ctx({ axis: 'X', snap: true }))
+    const now = object.getWorldPosition(new THREE.Vector3())
+    // (snapRelative rounds the world value to a micrometre.)
+    expect(now.x - start.x).toBeCloseTo(0.3, 6)
+    expect(now.y - start.y).toBeCloseTo(0, 9)
+    expect(now.z - start.z).toBeCloseTo(0, 9)
+    expect(change).toEqual({ kind: 'move', delta: { x: expect.closeTo(0.3, 6) as number, y: 0, z: 0 } })
+  })
+})
+
+describe('the move the readout shows', () => {
+  it('is where the object is after anything else moved it (a clamp at the scene’s bounds), not what update asked for', () => {
+    const object = new THREE.Object3D()
+    object.position.set(1.23, 0, 0)
+    const drag = fineDrag()
+    drag.start(object, 'translate', { x: 0, y: 0 }, CENTRE)
+    object.position.x = 1.63
+    expect(drag.update(object, ctx({ axis: 'X' }))).toEqual({ kind: 'move', delta: { x: expect.closeTo(0.4, 9) as number, y: 0, z: 0 } })
+    object.position.x = 1.35 // held inside the bounds
+    expect(drag.movedSoFar(object)).toEqual({ kind: 'move', delta: { x: expect.closeTo(0.12, 9) as number, y: 0, z: 0 } })
+  })
+  it('is null for a turn, a scale, and outside a drag', () => {
+    const object = new THREE.Object3D()
+    const drag = fineDrag()
+    expect(drag.movedSoFar(object)).toBeNull()
+    drag.start(object, 'rotate', onCircle(0), CENTRE)
+    expect(drag.movedSoFar(object)).toBeNull()
+    drag.start(object, 'scale', onCircle(0), CENTRE)
+    expect(drag.movedSoFar(object)).toBeNull()
+  })
+})
+
 describe('a rotate drag (a ring)', () => {
   /** An object at the start quaternion; the pointer pressed at screen angle 0 (right of the centre). */
   function turning(startQ = new THREE.Quaternion()) {
@@ -133,6 +179,29 @@ describe('a rotate drag (a ring)', () => {
     const change = sweep(50, { snap: true })
     expect(turnedBy(object, Y, deg(45))).toBeLessThan(1e-6)
     expect(change?.kind === 'turn' && change.radians).toBeCloseTo(deg(45), 6)
+  })
+
+  it('Fine toggled mid-turn does not jump: 40° plain, then 50° more with Fine is 45°', () => {
+    const object = new THREE.Object3D()
+    const drag = fineDrag()
+    drag.start(object, 'rotate', onCircle(0), CENTRE)
+    let last = 0
+    for (let d = 5; d <= 90; d += 5) {
+      const change = drag.update(object, ctx({ pointerPx: onCircle(d), fine: d > 40 }))
+      const radians = change?.kind === 'turn' ? change.radians : NaN
+      // No step larger than a plain 5° move (turns are rounded to a micro-radian).
+      expect(Math.abs(radians - last)).toBeLessThanOrEqual(deg(5) + 2e-6)
+      last = radians
+    }
+    expect(last).toBeCloseTo(deg(45), 6)
+    expect(turnedBy(object, Y, deg(45))).toBeLessThan(1e-6)
+  })
+
+  it('a sweep past 180° keeps counting (no flip at the far side): 270° counter-clockwise is +270°', () => {
+    const { object, sweep } = turning()
+    const change = sweep(270)
+    expect(change?.kind === 'turn' && change.radians).toBeCloseTo(deg(270), 6)
+    expect(turnedBy(object, Y, deg(270))).toBeLessThan(1e-6)
   })
 
   it('a turn is counted from the start quaternion: an object turned 30° about X keeps its 30° tilt', () => {

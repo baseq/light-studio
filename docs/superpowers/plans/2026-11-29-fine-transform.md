@@ -126,11 +126,14 @@ setDragReadout(text: string | null): void
 export interface FineDrag {
   start(object: THREE.Object3D, mode: 'translate' | 'rotate' | 'scale', pointerPx: { x: number; y: number }, objectCentrePx: { x: number; y: number }): void
   /** After three has applied its raw change to `object`: rewrites the object's position (translate) or quaternion (rotate) and returns the readout change. */
-  update(object: THREE.Object3D, ctx: { pointerPx: { x: number; y: number }; fine: boolean; snap: boolean; moveStep: number; turnStepRad: number; rotationAxisWorld: THREE.Vector3; eyeWorld: THREE.Vector3 }): DragChange | null
+  update(object: THREE.Object3D, ctx: { pointerPx: { x: number; y: number }; fine: boolean; snap: boolean; moveStep: number; turnStepRad: number; axis: string | null; rotationAxisWorld: THREE.Vector3; eyeWorld: THREE.Vector3 }): DragChange | null
+  /** A move's change from the start as the object is now (world space, after the bounds held it): what the readout shows. Null outside a move. */
+  movedSoFar(object: THREE.Object3D): DragChange | null
   end(): void
 }
 export function fineDrag(): FineDrag
 ```
+- As built (rulings R7, R8): `ctx.axis` is three's handle name ('X', 'Y', 'Z', 'E', 'XYZE', …), so the trackball (XYZE) can be told from a ring; `rotationAxisWorld` is the world axis of the handle (E: the eye); moves are scaled and snapped per world axis; `movedSoFar` gives the readout's move after `holdInBounds`. Exported type: `FineDragContext`. The gizmo pointer is recorded in one place, `editorGizmoPointer(canvas, record)` in `src/engine/views/pointer.ts` (`GizmoPointer`: `editorPx`, `page`, `shift`, `ctrl`); Task 3 offsets the page point there (ruling R1).
 
 - [ ] **Step 1: Write the failing unit tests** in `fineGizmo.test.ts`, with real three objects and no renderer:
   - **Translate, plain.** Start at (1.23, 0, 0); three moved it to (1.53, 0, 0) → update(fine false, snap false) leaves 1.53, and the change is `{move, x 0.30}`.

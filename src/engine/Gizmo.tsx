@@ -164,8 +164,10 @@ export function Gizmo() {
           holdInBounds(selectedId, object)
           aimLive(selectedId, object)
         }
-        if (change) {
-          s.setDragReadout(formatDragReadout(change, fineOn, snapOn), p?.page)
+        // The readout shows the change the user gets: a move as the object now is, after the bounds held it (ruling R8).
+        const shownChange = change?.kind === 'move' ? fine.movedSoFar(object) : change
+        if (shownChange) {
+          s.setDragReadout(formatDragReadout(shownChange, fineOn, snapOn), p?.page)
           showing.current = true
         }
         invalidateShadows()

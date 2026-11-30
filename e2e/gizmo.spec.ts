@@ -342,3 +342,94 @@ test('one undo step per Fine drag', async ({ page }) => {
   await expect(field(page, 'Position X')).not.toHaveValue(before)
   await expectOneUndoStep(page, 'Position X', before)
 })
+
+// ---- Fix round 1: the readout at the bounds, Fine toggled mid-drag, and a turn past 180° (Review Focus 1 and 2) ----
+
+/** The readout's number, signed (U+2212 is its minus), from text such as "−50 cm along Y" or "+270.0°". */
+const readoutNumber = (text: string) => Number(text.replace('−', '-').match(/^[+-][\d.]+/)![0])
+
+test('the readout shows the move the bounds allow, not the one the pointer asked for', async ({ page }) => {
+  await addBox(page)
+  await fill(page, 'Position X', '0')
+  await fill(page, 'Position Z', '0')
+  await reselect(page)
+  const start = await position(page)
+  expect(start.y).toBe(0.5)
+  // Down the Y arrow by 1.2 m: the floor holds the box's origin at 0, half a metre down.
+  const on = await gizmoHandleAlong(page, start, v(0, 1, 0), 'Y')
+  const points: Point[] = []
+  for (let i = 0; i <= 12; i++) points.push(await screenPointAtWorld(page, plus(on, v(0, -1.2, 0), i / 12)))
+  let shown = ''
+  await heldDrag(page, points, async (i) => {
+    if (i !== points.length - 1) return
+    const readout = page.getByTestId('drag-readout')
+    await expect(readout).toBeVisible()
+    shown = await readout.innerText()
+  })
+  await expect.poll(() => num(page, 'Position Y')).toBe(0)
+  expect(shown).toBe('−50 cm along Y')
+})
+
+test('Fine toggled mid-drag does not jump', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'Shift is a keyboard modifier: on touch, the Fine toggle mid-drag is covered by the unit tests')
+  const id = await addBox(page)
+  await fill(page, 'Position X', '0')
+  await fill(page, 'Position Z', '0')
+  await reselect(page)
+  const start = await position(page)
+  const on = await gizmoHandleAlong(page, start, v(1, 0, 0), 'X')
+  // 24 moves of 0.025 m each along the X arrow; Shift held for moves 9 to 16.
+  const n = 24
+  const step = 0.6 / n
+  const points: Point[] = []
+  for (let i = 0; i <= n; i++) points.push(await screenPointAtWorld(page, plus(on, v(0.6, 0, 0), i / n)))
+  if (await underDrawer(page, points)) await tuckDrawer(page)
+  const xs: number[] = [(await livePosition(page, id)).x]
+  await page.mouse.move(points[0]!.x, points[0]!.y)
+  await page.mouse.down()
+  for (let i = 1; i <= n; i++) {
+    if (i === 9) await page.keyboard.down('Shift')
+    if (i === 17) await page.keyboard.up('Shift')
+    await page.mouse.move(points[i]!.x, points[i]!.y)
+    xs.push((await livePosition(page, id)).x)
+  }
+  await page.mouse.up()
+  const steps = xs.slice(1).map((x, i) => x - xs[i]!)
+  // Never a step larger than one move's normal change (a pixel's rounding allowed): no jump as Shift goes down or up.
+  for (const [i, d] of steps.entries()) expect(Math.abs(d), `move ${i + 1}: ${d} m`).toBeLessThanOrEqual(step * 1.5)
+  // While Shift was held, a tenth: the 8 moves went 0.02 m in all, and each about a tenth of a step.
+  const fine = steps.slice(8, 16)
+  for (const [i, d] of fine.entries()) expect(Math.abs(d), `Fine move ${i + 9}: ${d} m`).toBeLessThanOrEqual(step * 0.2)
+  expect(Math.abs(fine.reduce((a, b) => a + b, 0) - 0.02)).toBeLessThanOrEqual(0.005)
+  // Before and after, full speed.
+  expect(Math.abs(steps.slice(0, 8).reduce((a, b) => a + b, 0) - 0.2)).toBeLessThanOrEqual(0.02)
+  expect(Math.abs(steps.slice(16).reduce((a, b) => a + b, 0) - 0.2)).toBeLessThanOrEqual(0.02)
+})
+
+test('a turn whose finger crosses behind the centre does not flip', async ({ page }) => {
+  const id = await addBox(page)
+  await fill(page, 'Position X', '0')
+  await fill(page, 'Position Z', '0')
+  await press(page, 'Rotate')
+  await reselect(page)
+  await settled(page)
+  const centre = await screenPointOf(page, id)
+  const from = await gizmoHandleAt(page, id, 'Y')
+  // 270° counter-clockwise around the centre, in 36 moves of 7.5°: past the far side (180°) and on.
+  const n = 36
+  const sweep = (3 * Math.PI) / 2
+  const points = Array.from({ length: n + 1 }, (_, i) => turnedAround(centre, from, (sweep * i) / n))
+  const seen: number[] = []
+  await heldDrag(page, points, async () => {
+    const readout = page.getByTestId('drag-readout')
+    await expect(readout).toBeVisible()
+    seen.push(readoutNumber(await readout.innerText()))
+  })
+  // Each move adds about 7.5°: never a 360° jump as the finger passes the far side.
+  for (let i = 1; i < seen.length; i++) expect(Math.abs(seen[i]! - seen[i - 1]!), `from ${seen[i - 1]}° to ${seen[i]}°`).toBeLessThanOrEqual(15)
+  expect(Math.abs(seen.at(-1)! - 270), `the readout ends at ${seen.at(-1)}°`).toBeLessThanOrEqual(10)
+  // The box turned that far: +270° about Y is −90° as a stored rotation.
+  await expect.poll(() => num(page, 'Rotation Y')).not.toBe(0)
+  const yaw = (((await yawOf(page, id)) + 540) % 360) - 180
+  expect(Math.abs(yaw - -90), `turned ${yaw} degrees`).toBeLessThanOrEqual(10)
+})
