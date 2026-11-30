@@ -236,6 +236,58 @@ describe('PlanOverlay', () => {
     expect(S().canUndo).toBe(false)
   })
 
+  describe('the rotate handle follows the angle swept round the object (fine transform 6)', () => {
+    const deg = (d: number) => (d * Math.PI) / 180
+    /** A box at (1, 0.5, 2) turned by `yawDeg`, selected, and the page point `r` px from its centre in the direction of yaw `atDeg`. */
+    function turnedBox(yawDeg: number) {
+      S().apply((d) => addNode(d, { ...createProp('box', 'Box 1'), id: 'b' }))
+      S().load(S().doc)
+      const g = place('b', [1, 0.5, 2], deg(yawDeg), new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)))
+      act(() => E().select('b'))
+      render(<PlanOverlay />)
+      const centre = planToScreen(VIEW, RECT, { x: 1, z: 2 })
+      // Seen from above with north up, yaw a faces (-sin a, -cos a) on the floor: up the screen at 0, to the left at 90°.
+      const at = (atDeg: number, r = 90) => ({ clientX: centre.x - r * Math.sin(deg(atDeg)), clientY: centre.y - r * Math.cos(deg(atDeg)) })
+      return { g, handle: screen.getByRole('slider', { name: 'Turn Box 1' }), at }
+    }
+    const yawOfDoc = () => new THREE.Euler().setFromQuaternion(new THREE.Quaternion().copy((S().doc.nodes.b as PlacedNode).transform.rotation as THREE.Quaternion), 'YXZ').y
+
+    it('with Snap (Ctrl held) in 15° steps from the start: from 7°, a 50° sweep turns it to 52°; the readout shows +45°, cleared on release', () => {
+      useEditorStore.setState({ rotateStepDeg: 15 })
+      const { handle, at } = turnedBox(7)
+      fireEvent.pointerDown(handle, { pointerId: 5, ...at(7), isPrimary: true })
+      for (const a of [17, 27, 37, 47, 57]) fireEvent.pointerMove(handle, { pointerId: 5, ...at(a), ctrlKey: true })
+      expect(E().dragReadout?.text).toBe('+45.0° · Snap')
+      fireEvent.pointerUp(handle, { pointerId: 5, ...at(57) })
+      expect(E().dragReadout).toBeNull()
+      // The document keeps a rotation to 1e-6 or so.
+      expect(yawOfDoc()).toBeCloseTo(deg(52), 6)
+      // One undo step (the document had it unturned: the object was turned in 3D only, for the test).
+      S().undo()
+      expect((S().doc.nodes.b as PlacedNode).transform.rotation).toEqual({ x: 0, y: 0, z: 0, w: 1 })
+      expect(S().canUndo).toBe(false)
+    })
+
+    it('with Fine on, a quarter turn of the finger turns it 9°; Shift is Fine too; one undo step per drag', () => {
+      useEditorStore.setState({ fineEnabled: true })
+      const { g, handle, at } = turnedBox(0)
+      fireEvent.pointerDown(handle, { pointerId: 5, ...at(0), isPrimary: true })
+      for (const a of [-30, -60, -90]) fireEvent.pointerMove(handle, { pointerId: 5, ...at(a) })
+      expect(E().dragReadout?.text).toBe('−9.0° · Fine')
+      fireEvent.pointerUp(handle, { pointerId: 5, ...at(-90) })
+      expect(yawOfDoc()).toBeCloseTo(deg(-9), 9)
+      useEditorStore.setState({ fineEnabled: false })
+      // A press off the handle's line does not jump: the turn counts from where the finger went down.
+      fireEvent.pointerDown(handle, { pointerId: 6, ...at(40), isPrimary: true })
+      fireEvent.pointerMove(handle, { pointerId: 6, ...at(70), shiftKey: true })
+      expect(g.rotation.y).toBeCloseTo(deg(-6), 9)
+      fireEvent.pointerUp(handle, { pointerId: 6, ...at(70) })
+      expect(yawOfDoc()).toBeCloseTo(deg(-6), 9)
+      S().undo()
+      expect(yawOfDoc()).toBeCloseTo(deg(-9), 9)
+    })
+  })
+
   it('an object seen edge-on (a standing plane) is drawn as a line between its ends', () => {
     S().apply((d) => addNode(d, { ...createProp('plane', 'Flag'), id: 'f' }))
     // A 1 m plane standing at (0, 0.5, -2), facing +Z: from above, a line from x -0.5 to 0.5 at z -2.
@@ -461,7 +513,8 @@ describe('PlanOverlay: walls (M3 Task 5)', () => {
   it('dragging a shared corner moves both walls (live, then committed) in one undo step', () => {
     const g = lWalls()
     act(() => E().select('a'))
-    useEditorStore.setState({ snapEnabled: false })
+    // Fine frees the corner's angle (walls snap to 15° whatever the Snap toggle, ruling R5).
+    useEditorStore.setState({ fineEnabled: true })
     render(<PlanOverlay />)
     const handle = screen.getByRole('button', { name: 'Corner of Wall 1 at its end' })
     const e = planToScreen(VIEW, RECT, { x: 4, z: 0 })
@@ -494,6 +547,43 @@ describe('PlanOverlay: walls (M3 Task 5)', () => {
     fireEvent.pointerUp(handle, { pointerId: 4, clientX: e.x, clientY: e.y })
     expect(S().canUndo).toBe(false)
     // Onto (0, 0), Wall 1's start, from 10 cm off.
+    const to = planToScreen(VIEW, RECT, { x: 0.1, z: -0.05 })
+    fireEvent.pointerDown(handle, { pointerId: 4, clientX: e.x, clientY: e.y, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 4, clientX: to.x, clientY: to.y })
+    fireEvent.pointerUp(handle, { pointerId: 4, clientX: to.x, clientY: to.y })
+    expect(wall('b').end).toEqual({ x: 0, z: 0 })
+  })
+
+  it('a corner snaps to 15° from the wall’s other end with Snap off; Fine (or Shift) frees the angle, and ends still snap (ruling R5)', () => {
+    lWalls()
+    act(() => E().select('a'))
+    useEditorStore.setState({ snapEnabled: false, fineEnabled: false })
+    render(<PlanOverlay />)
+    const handle = screen.getByRole('button', { name: 'Corner of Wall 1 at its end' })
+    const e = planToScreen(VIEW, RECT, { x: 4, z: 0 })
+    // 100 px right, 50 px down: (5, 0.5), 5.7° from Wall 1's start (0, 0): snapped to 0°, its length kept.
+    fireEvent.pointerDown(handle, { pointerId: 3, clientX: e.x, clientY: e.y, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 3, clientX: e.x + 100, clientY: e.y + 50 })
+    fireEvent.pointerUp(handle, { pointerId: 3, clientX: e.x + 100, clientY: e.y + 50 })
+    expect(wall('a').end.x).toBeCloseTo(Math.hypot(5, 0.5), 9)
+    expect(wall('a').end.z).toBeCloseTo(0, 9)
+    // Shift held: free. From where the corner is now, to (5, 0.5).
+    const now = planToScreen(VIEW, RECT, wall('a').end)
+    const to = planToScreen(VIEW, RECT, { x: 5, z: 0.5 })
+    fireEvent.pointerDown(handle, { pointerId: 3, clientX: now.x, clientY: now.y, isPrimary: true })
+    fireEvent.pointerMove(handle, { pointerId: 3, clientX: to.x, clientY: to.y, shiftKey: true })
+    fireEvent.pointerUp(handle, { pointerId: 3, clientX: to.x, clientY: to.y, shiftKey: true })
+    expect(wall('a').end.x).toBeCloseTo(5, 9)
+    expect(wall('a').end.z).toBeCloseTo(0.5, 9)
+  })
+
+  it('with Fine on, a corner dragged within 15 cm of another wall’s end still snaps onto it', () => {
+    lWalls()
+    act(() => E().select('b'))
+    useEditorStore.setState({ fineEnabled: true })
+    render(<PlanOverlay />)
+    const handle = screen.getByRole('button', { name: 'Corner of Wall 2 at its end' })
+    const e = planToScreen(VIEW, RECT, { x: 4, z: 3 })
     const to = planToScreen(VIEW, RECT, { x: 0.1, z: -0.05 })
     fireEvent.pointerDown(handle, { pointerId: 4, clientX: e.x, clientY: e.y, isPrimary: true })
     fireEvent.pointerMove(handle, { pointerId: 4, clientX: to.x, clientY: to.y })

@@ -246,6 +246,13 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
 - **Workaround:** move the editor view inside the boundaries before Set from view, or make the boundaries larger (scene menu → New scene, or the Boundaries in the Environment drawer).
 - **Status:** accepted on 2026-11-29 (M3 final review).
 
+## The gizmo's free (trackball) turn has Fine but no Snap
+
+- **What:** dragging inside the rotate gizmo (not on one of its rings) turns the object freely about an axis that follows the pointer, as three.js does it. Fine makes that turn a tenth of three's, but Snap (the toggle, or Ctrl held) does not step it, and its readout shows the angle without a sign. The X, Y, Z and outer rings turn by the angle swept round the object and snap in rotate steps from the start.
+- **Why:** the free turn's axis changes as the pointer moves, so there is no single angle to count steps of.
+- **Workaround:** turn on a ring when an exact angle matters, or type the rotation in the drawer.
+- **Status:** accepted on 2026-11-30 (fine transform, Task 2).
+
 ## Switching from one camera view to the grid briefly uses more memory
 
 - **What:** when the Camera view changes from a single camera to the grid of cameras, the single view's depth-of-field memory is kept for up to about 2 seconds before it is released. Meanwhile a tablet can hold up to about 240 MiB for the camera views, more than its budget of 128 + 64 MiB for image and depth of field.

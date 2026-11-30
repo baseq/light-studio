@@ -93,12 +93,13 @@ export function subscribePlanFrames(listener: () => void): () => void {
  * A tool that owns the plan's one-finger (or left-button) presses while it is set (wall mode, src/ui/plan/WallTool.tsx), in floor points:
  * `press` where the finger went down; `drag` at each move once it has moved past the tap allowance; `release` where it came up (`tap`: it
  * never moved past the allowance); `cancel` when the gesture is abandoned (a second finger begins a pinch, a hold drops the pointer, the
- * plan's input goes away). Two fingers still pinch and pan; a read-only scene ignores the tool.
+ * plan's input goes away). Two fingers still pinch and pan; a read-only scene ignores the tool. `fine`: Fine is on (the toggle, or Shift held
+ * with that move or release).
  */
 export type PlanTool = {
   press(at: PlanPoint): void
-  drag(at: PlanPoint): void
-  release(at: PlanPoint, tap: boolean): void
+  drag(at: PlanPoint, fine: boolean): void
+  release(at: PlanPoint, tap: boolean, fine: boolean): void
   cancel(): void
 }
 

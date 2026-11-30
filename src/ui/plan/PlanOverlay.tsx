@@ -1,10 +1,11 @@
-import { useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { angleTracker, dragScaler, formatDragReadout, type AngleTracker, type DragScaler } from '../../core/math/fineDrag'
 import { degToRad } from '../../core/math/snap'
 import { distanceToTarget } from '../../core/scene/aim'
 import { clampFloorToBounds } from '../../core/scene/bounds'
 import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
 import type { FloorPoint, WallNode } from '../../core/schema/types'
-import { boxGap, diffusionFan, directionOfYaw, FAN_SPREAD_DEG, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, screenToPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
+import { boxGap, diffusionFan, directionOfYaw, FAN_SPREAD_DEG, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, turnedOnPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import { PLAN_COLOURS } from '../../engine/plan/planLook'
@@ -429,20 +430,37 @@ function TargetDistance({ s, local }: { s: PlanSymbol; local: (p: PlanPoint) => 
   )
 }
 
+/** Fine (the toggle, or Shift held) and Snap (the toggle, or Ctrl or Cmd held) for a plan drag's pointer event (fine transform 6). */
+function dragKeys(e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): { fine: boolean; snap: boolean } {
+  const editor = useEditorStore.getState()
+  return { fine: editor.fineEnabled || e.shiftKey, snap: editor.snapEnabled || e.ctrlKey || e.metaKey }
+}
+
+/** A plan drag's running Fine scale per floor axis. */
+const floorScale = () => ({ x: dragScaler(), z: dragScaler() })
+
+/** A handle taken off the plan mid-drag (deselected, the plan left) leaves no readout behind. */
+function useReadoutClearedOnUnmount(drag: { current: unknown }): void {
+  useEffect(() => () => {
+    if (drag.current) useEditorStore.getState().setDragReadout(null)
+  }, [drag])
+}
+
 /**
  * The selected aimed light's or camera's target dot as a handle (a 44 px target): dragging it moves the target on the floor (its height
- * kept, snapped to the move step when snapping is on) and the object turns to follow; one undo step when the finger lifts (none if it did
- * not move). Drawn only for the selected object, so a target on an object does not cover that object for the other lights and cameras.
+ * kept; Fine and Snap as for any plan drag, with the live readout) and the object turns to follow; one undo step when the finger lifts (none
+ * if it did not move). Drawn only for the selected object, so a target on an object does not cover that object for the other lights and cameras.
  */
 function TargetHandle({ s, view, rect, local }: { s: PlanSymbol; view: PlanView; rect: Rect; local: (p: PlanPoint) => Local }) {
-  const drag = useRef<{ pointerId: number; from: { x: number; y: number }; start: PlanPoint; y: number; mpp: number } | null>(null)
+  const drag = useRef<{ pointerId: number; from: { x: number; y: number }; start: PlanPoint; y: number; mpp: number; scale: { x: DragScaler; z: DragScaler } } | null>(null)
+  useReadoutClearedOnUnmount(drag)
   if (!s.target) return null
   const t = local({ x: s.target.x, z: s.target.z })
   const onPointerDown = (e: ReactPointerEvent) => {
     if (drag.current || !s.target) return
     e.stopPropagation()
     e.preventDefault()
-    drag.current = { pointerId: e.pointerId, from: { x: e.clientX, y: e.clientY }, start: { x: s.target.x, z: s.target.z }, y: s.target.y, mpp: view.metresPerPixel }
+    drag.current = { pointerId: e.pointerId, from: { x: e.clientX, y: e.clientY }, start: { x: s.target.x, z: s.target.z }, y: s.target.y, mpp: view.metresPerPixel, scale: floorScale() }
     try {
       e.currentTarget.setPointerCapture?.(e.pointerId)
     } catch {
@@ -453,12 +471,15 @@ function TargetHandle({ s, view, rect, local }: { s: PlanSymbol; view: PlanView;
     const d = drag.current
     if (d?.pointerId !== e.pointerId) return
     const editor = useEditorStore.getState()
-    const p = movedOnPlan(d.start, d.from, { x: e.clientX, y: e.clientY }, d.mpp, editor.snapEnabled ? editor.translateStep : null)
+    const { fine, snap } = dragKeys(e)
+    const p = movedOnPlan(d.start, d.from, { x: e.clientX, y: e.clientY }, d.mpp, { snapStep: snap ? editor.translateStep : null, scale: d.scale, fine })
     previewTarget(s.id, { x: p.x, y: d.y, z: p.z })
+    editor.setDragReadout(formatDragReadout({ kind: 'move', delta: { x: p.x - d.start.x, y: 0, z: p.z - d.start.z } }, fine, snap), { x: e.clientX, y: e.clientY })
   }
   const onPointerEnd = (e: ReactPointerEvent) => {
     if (drag.current?.pointerId !== e.pointerId) return
     drag.current = null
+    useEditorStore.getState().setDragReadout(null)
     endTargetPreview(e.type !== 'pointercancel')
   }
   return (
@@ -481,14 +502,15 @@ function TargetHandle({ s, view, rect, local }: { s: PlanSymbol; view: PlanView;
   )
 }
 
-/** The angle a corner snaps to from the wall's other end with snapping on (degrees), as when drawing (WallTool). */
+/** The angle a corner snaps to from the wall's other end (degrees), as when drawing (WallTool): always, apart from with Fine (ruling R5). */
 const WALL_ANGLE_STEP_DEG = 15
 
 /**
  * The selected wall's corner handles (spec 7.5; M3 Task 5), 44 px targets on its two ends. Dragging one moves that corner and every wall
  * end that shares it (`moveCorner`), so walls drawn as a chain stay joined; the walls follow live, and the drag is one undo step when the
  * finger lifts (none if it did not move, nor when it would leave a wall with no length). The corner snaps onto another wall's end within
- * 15 cm, else (with snapping on) to 15 degree steps from the wall's other end. Moving the wall's middle is a plain plan drag (PlanControls).
+ * 15 cm, else to 15 degree steps from the wall's other end, whatever the Snap toggle; Fine (the toggle, or Shift held) frees the angle, and
+ * the ends still snap (ruling R5). Moving the wall's middle is a plain plan drag (PlanControls).
  */
 function WallCorners({ wall, view, rect, local }: { wall: WallNode; view: PlanView; rect: Rect; local: (p: PlanPoint) => Local }) {
   return (
@@ -522,8 +544,9 @@ function CornerHandle({ wall, end, view, rect, local }: { wall: WallNode; end: '
   const onPointerMove = (e: ReactPointerEvent) => {
     const d = drag.current
     if (d?.pointerId !== e.pointerId) return
-    const p = movedOnPlan(d.corner, d.from, { x: e.clientX, y: e.clientY }, d.mpp, null)
-    const step = useEditorStore.getState().snapEnabled ? WALL_ANGLE_STEP_DEG : 0
+    // The corner follows the finger 1:1 (no Fine scaling, no move step): walls keep their own snapping.
+    const p = movedOnPlan(d.corner, d.from, { x: e.clientX, y: e.clientY }, d.mpp, { snapStep: null, scale: floorScale(), fine: false })
+    const step = dragKeys(e).fine ? 0 : WALL_ANGLE_STEP_DEG
     const doc = useDocumentStore.getState().doc
     // Held inside the scene's bounds, as `moveCorner` stores it.
     d.to = clampFloorToBounds(snapWallPoint(p, d.other, wallEnds(doc, d.except), step), doc.bounds)
@@ -609,11 +632,14 @@ function DragDistance({ id, local }: { id: string; local: (p: PlanPoint) => Loca
 
 /**
  * The selected object's rotate handle: a dot `ROTATE_HANDLE_GAP_PX` outside its bounds along its heading (its local -Z seen from above).
- * Dragging it turns the object about the vertical to face the finger (`yawFromHandle`, snapped to the rotate step when snapping is on),
- * one undo step per drag; the arrow keys turn it by the rotate step. A sun has none (where it stands is what aims it).
+ * Dragging it turns the object about the vertical by the angle the finger sweeps round the object's centre on the screen, 1:1 (`turnedOnPlan`):
+ * a tenth of it with Fine (the toggle, or Shift held), in whole rotate steps from the starting yaw with Snap (the toggle, or Ctrl or Cmd
+ * held), with a live readout; one undo step per drag. The arrow keys turn it by the rotate step. A sun has none (where it stands is what
+ * aims it).
  */
 function RotateHandle({ id, symbols, view, rect, local }: { id: string; symbols: PlanSymbol[]; view: PlanView; rect: Rect; local: (p: PlanPoint) => Local }) {
-  const turning = useRef<{ pointerId: number } | null>(null)
+  const turning = useRef<{ pointerId: number; startYaw: number; tracker: AngleTracker; scale: DragScaler } | null>(null)
+  useReadoutClearedOnUnmount(turning)
   const name = useDocumentStore((s) => (Object.hasOwn(s.doc.nodes, id) ? s.doc.nodes[id]!.name : ''))
   const object = getObject(id)
   const symbol = symbols.find((s) => s.id === id)
@@ -627,27 +653,36 @@ function RotateHandle({ id, symbols, view, rect, local }: { id: string; symbols:
   const gap = extent + ROTATE_HANDLE_GAP_PX * view.metresPerPixel
   const at = local({ x: centre.x + h.x * gap, z: centre.z + h.z * gap })
   const yaw = yawOf(object)
-  const editor = useEditorStore.getState()
-  const step = editor.snapEnabled ? degToRad(editor.rotateStepDeg) : null
 
-  const turnTo = (clientX: number, clientY: number) => {
+  const turnBy = (e: ReactPointerEvent) => {
+    const t = turning.current
     const o = getObject(id)
-    if (!o) return
-    const c = worldPositionOf(o)
-    turnOnFloor(o, yawFromHandle({ x: c.x, z: c.z }, screenToPlan(useEditorStore.getState().planView, rect, { x: clientX, y: clientY }), step))
+    if (!t || !o) return
+    const editor = useEditorStore.getState()
+    const { fine, snap } = dragKeys(e)
+    const at = { x: e.clientX, y: e.clientY }
+    const r = turnedOnPlan(t.startYaw, t.tracker.move(at), { snapStep: snap ? degToRad(editor.rotateStepDeg) : null, scale: t.scale, fine })
+    turnOnFloor(o, r.yaw)
+    editor.setDragReadout(formatDragReadout({ kind: 'turn', radians: r.turn }, fine, snap), at)
     objectChanged()
   }
   const end = () => {
     turning.current = null
+    useEditorStore.getState().setDragReadout(null)
     const o = getObject(id)
     if (o) commitPlanEdit(id, o)
     objectChanged()
   }
   const onPointerDown = (e: ReactPointerEvent) => {
     if (turning.current) return
+    const o = getObject(id)
+    if (!o) return
     e.stopPropagation()
     e.preventDefault()
-    turning.current = { pointerId: e.pointerId }
+    // The turn's centre: the object's position on the screen, where the plan draws it now.
+    const c = worldPositionOf(o)
+    const centre = planToScreen(useEditorStore.getState().planView, rect, { x: c.x, z: c.z })
+    turning.current = { pointerId: e.pointerId, startYaw: yawOf(o), tracker: angleTracker(centre, { x: e.clientX, y: e.clientY }), scale: dragScaler() }
     try {
       e.currentTarget.setPointerCapture?.(e.pointerId)
     } catch {
@@ -656,7 +691,7 @@ function RotateHandle({ id, symbols, view, rect, local }: { id: string; symbols:
   }
   const onPointerMove = (e: ReactPointerEvent) => {
     if (turning.current?.pointerId !== e.pointerId) return
-    turnTo(e.clientX, e.clientY)
+    turnBy(e)
   }
   const onPointerEnd = (e: ReactPointerEvent) => {
     if (turning.current?.pointerId !== e.pointerId) return
@@ -668,8 +703,9 @@ function RotateHandle({ id, symbols, view, rect, local }: { id: string; symbols:
     e.preventDefault()
     const o = getObject(id)
     if (!o) return
+    // One rotate step from where it is (as Snap counts from the start, not to a grid).
     const stepRad = degToRad(useEditorStore.getState().rotateStepDeg)
-    turnOnFloor(o, yawFromHandle({ x: 0, z: 0 }, directionOfYaw(yawOf(o) + by * stepRad), step))
+    turnOnFloor(o, yawFromHandle({ x: 0, z: 0 }, directionOfYaw(yawOf(o) + by * stepRad)))
     commitPlanEdit(id, o)
     objectChanged()
   }

@@ -12,7 +12,10 @@ import { Button } from '../components/ui/button'
 /** Two taps within this long (ms) and `DOUBLE_TAP_PX` of each other are a double-tap: it ends wall mode. */
 export const DOUBLE_TAP_MS = 400
 export const DOUBLE_TAP_PX = 30
-/** The angle a drawn wall snaps to with snapping on (degrees); ends always snap onto other walls' ends (`snapWallPoint`). */
+/**
+ * The angle a drawn wall snaps to (degrees), whatever the Snap toggle; Fine (the toggle, or Shift held) frees it. Ends always snap onto other
+ * walls' ends (`snapWallPoint`). Ruling R5: walls keep their own snapping.
+ */
 const ANGLE_STEP_DEG = 15
 
 const SELECTION = '#2563eb'
@@ -34,19 +37,19 @@ type ToolState = {
 type Preview = { start: FloorPoint; end: FloorPoint }
 
 const doc = () => useDocumentStore.getState().doc
-const angleStep = () => (useEditorStore.getState().snapEnabled ? ANGLE_STEP_DEG : 0)
+const angleStep = (fine: boolean) => (fine ? 0 : ANGLE_STEP_DEG)
 
 /** A point held inside the scene's bounds, as a wall's end is stored (`addNode`). */
 const inBounds = (p: FloorPoint): FloorPoint => clampFloorToBounds(p, doc().bounds)
 
 /**
- * A drag from `from` to `to`: its start snapped onto a wall end near it, its end onto one, else to the angle step from the start; both held
- * inside the scene's bounds.
+ * A drag from `from` to `to`: its start snapped onto a wall end near it, its end onto one, else to the angle step from the start (none with
+ * `fine`); both held inside the scene's bounds.
  */
-function draggedWall(from: FloorPoint, to: FloorPoint): Preview {
+function draggedWall(from: FloorPoint, to: FloorPoint, fine: boolean): Preview {
   const ends = wallEnds(doc())
-  const start = inBounds(snapWallPoint(from, null, ends, angleStep()))
-  return { start, end: inBounds(snapWallPoint(to, start, ends, angleStep())) }
+  const start = inBounds(snapWallPoint(from, null, ends))
+  return { start, end: inBounds(snapWallPoint(to, start, ends, angleStep(fine))) }
 }
 
 /**
@@ -54,8 +57,8 @@ function draggedWall(from: FloorPoint, to: FloorPoint): Preview {
  * (PlanControls' `planTool`).
  *
  * - **Press, drag, lift** draws one wall from where the finger went down to where it came up; each end snaps onto another wall's end within
- *   15 cm (so they share the corner), else the far end to 15 degree steps from the near one (with snapping on). The wall being drawn is shown
- *   with its length.
+ *   15 cm (so they share the corner), else the far end to 15 degree steps from the near one, whatever the Snap toggle (Fine, the toggle or
+ *   Shift held, frees the angle). The wall being drawn is shown with its length.
  * - **A tap** after a wall continues the chain: a wall from the last wall's end to the tap (snapped the same way). A tap with no wall drawn
  *   yet, or one that would make a wall of no length, creates nothing. A chain may cross itself.
  * - **A double-tap** (two taps within 400 ms and 30 px) or **Done** ends wall mode; the double-tap's first tap still places its wall.
@@ -113,7 +116,7 @@ function makeTool(setPreview: (p: Preview | null) => void, setChainEnd: (p: Floo
   }
   // The chain goes on from its last wall's end only while a wall still ends there (an undo may have taken it away).
   const liveChainEnd = () => (state.chainEnd && jointsAt(doc(), state.chainEnd).length > 0 ? state.chainEnd : null)
-  const onTap = (at: FloorPoint) => {
+  const onTap = (at: FloorPoint, fine: boolean) => {
     const time = performance.now()
     const last = state.lastTap
     const mpp = useEditorStore.getState().planView.metresPerPixel
@@ -125,7 +128,7 @@ function makeTool(setPreview: (p: Preview | null) => void, setChainEnd: (p: Floo
     state.lastTap = { at, time }
     const from = liveChainEnd()
     if (!from) return setChain(null)
-    const end = inBounds(snapWallPoint(at, from, wallEnds(doc()), angleStep()))
+    const end = inBounds(snapWallPoint(at, from, wallEnds(doc()), angleStep(fine)))
     if (addWall(from, end) !== null) setChain(end)
   }
   return {
@@ -136,18 +139,18 @@ function makeTool(setPreview: (p: Preview | null) => void, setChainEnd: (p: Floo
     press(at) {
       if (!state.disposed) state.pressAt = at
     },
-    drag(at) {
-      if (state.pressAt && !state.disposed) setPreview(draggedWall(state.pressAt, at))
+    drag(at, fine) {
+      if (state.pressAt && !state.disposed) setPreview(draggedWall(state.pressAt, at, fine))
     },
-    release(at, tap) {
+    release(at, tap, fine) {
       const from = state.pressAt
       state.pressAt = null
       if (state.disposed) return
       setPreview(null)
-      if (tap) return onTap(at)
+      if (tap) return onTap(at, fine)
       state.lastTap = null
       if (!from) return
-      const w = draggedWall(from, at)
+      const w = draggedWall(from, at, fine)
       if (addWall(w.start, w.end) !== null) setChain(w.end)
     },
     cancel() {

@@ -1,3 +1,4 @@
+import { snapRelative, type DragScaler } from '../math/fineDrag'
 import { snapScalar } from '../math/snap'
 import type { Bounds } from '../schema/types'
 import type { Rect } from './viewRects'
@@ -240,13 +241,35 @@ export function planViewForPinch(rect: Rect, start: PlanView, a0: { x: number; y
   return planViewAbout(rect, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, world, mpp)
 }
 
+/** How a plan drag goes: Fine scales the pointer's travel by a tenth (`scale` keeps the drag's running scale per axis, so turning Fine on or off
+ * mid-drag never jumps), and with `snapStep` (the move step, with Snap on) the change from the start goes in whole steps. */
+export type PlanDragOptions = { snapStep: number | null; scale: { x: DragScaler; z: DragScaler }; fine: boolean }
+
 /**
  * Where an object that was at floor point `start` goes when a drag on it travels from `from` to `to` (CSS px) at `mpp`: moved by the
- * travel, snapped to `snapStep` when given (the move step, with snapping on).
+ * travel (a tenth of it with Fine), in whole steps of `snapStep` from `start` when given (spec: fine transform 6; snapping counts from the
+ * drag's start, not a world grid).
  */
-export function movedOnPlan(start: PlanPoint, from: { x: number; y: number }, to: { x: number; y: number }, mpp: number, snapStep: number | null): PlanPoint {
-  const p = { x: start.x + (to.x - from.x) * mpp, z: start.z + (to.y - from.y) * mpp }
-  return snapStep !== null ? snapPlanPoint(p, snapStep) : p
+export function movedOnPlan(start: PlanPoint, from: { x: number; y: number }, to: { x: number; y: number }, mpp: number, opts: PlanDragOptions): PlanPoint {
+  const dx = opts.scale.x.apply((to.x - from.x) * mpp, opts.fine)
+  const dz = opts.scale.z.apply((to.y - from.y) * mpp, opts.fine)
+  if (opts.snapStep === null) return { x: start.x + dx, z: start.z + dz }
+  return { x: snapRelative(start.x, dx, opts.snapStep), z: snapRelative(start.z, dz, opts.snapStep) }
+}
+
+/**
+ * The rotate handle's turn (spec: fine transform 6): the angle `swept` (radians, counter-clockwise on the screen positive, as `angleTracker`
+ * gives it) the finger has gone round the object since the press, 1:1 (a tenth with Fine, through the drag's running `scale`), in whole
+ * steps of `snapStep` (radians, with Snap on) from the start. Seen from above (north up), counter-clockwise on the screen is a positive yaw.
+ * `turn` is the change from `startYaw` (not wrapped: a turn past 180° reads as one); `yaw` is the new yaw, within (-pi, pi], never -0.
+ */
+export function turnedOnPlan(startYaw: number, swept: number, opts: { snapStep: number | null; scale: DragScaler; fine: boolean }): { yaw: number; turn: number } {
+  const scaled = opts.scale.apply(swept, opts.fine)
+  // Not `snapRelative`: its rounding to a micrometre would be 0.06 arc-seconds of noise here.
+  const turn = opts.snapStep === null ? scaled : snapScalar(scaled, opts.snapStep)
+  let yaw = startYaw + turn
+  yaw -= 2 * Math.PI * Math.ceil((yaw - Math.PI) / (2 * Math.PI))
+  return { yaw: yaw === 0 ? 0 : yaw, turn }
 }
 
 /** The floor box of a scene's bounds (centred on the origin): what the plan fits to when the scene is empty. */

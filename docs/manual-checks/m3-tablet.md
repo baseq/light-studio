@@ -6,7 +6,7 @@ You do not need to read any code. Each step says what to do, what to write down,
 ## Before you start
 
 1. **Two addresses.**
-   - **The development PC over Tailscale** (parts A to H, and J): on the PC, in the project folder, run `npm run build && npm run preview -- --host`, and open `http://<the PC's Tailscale IP>:4173` on the iPad. Plain HTTP is fine for these parts.
+   - **The development PC over Tailscale** (parts A to H, J and K): on the PC, in the project folder, run `npm run build && npm run preview -- --host`, and open `http://<the PC's Tailscale IP>:4173` on the iPad. Plain HTTP is fine for these parts.
    - **The published site** (part I): `https://baseq.github.io/light-studio/`. It is HTTPS, so adding it to the home screen and using it offline can be checked there.
 2. **Files on the iPad** (Files app; AirDrop or cloud storage): `cube.glb` from `e2e/fixtures/`.
 3. **How to clear the site's data** (parts A and I start empty): Settings → Apps → Safari → Advanced → Website Data, find the address, swipe it left and Delete. Close the tab.
@@ -68,11 +68,11 @@ Words used below:
 1. **Into the plan.** In the Set stage tap **Plan** (top right). Then tap **3D**, then **Plan** again.
    - Expected: an overhead view of the scene, the grid in metres, a scale bar. Objects are where they are in 3D. The choice of Plan or 3D is the same in every stage.
 2. **Dragging.** Drag the box with one finger.
-   - Expected: it follows your finger on the floor (snapped to 0.1 m with Snap on), with the distance to the nearest object shown while you drag. One Undo puts it back. A drag that starts on empty floor pans the plan instead.
+   - Expected: it follows your finger on the floor (in 0.1 m steps from where it started, with Snap on), with the distance to the nearest object shown while you drag. One Undo puts it back. A drag that starts on empty floor pans the plan instead.
 3. **Pinch and pan.** Pinch to zoom in and out; move two fingers together to pan.
    - Expected: smooth, centred between your fingers, no jumps when a finger lifts. Write down: smooth, a little behind, or jerky.
 4. **Rotate handle.** Select the box. Drag the small round handle beside it around the box.
-   - Expected: the box turns about the vertical, in 15° steps with Snap on.
+   - Expected: the box turns about the vertical as far as your finger goes round it, in rotate steps from where it started with Snap on.
 5. **Tap to place.** Tap an empty spot on the floor in the plan, then the Add button → Cylinder.
    - Expected: a cross marks the tapped spot; the cylinder is added there and the cross goes.
 6. **Lights in the plan.** Each light shows where it shines: a spot as a wedge with its spread angle, a soft box as a half disc, a bulb as a circle. A camera shows its field of view as a wedge.
@@ -165,6 +165,29 @@ The M2 list's timing test, per-tier feel and memory steps were never run on a ta
 8. **Pencil or trackpad with a resting palm.** Rest your palm on the 3D view and drag a gizmo arrow with the Apple Pencil (or the trackpad); then the other way round.
    - Expected: the drag works both ways. Write down whether a palm resting still for half a second ever opens a ring (the app relies on iPadOS rejecting the palm).
 
+## K. Fine moves and turns
+
+**Fine** and **Snap** are the two toggles beside the Add button, shown while something is selected. With **Fine** on, a move or a turn follows your finger at a tenth of the usual amount. With **Snap** on, moves go in steps of the move step (0.1 m) and turns in steps of the rotate step, counted from where the drag started, not to a grid. Both start off. While you drag, a small readout above your finger shows the change ("+3 cm along X · Fine", "+4.5° · Fine"). Use the PC's address, the Set stage, and 3D unless a step says Plan. Add a camera and a box from the Add button.
+
+For each step, besides Pass or Fail, write down how it **felt**: **fine enough** (you could place it where you wanted) or **still coarse**.
+
+1. **A few centimetres with the arrow.** Select the camera and turn **Fine** on. Drag its X arrow slowly by about a finger's width.
+   - Expected: the camera moves about a tenth as far as your finger; the readout shows a few cm along X and "Fine", and goes when you lift. One Undo puts it back.
+2. **A few degrees with the ring.** Still with Fine on, open the camera's object ring and pick **Rotate**. Drag along a ring a short way round the camera.
+   - Expected: the camera turns a tenth of the angle your finger swept round it (a quarter turn of your finger is about 9°); the readout shows the degrees and "Fine". One Undo.
+3. **Grabbing an arrow by pressing just beside it.** Turn Fine off. Pick **Move** on the camera's ring. Press about half a finger's width beside the X arrow (not on it) and drag.
+   - Expected: the arrow is grabbed and the camera moves along X; the camera stays selected and nothing behind it is selected.
+   - With the **Apple Pencil**, press just beside a handle the same way. Write down whether grabbing it feels **right** or **too eager** (it grabs when you meant to press something else).
+4. **Snap from 1.23 m.** Select the box. In the drawer set **Position X** to 1.23. Turn **Snap** on (Fine off) and drag the box's X arrow.
+   - Expected: Position X goes 1.33, 1.43… (or 1.13, 1.03…), never 1.3 or 1.4; the readout shows "Snap". Turn Snap off again.
+5. **The same in the plan.** Tap **Plan**.
+   - With Fine on, drag the box: it moves a tenth as far as your finger. Drag the round rotate handle round the box: it turns a tenth of the angle swept. The readout shows each.
+   - With Snap on (Fine off) and the box back at X 1.23 (drawer), drag it: X goes in 0.1 m steps from 1.23.
+   - Walls still snap to 15° and onto each other's ends with Snap off; with Fine on a wall can be drawn at any angle (ends still join).
+   - Each drag or turn is one Undo.
+6. **A pinch that starts near the gizmo.** In 3D, select the box (Move). Put one finger just beside an arrow and a second finger elsewhere on the scene, and pinch to zoom several times.
+   - Expected: the view zooms (and orbits); the box never moves. Write down whether a pinch ever became an arrow drag instead.
+
 ## Results
 
 | | iPad | Android tablet (if any) |
@@ -173,7 +196,7 @@ The M2 list's timing test, per-tier feel and memory steps were never run on a ta
 | OS version | | |
 | Browser and version | | |
 | Date | | |
-| Address used for parts A to H and J | | |
+| Address used for parts A to H, J and K | | |
 
 **Notes**
 
@@ -189,6 +212,13 @@ The M2 list's timing test, per-tier feel and memory steps were never run on a ta
 | J1, timing test heading, choice text and "Tested:" line | | |
 | J2, five Re-test readings and tiers | | |
 | J3, each tier in Inset view and Camera view: smooth / behind / jerky | | |
+| K1, felt: fine enough / still coarse | | |
+| K2, felt: fine enough / still coarse | | |
+| K3, felt: fine enough / still coarse | | |
+| K3, Apple Pencil: pressing just beside a handle grabs it: right / too eager | | |
+| K4, felt: fine enough / still coarse | | |
+| K5, felt: fine enough / still coarse | | |
+| K6, a pinch near the gizmo ever became a drag? | | |
 
 **Pass / Fail**
 
@@ -239,6 +269,12 @@ The M2 list's timing test, per-tier feel and memory steps were never run on a ta
 | J5 | | | |
 | J7 | | | |
 | J8 | | | |
+| K1 | | | |
+| K2 | | | |
+| K3 | | | |
+| K4 | | | |
+| K5 | | | |
+| K6 | | | |
 
 Anything else odd: ______________
 

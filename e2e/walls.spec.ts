@@ -13,6 +13,7 @@ import {
   requireFloatTargets,
   savedToStorage,
   sceneNodes,
+  setFine,
   setSnap,
   settled,
   tapAt,
@@ -44,13 +45,11 @@ function expectNear(got: Floor, want: Floor, metres = 0.03) {
 }
 
 /**
- * An empty scene with snapping on, "Wall" from the Set ring (wall mode, in the plan), then an L: a drag from (2, -1) to (-1, -1) draws Wall 1 (the north wall),
+ * An empty scene (Snap off, as by default: walls keep their own 15 degree snapping whatever it, ruling R5), "Wall" from the Set ring (wall mode, in the plan), then an L: a drag from (2, -1) to (-1, -1) draws Wall 1 (the north wall),
  * and a tap at (-1, 2) continues the chain with Wall 2 (the west wall) from its end. Wall mode is left on. Returns the walls' ids.
  */
 async function drawL(page: Page): Promise<{ a: string; b: string }> {
   await freshNewLayout(page)
-  // Snapping is off by default (fine transform): on explicitly, as these tests were written with it.
-  await setSnap(page, true)
   await addFromAddButton(page, 'Wall')
   await expect(banner(page)).toBeVisible()
   await expect(radio(page, 'View', 'Plan')).toHaveAttribute('aria-checked', 'true')
@@ -71,7 +70,7 @@ test('draws an L of two walls in the plan, joined at the corner; a double-tap en
   const wb = (await wallOf(page, b))!
   expectNear(wa.start, { x: 2, z: -1 })
   expectNear(wa.end, { x: -1, z: -1 })
-  // Snapping is on: the first wall is drawn level (a multiple of 15 degrees), the second continues exactly from its end, at a right angle.
+  // Walls snap to 15 degrees whatever the Snap toggle (ruling R5): the first wall is drawn level (a multiple of 15 degrees), the second continues exactly from its end, at a right angle.
   expect(wa.end.z).toBeCloseTo(wa.start.z, 9)
   expect(wb.start).toEqual(wa.end)
   expectNear(wb.end, { x: -1, z: 2 })
@@ -169,11 +168,12 @@ test('a light outside the L does not light the floor inside its corner: the wall
 test('dragging the shared corner in the plan moves both walls, in one undo step', async ({ page }) => {
   const { a, b } = await drawL(page)
   await activate(page, page.getByRole('button', { name: 'Done', exact: true }))
-  await setSnap(page, false)
   await settled(page)
   const before = { a: (await wallOf(page, a))!, b: (await wallOf(page, b))! }
   await tapAt(page, await planPoint(page, { x: 0.5, y: 0, z: -1 }))
   await expect.poll(async () => (await editorState(page)).selectedId).toBe(a)
+  // Fine frees the corner's angle (it snaps to 15 degrees from the wall's other end otherwise, whatever Snap: ruling R5).
+  await setFine(page, true)
   // The settings drawer opened with the selection: the corner (-1, -1) is on the plan's left, clear of it.
   const handle = page.getByRole('button', { name: 'Corner of Wall 1 at its end', exact: true })
   await expect(handle).toBeVisible()
@@ -208,6 +208,29 @@ test('dragging a wall’s middle in the plan moves the whole wall and detaches i
   expect(await wallOf(page, a)).toEqual(before.a)
   await press(page, 'Undo')
   await expect.poll(async () => await wallOf(page, b)).toEqual(before.b)
+})
+
+test('with Fine on, a wall is drawn at the angle dragged; its end still snaps onto another wall’s end (ruling R5)', async ({ page }) => {
+  await freshNewLayout(page)
+  // Fine is on the Transform bar, shown while something is selected: a box, Fine, the box undone (Fine stays on: an editor setting; the
+  // plan then fits the empty scene's bounds, as in `drawL`), then "Wall".
+  await addFromAddButton(page, 'Box')
+  await setFine(page, true)
+  await press(page, 'Undo')
+  await expect.poll(async () => (await sceneNodes(page)).some((n) => n.name === 'Box 1')).toBe(false)
+  await addFromAddButton(page, 'Wall')
+  await expect(banner(page)).toBeVisible()
+  await settled(page)
+  // 3 m west and 0.5 m south: 9.5 degrees off the line, which a 15 degree snap would make level.
+  await dragWithoutHover(page, await planPoint(page, { x: 2, y: 0, z: -1 }), await planPoint(page, { x: -1, y: 0, z: -0.5 }))
+  await expect.poll(async () => (await walls(page)).length).toBe(1)
+  const w1 = (await wallOf(page, await nodeIdNamed(page, 'Wall 1')))!
+  expectNear(w1.start, { x: 2, z: -1 })
+  expectNear(w1.end, { x: -1, z: -0.5 })
+  // A second wall dragged to within 15 cm of the first one's start joins it exactly.
+  await dragWithoutHover(page, await planPoint(page, { x: 2, y: 0, z: 2 }), await planPoint(page, { x: 2.08, y: 0, z: -0.93 }))
+  await expect.poll(async () => (await walls(page)).length).toBe(2)
+  expect((await wallOf(page, await nodeIdNamed(page, 'Wall 2')))!.end).toEqual(w1.start)
 })
 
 test('walls are saved and come back on a reload', async ({ page }) => {

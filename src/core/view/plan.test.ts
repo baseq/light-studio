@@ -22,9 +22,11 @@ import {
   scaleBarLength,
   screenToPlan,
   snapPlanPoint,
+  turnedOnPlan,
   yawFromHandle,
   type PlanView,
 } from './plan'
+import { angleTracker, dragScaler } from '../math/fineDrag'
 
 /** A small deterministic generator (mulberry32), so the "random" points are the same on every run. */
 function random(seed: number): () => number {
@@ -279,13 +281,61 @@ describe('planViewForWheel', () => {
 })
 
 describe('movedOnPlan', () => {
-  it('moves by the pointer\'s travel times the zoom, exactly', () => {
-    const p = movedOnPlan({ x: 1, z: 2 }, { x: 300, y: 200 }, { x: 400, y: 200 }, 0.004, null)
+  const scale = () => ({ x: dragScaler(), z: dragScaler() })
+  const plain = () => ({ snapStep: null, scale: scale(), fine: false })
+  it('moves by the pointer’s travel times the zoom, exactly', () => {
+    const p = movedOnPlan({ x: 1, z: 2 }, { x: 300, y: 200 }, { x: 400, y: 200 }, 0.004, plain())
     expect(p.x).toBe(1 + 100 * 0.004)
     expect(p.z).toBe(2)
   })
-  it('snaps to the move step when one is given', () => {
-    expect(movedOnPlan({ x: 1, z: 2 }, { x: 0, y: 0 }, { x: 33, y: -12 }, 0.01, 0.25)).toEqual({ x: 1.25, z: 2 })
+  it('a 100 px drag at 0.01 m/px moves 1 m; with Fine, 0.1 m', () => {
+    expect(movedOnPlan({ x: 0, z: 0 }, { x: 0, y: 0 }, { x: 100, y: 0 }, 0.01, plain()).x).toBeCloseTo(1, 12)
+    const p = movedOnPlan({ x: 0, z: 0 }, { x: 0, y: 0 }, { x: 100, y: 100 }, 0.01, { snapStep: null, scale: scale(), fine: true })
+    expect(p.x).toBeCloseTo(0.1, 12)
+    expect(p.z).toBeCloseTo(0.1, 12)
+  })
+  it('Fine turned on mid-drag continues from where the object is (no jump)', () => {
+    const opts = { snapStep: null, scale: scale(), fine: false }
+    expect(movedOnPlan({ x: 0, z: 0 }, { x: 0, y: 0 }, { x: 50, y: 0 }, 0.01, opts).x).toBeCloseTo(0.5, 12)
+    opts.fine = true
+    expect(movedOnPlan({ x: 0, z: 0 }, { x: 0, y: 0 }, { x: 50, y: 0 }, 0.01, opts).x).toBeCloseTo(0.5, 12)
+    expect(movedOnPlan({ x: 0, z: 0 }, { x: 0, y: 0 }, { x: 150, y: 0 }, 0.01, opts).x).toBeCloseTo(0.6, 12)
+  })
+  it('snaps in steps of the move step from the start, not to a grid: 1.23 dragged 0.37 m at 0.1 is 1.63 (not 1.6)', () => {
+    const p = movedOnPlan({ x: 1.23, z: 0.5 }, { x: 0, y: 0 }, { x: 37, y: 0 }, 0.01, { snapStep: 0.1, scale: scale(), fine: false })
+    expect(p.x).toBe(1.63)
+    expect(p.z).toBe(0.5)
+    expect(movedOnPlan({ x: 1, z: 2 }, { x: 0, y: 0 }, { x: 33, y: -12 }, 0.01, { snapStep: 0.25, scale: scale(), fine: false })).toEqual({ x: 1.25, z: 2 })
+  })
+})
+
+describe('turnedOnPlan (the rotate handle)', () => {
+  const deg = (d: number) => (d * Math.PI) / 180
+  const plain = (fine = false, snapStep: number | null = null) => ({ snapStep, scale: dragScaler(), fine })
+  it('a 90° sweep turns the yaw by 90°; with Fine, 9°', () => {
+    expect(turnedOnPlan(0, deg(90), plain()).yaw).toBeCloseTo(deg(90), 12)
+    expect(turnedOnPlan(deg(10), deg(-90), plain()).yaw).toBeCloseTo(deg(-80), 12)
+    const fine = turnedOnPlan(0, deg(90), plain(true))
+    expect(fine.yaw).toBeCloseTo(deg(9), 12)
+    expect(fine.turn).toBeCloseTo(deg(9), 12)
+  })
+  it('with Snap 15° from a start yaw of 7°, a 50° sweep gives 52°', () => {
+    const r = turnedOnPlan(deg(7), deg(50), plain(false, deg(15)))
+    expect(r.yaw).toBeCloseTo(deg(52), 6)
+    expect(r.turn).toBeCloseTo(deg(45), 6)
+  })
+  it('the swept angle from the angle tracker: a quarter circle clockwise on the screen (north to east) is -90°', () => {
+    const t = angleTracker({ x: 100, y: 100 }, { x: 100, y: 0 })
+    t.move({ x: 170.7, y: 29.3 })
+    const swept = t.move({ x: 200, y: 100 })
+    expect(turnedOnPlan(0, swept, plain()).yaw).toBeCloseTo(deg(-90), 9)
+  })
+  it('the yaw is kept within (-pi, pi], and the turn is not (a turn past 180° reads as one)', () => {
+    const r = turnedOnPlan(deg(170), deg(30), plain())
+    expect(r.yaw).toBeCloseTo(deg(-160), 9)
+    expect(r.turn).toBeCloseTo(deg(30), 9)
+    expect(turnedOnPlan(0, deg(200), plain()).turn).toBeCloseTo(deg(200), 9)
+    expect(Object.is(turnedOnPlan(0, 0, plain()).yaw, -0)).toBe(false)
   })
 })
 

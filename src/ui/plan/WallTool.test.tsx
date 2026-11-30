@@ -21,20 +21,20 @@ const tool = (): PlanTool => {
   if (!t) throw new Error('no plan tool')
   return t
 }
-/** A press-drag-lift from `a` to `b` (floor points), through their middle. */
-const drag = (a: { x: number; z: number }, b: { x: number; z: number }) =>
+/** A press-drag-lift from `a` to `b` (floor points), through their middle; `fine` as the plan gives it (Fine on, or Shift held). */
+const drag = (a: { x: number; z: number }, b: { x: number; z: number }, fine = false) =>
   act(() => {
     tool().press(a)
-    tool().drag({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 })
-    tool().drag(b)
-    tool().release(b, false)
+    tool().drag({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, fine)
+    tool().drag(b, fine)
+    tool().release(b, false, fine)
   })
 /** A tap at floor point `p`, `after` ms after the last. */
-const tap = (p: { x: number; z: number }, after = 1000) =>
+const tap = (p: { x: number; z: number }, after = 1000, fine = false) =>
   act(() => {
     now += after
     tool().press(p)
-    tool().release(p, true)
+    tool().release(p, true, fine)
   })
 
 beforeEach(() => {
@@ -87,7 +87,7 @@ describe('WallTool', () => {
     render(<WallTool />)
     act(() => {
       tool().press({ x: 0, z: 0 })
-      tool().drag({ x: 2, z: 0 })
+      tool().drag({ x: 2, z: 0 }, false)
     })
     expect(screen.getByTestId('wall-preview')).toBeInTheDocument()
     expect(screen.getByTestId('wall-preview-length')).toHaveTextContent('2.00 m')
@@ -152,7 +152,8 @@ describe('WallTool', () => {
     render(<WallTool />)
     drag({ x: 0, z: 0 }, { x: 4, z: 0 })
     tap({ x: 4, z: 2 })
-    tap({ x: 2, z: -2 })
+    // With Fine, so the angle is free (walls snap to 15 degrees otherwise, ruling R5).
+    tap({ x: 2, z: -2 }, 1000, true)
     expect(walls().map(ends)).toEqual([
       [0, 0, 4, 0],
       [4, 0, 4, 2],
@@ -173,6 +174,29 @@ describe('WallTool', () => {
     const w = walls()[2]!
     expect(w.end.x).toBeCloseTo(5 + 3 * Math.cos(Math.PI / 12), 9)
     expect(w.end.z).toBeCloseTo(2 + 3 * Math.sin(Math.PI / 12), 9)
+  })
+
+  it('snaps to 15 degrees with Snap off too; Fine frees the angle, and ends still snap onto other walls’ ends (ruling R5)', () => {
+    S().apply((d) => addNode(d, { ...createWall({ x: 5, z: 5 }, { x: 6, z: 5 }, 'Old')!, id: 'old' }))
+    useEditorStore.setState({ snapEnabled: false })
+    act(() => E().setWallMode(true))
+    render(<WallTool />)
+    const a = (10 * Math.PI) / 180
+    const off = { x: 3 * Math.cos(a), z: 3 * Math.sin(a) }
+    drag({ x: 0, z: 0 }, off)
+    expect(walls()[1]!.end.x).toBeCloseTo(3 * Math.cos(Math.PI / 12), 9)
+    expect(walls()[1]!.end.z).toBeCloseTo(3 * Math.sin(Math.PI / 12), 9)
+    // Fine: where the finger lifted.
+    drag({ x: 0, z: -3 }, { x: off.x, z: off.z - 3 }, true)
+    expect(walls()[2]!.end.x).toBeCloseTo(off.x, 9)
+    expect(walls()[2]!.end.z).toBeCloseTo(off.z - 3, 9)
+    // A tap with Fine continues the chain at a free angle too.
+    tap({ x: off.x + 1, z: off.z - 2.9 }, 1000, true)
+    expect(walls()[3]!.end.x).toBeCloseTo(off.x + 1, 9)
+    expect(walls()[3]!.end.z).toBeCloseTo(off.z - 2.9, 9)
+    // With Fine, an end within 15 cm of another wall's end still joins it.
+    drag({ x: 5.1, z: 4.9 }, { x: 5, z: 2 }, true)
+    expect(ends(walls()[4]!)).toEqual([5, 5, 5, 2])
   })
 
   it('a chain whose last wall was undone starts again: a tap then creates nothing', () => {
@@ -217,14 +241,14 @@ describe('WallTool', () => {
       const stale = tool()
       act(() => {
         stale.press({ x: 0, z: 0 })
-        stale.drag({ x: 2, z: 0 })
+        stale.drag({ x: 2, z: 0 }, false)
       })
       act(() => end())
       expect(E().wallMode).toBe(false)
       act(() => {
-        stale.drag({ x: 3, z: 0 })
-        stale.release({ x: 3, z: 0 }, false)
-        stale.release({ x: 3, z: 1 }, true)
+        stale.drag({ x: 3, z: 0 }, false)
+        stale.release({ x: 3, z: 0 }, false, false)
+        stale.release({ x: 3, z: 1 }, true, false)
       })
       expect(walls()).toEqual([])
       expect(S().canUndo).toBe(false)

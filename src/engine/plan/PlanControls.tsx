@@ -1,6 +1,7 @@
 import { useThree } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo } from 'react'
 import type * as THREE from 'three'
+import { dragScaler, formatDragReadout, type DragScaler } from '../../core/math/fineDrag'
 import { movedOnPlan, planViewAbout, planViewForPinch, planViewForWheel, screenToPlan, type PlanPoint, type PlanView } from '../../core/view/plan'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
@@ -15,7 +16,8 @@ type Point = { x: number; y: number }
 
 /** The press that began the gesture (or the finger left after a pinch), and what the view and the object were then. */
 type Press = { id: number; at: Point; view: PlanView; nodeId: string | null; draggable: boolean; tool: PlanTool | null }
-type Drag = { nodeId: string; object: THREE.Object3D; start: PlanPoint }
+/** An object being dragged: where it started, and the drag's running Fine scale per floor axis. */
+type Drag = { nodeId: string; object: THREE.Object3D; start: PlanPoint; scale: { x: DragScaler; z: DragScaler } }
 
 const editor = () => useEditorStore.getState()
 
@@ -25,8 +27,9 @@ const editor = () => useEditorStore.getState()
  * - **A tap** (a press that moves at most `TAP_SLOP_PX`) selects what it picks (`pickPlan`: a light's or camera's symbol, else the topmost
  *   object); on empty space nothing claims it and the viewport deselects.
  * - **A one-finger (or left-button) drag** that starts on an object moves it on the floor, its height kept, following the finger exactly
- *   (`movedOnPlan`), snapped to the move step when snapping is on; it selects the object (without opening the drawer) and is committed
- *   as one undo step when the finger lifts (or the system takes it). In a read-only scene, and with the middle mouse button, it pans.
+ *   (`movedOnPlan`): a tenth of the travel with Fine (the toggle, or Shift held), in whole move steps from where it started with Snap (the
+ *   toggle, or Ctrl or Cmd held). A live readout shows the change while it goes. It selects the object (without opening the drawer) and is
+ *   committed as one undo step when the finger lifts (or the system takes it). In a read-only scene, and with the middle mouse button, it pans.
  * - **A drag on empty space** pans: the floor point under the finger stays under it.
  * - **Two fingers** pinch and pan together: the floor point under their first midpoint stays under their midpoint, zoomed by their spread.
  *   Lifting one leaves the other panning. A second finger while an object is being dragged is not taken (the drag goes on).
@@ -84,6 +87,7 @@ export class PlanGesture {
       abandonPlanEdit(this.drag.nodeId, this.drag.object)
       this.drag = null
       setPlanDragging(null)
+      editor().setDragReadout(null)
     } else if (this.press?.id === id && this.press.tool) {
       this.cancelTool()
     } else if (this.press?.id === id && (this.mode === 'pan' || this.mode === 'pending')) {
@@ -159,18 +163,24 @@ export class PlanGesture {
       this.mode = this.press.tool ? 'tool' : this.startDrag() ? 'drag' : 'pan'
     }
     if (this.mode === 'tool' && this.press?.tool) {
-      this.press.tool.drag(this.floor(p))
+      this.press.tool.drag(this.floor(p), editor().fineEnabled || pe.shiftKey)
     } else if (this.mode === 'pan' && this.press) {
       const view = this.press.view
       editor().setPlanView(planViewAbout(rect, p, screenToPlan(view, rect, this.press.at), view.metresPerPixel))
     } else if (this.mode === 'drag' && this.drag && this.press) {
       const e2 = editor()
-      const to = movedOnPlan(this.drag.start, this.press.at, p, this.press.view.metresPerPixel, e2.snapEnabled ? e2.translateStep : null)
-      moveOnFloor(this.drag.object, to)
+      const fine = e2.fineEnabled || pe.shiftKey
+      const snap = e2.snapEnabled || pe.ctrlKey || pe.metaKey
+      const d = this.drag
+      const to = movedOnPlan(d.start, this.press.at, p, this.press.view.metresPerPixel, { snapStep: snap ? e2.translateStep : null, scale: d.scale, fine })
+      moveOnFloor(d.object, to)
       // Held inside the scene's bounds, as the commit will store it (M3 Task 5b).
-      holdInBounds(this.drag.nodeId, this.drag.object)
+      holdInBounds(d.nodeId, d.object)
       // An aimed light or camera turns to keep facing its target as it goes (spec 7.6).
-      aimLive(this.drag.nodeId, this.drag.object)
+      aimLive(d.nodeId, d.object)
+      // The readout shows the move the object got, after the bounds held it (ruling R8).
+      const w = worldPositionOf(d.object)
+      e2.setDragReadout(formatDragReadout({ kind: 'move', delta: { x: w.x - d.start.x, y: 0, z: w.z - d.start.z } }, fine, snap), { x: p.x, y: p.y })
       objectChanged()
     } else if (this.mode === 'pinch' && this.pinch) {
       const a = this.pointers.get(this.pinch.a)
@@ -185,7 +195,7 @@ export class PlanGesture {
     const object = id !== null ? getObject(id) : undefined
     if (id === null || !object) return false
     const w = worldPositionOf(object)
-    this.drag = { nodeId: id, object, start: { x: w.x, z: w.z } }
+    this.drag = { nodeId: id, object, start: { x: w.x, z: w.z }, scale: { x: dragScaler(), z: dragScaler() } }
     setPlanDragging(id)
     if (editor().selectedId !== id) useEditorStore.setState({ selectedId: id })
     debugNote('plan', 'drag started', () => ({ nodeId: id }))
@@ -197,6 +207,7 @@ export class PlanGesture {
     if (!d) return
     this.drag = null
     setPlanDragging(null)
+    editor().setDragReadout(null)
     if (commit) commitPlanEdit(d.nodeId, d.object)
     else abandonPlanEdit(d.nodeId, d.object)
     // The overlay drops the distance label in the next frame.
@@ -217,7 +228,7 @@ export class PlanGesture {
       const tap = this.mode === 'pending'
       if (tap) claimTap()
       this.press = this.press && { ...this.press, tool: null }
-      if (pe.type === 'pointerup') tool.release(this.floor({ x: pe.clientX, y: pe.clientY }), tap)
+      if (pe.type === 'pointerup') tool.release(this.floor({ x: pe.clientX, y: pe.clientY }), tap, editor().fineEnabled || pe.shiftKey)
       else tool.cancel()
     } else if (this.mode === 'pending' && this.press?.id === pe.pointerId) {
       // A tap: what it picked is selected (an empty spot is left to the viewport, which deselects).

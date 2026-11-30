@@ -17,10 +17,13 @@ import {
   nodeIdNamed,
   press,
   sceneNodes,
+  setFine,
   setSnap,
   settled,
   tapAt,
   tapEmptyScene,
+  tuckDrawer,
+  underDrawer,
 } from './helpers.js'
 
 // M3 Task 3: the overhead Plan view: drawn where the plan maths says, direct drags on the floor, the rotate handle, pan and
@@ -178,6 +181,130 @@ test('the rotate handle turns the selected box 90° (to face east) in one undo s
   await expect.poll(async () => rotationOf(page, id)).toEqual({ x: 0, y: 0, z: 0, w: 1 })
   // The position edits are the step before.
   expect((await positionOf(page, 'Box 1')).x).toBe(1)
+})
+
+// Fine moves and turns (spec 2026-11-29, section 6): the plan follows the same Fine and Snap rules as the gizmo.
+
+/** Selects Box 1 (at (1, 0, 2)) with a tap in the plan, and turns Fine on with the Transform bar (shown while something is selected). */
+async function fineOnBox(page: Page, id: string): Promise<void> {
+  await tapAt(page, await planPoint(page, { x: 1, y: 0, z: 2 }))
+  await expect.poll(async () => (await editorState(page)).selectedId).toBe(id)
+  await setFine(page, true)
+}
+
+/** The page points of a quarter turn clockwise on the screen round `centre`, starting at `from`. */
+const quarterTurn = (centre: Point, from: Point): Point[] =>
+  Array.from({ length: 10 }, (_, i) => {
+    const a = ((Math.PI / 2) * i) / 9
+    const dx = from.x - centre.x
+    const dy = from.y - centre.y
+    return { x: centre.x + dx * Math.cos(a) - dy * Math.sin(a), y: centre.y + dx * Math.sin(a) + dy * Math.cos(a) }
+  })
+
+test('a Fine drag in the plan moves a tenth', async ({ page }) => {
+  const id = await boxInPlan(page, 0.5)
+  await fineOnBox(page, id)
+  // Fine stays on with nothing selected (an editor setting); a drag selects without opening the drawer.
+  await tapEmptyScene(page)
+  await expect.poll(async () => (await editorState(page)).selectedId).toBeNull()
+  await settled(page)
+  const v = await planView(page)
+  const from = await planPoint(page, { x: 1, y: 0, z: 2 })
+  const held = await holdDrag(page, from)
+  await held.moveTo({ x: from.x + 100, y: from.y })
+  // The readout shows the change while the finger is down, and goes when it lifts.
+  await expect(page.getByTestId('drag-readout')).toHaveText(/^\+\d+(\.\d)? cm along X · Fine$/)
+  await held.release()
+  await expect(page.getByTestId('drag-readout')).toHaveCount(0)
+  await expect.poll(async () => (await positionOf(page, 'Box 1')).x).not.toBe(1)
+  const p = await positionOf(page, 'Box 1')
+  expect(p.x).toBeCloseTo(1 + 10 * v.metresPerPixel, 9)
+  expect(p.y).toBe(0.5)
+  expect(p.z).toBeCloseTo(2, 9)
+})
+
+test('Snap in the plan counts from the start', async ({ page }) => {
+  await freshNewLayout(page)
+  await addFromAddButton(page, 'Box')
+  await fill(page, 'Position X', '1.23')
+  await fill(page, 'Position Z', '0.5')
+  await expect.poll(async () => (await positionOf(page, 'Box 1')).z).toBe(0.5)
+  await setSnap(page, true)
+  await tapEmptyScene(page)
+  await expect(page.getByRole('complementary', { name: 'Settings', exact: true })).toHaveCount(0)
+  await activate(page, viewRadio(page, 'Plan'))
+  await expect(viewRadio(page, 'Plan')).toHaveAttribute('aria-checked', 'true')
+  await settled(page)
+  const id = await nodeIdNamed(page, 'Box 1')
+  const v = await planView(page)
+  const from = await planPoint(page, { x: 1.23, y: 0, z: 0.5 })
+  // 0.37 m to the right, in steps: every position on the way is 1.23 plus whole 0.1 m steps, never a world grid's 1.3 or 1.6.
+  const px = 0.37 / v.metresPerPixel
+  const held = await holdDrag(page, from)
+  const seen: number[] = []
+  for (let i = 1; i <= 8; i++) {
+    await held.moveTo({ x: from.x + (px * i) / 8, y: from.y })
+    seen.push((await call<World>(page, 'worldPositionOf', id)).x)
+  }
+  await held.release()
+  for (const x of seen) expect(Math.abs((x - 1.23) / 0.1 - Math.round((x - 1.23) / 0.1)), `x ${x} during the drag`).toBeLessThan(1e-6)
+  await expect.poll(async () => (await positionOf(page, 'Box 1')).x).not.toBe(1.23)
+  const p = await positionOf(page, 'Box 1')
+  expect(p.x).toBeCloseTo(1.63, 6)
+  expect(p.z).toBeCloseTo(0.5, 9)
+})
+
+test('the rotate handle with Fine turns a tenth', async ({ page }) => {
+  const id = await boxInPlan(page)
+  await fineOnBox(page, id)
+  const centre = await planPoint(page, { x: 1, y: 0, z: 2 })
+  const handle = page.getByRole('slider', { name: 'Turn Box 1', exact: true })
+  await expect(handle).toBeVisible()
+  await settled(page)
+  const hy = Number(await handle.getAttribute('data-y'))
+  // A quarter turn of the finger round the box, clockwise on the screen (north to east): -90° without Fine, -9° with it.
+  await dragWithoutHover(page, { x: centre.x, y: hy }, { x: centre.x + (centre.y - hy), y: centre.y })
+  await expect(handle).toHaveAttribute('aria-valuenow', '-9')
+  const q = await rotationOf(page, id)
+  expect(q.y).toBeCloseTo(Math.sin((-4.5 * Math.PI) / 180), 6)
+  expect(q.w).toBeCloseTo(Math.cos((-4.5 * Math.PI) / 180), 6)
+  expect(q.x).toBeCloseTo(0, 9)
+  expect(q.z).toBeCloseTo(0, 9)
+  // The readout follows the turn while the finger is down (a quarter circle round the box this time), and goes after.
+  await settled(page)
+  const hx2 = Number(await handle.getAttribute('data-x'))
+  const hy2 = Number(await handle.getAttribute('data-y'))
+  const points = quarterTurn(centre, { x: hx2, y: hy2 })
+  if (await underDrawer(page, points)) await tuckDrawer(page)
+  const held = await holdDrag(page, points[0]!)
+  for (const p of points.slice(1)) await held.moveTo(p)
+  await expect(page.getByTestId('drag-readout')).toHaveText(/^−9\.\d° · Fine$/)
+  await held.release()
+  await expect(page.getByTestId('drag-readout')).toHaveCount(0)
+})
+
+test('one undo step each: a Fine drag and a Fine turn in the plan', async ({ page }) => {
+  const id = await boxInPlan(page)
+  await fineOnBox(page, id)
+  await settled(page)
+  const v = await planView(page)
+  const from = await planPoint(page, { x: 1, y: 0, z: 2 })
+  await dragWithoutHover(page, from, { x: from.x + 100, y: from.y })
+  await expect.poll(async () => (await positionOf(page, 'Box 1')).x).not.toBe(1)
+  const moved = (await positionOf(page, 'Box 1')).x
+  expect(moved).toBeCloseTo(1 + 10 * v.metresPerPixel, 9)
+  const handle = page.getByRole('slider', { name: 'Turn Box 1', exact: true })
+  await settled(page)
+  const centre = await planPoint(page, { x: moved, y: 0, z: 2 })
+  const hy = Number(await handle.getAttribute('data-y'))
+  await dragWithoutHover(page, { x: centre.x, y: hy }, { x: centre.x + (centre.y - hy), y: centre.y })
+  await expect(handle).toHaveAttribute('aria-valuenow', '-9')
+  await press(page, 'Undo')
+  await expect.poll(async () => rotationOf(page, id)).toEqual({ x: 0, y: 0, z: 0, w: 1 })
+  expect((await positionOf(page, 'Box 1')).x).toBe(moved)
+  await press(page, 'Undo')
+  await expect.poll(async () => (await positionOf(page, 'Box 1')).x).toBe(1)
+  expect(await rotationOf(page, id)).toEqual({ x: 0, y: 0, z: 0, w: 1 })
 })
 
 test('a one-finger drag on empty space pans: the floor point under the finger stays under it', async ({ page }) => {
