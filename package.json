@@ -10,6 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc -b",
     "e2e": "node scripts/e2e.mjs",
+    "ipad": "node scripts/ipad.mjs",
     "lint": "eslint .",
     "copy-decoders": "node scripts/copy-decoders.mjs",
     "postinstall": "npm run copy-decoders",
