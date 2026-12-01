@@ -704,13 +704,36 @@ describe('aiming (M3 Task 4)', () => {
     expectPointsAt(node(d, 'L'), t);
   });
 
-  it('a rotation from the gizmo on an aimed light clears its target (it becomes free) and keeps that rotation', () => {
-    const d = aimRig();
-    setTarget(d, null, 'L', { x: 2, y: 1.6, z: -1 });
+  it('a direct turn of an aimed light changes nothing (no patches) and keeps its target', () => {
+    // Aims stay until Release aim (aim-lock design, rule 1).
+    const d0 = produce(aimRig(), (d) => setTarget(d, null, 'L', { x: 2, y: 1.6, z: -1 }));
     const turned = { x: 0, y: Math.sin(0.3), z: 0, w: Math.cos(0.3) };
-    setTransform(d, null, 'L', { ...node(d, 'L').transform, rotation: turned });
-    expect(targetOf(node(d, 'L'))).toBeNull();
-    expect(node(d, 'L').transform.rotation).toEqual(turned);
+    const [d1, patches] = produceWithPatches(d0, (d) => setTransform(d, null, 'L', { ...node(d0, 'L').transform, rotation: turned }));
+    expect(patches).toEqual([]);
+    expect(targetOf(node(d1, 'L'))).toEqual({ x: 2, y: 1.6, z: -1 });
+  });
+
+  it('a turn and a move together keep the aim, aimed from the new position', () => {
+    const d = aimRig();
+    const t = { x: 2, y: 1.6, z: -1 };
+    setTarget(d, null, 'L', t);
+    const turned = { x: 0, y: Math.sin(0.3), z: 0, w: Math.cos(0.3) };
+    setTransform(d, null, 'L', { ...node(d, 'L').transform, position: { x: -1, y: 2, z: 2 }, rotation: turned });
+    expect(targetOf(node(d, 'L'))).toEqual(t);
+    expect(node(d, 'L').transform.position).toEqual({ x: -1, y: 2, z: 2 });
+    expectPointsAt(node(d, 'L'), t);
+  });
+
+  it('in a shot, a moved and turned aimed light re-aims from the shot position and keeps the shot target', () => {
+    const d = aimRig();
+    const t = { x: 0, y: 1, z: 0 };
+    setTarget(d, 's1', 'L', t);
+    const turned = { x: 0, y: Math.sin(0.4), z: 0, w: Math.cos(0.4) };
+    const seen0 = resolveNode(d, 's1', 'L') as PlacedNode;
+    setTransform(d, 's1', 'L', { ...seen0.transform, position: { x: 3, y: 2, z: 1 }, rotation: turned });
+    const seen = resolveNode(d, 's1', 'L') as PlacedNode;
+    expect(targetOf(seen)).toEqual(t);
+    expectPointsAt(seen, t);
   });
 
   it('a free light moves as before (its rotation is not touched)', () => {

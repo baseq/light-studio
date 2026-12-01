@@ -78,12 +78,12 @@ async function fresnelNearBox(page: Page): Promise<string> {
   return id
 }
 
-test('a Fresnel added from the Light ring near a box is aimed at the box’s centre at 1.6 m, and its -Z points there', async ({ page }) => {
+test('a Fresnel added from the Light ring near a box is aimed at the box’s top (no higher than 1.6 m), and its -Z points there', async ({ page }) => {
   const id = await fresnelNearBox(page)
-  expect(await targetOf(page, id)).toEqual({ x: 0, y: 1.6, z: 0 })
+  expect(await targetOf(page, id)).toEqual({ x: 0, y: 1, z: 0 })
   const p = await positionOf(page, 'Fresnel spot 1')
   expect(p.y).toBe(2)
-  await expectAimedAt(page, id, p, { x: 0, y: 1.6, z: 0 })
+  await expectAimedAt(page, id, p, { x: 0, y: 1, z: 0 })
   // The plan draws its target dot with a dashed line to it, where the target is; no direction tick.
   const dot = page.getByTestId(`target-dot-${id}`)
   await expect(dot).toBeAttached()
@@ -111,7 +111,7 @@ test('dragging its target dot in the plan turns the light to follow (its beam to
   await expect.poll(async () => (await targetOf(page, id))?.z).toBeLessThan(0)
   const t = (await targetOf(page, id))!
   expect(t.x).toBeCloseTo(0, 9)
-  expect(t.y).toBe(1.6)
+  expect(t.y).toBe(1)
   expect(t.z).toBeCloseTo(-60 * mpp, 6)
   const p = await positionOf(page, 'Fresnel spot 1')
   await settled(page)
@@ -128,7 +128,7 @@ test('dragging its target dot in the plan turns the light to follow (its beam to
   const toTarget = { x: targetAt.x - lightAt.x, y: targetAt.y - lightAt.y }
   expect(angleBetween({ x: mid.x, y: mid.y, z: 0 }, { x: toTarget.x, y: toTarget.y, z: 0 })).toBeLessThan(0.5)
   await press(page, 'Undo')
-  await expect.poll(() => targetOf(page, id)).toEqual({ x: 0, y: 1.6, z: 0 })
+  await expect.poll(() => targetOf(page, id)).toEqual({ x: 0, y: 1, z: 0 })
   await expect.poll(async () => (await sceneNodes(page)).some((n) => n.name === 'Fresnel spot 1')).toBe(true)
 })
 
@@ -137,7 +137,7 @@ test('dragging the light up 0.5 m in the side view sets its height and changes t
   const view = page.getByRole('group', { name: 'Side view', exact: true })
   await expect(view).toBeVisible()
   await expect(view).toContainText('2.00 m')
-  await expect(view).toContainText('1.60 m')
+  await expect(view).toContainText('1.00 m')
   const tilt = page.getByTestId('side-tilt')
   const tiltBefore = await tilt.textContent()
   expect(tiltBefore).toMatch(/^tilt \d+° down$/)
@@ -150,8 +150,8 @@ test('dragging the light up 0.5 m in the side view sets its height and changes t
   await expect.poll(async () => (await positionOf(page, 'Fresnel spot 1')).y).toBe(2.5)
   await expect(view).toContainText('2.50 m')
   await expect(tilt).not.toHaveText(tiltBefore!)
-  expect(await targetOf(page, id)).toEqual({ x: 0, y: 1.6, z: 0 })
-  await expectAimedAt(page, id, await positionOf(page, 'Fresnel spot 1'), { x: 0, y: 1.6, z: 0 })
+  expect(await targetOf(page, id)).toEqual({ x: 0, y: 1, z: 0 })
+  await expectAimedAt(page, id, await positionOf(page, 'Fresnel spot 1'), { x: 0, y: 1, z: 0 })
   await press(page, 'Undo')
   await expect.poll(async () => (await positionOf(page, 'Fresnel spot 1')).y).toBe(2)
   await expect(tilt).toHaveText(tiltBefore!)
@@ -208,8 +208,8 @@ test('a camera from the Camera ring arrives aimed; Focus on target sets its focu
   await addFromAddButton(page, 'Camera')
   const id = await nodeIdNamed(page, 'Camera 1')
   const t = (await targetOf(page, id))!
-  // At the middle of the nearest box (both are 1 m cubes on the floor): a camera aims at its subject's own height (controller ruling, Task 7).
-  expect(t.y).toBe(0.5)
+  // At the top of the nearest box (both are 1 m cubes on the floor): a camera aims at its subject's top, no higher than 1.6 m (aim-lock design, rule 6).
+  expect(t.y).toBe(1)
   await expect(page.getByTestId(`target-dot-${id}`)).toBeAttached()
   await activate(page, page.getByRole('button', { name: 'Focus on target', exact: true }))
   await savedToStorage(page)

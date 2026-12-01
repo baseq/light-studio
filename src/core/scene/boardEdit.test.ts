@@ -24,7 +24,7 @@ describe('bounce light and bounce boards (M3 Task 5c)', () => {
     expect(parseScene(serializeScene(off))).toEqual({ ok: true, doc: off });
   });
 
-  it('a board is aimed like a light: it turns to face its target, stays aimed when moved, and is freed by a direct turn', () => {
+  it('a board is aimed like a light: it turns to face its target, stays aimed when moved or turned directly', () => {
     const { doc } = sceneWithBoard();
     expect(isAimable(boardOf(doc))).toBe(true);
     const aimed = produce(doc, (d) => setTarget(d, null, 'b', { x: 3, y: 1.3, z: 0 }));
@@ -38,9 +38,10 @@ describe('bounce light and bounce boards (M3 Task 5c)', () => {
     expect(g.x).toBeCloseTo(Math.SQRT1_2, 9);
     expect(g.z).toBeCloseTo(-Math.SQRT1_2, 9);
     expect(boardOf(moved).target).toEqual({ x: 3, y: 1.3, z: 0 });
-    // A direct turn frees it.
+    // A direct turn does not free it: it stays aimed (aim-lock design, rule 1).
     const turned = produce(aimed, (d) => setTransform(d, null, 'b', { ...boardOf(aimed).transform, rotation: { x: 0, y: 1, z: 0, w: 0 } }));
-    expect(boardOf(turned).target).toBeNull();
+    expect(boardOf(turned).target).toEqual({ x: 3, y: 1.3, z: 0 });
+    expect(boardOf(turned).transform.rotation).toEqual(boardOf(aimed).transform.rotation);
   });
 
   it('a duplicate keeps its own copy of the target; a board put under a parent is freed', () => {

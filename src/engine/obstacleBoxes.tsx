@@ -5,8 +5,8 @@ import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_ONLY } from './metering'
 import { getObject } from './objectRegistry'
 
-/** An obstacle's world box, and what kind of node it is (a light is not aimed at a wall: see `defaultTarget`). */
-export type ObstacleBox = Box & { kind: 'prop' | 'model' | 'wall' }
+/** An obstacle's world box, what kind of node it is (a light is not aimed at a wall: see `defaultTarget`) and which node it is. */
+export type ObstacleBox = Box & { kind: 'prop' | 'model' | 'wall'; id?: string }
 
 let provider: (() => ObstacleBox[]) | null = null
 
@@ -53,7 +53,7 @@ export function ObstacleBoxesRegistrar() {
         const object = getObject(id)
         if (!object || !visibleUpward(object)) continue
         const b = nodeBox(id, object)
-        if (!b.isEmpty()) boxes.push({ kind: node.kind, min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } })
+        if (!b.isEmpty()) boxes.push({ id, kind: node.kind, min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } })
       }
       return boxes
     }

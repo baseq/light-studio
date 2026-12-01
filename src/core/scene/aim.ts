@@ -69,30 +69,33 @@ export function aimRotation(position: Vec3, target: Vec3, fallbackYaw = 0): Quat
 }
 
 /**
- * Where a light or camera added at `at` (a floor point, or where it stands) aims first: the centre of the object nearest to it (measured on
- * the floor) at 1.6 m, or for a camera (`atObjectHeight`) at that centre's own height, so the object is in its frame (controller ruling,
- * M3 Task 7); on an empty floor, 3 m along `facingYaw` (the way it faces when added) at 1.6 m. Walls (`kind` 'wall') are left out: the
- * middle of a wall is not what a light added beside it is for.
+ * Where a light or camera added at `at` (a floor point, or where it stands) aims first (aim-lock design 2026-12-01, rule 6): its subject's
+ * centre on the floor, at the subject's top but no higher than 1.6 m (a table's top, a standing actor's face height); 1.6 m when the top is
+ * not known. The subject is `preferredId` (the selection) when it names one of `objects`, else the object nearest to `at` (measured on the
+ * floor). Walls (`kind` 'wall') are never the subject: the middle of a wall is not what a light added beside it is for. On an empty floor,
+ * 3 m along `facingYaw` (the way it faces when added) at 1.6 m.
  */
-export function defaultTarget(at: Vec3, objects: readonly { centre: Vec3; kind?: string }[], facingYaw: number, { atObjectHeight = false }: { atObjectHeight?: boolean } = {}): Vec3 {
-  let best: Vec3 | null = null;
+export function defaultTarget(at: Vec3, objects: readonly { id?: string; centre: Vec3; top?: number; kind?: string }[], facingYaw: number, { preferredId = null }: { preferredId?: string | null } = {}): Vec3 {
+  const subjects = objects.filter((o) => o.kind !== 'wall');
+  let best = (preferredId !== null && subjects.find((o) => o.id === preferredId)) || null;
   let bestDistance = Infinity;
-  for (const { centre, kind } of objects) {
-    if (kind === 'wall') continue;
-    const d = Math.hypot(centre.x - at.x, centre.z - at.z);
-    if (d < bestDistance) {
-      best = centre;
-      bestDistance = d;
+  if (!best) {
+    for (const o of subjects) {
+      const d = Math.hypot(o.centre.x - at.x, o.centre.z - at.z);
+      if (d < bestDistance) {
+        best = o;
+        bestDistance = d;
+      }
     }
   }
-  if (best) return { x: best.x, y: atObjectHeight ? best.y : DEFAULT_TARGET_HEIGHT_M, z: best.z };
+  if (best) return { x: best.centre.x, y: Math.min(best.top ?? DEFAULT_TARGET_HEIGHT_M, DEFAULT_TARGET_HEIGHT_M), z: best.centre.z };
   return { x: at.x - Math.sin(facingYaw) * DEFAULT_TARGET_AHEAD_M, y: DEFAULT_TARGET_HEIGHT_M, z: at.z - Math.cos(facingYaw) * DEFAULT_TARGET_AHEAD_M };
 }
 
-/** The point 3 m ahead of a node, level at its own height: what "Aim" gives a free light or camera. */
+/** The point 3 m ahead of a node along the way it points, tilt included: what "Aim" gives a free light or camera (aim-lock design, rule 11). */
 export function targetAhead(position: Vec3, rotation: Quat): Vec3 {
-  const yaw = yawOfRotation(rotation);
-  return { x: position.x - Math.sin(yaw) * DEFAULT_TARGET_AHEAD_M, y: position.y, z: position.z - Math.cos(yaw) * DEFAULT_TARGET_AHEAD_M };
+  const f = forwardOf(rotation);
+  return { x: position.x + f.x * DEFAULT_TARGET_AHEAD_M, y: position.y + f.y * DEFAULT_TARGET_AHEAD_M, z: position.z + f.z * DEFAULT_TARGET_AHEAD_M };
 }
 
 /** How far below level the line from `position` to `target` points, in degrees (negative: above level); 0 for coincident points. */

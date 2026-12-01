@@ -102,14 +102,22 @@ describe('defaultTarget', () => {
     expect(ahead.z).toBeCloseTo(-2, 12);
   });
 
-  it('for a camera (atObjectHeight), the nearest object centre at its own height, so the object is in frame; 1.6 m on an empty floor', () => {
-    expect(defaultTarget({ x: 0, y: 0, z: 0 }, objects, 0, { atObjectHeight: true })).toEqual({ x: 1, y: 0.25, z: 1.5 });
-    expect(defaultTarget({ x: 3, y: 2, z: 0 }, objects, 0, { atObjectHeight: true })).toEqual({ x: 4, y: 0.5, z: 0 });
-    const wall = { kind: 'wall' as const, centre: { x: 0.2, y: 1.25, z: 0 } };
-    expect(defaultTarget({ x: 0, y: 0, z: 0 }, [wall, { kind: 'prop', centre: { x: 2, y: 0.5, z: 0 } }], 0, { atObjectHeight: true })).toEqual({ x: 2, y: 0.5, z: 0 });
-    const ahead = defaultTarget({ x: 1, y: 2, z: 1 }, [wall], 0, { atObjectHeight: true });
-    expect(ahead.y).toBe(1.6);
-    expect(ahead.z).toBeCloseTo(-2, 12);
+  it('aims at the subject’s top, no higher than 1.6 m (aim-lock design, rule 6)', () => {
+    const at = { x: 0, y: 0, z: 0 };
+    expect(defaultTarget(at, [{ centre: { x: 1, y: 0.375, z: 0 }, top: 0.75 }], 0)).toEqual({ x: 1, y: 0.75, z: 0 });
+    expect(defaultTarget(at, [{ centre: { x: 1, y: 0.9, z: 0 }, top: 1.8 }], 0)).toEqual({ x: 1, y: 1.6, z: 0 });
+    expect(defaultTarget(at, [{ centre: { x: 1, y: 1.1, z: 0 }, top: 2.2 }], 0)).toEqual({ x: 1, y: 1.6, z: 0 });
+    expect(defaultTarget(at, [{ centre: { x: 1, y: 0.4, z: 0 } }], 0)).toEqual({ x: 1, y: 1.6, z: 0 });
+  });
+
+  it('prefers the given subject (the selection) over a nearer object; a wall or an unknown id is not a subject', () => {
+    const near = { id: 'chair', centre: { x: 0.5, y: 0.45, z: 0 }, top: 0.9 };
+    const actor = { id: 'actor', centre: { x: 3, y: 0.9, z: 0 }, top: 1.8 };
+    const wall = { id: 'w', kind: 'wall', centre: { x: 0.2, y: 1.25, z: 0 }, top: 2.5 };
+    expect(defaultTarget({ x: 0, y: 0, z: 0 }, [near, actor, wall], 0, { preferredId: 'actor' })).toEqual({ x: 3, y: 1.6, z: 0 });
+    expect(defaultTarget({ x: 0, y: 0, z: 0 }, [near, actor, wall], 0, { preferredId: 'w' })).toEqual({ x: 0.5, y: 0.9, z: 0 });
+    expect(defaultTarget({ x: 0, y: 0, z: 0 }, [near, actor], 0, { preferredId: 'gone' })).toEqual({ x: 0.5, y: 0.9, z: 0 });
+    expect(defaultTarget({ x: 0, y: 0, z: 0 }, [near, actor], 0, { preferredId: null })).toEqual({ x: 0.5, y: 0.9, z: 0 });
   });
 
   it('on an empty floor, is 3 m along the facing yaw at 1.6 m', () => {
@@ -124,12 +132,16 @@ describe('defaultTarget', () => {
 });
 
 describe('targetAhead', () => {
-  it('is 3 m ahead along the node’s yaw, at its own height', () => {
-    const q = aimRotation({ x: 0, y: 2, z: 0 }, { x: 1, y: 0, z: 0 });
-    const t = targetAhead({ x: 0, y: 2, z: 0 }, q);
-    expect(t.x).toBeCloseTo(3, 12);
-    expect(t.y).toBe(2);
-    expect(t.z).toBeCloseTo(0, 12);
+  it('is 3 m ahead along the way the node points, tilt included (aim-lock design, rule 11)', () => {
+    const level = targetAhead({ x: 0, y: 2, z: 0 }, aimRotation({ x: 0, y: 2, z: 0 }, { x: 1, y: 2, z: 0 }));
+    expect(level.x).toBeCloseTo(3, 12);
+    expect(level.y).toBeCloseTo(2, 12);
+    expect(level.z).toBeCloseTo(0, 12);
+    // Pitched 30 degrees down: 3 m along it is 1.5 m lower.
+    const down = targetAhead({ x: 0, y: 2, z: 0 }, aimRotation({ x: 0, y: 2, z: 0 }, { x: Math.cos(Math.PI / 6), y: 2 - Math.sin(Math.PI / 6), z: 0 }));
+    expect(down.x).toBeCloseTo(3 * Math.cos(Math.PI / 6), 9);
+    expect(down.y).toBeCloseTo(0.5, 9);
+    expect(down.z).toBeCloseTo(0, 9);
   });
 });
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { Box } from '../core/scene/placement'
-import { addNode, addShot, setActiveCamera, updateNode } from '../core/scene/edit'
+import { forwardOf } from '../core/scene/aim'
+import { addNode, addShot, setActiveCamera, setTarget, updateNode } from '../core/scene/edit'
 import { createCamera, createEmptyScene, createProp } from '../core/schema/factory'
 import type { CameraNode, Transform } from '../core/schema/types'
 import type { CameraPose } from '../engine/cameraPose'
@@ -243,6 +244,40 @@ describe('setCameraFromView', () => {
     expect(world.z).toBeCloseTo(-3, 9)
     expect(child.getWorldQuaternion(new THREE.Quaternion()).angleTo(quat)).toBeLessThan(1e-9)
     unregister()
+  })
+  it('an aimed camera stays aimed: its target moves onto the view’s centre line at the same distance (aim-lock design, rule 7)', () => {
+    addCamera()
+    const c = cameras()[0]!
+    S().apply((d) => setTarget(d, null, c.id, { x: 0, y: 1.6, z: 0 }))
+    const distance = Math.hypot(c.transform.position.x, c.transform.position.y - 1.6, c.transform.position.z)
+    camera.pose = pose()
+    const aimedBefore = structuredClone(S().doc.nodes[c.id] as CameraNode)
+    setCameraFromView(c.id, (S().doc.nodes[c.id] as CameraNode).transform)
+    const n = S().doc.nodes[c.id] as CameraNode
+    expect(n.transform.position).toEqual({ x: 1.5, y: 2.25, z: -3 })
+    const f = new THREE.Vector3(0, 0, -1).applyQuaternion(quat)
+    expect(n.target).not.toBeNull()
+    expect(n.target!.x).toBeCloseTo(1.5 + f.x * distance, 6)
+    expect(n.target!.y).toBeCloseTo(2.25 + f.y * distance, 6)
+    expect(n.target!.z).toBeCloseTo(-3 + f.z * distance, 6)
+    expect(forwardOf(n.transform.rotation).x).toBeCloseTo(f.x, 6)
+    expect(forwardOf(n.transform.rotation).y).toBeCloseTo(f.y, 6)
+    // One undo step: one Undo puts both the position and the target back.
+    S().undo()
+    expect((S().doc.nodes[c.id] as CameraNode).transform).toEqual(aimedBefore.transform)
+    expect((S().doc.nodes[c.id] as CameraNode).target).toEqual(aimedBefore.target)
+  })
+  it('an aimed camera set from a view looking straight down stays aimed and finite', () => {
+    addCamera()
+    const c = cameras()[0]!
+    S().apply((d) => setTarget(d, null, c.id, { x: 0, y: 1.6, z: 0 }))
+    const down = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0, 'YXZ'))
+    camera.pose = { position: { x: 0, y: 4, z: 0 }, direction: { x: 0, y: -1, z: 0 }, rotation: { x: down.x, y: down.y, z: down.z, w: down.w }, target: { x: 0, y: 0, z: 0 } }
+    setCameraFromView(c.id, (S().doc.nodes[c.id] as CameraNode).transform)
+    const n = S().doc.nodes[c.id] as CameraNode
+    expect(n.target).not.toBeNull()
+    for (const v of [...Object.values(n.target!), ...Object.values(n.transform.rotation)]) expect(Number.isFinite(v)).toBe(true)
+    expect(n.target!.y).toBeLessThan(4)
   })
   it('writes into the active shot like any transform edit: the override, not the base', () => {
     addCamera()

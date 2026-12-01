@@ -203,14 +203,14 @@ describe('runRingItem: adding', () => {
     expect(fwd.z).toBeCloseTo(-2 / flat, 9)
     expect(S().doc.activeCameraId).toBe(c.id)
   })
-  it('a camera from a ring near a box is aimed at the box’s centre at the box’s own height (it is in frame), in the add’s one undo step', () => {
+  it('a camera from a ring near a box is aimed at the box’s centre at its top (no higher than 1.6 m), in the add’s one undo step', () => {
     obstacles.boxes = [{ kind: 'prop', min: { x: 2, y: 0, z: 1 }, max: { x: 3, y: 1, z: 2 } }]
     runRingItem('Camera', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
     const c = nodes()[0]!
-    expect(c.kind === 'camera' && c.target).toEqual({ x: 2.5, y: 0.5, z: 1.5 })
-    // Its -Z points at that centre: tilted down from the camera's 1.6 m.
+    expect(c.kind === 'camera' && c.target).toEqual({ x: 2.5, y: 1, z: 1.5 })
+    // Its -Z points at the box's top: tilted down from the camera's 1.6 m.
     const p = c.transform.position
-    const to = { x: 2.5 - p.x, y: 0.5 - p.y, z: 1.5 - p.z }
+    const to = { x: 2.5 - p.x, y: 1 - p.y, z: 1.5 - p.z }
     const len = Math.hypot(to.x, to.y, to.z)
     const fwd = forwardOf(c.transform.rotation)
     expect(fwd.x).toBeCloseTo(to.x / len, 9)
@@ -219,16 +219,16 @@ describe('runRingItem: adding', () => {
     S().undo()
     expect(nodes()).toHaveLength(0)
   })
-  it('a light from a ring near a box is aimed at the box’s centre at 1.6 m, in the add’s one undo step; a sun is not aimed', () => {
+  it('a light from a ring near a box is aimed at the box’s centre at its top (no higher than 1.6 m), in the add’s one undo step; a sun is not aimed', () => {
     obstacles.boxes = [
       { kind: 'prop', min: { x: 2, y: 0, z: 1 }, max: { x: 3, y: 1, z: 2 } },
       { kind: 'model', min: { x: -9, y: 0, z: -9 }, max: { x: -8, y: 1, z: -8 } },
     ]
     runRingItem('Fresnel spot', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
     const l = nodes()[0]!
-    expect(l.kind === 'light' && l.target).toEqual({ x: 2.5, y: 1.6, z: 1.5 })
+    expect(l.kind === 'light' && l.target).toEqual({ x: 2.5, y: 1, z: 1.5 })
     const fwd = forwardOf(l.transform.rotation)
-    const to = { x: 1.5, y: -0.4, z: -0.5 }
+    const to = { x: 1.5, y: -1, z: -0.5 }
     const len = Math.hypot(to.x, to.y, to.z)
     expect(fwd.x).toBeCloseTo(to.x / len, 9)
     expect(fwd.y).toBeCloseTo(to.y / len, 9)
@@ -478,7 +478,7 @@ describe('walls (M3 Task 5)', () => {
     ]
     runRingItem('Fresnel spot', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
     const l = nodes()[0]!
-    expect(l.kind === 'light' && l.target).toEqual({ x: 5.5, y: 1.6, z: 5.5 })
+    expect(l.kind === 'light' && l.target).toEqual({ x: 5.5, y: 1, z: 5.5 })
   })
 })
 
@@ -487,13 +487,13 @@ describe('bounce boards and flags (M3 Task 5c)', () => {
     expect(labels(objectRingItems(createBoard('B'), false))).toEqual(['Move', 'Rotate', 'Aim', 'Duplicate', 'Delete', 'Hide', 'Settings'])
     expect(item(objectRingItems({ ...createBoard('B'), target: { x: 1, y: 1.6, z: 0 } }, false), 'Aim').disabled).toBe(true)
   })
-  it('“Bounce board” at a floor point: a white 4x4 board standing over it, aimed at the nearest object at 1.6 m, selected, in one undo step', () => {
+  it('“Bounce board” at a floor point: a white 4x4 board standing over it, aimed at the nearest object’s top, selected, in one undo step', () => {
     obstacles.boxes = [{ kind: 'prop', min: { x: 2, y: 0, z: 1 }, max: { x: 3, y: 1, z: 2 } }]
     runRingItem('Bounce board', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
     const b = nodes()[0]!
     expect(b).toMatchObject({ kind: 'board', name: 'Bounce board 1', surface: 'white', size: '4x4' })
     expect(b.transform.position).toEqual({ x: 1, y: 1.3, z: 2 })
-    expect(b.kind === 'board' && b.target).toEqual({ x: 2.5, y: 1.6, z: 1.5 })
+    expect(b.kind === 'board' && b.target).toEqual({ x: 2.5, y: 1, z: 1.5 })
     expect(E().selectedId).toBe(b.id)
     S().undo()
     expect(nodes()).toHaveLength(0)
@@ -515,7 +515,7 @@ describe('diffusion frames (M3 Task 5c-2)', () => {
     const f = nodes()[0]!
     expect(f).toMatchObject({ kind: 'frame', name: 'Diffusion frame 1', material: 'full', size: '4x4' })
     expect(f.transform.position).toEqual({ x: 1, y: 1.3, z: 2 })
-    expect(f.kind === 'frame' && f.target).toEqual({ x: 2.5, y: 1.6, z: 1.5 })
+    expect(f.kind === 'frame' && f.target).toEqual({ x: 2.5, y: 1, z: 1.5 })
     expect(E().selectedId).toBe(f.id)
     S().undo()
     expect(nodes()).toHaveLength(0)

@@ -444,7 +444,7 @@ describe('PlanOverlay: aiming (M3 Task 4)', () => {
     expect(screen.queryByRole('button', { name: 'Target of Key' })).toBeNull()
   })
 
-  it('the rotate handle on an aimed light turns it directly and clears its target (ruling 3), in one undo step', () => {
+  it('a turn on an aimed light keeps it aimed: the document does not change and no undo step is added (aim-lock design, rule 1)', () => {
     const g = aimedLight([0, 2, 0], { x: 0, y: 1.6, z: -2 })
     act(() => E().select('n'))
     useEditorStore.setState({ snapEnabled: false })
@@ -457,12 +457,10 @@ describe('PlanOverlay: aiming (M3 Task 4)', () => {
     fireEvent.pointerMove(handle, { pointerId: 9, clientX: centre.x + 90, clientY: centre.y })
     fireEvent.pointerUp(handle, { pointerId: 9, clientX: centre.x + 90, clientY: centre.y })
     const n = S().doc.nodes.n as PlacedNode
-    expect(n.kind === 'light' && n.target).toBeNull()
-    expect(forwardOf(n.transform.rotation).x).toBeGreaterThan(0.9)
-    expect(g.quaternion.y).toBeCloseTo(n.transform.rotation.y, 9)
-    S().undo()
-    expect(S().doc.nodes.n).toMatchObject({ target: { x: 0, y: 1.6, z: -2 } })
+    expect(n.kind === 'light' && n.target).toEqual({ x: 0, y: 1.6, z: -2 })
+    expect(forwardOf(n.transform.rotation).z).toBeLessThan(-0.9)
     expect(S().canUndo).toBe(false)
+    void g
   })
 
   it('while an aimed light is dragged, its distance to its target is shown', () => {

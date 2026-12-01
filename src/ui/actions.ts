@@ -1,6 +1,6 @@
 import { addNode, duplicateNode, hasTarget, isAimable, removeNode, setActiveCamera, setBounce, setEnvironment, setTarget, setTransform, updateNode } from '../core/scene/edit'
 import type { BoardSurface } from '../core/scene/modifiers'
-import { defaultTarget, focusDistanceToTarget, targetAhead, yawOfRotation } from '../core/scene/aim'
+import { defaultTarget, focusDistanceToTarget, forwardOf, targetAhead, yawOfRotation } from '../core/scene/aim'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { clearOfBoxes, floorPointInView, aimAtTarget, freeCameraPosition } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
@@ -76,17 +76,18 @@ const NEW_SUN = { elevationDeg: 45, azimuthDeg: 135, distance: 5 }
 const FIRST_LIGHT_METER_TIMEOUT_MS = 2000
 
 /**
- * Aims a light or camera just added (from a ring) at its default target (spec 7.6, `defaultTarget`): the centre of the prop or model (not wall) nearest
- * to `from` (where it was added: the ring's floor point, else where it stands), at 1.6 m for a light and at the centre's own height for a
- * camera (the middle of the object's bounding box, so the object is in frame), or 3 m ahead of it at 1.6 m on an empty floor. Inside the
+ * Aims a light or camera just added (from a ring) at its default target (`defaultTarget`, aim-lock design 2026-12-01, rule 6): its subject
+ * is the selected prop or model when there is one, else the one (not a wall) nearest to `from` (where it was added: the ring's floor point,
+ * else where it stands); it aims at the subject's top, no higher than 1.6 m, or 3 m ahead of it at 1.6 m on an empty floor. Inside the
  * add's own edit, so the add stays one undo step.
  */
 function aimNew(draft: SceneDocument, id: string, from: Vec3): void {
   const node = draft.nodes[id]
   if (!node || !isAimable(node)) return
   // Walls are passed with their kind: `defaultTarget` leaves them out.
-  const objects = (getObstacleBoxes() ?? []).map((b) => ({ kind: b.kind, centre: { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 } }))
-  setTarget(draft, null, id, defaultTarget(from, objects, yawOfRotation(transformOf(node).rotation), { atObjectHeight: node.kind === 'camera' }))
+  const objects = (getObstacleBoxes() ?? []).map((b) => ({ id: b.id, kind: b.kind, top: b.max.y, centre: { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 } }))
+  const selected = useEditorStore.getState().selectedId
+  setTarget(draft, null, id, defaultTarget(from, objects, yawOfRotation(transformOf(node).rotation), { preferredId: selected === id ? null : selected }))
 }
 
 /**
@@ -271,7 +272,20 @@ export function setCameraFromView(id: string, current: Transform): void {
     position: { x: world.x, y: world.y, z: world.z },
     rotation: { x: worldQuat.x, y: worldQuat.y, z: worldQuat.z, w: worldQuat.w },
   }
-  doc().apply((draft) => setTransform(draft, activeShot(), id, next))
+  const shot = activeShot()
+  doc().apply((draft) => {
+    const seen = Object.hasOwn(draft.nodes, id) ? resolveNode(draft, shot, id) : null
+    // Read before the move (the draft changes under it): where it was, and what it was aimed at.
+    const target = seen && hasTarget(seen) && seen.target ? { ...seen.target } : null
+    const was = seen && seen.kind !== 'wall' ? { ...seen.transform.position } : null
+    setTransform(draft, shot, id, next)
+    // An aimed camera stays aimed (aim-lock design, rule 7): its target moves onto the view's centre line at the distance it had.
+    if (target && was) {
+      const d = Math.hypot(target.x - was.x, target.y - was.y, target.z - was.z)
+      const f = forwardOf(next.rotation)
+      setTarget(draft, shot, id, { x: next.position.x + f.x * d, y: next.position.y + f.y * d, z: next.position.z + f.z * d })
+    }
+  })
 }
 
 /** Duplicates the selected node (and everything under it) and selects the copy; refused when the copy would pass the camera limit. */

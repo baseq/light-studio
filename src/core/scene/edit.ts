@@ -254,8 +254,9 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
  * Sets a node's transform (in the shot when `shotId` is not null). An aimed light or camera (M3 spec 7.6) stays aimed: when the rotation is
  * the one it had, the rotation is computed from the new position and the target (its heading kept); when it is already aimed at the
  * target from the new position (a drag that turned it as it went, whose heading straight above or at the target is the one the drag left
- * it with), it is stored as it is. Any other rotation is a direct turn (the 3D gizmo, a typed rotation, the plan's rotate handle): it is
- * kept and the target cleared, so the node becomes free. Target and position are taken as seen in the shot.
+ * it with), it is stored as it is. Any other rotation is a direct turn: an aimed node stays locked on its target (aim-lock design
+ * 2026-12-01, rule 1), so the turn is ignored and the rotation aimed from the (new) position, its heading kept; only `setTarget(…, null)`
+ * (Release aim) frees it. Target and position are taken as seen in the shot.
  *
  * A move is held inside the scene's bounds (M3 Task 5b): a position that changes is put at the nearest point inside them, in the world (a
  * sun or moon is exempt). A transform that keeps the position (a turn, a scale) leaves it as it is, even outside, and so does a move for each
@@ -289,7 +290,7 @@ export function setTransform(doc: SceneDocument, shotId: string | null, id: stri
   // Aimed with its own heading (which only matters straight above, below or at the target): kept, exactly as aimed.
   const aimedAsIs = aimRotation(t.position, target, yawOfRotation(t.rotation));
   if (sameRotation(t.rotation, aimedAsIs)) return updateNode(doc, shotId, id, { transform: { ...t, rotation: aimedAsIs } });
-  updateNode(doc, shotId, id, { transform: t, target: null });
+  updateNode(doc, shotId, id, { transform: { ...t, rotation: aimRotation(t.position, target, yawOfRotation(seen.transform.rotation)) } });
 }
 
 /**
