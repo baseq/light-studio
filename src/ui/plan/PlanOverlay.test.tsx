@@ -18,6 +18,8 @@ import type { ObstacleBox } from '../../engine/obstacleBoxes'
 
 const obstacles = vi.hoisted(() => ({ boxes: null as ObstacleBox[] | null }))
 vi.mock('../../engine/obstacleBoxes', () => ({ getObstacleBoxes: () => obstacles.boxes }))
+const planFit = vi.hoisted(() => ({ requested: 0 }))
+vi.mock('../../engine/plan/PlanCamera', () => ({ requestPlanFit: () => void planFit.requested++ }))
 
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
@@ -209,6 +211,18 @@ describe('PlanOverlay', () => {
     const bar = screen.getByTestId('scale-bar')
     expect(bar.getAttribute('data-px')).toBe('100')
     expect(screen.getByText('1 m')).toBeInTheDocument()
+  })
+
+  it('a Fit button beside the scale bar asks the plan to frame the set again, changing nothing in the document (plan-fit design, rule 3)', () => {
+    planFit.requested = 0
+    render(<PlanOverlay />)
+    const fit = screen.getByRole('button', { name: 'Fit' })
+    expect(fit.className).toContain('h-11')
+    const doc = S().doc
+    fireEvent.click(fit)
+    expect(planFit.requested).toBe(1)
+    expect(S().doc).toBe(doc)
+    expect(S().canUndo).toBe(false)
   })
 
   it('the selected object gets its outline and a rotate handle 40 px outside its bounds along its heading; dragging the handle east turns it to -90° in one undo step', () => {

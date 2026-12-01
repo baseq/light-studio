@@ -73,6 +73,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Suggestion: open the plan framed on the set's boundary (or the objects plus a margin), and add a "Fit" button near the scale bar
   (Figma's Shift+1, Procreate's pinch-snap). A double-tap on empty plan could also fit.
 - Confidence: medium; pinch may make this smaller on the iPad, but the first framing is still wrong.
+- Status (2026-12-01): fixed, `docs/superpowers/specs/2026-12-01-plan-fit-design.md`: the plan opens framed on the set's boundary; a Fit button beside the scale bar frames it again.
 
 **M6. New cameras land close to the subject, and further cameras stack on top of each other**
 - Journey 5. "Add camera" put Camera 1 at the middle of the set, 1.6 m high and about 1.3 m from the table at 35 mm: the first frame was a

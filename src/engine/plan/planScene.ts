@@ -199,17 +199,6 @@ export function footprintOf(id: string): Footprint | null {
   return { hull: convexHull(points), box: boxOfPoints(points), centre: { x: p.x, z: p.z } }
 }
 
-/** The floor boxes `fitPlan` fits: every shown object's, a sun's or moon's left out. */
-export function planFitBoxes(): FloorBox[] {
-  const out: FloorBox[] = []
-  for (const { node } of shownNodes()) {
-    if (inSky(node)) continue
-    const f = footprintOf(node.id)
-    if (f) out.push(f.box)
-  }
-  return out
-}
-
 /**
  * The shown objects seen edge-on from above (a standing plane): their footprint has no area, so the plan's render draws nothing of them;
  * the overlay draws them as a line between the ends given here.

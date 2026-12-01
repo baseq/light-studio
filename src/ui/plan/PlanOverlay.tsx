@@ -36,6 +36,7 @@ import {
   type PlanSymbol,
 } from '../../engine/plan/planScene'
 import { consumeTouchMoves } from '../../engine/touchMoves'
+import { requestPlanFit } from '../../engine/plan/PlanCamera'
 import { liveViews, subscribeLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
@@ -138,9 +139,11 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
         return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${x0}px ${y0}px, ${x1}px ${y0}px, ${x1}px ${y1}px, ${x0}px ${y1}px, ${x0}px ${y0}px)`
       })()
     : undefined
+  const scale = scaleBarPlace(view, rect, visible ? visible(rect) : null)
   return (
-    // touch-action on the svg box itself: Chromium does not take it from the handle (an SVG shape), and would turn a finger on the handle into
-    // a page pan (pointercancel).
+    <>
+    {/* touch-action on the svg box itself: Chromium does not take it from the handle (an SVG shape), and would turn a finger on the handle
+        into a page pan (pointercancel). */}
     <svg ref={consumeOverlayTouchMoves} className="pointer-events-none absolute z-[5] select-none" style={{ left: rect.x, top: rect.y, touchAction: 'none', clipPath: hole }} width={rect.width} height={rect.height} data-testid="plan-overlay">
       <Bounds view={view} rect={rect} />
       {planEdgeOnSegments().map(({ id, a, b }) => {
@@ -171,8 +174,18 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
       {selectedId !== null && !selectedWall && !selectedAimed && !readOnly && dragging === null && targetDragging === null && <RotateHandle id={selectedId} symbols={symbols} view={view} rect={rect} local={local} />}
       {selectedWall && !readOnly && !wallMode && dragging === null && <WallCorners wall={selectedWall} view={view} rect={rect} local={local} />}
       {symbols.map((s) => (s.target && s.id === selectedId && !readOnly && dragging === null ? <TargetHandle key={`target-${s.id}`} s={s} view={view} rect={rect} local={local} /> : null))}
-      <ScaleBar view={view} rect={rect} area={visible ? visible(rect) : null} />
+      <ScaleBar place={scale} />
     </svg>
+    {/* Frames the set's boundary again (plan-fit design, rule 3): the plan's view only, no undo step. */}
+    <button
+      type="button"
+      onClick={requestPlanFit}
+      className="absolute z-[6] flex h-11 min-w-11 items-center justify-center rounded-md border border-border bg-card/90 px-3 text-xs font-semibold shadow-sm"
+      style={{ left: rect.x + scale.left + scale.bar.px + 16, top: rect.y + scale.bottom - 34 }}
+    >
+      Fit
+    </button>
+    </>
   )
 }
 
@@ -773,10 +786,15 @@ function Bounds({ view, rect }: { view: PlanView; rect: Rect }) {
 }
 
 /** A scale bar at the bottom left of the visible scene: the longest round length up to `SCALE_BAR_MAX_PX`, labelled. */
-function ScaleBar({ view, rect, area }: { view: PlanView; rect: Rect; area: Rect | null }) {
+/** The scale bar's length and where it is drawn (overlay pixels): 16 px in from the bottom left of the visible plan. The Fit button follows it. */
+function scaleBarPlace(view: PlanView, rect: Rect, area: Rect | null) {
   const bar = scaleBarLength(view.metresPerPixel, SCALE_BAR_MAX_PX)
   const left = (area ? Math.max(area.x, rect.x) : rect.x) - rect.x + 16
   const bottom = (area ? Math.min(area.y + area.height, rect.y + rect.height) : rect.y + rect.height) - rect.y - 16
+  return { bar, left, bottom }
+}
+
+function ScaleBar({ place: { bar, left, bottom } }: { place: ReturnType<typeof scaleBarPlace> }) {
   const label = `${bar.metres} m`
   return (
     <g data-testid="scale-bar" data-px={String(Math.round(bar.px * 1000) / 1000)} data-metres={String(bar.metres)}>

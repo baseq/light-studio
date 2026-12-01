@@ -198,6 +198,8 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
    - Pass: the sizes typed are the sizes shown; the box never floats or sinks after a size change or a Scale drag; one Undo per change.
 11. **Findable tools (findable-tools design).** In a private tab (a device that has never held), start a new empty scene: a hint reads "Tap + to add a set piece · Hold on the floor or an object for more". Add a box with **+** (the hint stays until a hold or ×). With the box selected, the bar beside **+** shows **Move**, **Rotate**, **Scale**, Fine, Snap: tap **Rotate** and turn the box with its ring, no hold needed. Select an aimed light: Rotate is greyed out. Hold on the floor: the hint is gone and does not come back after a reload. In portrait, check the bar does not cover the small inset view.
    - Pass: the box turns with no hold; the hint shows once, never after the first hold or ×; nothing overlaps.
+12. **Plan fit (plan-fit design).** With a box and a light in the scene, tap **Plan**: the whole set's boundary is in view, below the top bar. Pinch in close and pan away, then tap **Fit** beside the scale bar: the whole set again. Undo is not changed by Fit. Try it in portrait and with the drawer open.
+   - Pass: the plan always opens on the whole set; Fit brings it back in one tap, clear of the drawer.
 
 ## Results
 
@@ -235,6 +237,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K9, the aim lock: Rotate greyed with its reason, a target dropped on the box takes its top, Release aim and its Undo | | |
 | K10, sizes in metres: the table rests on the floor; the Scale handle grows it upward | | |
 | K11, findable tools: Rotate on the bar turns the box; the hint shows once; nothing overlaps in portrait | | |
+| K12, plan fit: opens on the whole set; Fit returns to it | | |
 
 **Pass / Fail**
 
@@ -296,6 +299,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K9 | | | |
 | K10 | | | |
 | K11 | | | |
+| K12 | | | |
 
 Anything else odd: ______________
 

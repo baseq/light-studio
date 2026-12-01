@@ -272,7 +272,7 @@ test('the editor is fully editable in the inset: a plan drag and a 3D gizmo drag
   await expect(page.getByRole('menu', { name: 'Add', exact: true })).toHaveCount(0)
   await expect(page.getByRole('menu', { name: 'Box 1', exact: true })).toHaveCount(0)
 
-  // In the plan, in the inset: drag the box 40 px right.
+  // In the plan, in the inset: drag the box 1 m right (the small plan shows the whole set, plan-fit design: a few pixels are metres).
   await activate(page, viewRadio(page, 'Plan'))
   await settled(page)
   const from = await call<Point>(page, 'planPointAtWorld', { x: 0, y: 0, z: 0 })
@@ -281,7 +281,7 @@ test('the editor is fully editable in the inset: a plan drag and a 3D gizmo drag
   expect(from.x).toBeLessThan(ed.x + ed.width)
   expect(from.y).toBeGreaterThan(ed.y)
   expect(from.y).toBeLessThan(ed.y + ed.height)
-  await dragWithoutHover(page, from, { x: from.x + 40, y: from.y })
+  await dragWithoutHover(page, from, await call<Point>(page, 'planPointAtWorld', { x: 1, y: 0, z: 0 }))
   await expect.poll(async () => (await positionOf(page, box.name)).x).toBeGreaterThan(0.1)
   // The camera view shows it: where the box was is now the darker ground.
   await settled(page)

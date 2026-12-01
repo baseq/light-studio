@@ -98,20 +98,40 @@ async function darkCentroid(page: Page, clip: { x: number; y: number; width: num
   return { x: clip.x + c.x / ratio, y: clip.y + c.y / ratio, count: c.count }
 }
 
-test('switching to Plan fits the scene; a box at (1, 0, 2) is drawn where planPointAtWorld says, its pixel centroid within 1 px', async ({ page }) => {
-  await boxInPlan(page)
-  const v = await planView(page)
-  const p = await planPoint(page, { x: 1, y: 0, z: 2 })
-  // Fitted to the box, in the part of the screen below the top bar: in its middle, the whole box in view.
+/** A new layout's bounds (DEFAULT_BOUNDS in src/core/scene/bounds.ts), centred on the origin. */
+const DEFAULT_BOUNDS = { width: 20, depth: 20 }
+
+/** The set's boundary on the page: its floor corners. */
+async function boundaryOnPage(page: Page) {
+  const w = DEFAULT_BOUNDS.width / 2
+  const d = DEFAULT_BOUNDS.depth / 2
+  const nw = await planPoint(page, { x: -w, y: 0, z: -d })
+  const se = await planPoint(page, { x: w, y: 0, z: d })
+  return { left: nw.x, top: nw.y, right: se.x, bottom: se.y }
+}
+
+/** The boundary framed in the part of the screen below the top bar: all of it in view, centred across, touching the margin on one side. */
+async function expectBoundaryFramed(page: Page) {
   const r = await editorRect(page)
   const bar = (await page.getByRole('radiogroup', { name: 'View', exact: true }).boundingBox())!
   const below = bar.y + bar.height
-  expect(p.x).toBeCloseTo(r.x + r.width / 2, 6)
-  expect(p.y).toBeGreaterThan(r.y + r.height / 2)
-  expect(p.y - 0.5 / v.metresPerPixel).toBeGreaterThan(below)
-  expect(p.y + 0.5 / v.metresPerPixel).toBeLessThan(r.y + r.height)
+  const b = await boundaryOnPage(page)
+  expect(b.left).toBeGreaterThanOrEqual(r.x)
+  expect(b.right).toBeLessThanOrEqual(r.x + r.width)
+  expect(b.top).toBeGreaterThan(below)
+  expect(b.bottom).toBeLessThanOrEqual(r.y + r.height)
+  expect((b.left + b.right) / 2).toBeCloseTo(r.x + r.width / 2, 3)
+}
+
+test('switching to Plan frames the set’s boundary, not the lone box; the box is drawn where planPointAtWorld says, its pixel centroid within 1 px', async ({ page }) => {
+  await boxInPlan(page)
+  const v = await planView(page)
+  const p = await planPoint(page, { x: 1, y: 0, z: 2 })
+  // The whole 20 x 20 m set in view (plan-fit design, rules 1 and 2), not the 1 m box filling the screen.
+  await expectBoundaryFramed(page)
+  expect(1 / v.metresPerPixel).toBeLessThan(120)
   const half = 0.5 / v.metresPerPixel
-  const margin = 10
+  const margin = 3
   const clip = { x: Math.round(p.x - half - margin), y: Math.round(p.y - half - margin), width: Math.round(2 * (half + margin)), height: Math.round(2 * (half + margin)) }
   const c = await darkCentroid(page, clip)
   // Most of the clip is the box (its 1 m square), so the centroid is the box's.
@@ -123,6 +143,37 @@ test('switching to Plan fits the scene; a box at (1, 0, 2) is drawn where planPo
   const s = await call<Point>(page, 'screenPointOf', id)
   expect(s.x).toBeCloseTo(p.x, 6)
   expect(s.y).toBeCloseTo(p.y, 6)
+})
+
+test('after a pinch or a wheel zoom, Fit frames the set’s boundary again, with no undo step (plan-fit design, rule 3)', async ({ page }) => {
+  await boxInPlan(page)
+  const framed = await planView(page)
+  const r = await editorRect(page)
+  const at = { x: r.x + r.width * 0.3, y: r.y + r.height * 0.6 }
+  if (test.info().project.name === 'desktop') {
+    await page.mouse.move(at.x, at.y)
+    await page.mouse.wheel(0, -400)
+  } else {
+    const f = await fingers(page)
+    await f.down(1, { x: at.x - 20, y: at.y })
+    await f.down(2, { x: at.x + 20, y: at.y })
+    for (let i = 1; i <= 8; i++) {
+      await f.move(1, { x: at.x - 20 - 12 * i, y: at.y })
+      await f.move(2, { x: at.x + 20 + 12 * i, y: at.y })
+    }
+    await f.up(1)
+    await f.up(2)
+    await f.done()
+  }
+  await expect.poll(async () => (await planView(page)).metresPerPixel).toBeLessThan(framed.metresPerPixel)
+  const undoable = await page.getByRole('button', { name: 'Undo', exact: true }).isEnabled()
+  await activate(page, page.getByRole('button', { name: 'Fit', exact: true }))
+  await expect.poll(async () => (await planView(page)).metresPerPixel).toBeCloseTo(framed.metresPerPixel, 9)
+  const v = await planView(page)
+  expect(v.centre.x).toBeCloseTo(framed.centre.x, 6)
+  expect(v.centre.z).toBeCloseTo(framed.centre.z, 6)
+  await expectBoundaryFramed(page)
+  expect(await page.getByRole('button', { name: 'Undo', exact: true }).isEnabled()).toBe(undoable)
 })
 
 test('dragging the box 100 px right moves it by exactly 100 x metresPerPixel (snap off), in 3D too, in one undo step', async ({ page }) => {
@@ -400,8 +451,8 @@ test.describe('a held finger in the plan (review focus 1, ruling P4)', () => {
   test('held still on empty floor: the add ring opens, its Box lands exactly on the floor point held, and the view did not move', async ({ page }) => {
     await boxInPlan(page)
     const v = await planView(page)
-    const r = await editorRect(page)
-    let p = { x: r.x + 150, y: r.y + r.height - 160 }
+    // Empty floor inside the set (the plan frames the whole set: plan-fit design), clear of the box at (1, 2).
+    let p = await planPoint(page, { x: -5, y: 0, z: 4 })
     if (test.info().project.name !== 'desktop') {
       const before = await holdCount(page)
       const held = await holdDrag(page, p)
