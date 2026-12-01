@@ -21,12 +21,12 @@ afterEach(() => vi.restoreAllMocks())
 
 describe('the hold hint (findable-tools design, rules 4 and 5)', () => {
   it('shows on an empty scene that can be edited, with its exact text', () => {
-    render(<HoldHint />)
+    render(<HoldHint top={80} />)
     expect(hint()).toBeInTheDocument()
     expect(HOLD_HINT_TEXT).toBe('Tap + to add a set piece · Hold on the floor or an object for more')
   })
   it('does not show once the scene has a node, nor in a read-only tab', () => {
-    render(<HoldHint />)
+    render(<HoldHint top={80} />)
     act(() => S().apply((d) => addNode(d, createProp('box', 'Box 1'))))
     expect(hint()).toBeNull()
     act(() => S().load(createEmptyScene('t', 0)))
@@ -35,19 +35,32 @@ describe('the hold hint (findable-tools design, rules 4 and 5)', () => {
     expect(hint()).toBeNull()
   })
   it('closing it hides it and remembers it on this device', () => {
-    render(<HoldHint />)
+    render(<HoldHint top={80} />)
     fireEvent.click(screen.getByRole('button', { name: 'Close hint' }))
     expect(hint()).toBeNull()
     expect(localStorage.getItem(HOLD_HINT_KEY)).toBe('1')
     expect(readHoldHintDone()).toBe(true)
   })
   it('a ring opened by a hold ends it; one opened by the Add button does not', () => {
-    render(<HoldHint />)
+    render(<HoldHint top={80} />)
     act(() => E().openRing(ring(true)))
     expect(hint()).toBeInTheDocument()
     act(() => E().openRing(ring(false)))
     expect(hint()).toBeNull()
     expect(localStorage.getItem(HOLD_HINT_KEY)).toBe('1')
+  })
+  it('stands at the top it is given (below the top bar), and hides while walls are drawn or a drawer is open', () => {
+    render(<HoldHint top={130} />)
+    expect(screen.getByRole('note')).toHaveStyle({ top: '130px' })
+    act(() => E().setWallMode(true))
+    expect(hint()).toBeNull()
+    act(() => {
+      E().setWallMode(false)
+      useEditorStore.setState({ drawer: 'open' })
+    })
+    expect(hint()).toBeNull()
+    act(() => useEditorStore.setState({ drawer: 'closed' }))
+    expect(hint()).toBeInTheDocument()
   })
   it('with storage throwing it still shows, and closes for the session', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
@@ -57,7 +70,7 @@ describe('the hold hint (findable-tools design, rules 4 and 5)', () => {
       throw new Error('blocked')
     })
     expect(readHoldHintDone()).toBe(false)
-    render(<HoldHint />)
+    render(<HoldHint top={80} />)
     fireEvent.click(screen.getByRole('button', { name: 'Close hint' }))
     expect(hint()).toBeNull()
   })

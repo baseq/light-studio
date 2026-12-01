@@ -497,7 +497,7 @@ export function StageShell(props: ShellProps) {
       )}
       <DragReadout />
       <EditorNotice />
-      <HoldHint />
+      <HoldHint top={g.bar + (props.banner ? 52 : 8)} />
       {props.dialog}
     </div>
   )

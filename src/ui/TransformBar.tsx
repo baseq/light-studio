@@ -5,6 +5,7 @@ import { resolveNode } from '../core/scene/resolve'
 import { useDocumentStore } from '../store/documentStore'
 import { activeShot } from '../store/resolvedNode'
 import { useEditorStore, type GizmoMode } from '../store/editorStore'
+import { shownGizmoMode } from '../store/shownGizmoMode'
 import { objectRingItems } from './stage/stageRings'
 import { Button } from './components/ui/button'
 import { FLOATING } from './stage/StageSwitch'
@@ -56,6 +57,8 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
     return hasTarget(n) && n.target !== null
   })
   const gizmoMode = useEditorStore((s) => s.gizmoMode)
+  // The button pressed is the mode the gizmo shows (a light in Scale mode shows move handles: Move), not the mode last chosen.
+  const shownMode = useDocumentStore((s) => (selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? shownGizmoMode(gizmoMode, resolveNode(s.doc, activeShot(), selectedId)) : gizmoMode))
   const plan = useEditorStore((s) => s.editorProjection === 'plan')
   // Move, Rotate and Scale as the selection's ring offers them, with its disabled states and reasons (rule 1); none in the plan (rule 2).
   // Selected as text (a fresh list each time would never compare equal), read back below.
@@ -75,7 +78,8 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
   const small = views?.inset ? (views.inset === 'editor' ? views.css.editor : views.css.camera) : null
   const besideRight = right + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX
   const besideLeft = windowWidth - besideRight - transformBarWidthPx(modes.length + 2)
-  const beside = !small || besideLeft >= small.x + small.width + INSET_CLEARANCE_PX
+  // Beside the button where it clears the inset and stays on screen (a narrow window, or a side drawer, leaves little room: findable-tools rule 3).
+  const beside = besideLeft >= INSET_CLEARANCE_PX && (!small || besideLeft >= small.x + small.width + INSET_CLEARANCE_PX)
   const place = beside
     ? { right: besideRight, bottom: bottom + (ADD_BUTTON_PX - TRANSFORM_BAR_HEIGHT_PX) / 2 }
     : { right: right + (ADD_BUTTON_PX - TRANSFORM_BAR_COLUMN_WIDTH_PX) / 2, bottom: bottom + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX }
@@ -91,11 +95,11 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
       {modes.map((m) => (
         <Button
           key={m.label}
-          aria-pressed={gizmoMode === m.mode}
+          aria-pressed={shownMode === m.mode}
           aria-description={m.reason ?? undefined}
           title={m.reason ?? undefined}
           disabled={m.disabled}
-          variant={gizmoMode === m.mode ? 'active' : 'ghost'}
+          variant={shownMode === m.mode ? 'active' : 'ghost'}
           className={size}
           onClick={() => editor().setGizmoMode(m.mode)}
         >

@@ -207,6 +207,41 @@ describe('the Transform bar’s mode buttons (findable-tools design, rules 1-3)'
   })
 })
 
+describe('the Transform bar after the final review', () => {
+  const mode = (name: string) => within(group()!).getByRole('button', { name })
+  it('presses the mode the gizmo shows: a light selected in Scale mode shows move handles, so Move is pressed', () => {
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Key'), id: 'l' }))
+    bar()
+    act(() => {
+      E().select('b')
+      E().setGizmoMode('scale')
+    })
+    expect(mode('Scale')).toHaveAttribute('aria-pressed', 'true')
+    act(() => E().select('l'))
+    expect(mode('Move')).toHaveAttribute('aria-pressed', 'true')
+    expect(mode('Rotate')).toHaveAttribute('aria-pressed', 'false')
+  })
+  it('an aimed light in Rotate mode: Move is pressed, not the disabled Rotate', () => {
+    S().apply((d) => {
+      addNode(d, { ...createLight('spot', 'Key'), id: 'l' })
+      setTarget(d, null, 'l', { x: 0, y: 1, z: 0 })
+    })
+    bar()
+    act(() => {
+      E().select('l')
+      E().setGizmoMode('rotate')
+    })
+    expect(mode('Move')).toHaveAttribute('aria-pressed', 'true')
+    expect(mode('Rotate')).toHaveAttribute('aria-pressed', 'false')
+  })
+  it('with no inset, where beside the Add button would run off the window’s left edge, it is a column above the button', () => {
+    bar({ right: 16, bottom: 16, windowWidth: 375 })
+    act(() => E().select('b'))
+    expect(375 - (16 + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX) - transformBarWidthPx(5)).toBeLessThan(8)
+    expect(group()!.dataset.place).toBe('above')
+  })
+})
+
 describe('the drag readout', () => {
   const readout = () => screen.queryByRole('status')
   const setWindow = (width: number, height: number) => {
