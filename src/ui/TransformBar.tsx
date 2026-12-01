@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from 'react'
 import { liveViews, subscribeLiveViews } from '../engine/views/viewState'
+import { hasTarget } from '../core/scene/edit'
+import { resolveNode } from '../core/scene/resolve'
 import { useDocumentStore } from '../store/documentStore'
+import { activeShot } from '../store/resolvedNode'
 import { useEditorStore } from '../store/editorStore'
 import { Button } from './components/ui/button'
 import { FLOATING } from './stage/StageSwitch'
@@ -33,6 +36,14 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
   const readOnly = useDocumentStore((s) => s.readOnly)
   const fine = useEditorStore((s) => s.fineEnabled)
   const snap = useEditorStore((s) => s.snapEnabled)
+  // Rotate mode on an aimed light or camera: the gizmo shows move handles only, and this says why (aim-lock design, rules 4 and 10).
+  const rotateMode = useEditorStore((s) => s.gizmoMode === 'rotate')
+  const selectedId = useEditorStore((s) => s.selectedId)
+  const aimed = useDocumentStore((s) => {
+    if (selectedId === null || !Object.hasOwn(s.doc.nodes, selectedId)) return false
+    const n = resolveNode(s.doc, activeShot(), selectedId)
+    return hasTarget(n) && n.target !== null
+  })
   const views = useSyncExternalStore(subscribeLiveViews, liveViews)
   if ((!selected && !drawingWalls) || readOnly) return null
   // The small view of the inset, on the page (the canvas fills the window).
@@ -58,6 +69,11 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
       <Button aria-pressed={snap} variant={snap ? 'active' : 'ghost'} className={size} onClick={() => editor().setSnapEnabled(!snap)}>
         Snap
       </Button>
+      {rotateMode && aimed && (
+        <span className="pointer-events-none absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white">
+          Aimed: move only
+        </span>
+      )}
     </div>
   )
 }

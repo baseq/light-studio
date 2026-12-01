@@ -1,3 +1,4 @@
+import { DEFAULT_TARGET_HEIGHT_M } from '../core/scene/aim'
 import { hasTarget } from '../core/scene/edit'
 import { resolveNode } from '../core/scene/resolve'
 import { parentToWorld } from '../core/scene/world'
@@ -25,4 +26,20 @@ export function aimedAtName(doc: SceneDocument, shotId: string | null, id: strin
     if (!best || d < best.d) best = { id: b.id, d }
   }
   return best ? doc.nodes[best.id]!.name : null
+}
+
+/**
+ * The height a target dropped at a floor point takes (aim-lock design, rule 8): the top, no higher than 1.6 m, of the visible prop or model
+ * whose world box holds the point seen from above (the one with the nearest centre when several do); null over empty floor or a wall (the
+ * target then keeps its height).
+ */
+export function subjectHeightAt(point: { x: number; z: number }): number | null {
+  let best: { top: number; d: number } | null = null
+  for (const b of getObstacleBoxes() ?? []) {
+    if (b.kind === 'wall') continue
+    if (point.x < b.min.x || point.x > b.max.x || point.z < b.min.z || point.z > b.max.z) continue
+    const d = Math.hypot(point.x - (b.min.x + b.max.x) / 2, point.z - (b.min.z + b.max.z) / 2)
+    if (!best || d < best.d) best = { top: b.max.y, d }
+  }
+  return best ? Math.min(best.top, DEFAULT_TARGET_HEIGHT_M) : null
 }

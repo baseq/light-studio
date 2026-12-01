@@ -4,7 +4,8 @@ import { degToRad } from '../../core/math/snap'
 import { distanceToTarget } from '../../core/scene/aim'
 import { clampFloorToBounds } from '../../core/scene/bounds'
 import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
-import type { FloorPoint, WallNode } from '../../core/schema/types'
+import type { FloorPoint, Vec3, WallNode } from '../../core/schema/types'
+import { subjectHeightAt } from '../aimLock'
 import { boxGap, diffusionFan, directionOfYaw, FAN_SPREAD_DEG, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, screenToPlan, turnedOnPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
@@ -118,6 +119,7 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
     return { x: s.x - rect.x, y: s.y - rect.y }
   }
   const symbols = planSymbols()
+  const selectedAimed = symbols.some((s) => s.id === selectedId && 'target' in s && s.target !== null)
   const dragging = planDragging()
   // Where the plan in view ends on the right (an open drawer covers the rest), in the overlay's own pixels: names stay left of it.
   const area = visible ? visible(rect) : rect
@@ -165,7 +167,8 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
       {dragging !== null && !small && <DragDistance id={dragging} local={local} />}
       {!small && symbols.map((s) => ((s.id === dragging || s.id === targetDragging) && s.target ? <TargetDistance key={`distance-${s.id}`} s={s} local={local} /> : null))}
       {/* A wall is turned by its corners, not a rotate handle. */}
-      {selectedId !== null && !selectedWall && !readOnly && dragging === null && targetDragging === null && <RotateHandle id={selectedId} symbols={symbols} view={view} rect={rect} local={local} />}
+      {/* An aimed light or camera is turned by its target, not a rotate handle (aim-lock design, rule 4). */}
+      {selectedId !== null && !selectedWall && !selectedAimed && !readOnly && dragging === null && targetDragging === null && <RotateHandle id={selectedId} symbols={symbols} view={view} rect={rect} local={local} />}
       {selectedWall && !readOnly && !wallMode && dragging === null && <WallCorners wall={selectedWall} view={view} rect={rect} local={local} />}
       {symbols.map((s) => (s.target && s.id === selectedId && !readOnly && dragging === null ? <TargetHandle key={`target-${s.id}`} s={s} view={view} rect={rect} local={local} /> : null))}
       <ScaleBar view={view} rect={rect} area={visible ? visible(rect) : null} />
@@ -400,6 +403,11 @@ function Aim({ s, local }: { s: PlanSymbol; local: (p: PlanPoint) => Local }) {
       <g>
         <line data-testid={`aim-line-${s.id}`} x1={at.x} y1={at.y} x2={t.x} y2={t.y} stroke={colour} strokeWidth={1.5} strokeDasharray="5 4" strokeOpacity={0.9} />
         <circle data-testid={`target-dot-${s.id}`} data-x={t.x} data-y={t.y} cx={t.x} cy={t.y} r={6} fill="white" stroke={colour} strokeWidth={2.5} />
+        {/* The aimed mark on the symbol itself (aim-lock design, rule 10): a small ring and dot beside it, toward its target's side. */}
+        <g data-testid={`aimed-mark-${s.id}`} transform={`translate(${at.x + 12} ${at.y - 12})`}>
+          <circle r={5} fill="white" stroke={colour} strokeWidth={1.5} />
+          <circle r={1.8} fill={colour} />
+        </g>
       </g>
     )
   }
@@ -440,7 +448,7 @@ const floorScale = () => ({ x: dragScaler(), z: dragScaler() })
  * if it did not move). Drawn only for the selected object, so a target on an object does not cover that object for the other lights and cameras.
  */
 function TargetHandle({ s, view, rect, local }: { s: PlanSymbol; view: PlanView; rect: Rect; local: (p: PlanPoint) => Local }) {
-  const drag = useRef<{ pointerId: number; from: { x: number; y: number }; start: PlanPoint; y: number; mpp: number; scale: { x: DragScaler; z: DragScaler } } | null>(null)
+  const drag = useRef<{ pointerId: number; from: { x: number; y: number }; start: PlanPoint; y: number; mpp: number; scale: { x: DragScaler; z: DragScaler }; last: Vec3 | null } | null>(null)
   useReadoutClearedOnUnmount(drag)
   if (!s.target) return null
   const t = local({ x: s.target.x, z: s.target.z })
@@ -448,7 +456,7 @@ function TargetHandle({ s, view, rect, local }: { s: PlanSymbol; view: PlanView;
     if (drag.current || !s.target) return
     e.stopPropagation()
     e.preventDefault()
-    drag.current = { pointerId: e.pointerId, from: { x: e.clientX, y: e.clientY }, start: { x: s.target.x, z: s.target.z }, y: s.target.y, mpp: view.metresPerPixel, scale: floorScale() }
+    drag.current = { pointerId: e.pointerId, from: { x: e.clientX, y: e.clientY }, start: { x: s.target.x, z: s.target.z }, y: s.target.y, mpp: view.metresPerPixel, scale: floorScale(), last: null }
     try {
       e.currentTarget.setPointerCapture?.(e.pointerId)
     } catch {
@@ -463,13 +471,19 @@ function TargetHandle({ s, view, rect, local }: { s: PlanSymbol; view: PlanView;
     const p = movedOnPlan(d.start, d.from, { x: e.clientX, y: e.clientY }, d.mpp, { snapStep: snap ? editor.translateStep : null, scale: d.scale, fine })
     // The readout shows where the target went, after the scene's bounds held it (ruling R8).
     const inside = previewTarget(s.id, { x: p.x, y: d.y, z: p.z })
+    d.last = inside
     if (inside) editor.setDragReadout(formatDragReadout({ kind: 'move', delta: { x: inside.x - d.start.x, y: 0, z: inside.z - d.start.z } }, fine, snap), { x: e.clientX, y: e.clientY })
   }
   const onPointerEnd = (e: ReactPointerEvent) => {
-    if (drag.current?.pointerId !== e.pointerId) return
+    const d = drag.current
+    if (d?.pointerId !== e.pointerId) return
     drag.current = null
     useEditorStore.getState().setDragReadout(null)
-    endTargetPreview(e.type !== 'pointercancel')
+    const commit = e.type !== 'pointercancel'
+    // Dropped on a prop or model: the target takes its top, no higher than 1.6 m (aim-lock design, rule 8); on empty floor its height stays.
+    const onSubject = commit && d.last ? subjectHeightAt(d.last) : null
+    if (d.last && onSubject !== null) previewTarget(s.id, { x: d.last.x, y: onSubject, z: d.last.z })
+    endTargetPreview(commit)
   }
   return (
     <g

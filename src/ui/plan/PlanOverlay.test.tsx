@@ -14,6 +14,10 @@ import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
 import { PlanOverlay } from './PlanOverlay'
 import type { BoardNode, PlacedNode, WallNode } from '../../core/schema/types'
+import type { ObstacleBox } from '../../engine/obstacleBoxes'
+
+const obstacles = vi.hoisted(() => ({ boxes: null as ObstacleBox[] | null }))
+vi.mock('../../engine/obstacleBoxes', () => ({ getObstacleBoxes: () => obstacles.boxes }))
 
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
@@ -40,6 +44,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  obstacles.boxes = null
   for (const u of unregister.splice(0)) u()
   setLiveViews(null)
   setPlanDragging(null)
@@ -444,23 +449,53 @@ describe('PlanOverlay: aiming (M3 Task 4)', () => {
     expect(screen.queryByRole('button', { name: 'Target of Key' })).toBeNull()
   })
 
-  it('a turn on an aimed light keeps it aimed: the document does not change and no undo step is added (aim-lock design, rule 1)', () => {
-    const g = aimedLight([0, 2, 0], { x: 0, y: 1.6, z: -2 })
+  it('an aimed light has no rotate handle (aim-lock design, rule 4); a free light has one', () => {
+    aimedLight([0, 2, 0], { x: 0, y: 1.6, z: -2 })
+    act(() => E().select('n'))
+    const { unmount } = render(<PlanOverlay />)
+    expect(screen.queryByRole('slider', { name: 'Turn Key' })).toBeNull()
+    unmount()
+    S().apply((d) => setTarget(d, null, 'n', null))
+    render(<PlanOverlay />)
+    expect(screen.getByRole('slider', { name: 'Turn Key' })).toBeInTheDocument()
+  })
+
+  it('every aimed light carries a target mark on its symbol, selected or not; a free one has none (aim-lock design, rule 10)', () => {
+    aimedLight([0, 2, 0], { x: 0, y: 1.6, z: -2 })
+    const { unmount } = render(<PlanOverlay />)
+    expect(screen.getByTestId('aimed-mark-n')).toBeInTheDocument()
+    unmount()
+    S().apply((d) => setTarget(d, null, 'n', null))
+    render(<PlanOverlay />)
+    expect(screen.queryByTestId('aimed-mark-n')).toBeNull()
+  })
+
+  it('a target dot dropped on an object takes its top as its height, no higher than 1.6 m; on empty floor it keeps its height (aim-lock design, rule 8)', () => {
+    aimedLight([0, 2, 0], { x: 2, y: 1.6, z: 0 })
     act(() => E().select('n'))
     useEditorStore.setState({ snapEnabled: false })
+    obstacles.boxes = [
+      { id: 't', kind: 'prop', min: { x: 1.5, y: 0, z: 0.5 }, max: { x: 2.5, y: 0.75, z: 1.5 } },
+      { id: 'c', kind: 'prop', min: { x: 1.5, y: 0, z: -2.5 }, max: { x: 2.5, y: 2.2, z: -1.5 } },
+      { id: 'w', kind: 'wall', min: { x: 1.5, y: 0, z: 2.5 }, max: { x: 2.5, y: 2.5, z: 3.5 } },
+    ]
     render(<PlanOverlay />)
-    const handle = screen.getByRole('slider', { name: 'Turn Key' })
-    const centre = planToScreen(VIEW, RECT, { x: 0, z: 0 })
-    const hx = Number(handle.getAttribute('data-x'))
-    const hy = Number(handle.getAttribute('data-y'))
-    fireEvent.pointerDown(handle, { pointerId: 9, clientX: hx, clientY: hy, isPrimary: true })
-    fireEvent.pointerMove(handle, { pointerId: 9, clientX: centre.x + 90, clientY: centre.y })
-    fireEvent.pointerUp(handle, { pointerId: 9, clientX: centre.x + 90, clientY: centre.y })
-    const n = S().doc.nodes.n as PlacedNode
-    expect(n.kind === 'light' && n.target).toEqual({ x: 0, y: 1.6, z: -2 })
-    expect(forwardOf(n.transform.rotation).z).toBeLessThan(-0.9)
-    expect(S().canUndo).toBe(false)
-    void g
+    const drop = (dz: number) => {
+      const handle = screen.getByRole('button', { name: 'Target of Key' })
+      const from = { x: Number(handle.getAttribute('data-x')), y: Number(handle.getAttribute('data-y')) }
+      fireEvent.pointerDown(handle, { pointerId: 7, clientX: from.x, clientY: from.y, isPrimary: true })
+      fireEvent.pointerMove(handle, { pointerId: 7, clientX: from.x, clientY: from.y + dz * 100 })
+      fireEvent.pointerUp(handle, { pointerId: 7, clientX: from.x, clientY: from.y + dz * 100 })
+      return (S().doc.nodes.n as PlacedNode & { target: { y: number; z: number } }).target
+    }
+    // Each drop starts where the last ended. Onto the table (z 0.5 to 1.5, top 0.75 m).
+    expect(drop(1)).toMatchObject({ y: 0.75, z: 1 })
+    // Onto a wall (z 3): not a subject, the height is kept.
+    expect(drop(2)).toMatchObject({ y: 0.75, z: 3 })
+    // Onto empty floor (z 0): the height is kept.
+    expect(drop(-3)).toMatchObject({ y: 0.75, z: 0 })
+    // Onto the tall cabinet (top 2.2 m, z -2): 1.6 m.
+    expect(drop(-2)).toMatchObject({ y: 1.6, z: -2 })
   })
 
   it('while an aimed light is dragged, its distance to its target is shown', () => {

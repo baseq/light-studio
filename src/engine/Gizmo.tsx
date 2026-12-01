@@ -4,8 +4,11 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import * as THREE from 'three'
 import { formatDragReadout } from '../core/math/fineDrag'
 import { degToRad, SCALE_STEP } from '../core/math/snap'
+import { hasTarget } from '../core/scene/edit'
+import { resolveNode } from '../core/scene/resolve'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
+import { activeShot } from '../store/resolvedNode'
 import { aimLive } from './aimLive'
 import { commitTransform, holdInBounds, restoreTransform } from './commitTransform'
 import { debugNote } from './debugNote'
@@ -119,6 +122,11 @@ export function Gizmo() {
   // A camera, and a bounce board or diffusion frame (whose size is a standard one), have no size to scale either.
   const isCamera = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && ['camera', 'board', 'frame'].includes(s.doc.nodes[selectedId]?.kind ?? ''))
   const isWall = useDocumentStore((s) => selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) && s.doc.nodes[selectedId]?.kind === 'wall')
+  const aimed = useDocumentStore((s) => {
+    if (selectedId === null || !Object.hasOwn(s.doc.nodes, selectedId)) return false
+    const n = resolveNode(s.doc, activeShot(), selectedId)
+    return hasTarget(n) && n.target !== null
+  })
   // The plan moves and turns objects by direct drags and its rotate handle (PlanControls, PlanOverlay): no gizmo there.
   const plan = useEditorStore((s) => s.editorProjection === 'plan')
   useLayoutEffect(() => {
@@ -127,7 +135,8 @@ export function Gizmo() {
   if (readOnly || plan || selectedId === null || !object) return null
   // A light or a camera has no size to scale, and a sun is aimed by where it is, not by turning it: those show the move handles instead.
   // A wall (M3 Task 5) is shaped by its corners in the plan: the move handle only, along the floor.
-  const shown = isWall || ((lightType !== null || isCamera) && mode === 'scale') || (lightType === 'sun' && mode === 'rotate') ? 'translate' : mode
+  // An aimed light or camera is turned by its target (aim-lock design, rule 4): in Rotate mode it shows the move handles too.
+  const shown = isWall || ((lightType !== null || isCamera) && mode === 'scale') || ((lightType === 'sun' || aimed) && mode === 'rotate') ? 'translate' : mode
   return (
     <TransformControls
       ref={setEditorControls}
@@ -170,7 +179,7 @@ export function Gizmo() {
               })
             : null
         // A move is held inside the scene's bounds, as the commit stores it (M3 Task 5b). Moving an aimed light or camera turns it to keep
-        // facing its target (spec 7.6); turning it directly frees it when committed.
+        // facing its target (spec 7.6); an aimed one is never turned directly (aim-lock design: Rotate shows move handles).
         if (shown === 'translate') {
           holdInBounds(selectedId, object)
           aimLive(selectedId, object)

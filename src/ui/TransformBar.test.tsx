@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { addNode } from '../core/scene/edit'
-import { createEmptyScene, createProp } from '../core/schema/factory'
+import { addNode, setTarget } from '../core/scene/edit'
+import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
 import { setLiveViews } from '../engine/views/viewState'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
@@ -178,5 +178,35 @@ describe('the drag readout', () => {
     act(() => E().setDragReadout('+3.5°', { x: -40, y: 900 }))
     expect(Number.parseFloat(r.style.left)).toBeGreaterThanOrEqual(8)
     expect(Number.parseFloat(r.style.top)).toBeLessThanOrEqual(768 - 8)
+  })
+})
+
+describe('"Aimed: move only" (aim-lock design, rules 4 and 10)', () => {
+  const label = () => screen.queryByText('Aimed: move only')
+  beforeEach(() => {
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Key'), id: 'l' }))
+    S().apply((d) => setTarget(d, null, 'l', { x: 1, y: 1, z: 1 }))
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Free'), id: 'f' }))
+    S().load(S().doc)
+  })
+  it('shows with Rotate mode and an aimed selection', () => {
+    bar()
+    act(() => {
+      E().select('l')
+      E().setGizmoMode('rotate')
+    })
+    expect(label()).not.toBeNull()
+  })
+  it('does not show in Move mode, or for a free light, or for a prop', () => {
+    bar()
+    act(() => E().select('l'))
+    expect(label()).toBeNull()
+    act(() => {
+      E().setGizmoMode('rotate')
+      E().select('f')
+    })
+    expect(label()).toBeNull()
+    act(() => E().select('b'))
+    expect(label()).toBeNull()
   })
 })
