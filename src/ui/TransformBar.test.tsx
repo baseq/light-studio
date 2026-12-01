@@ -7,7 +7,8 @@ import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { DragReadout } from './DragReadout'
 import { SnapControls } from './SnapControls'
-import { ADD_BUTTON_PX, TRANSFORM_BAR_COLUMN_WIDTH_PX, TRANSFORM_BAR_GAP_PX, TRANSFORM_BAR_WIDTH_PX, TransformBar } from './TransformBar'
+import { ADD_BUTTON_PX, TRANSFORM_BAR_COLUMN_WIDTH_PX, TRANSFORM_BAR_GAP_PX, TRANSFORM_BAR_WIDTH_PX, TransformBar, transformBarWidthPx } from './TransformBar'
+import { AIMED_ROTATE_REASON } from './aimLock'
 
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
@@ -144,6 +145,65 @@ describe('the Transform bar', () => {
     act(() => E().select('b'))
     expect(group()!.dataset.place).toBe('beside')
     expect(group()!.style.right).toBe(`${16 + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX}px`)
+  })
+})
+
+describe('the Transform bar’s mode buttons (findable-tools design, rules 1-3)', () => {
+  const names = () => within(group()!).getAllByRole('button').map((b) => b.textContent)
+  const mode = (name: string) => within(group()!).getByRole('button', { name })
+  it('a selected box shows Move, Rotate and Scale before Fine and Snap; Move is pressed; tapping Rotate sets rotate mode', () => {
+    bar()
+    act(() => E().select('b'))
+    expect(names()).toEqual(['Move', 'Rotate', 'Scale', 'Fine', 'Snap'])
+    expect(mode('Move')).toHaveAttribute('aria-pressed', 'true')
+    expect(mode('Rotate')).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(mode('Rotate'))
+    expect(E().gizmoMode).toBe('rotate')
+    expect(mode('Rotate')).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(mode('Scale'))
+    expect(E().gizmoMode).toBe('scale')
+    expect(S().canUndo).toBe(false)
+  })
+  it('an aimed light shows Move and Rotate (disabled, saying why) and no Scale; tapping Rotate does nothing', () => {
+    S().apply((d) => {
+      addNode(d, { ...createLight('spot', 'Key'), id: 'l' })
+      setTarget(d, null, 'l', { x: 0, y: 1, z: 0 })
+    })
+    bar()
+    act(() => E().select('l'))
+    expect(names()).toEqual(['Move', 'Rotate', 'Fine', 'Snap'])
+    expect(mode('Rotate')).toBeDisabled()
+    expect(mode('Rotate')).toHaveAccessibleDescription(AIMED_ROTATE_REASON)
+    fireEvent.click(mode('Rotate'))
+    expect(E().gizmoMode).toBe('translate')
+  })
+  it('in the plan, and while drawing walls, only Fine and Snap', () => {
+    bar()
+    act(() => {
+      E().select('b')
+      E().setEditorProjection('plan')
+    })
+    expect(names()).toEqual(['Fine', 'Snap'])
+    act(() => {
+      E().select(null)
+      E().setWallMode(true)
+    })
+    expect(names()).toEqual(['Fine', 'Snap'])
+  })
+  it('is no wider than its buttons: two in the plan, five for a box in 3D', () => {
+    expect(TRANSFORM_BAR_WIDTH_PX).toBe(transformBarWidthPx(2))
+    expect(transformBarWidthPx(5)).toBe(5 * 64 + 4 * 4 + 2 * 4 + 2)
+  })
+  it('with five buttons, goes above the Add button where beside it would reach the inset (a portrait iPad)', () => {
+    const windowWidth = 834
+    const small = { x: 16, y: 900, width: 420, height: 300 }
+    setLiveViews({ device: {} as never, css: { editor: { x: 0, y: 0, width: 834, height: 1100 }, camera: small, gate: small, legend: null }, arrangement: 'inset', inset: 'camera', pixelRatio: 1 })
+    bar({ right: 16, bottom: 16, windowWidth })
+    act(() => E().select('b'))
+    // Two buttons would fit beside; five would reach the inset.
+    expect(windowWidth - (16 + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX) - transformBarWidthPx(2)).toBeGreaterThanOrEqual(small.x + small.width + 8)
+    expect(windowWidth - (16 + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX) - transformBarWidthPx(5)).toBeLessThan(small.x + small.width + 8)
+    expect(group()!.dataset.place).toBe('above')
   })
 })
 

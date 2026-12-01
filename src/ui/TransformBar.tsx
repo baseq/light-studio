@@ -1,10 +1,11 @@
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { liveViews, subscribeLiveViews } from '../engine/views/viewState'
 import { hasTarget } from '../core/scene/edit'
 import { resolveNode } from '../core/scene/resolve'
 import { useDocumentStore } from '../store/documentStore'
 import { activeShot } from '../store/resolvedNode'
-import { useEditorStore } from '../store/editorStore'
+import { useEditorStore, type GizmoMode } from '../store/editorStore'
+import { objectRingItems } from './stage/stageRings'
 import { Button } from './components/ui/button'
 import { FLOATING } from './stage/StageSwitch'
 
@@ -12,8 +13,10 @@ import { FLOATING } from './stage/StageSwitch'
 export const ADD_BUTTON_PX = 56
 /** The gap between the bar and the Add button (CSS px). */
 export const TRANSFORM_BAR_GAP_PX = 8
-/** The bar's size in a row: two 64 px buttons 4 px apart, in 4 px padding and a 1 px border; 44 px buttons tall. */
-export const TRANSFORM_BAR_WIDTH_PX = 2 * 64 + 4 + 2 * 4 + 2 * 1
+/** The bar's width in a row of `buttons` 64 px buttons 4 px apart, in 4 px padding and a 1 px border. */
+export const transformBarWidthPx = (buttons: number) => buttons * 64 + (buttons - 1) * 4 + 2 * 4 + 2 * 1
+/** Its width with Fine and Snap only (in the plan, or drawing walls); 44 px buttons tall. */
+export const TRANSFORM_BAR_WIDTH_PX = transformBarWidthPx(2)
 export const TRANSFORM_BAR_HEIGHT_PX = 44 + 2 * 4 + 2 * 1
 /** Its width as a column (above the Add button): one 44 px button wide. */
 export const TRANSFORM_BAR_COLUMN_WIDTH_PX = 44 + 2 * 4 + 2 * 1
@@ -21,6 +24,14 @@ export const TRANSFORM_BAR_COLUMN_WIDTH_PX = 44 + 2 * 4 + 2 * 1
 const INSET_CLEARANCE_PX = 8
 
 const editor = () => useEditorStore.getState()
+
+/** The gizmo modes the bar offers, by their ring labels (findable-tools design, rule 1). */
+const MODES: readonly { label: 'Move' | 'Rotate' | 'Scale'; mode: GizmoMode }[] = [
+  { label: 'Move', mode: 'translate' },
+  { label: 'Rotate', mode: 'rotate' },
+  { label: 'Scale', mode: 'scale' },
+]
+type ModeButton = { label: string; mode: GizmoMode; disabled: boolean; reason: string | null }
 
 /**
  * The Transform bar: the Fine and Snap toggles, floating beside the Add button (to its left, on its level), shown while an object is selected
@@ -44,12 +55,26 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
     const n = resolveNode(s.doc, activeShot(), selectedId)
     return hasTarget(n) && n.target !== null
   })
+  const gizmoMode = useEditorStore((s) => s.gizmoMode)
+  const plan = useEditorStore((s) => s.editorProjection === 'plan')
+  // Move, Rotate and Scale as the selection's ring offers them, with its disabled states and reasons (rule 1); none in the plan (rule 2).
+  // Selected as text (a fresh list each time would never compare equal), read back below.
+  const modesKey = useDocumentStore((s) => {
+    if (plan || selectedId === null || !Object.hasOwn(s.doc.nodes, selectedId)) return '[]'
+    const items = objectRingItems(resolveNode(s.doc, activeShot(), selectedId), s.doc.activeCameraId === selectedId)
+    const offered: ModeButton[] = MODES.flatMap((m) => {
+      const i = items.find((x) => x.id === m.label)
+      return i ? [{ label: m.label, mode: m.mode, disabled: i.disabled === true, reason: i.reason ?? null }] : []
+    })
+    return JSON.stringify(offered)
+  })
+  const modes = useMemo(() => JSON.parse(modesKey) as ModeButton[], [modesKey])
   const views = useSyncExternalStore(subscribeLiveViews, liveViews)
   if ((!selected && !drawingWalls) || readOnly) return null
   // The small view of the inset, on the page (the canvas fills the window).
   const small = views?.inset ? (views.inset === 'editor' ? views.css.editor : views.css.camera) : null
   const besideRight = right + ADD_BUTTON_PX + TRANSFORM_BAR_GAP_PX
-  const besideLeft = windowWidth - besideRight - TRANSFORM_BAR_WIDTH_PX
+  const besideLeft = windowWidth - besideRight - transformBarWidthPx(modes.length + 2)
   const beside = !small || besideLeft >= small.x + small.width + INSET_CLEARANCE_PX
   const place = beside
     ? { right: besideRight, bottom: bottom + (ADD_BUTTON_PX - TRANSFORM_BAR_HEIGHT_PX) / 2 }
@@ -63,6 +88,20 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
       className={`${FLOATING} fixed z-20 transition-[right,bottom] duration-200 ${beside ? '' : 'flex-col'}`}
       style={place}
     >
+      {modes.map((m) => (
+        <Button
+          key={m.label}
+          aria-pressed={gizmoMode === m.mode}
+          aria-description={m.reason ?? undefined}
+          title={m.reason ?? undefined}
+          disabled={m.disabled}
+          variant={gizmoMode === m.mode ? 'active' : 'ghost'}
+          className={size}
+          onClick={() => editor().setGizmoMode(m.mode)}
+        >
+          {m.label}
+        </Button>
+      ))}
       <Button aria-pressed={fine} variant={fine ? 'active' : 'ghost'} className={size} onClick={() => editor().setFineEnabled(!fine)}>
         Fine
       </Button>
