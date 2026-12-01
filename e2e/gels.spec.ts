@@ -108,9 +108,6 @@ test('a gel tints and dims the light on a grey box, is saved, and is undone in o
 })
 
 test('the gel is in the light’s settings drawer, a custom colour is one step, and the plan fills its beam with it', async ({ page }) => {
-  // On the WebKit project the custom colour's pick is not undone by Undo (twice in a row), where Chromium undoes it in one: not yet known
-  // whether Playwright's WebKit or the app (iPad Safari) is at fault. See docs/known-limitations.md.
-  test.fixme(test.info().project.metadata.ipadSafari === true, 'a custom gel colour pick is not undone on WebKit: under investigation')
   await freshNewLayout(page)
   await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Light', exact: true }))
   await addFromAddButton(page, 'Fresnel spot')

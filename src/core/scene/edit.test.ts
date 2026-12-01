@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { produce } from 'immer';
-import type { AssetEntry, CameraNode, PropNode, SceneDocument, SceneNode, Shot, PlacedNode } from '../schema/types';
+import { enablePatches, produce, produceWithPatches } from 'immer';
+import type { AssetEntry, CameraNode, LightNode, PropNode, SceneDocument, SceneNode, Shot, PlacedNode } from '../schema/types';
 import { createCamera, createEmptyScene, createLight, createModel, createProp } from '../schema/factory';
 
 const prop = (id: string, parentId: string | null): PropNode => ({ ...createProp('box', id), id, parentId });
@@ -41,6 +41,9 @@ import {
 import { aimRotation, forwardOf, yawOfRotation } from './aim';
 import { resolveNode } from './resolve';
 import type { Vec3 } from '../schema/types';
+
+// The undo history records Immer's patches: the no-op test below reads them as the store does.
+enablePatches();
 
 describe('scene edits', () => {
   it('adds and removes a subtree', () => {
@@ -149,6 +152,20 @@ describe('scene edits', () => {
     const d = scene();
     updateNode(d, null, 'A', { name: 'Wall', color: '#FF00aa' });
     expect(node(d, 'A')).toMatchObject({ name: 'Wall', color: '#FF00aa' });
+  });
+  it('updateNode writing values equal to the current ones changes nothing (no undo step), objects included', () => {
+    // A browser can send a colour pick's change twice (WebKit sends another when the field loses focus): the repeat must add no undo step.
+    const d0 = produce(scene(), (d) => {
+      addNode(d, { ...createLight('spot', 'L'), id: 'L' });
+      updateNode(d, null, 'L', { gel: { kind: 'custom', color: '#00ff00' } });
+    });
+    const [, patches] = produceWithPatches(d0, (d) => {
+      updateNode(d, null, 'L', { gel: { kind: 'custom', color: '#00ff00' }, name: 'L' });
+      updateNode(d, null, 'L', { transform: structuredClone((d0.nodes.L as LightNode).transform) });
+    });
+    expect(patches).toEqual([]);
+    const [, changed] = produceWithPatches(d0, (d) => updateNode(d, null, 'L', { gel: { kind: 'custom', color: '#0000ff' } }));
+    expect(changed).toHaveLength(1);
   });
   it('updateNode rejects a whitespace-only name and a bad colour, changing nothing', () => {
     const d = scene();

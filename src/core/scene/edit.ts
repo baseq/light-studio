@@ -55,6 +55,16 @@ function copyTransform(t: Transform): Transform {
 }
 
 /** A deep copy of JSON-like data (plain objects, arrays, primitives). Reads through Immer drafts safely. */
+/** Whether two plain values (numbers, strings, arrays, objects of them) hold the same data, whatever the key order. */
+function samePlain(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
+  const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
+  return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && samePlain((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
 function copyPlain<T>(value: T): T {
   if (Array.isArray(value)) return value.map(copyPlain) as T;
   if (typeof value === 'object' && value !== null) {
@@ -224,7 +234,15 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
   // A wall is no taller than the bounds (M3 Task 5b).
   if (node.kind === 'wall' && typeof clean.height === 'number') clean.height = Math.min(clean.height, doc.bounds.height);
   if (node.kind === 'wall') requireWallShape({ start: (clean.start as WallNode['start'] | undefined) ?? node.start, end: (clean.end as WallNode['end'] | undefined) ?? node.end });
-  for (const [key, value] of Object.entries(withSensorRule(node, clean))) (shot && node.kind !== 'wall' && isOverridable(key) ? overrideWrites : writes)[key] = value;
+  const nodeFields = node as unknown as Record<string, unknown>;
+  const existing = shot && Object.hasOwn(shot.overrides, id) ? (shot.overrides[id] as Record<string, unknown>) : undefined;
+  for (const [key, value] of Object.entries(withSensorRule(node, clean))) {
+    const override = shot && node.kind !== 'wall' && isOverridable(key);
+    // A value equal to the one already there is no edit (no undo step): a browser can send the same pick twice, and a new object with the
+    // same data would otherwise count as a change.
+    if (override ? existing !== undefined && Object.hasOwn(existing, key) && samePlain(existing[key], value) : samePlain(nodeFields[key], value)) continue;
+    (override ? overrideWrites : writes)[key] = value;
+  }
   Object.assign(node, writes);
   if ('size' in writes) liftPanel(doc, node);
   if (shot && Object.keys(overrideWrites).length > 0) {

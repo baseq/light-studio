@@ -271,13 +271,6 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
 - **Why it matters:** a browser that is very short of memory could reload the page in that moment. None has been seen in the tests; the owner's iPad check (`docs/manual-checks/m3-tablet.md`, F3 and F5) would show it.
 - **Status:** accepted on 2026-11-29 (M3 final review).
 
-## On the WebKit test project, Undo does not take back a custom gel colour
-
-- **What:** in the `ipad-webkit` test project (Playwright's WebKit on Windows), picking a custom gel colour and pressing Undo leaves the new colour; a second Undo does not take it back either. On Chromium one Undo does. The object colour field, the same control, undoes in one step on WebKit.
-- **Why it matters:** it is not yet known whether this is Playwright's WebKit or the app on iPad Safari. If the app, a gel colour picked on the iPad could not be undone.
-- **Check on the iPad:** a Fresnel, Gel → Custom colour…, pick a colour, close the picker, Undo: the gel should go back to white.
-- **Status:** open, found on 2026-11-30. The test is marked `fixme` on the WebKit project (`e2e/gels.spec.ts`).
-
 ## On the WebKit test project, the held sun drag reads a black ground under load
 
 - **What:** `e2e/lights.spec.ts`, "dragging a sun with the gizmo moves its shadow while the pointer is still down": on the `ipad-webkit` project, during a full parallel run, the ground reads 0 while the sun is held mid-drag, on the first try and the retry. Run alone it passes. The Chromium projects pass.
