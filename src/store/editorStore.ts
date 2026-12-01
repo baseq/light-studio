@@ -51,6 +51,10 @@ export type EditorState = {
   dragReadout: { text: string; at: { x: number; y: number } | null } | null;
   /** A short notice over the scene ("Fresnel spot 1 is no longer aimed"), with an Undo button when `undo`; it goes by itself. Not saved. */
   notice: { text: string; undo: boolean } | null;
+  /** Whether the empty-scene hint has done its job (findable-tools design, rule 5): kept on this device. Not saved, not undoable. */
+  holdHintDone: boolean;
+  /** Ends the hint for good (its close button; a ring opened by a hold does it too). */
+  endHoldHint(): void;
   showNotice(text: string, options?: { undo?: boolean }): void;
   clearNotice(): void;
   setFineEnabled(on: boolean): void;
@@ -180,6 +184,26 @@ export type EditorState = {
   setCentreCross(on: boolean): void;
 };
 
+/** Where this device remembers that the empty-scene hint is done (findable-tools design, rule 5). */
+export const HOLD_HINT_KEY = 'lightStudio.holdHintDone';
+
+/** Whether this device has ended the hint; false where storage cannot be read (the hint then shows, and ends for the session). */
+export function readHoldHintDone(): boolean {
+  try {
+    return localStorage.getItem(HOLD_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeHoldHintDone(): void {
+  try {
+    localStorage.setItem(HOLD_HINT_KEY, '1');
+  } catch {
+    // Storage blocked: remembered for this session only (the store's flag).
+  }
+}
+
 export const EDITOR_DEFAULTS = {
   selectedId: null,
   gizmoMode: 'translate',
@@ -187,6 +211,7 @@ export const EDITOR_DEFAULTS = {
   fineEnabled: false,
   dragReadout: null,
   notice: null,
+  holdHintDone: false,
   translateStep: DEFAULT_TRANSLATE_STEP,
   rotateStepDeg: DEFAULT_ROTATE_STEP_DEG,
   activeShotId: null,
@@ -226,6 +251,11 @@ const DEFAULT_STAGE_LAYOUT: Record<Stage, ViewLayout> = { set: 'editor', light: 
 
 export const useEditorStore = create<EditorState>()((set) => ({
   ...EDITOR_DEFAULTS,
+  holdHintDone: readHoldHintDone(),
+  endHoldHint: () => {
+    writeHoldHintDone();
+    set({ holdHintDone: true });
+  },
   select: (id) => set(id === null ? { selectedId: null, drawer: 'closed' } : { selectedId: id, drawer: 'open', addPoint: null }),
   setGizmoMode: (m) => set({ gizmoMode: m }),
   setSnapEnabled: (on) => set({ snapEnabled: on }),
@@ -252,7 +282,12 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setActionSafe: (on) => set({ actionSafe: on }),
   setTitleSafe: (on) => set({ titleSafe: on }),
   setCentreCross: (on) => set({ centreCross: on }),
-  openRing: (ring) => set({ ring }),
+  // A ring opened by a hold shows the gesture is known: the empty-scene hint goes for good (findable-tools design, rule 5).
+  openRing: (ring) => {
+    if (ring.fromButton) return set({ ring });
+    writeHoldHintDone();
+    set({ ring, holdHintDone: true });
+  },
   closeRing: () => set({ ring: null }),
   // Each stage shows its own layout (ruling R6-1): the one chosen there this session, else the Camera stage's inset (the camera view large,
   // the editor in a corner) and the editor alone for Set and Light.
@@ -274,9 +309,9 @@ export const useEditorStore = create<EditorState>()((set) => ({
  * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame, a camera's
  * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), the open ring, and the
  * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only), Fine (read by the drag code
- * when the pointer moves), the drag readout and the notice.
+ * when the pointer moves), the drag readout, the notice and the hold hint.
  */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint', 'wallMode', 'stageLayouts', 'fineEnabled', 'dragReadout', 'notice'] as const satisfies readonly (keyof EditorState)[];
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint', 'wallMode', 'stageLayouts', 'fineEnabled', 'dragReadout', 'notice', 'holdHintDone'] as const satisfies readonly (keyof EditorState)[];
 
 /**
  * Editor state that only the editor view shows: changing it needs a frame of the editor view alone, in which the camera view presents the

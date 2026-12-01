@@ -63,6 +63,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
   the first hold; (b) Move / Rotate buttons on the Fine/Snap bar while something is selected (Procreate and Shapr3D keep mode switches
   in view); (c) "Rotate" and "Aim" also in the drawer.
 - Confidence: medium-high; a real person may try holding sooner on an iPad than I would guess.
+- Status (2026-12-01): fixed, `docs/superpowers/specs/2026-12-01-findable-tools-design.md`: Move, Rotate and Scale on the Transform bar; a one-time empty-scene hint. Part (c) was already in the drawer (Aim / Release aim).
 
 **M5. The plan opens at an unhelpful zoom, with no way back to "show everything"**
 - Journey 2 (walls) and journey 8. The first time, the plan opened so close that the table filled the screen (scale bar 0.2 m). Later it

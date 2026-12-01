@@ -196,6 +196,8 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
    - Pass: nothing drops the aim except Release aim; the notice's Undo brings it back; the 3D view shows a small amber dot at the target of the selected light.
 10. **Sizes in metres (size-in-metres design).** Add a box. The drawer shows **Size (m)** with Width, Depth and Height (no Scale). Type Width 1.6, Depth 0.8, Height 0.75: switch to a camera view, the table stands on the floor with its shadow under it. Hold on the box, **Scale**, drag its green (up) handle: it grows upward, its bottom stays on the floor; one Undo puts it back.
    - Pass: the sizes typed are the sizes shown; the box never floats or sinks after a size change or a Scale drag; one Undo per change.
+11. **Findable tools (findable-tools design).** In a private tab (a device that has never held), start a new empty scene: a hint reads "Tap + to add a set piece · Hold on the floor or an object for more". Add a box with **+** (the hint stays until a hold or ×). With the box selected, the bar beside **+** shows **Move**, **Rotate**, **Scale**, Fine, Snap: tap **Rotate** and turn the box with its ring, no hold needed. Select an aimed light: Rotate is greyed out. Hold on the floor: the hint is gone and does not come back after a reload. In portrait, check the bar does not cover the small inset view.
+   - Pass: the box turns with no hold; the hint shows once, never after the first hold or ×; nothing overlaps.
 
 ## Results
 
@@ -232,6 +234,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K8, Fine tapped mid-drag with the other hand: turned on / did nothing | | |
 | K9, the aim lock: Rotate greyed with its reason, a target dropped on the box takes its top, Release aim and its Undo | | |
 | K10, sizes in metres: the table rests on the floor; the Scale handle grows it upward | | |
+| K11, findable tools: Rotate on the bar turns the box; the hint shows once; nothing overlaps in portrait | | |
 
 **Pass / Fail**
 
@@ -292,6 +295,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K8 | | | |
 | K9 | | | |
 | K10 | | | |
+| K11 | | | |
 
 Anything else odd: ______________
 
