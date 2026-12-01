@@ -207,6 +207,12 @@ test('dragging the box 100 px right moves it by exactly 100 x metresPerPixel (sn
   expect((await positionOf(page, 'Box 1')).z).toBe(2)
 })
 
+/**
+ * How exactly a turn by the rotate handle is checked. WebKit's driver puts the pointer on whole pixels, and the plan frames the whole set
+ * (plan-fit design), so the handle is only some 60 px from the box's centre: the rounding is worth up to about 0.3° there.
+ */
+const turnDigits = () => (test.info().project.metadata.ipadSafari === true ? 2 : 6)
+
 test('the rotate handle turns the selected box 90° (to face east) in one undo step', async ({ page }) => {
   await boxInPlan(page)
   const centre = await planPoint(page, { x: 1, y: 0, z: 2 })
@@ -222,11 +228,12 @@ test('the rotate handle turns the selected box 90° (to face east) in one undo s
   const r = centre.y - hy
   await dragWithoutHover(page, { x: hx, y: hy }, { x: centre.x + r, y: centre.y })
   const id = await nodeIdNamed(page, 'Box 1')
-  await expect.poll(async () => (await rotationOf(page, id)).y).toBeCloseTo(-Math.SQRT1_2, 6)
+  const digits = turnDigits()
+  await expect.poll(async () => (await rotationOf(page, id)).y).toBeCloseTo(-Math.SQRT1_2, digits)
   const q = await rotationOf(page, id)
   expect(q.x).toBeCloseTo(0, 9)
   expect(q.z).toBeCloseTo(0, 9)
-  expect(q.w).toBeCloseTo(Math.SQRT1_2, 6)
+  expect(q.w).toBeCloseTo(Math.SQRT1_2, digits)
   await expect(handle).toHaveAttribute('aria-valuenow', '-90')
   await press(page, 'Undo')
   await expect.poll(async () => rotationOf(page, id)).toEqual({ x: 0, y: 0, z: 0, w: 1 })
@@ -317,8 +324,8 @@ test('the rotate handle with Fine turns a tenth', async ({ page }) => {
   await dragWithoutHover(page, { x: centre.x, y: hy }, { x: centre.x + (centre.y - hy), y: centre.y })
   await expect(handle).toHaveAttribute('aria-valuenow', '-9')
   const q = await rotationOf(page, id)
-  expect(q.y).toBeCloseTo(Math.sin((-4.5 * Math.PI) / 180), 6)
-  expect(q.w).toBeCloseTo(Math.cos((-4.5 * Math.PI) / 180), 6)
+  expect(q.y).toBeCloseTo(Math.sin((-4.5 * Math.PI) / 180), turnDigits())
+  expect(q.w).toBeCloseTo(Math.cos((-4.5 * Math.PI) / 180), turnDigits())
   expect(q.x).toBeCloseTo(0, 9)
   expect(q.z).toBeCloseTo(0, 9)
   // The readout follows the turn while the finger is down (a quarter circle round the box this time), and goes after.
