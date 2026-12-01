@@ -7,6 +7,7 @@ import { EditorOrbitControls } from './EditorOrbitControls'
 import { configureKtx2 } from './assets/loaders'
 import { CameraPoseRegistrar } from './cameraPose'
 import { ObstacleBoxesRegistrar } from './obstacleBoxes'
+import { TargetMarker } from './TargetMarker'
 import { QualityTest } from './QualityTest'
 import { Environment } from './Environment'
 import { Exposure } from './Exposure'
@@ -214,6 +215,7 @@ export function Viewport() {
         </group>
         <SceneNodes />
         <Gizmo />
+        <TargetMarker />
         <E2EHook />
         <HoldPicker pickerRef={picker} />
         <QualityTest />

@@ -102,7 +102,7 @@ Switching stage never changes the scene or the selection; it changes the ring, t
 ### 7.6 Aiming model
 
 - Lights (except sun and moon, which keep their M1 sky placement) and cameras get an optional target point in the scene document. A light or camera added from a ring arrives aimed: its target is the centre of the object nearest the spot where it was added, at 1.6 m, or 3 m straight ahead at 1.6 m on an empty floor [call]. Every aimed light or camera shows its target dot in the plan; a free one shows a short direction tick instead.
-- A camera's focus distance does not follow its target; the camera drawer has a "Focus on target" button that sets the focus distance to the distance from the lens to the target, along the optical axis [call]. When a target is set, the object's orientation is derived from its position and the target (no roll); dragging the object or the target keeps it aimed. Rotating the object directly in 3D clears the target (it becomes free), and Aim sets a new one in front of it.
+- A camera's focus distance does not follow its target; the camera drawer has a "Focus on target" button that sets the focus distance to the distance from the lens to the target, along the optical axis [call]. When a target is set, the object's orientation is derived from its position and the target (no roll); dragging the object or the target keeps it aimed. Rotating the object directly in 3D clears the target (it becomes free), and Aim sets a new one in front of it. *Replaced on 2026-12-01 by `2026-12-01-aim-lock-design.md`: an aimed light or camera stays aimed until Release aim, and is not turned directly.*
 - Migration: existing lights and cameras get no target (free), so existing scenes are unchanged.
 
 ### 7.7 Camera stage

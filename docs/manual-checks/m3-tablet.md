@@ -192,6 +192,8 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
    - Write down whether its ring opened (the box goes back where it was and the drag ends) or the arrow moved. Then the same pressing just beside the arrow (step 3). The owner rules whether a press the arrow took should still become a hold.
 8. **Fine toggled mid-drag by touch.** Start dragging the box's X arrow with one finger and, with the finger still down, tap **Fine** with the other hand; keep dragging.
    - Write down whether Fine turned on (the box slows to a tenth, without a jump, and the readout says "Fine") or the tap did nothing. In Chrome on Android it is expected to do nothing (see the known limitations); Safari is unmeasured.
+9. **Aims stay locked (aim-lock design).** Select a box, then add a Fresnel from the Light stage's "+": it aims at the box's top. Hold on the light: **Rotate** is greyed out with "Aimed at its target: drag its target dot in the Plan, or Release aim". In the Plan, drag its target dot with Fine on; drop it on the box: its height becomes the box's top. Choose **Release aim**: "Fresnel spot 1 is no longer aimed" shows with **Undo**; tap it (the aim comes back), then Release aim again and turn the light with the gizmo.
+   - Pass: nothing drops the aim except Release aim; the notice's Undo brings it back; the 3D view shows a small amber dot at the target of the selected light.
 
 ## Results
 
@@ -226,6 +228,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K6, a pinch near the gizmo ever became a drag? | | |
 | K7, a pause on the arrow before dragging: ring opened / arrow moved (on it, and just beside it) | | |
 | K8, Fine tapped mid-drag with the other hand: turned on / did nothing | | |
+| K9, the aim lock: Rotate greyed with its reason, a target dropped on the box takes its top, Release aim and its Undo | | |
 
 **Pass / Fail**
 
@@ -284,6 +287,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K6 | | | |
 | K7 | | | |
 | K8 | | | |
+| K9 | | | |
 
 Anything else odd: ______________
 

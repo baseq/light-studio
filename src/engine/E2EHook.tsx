@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { useAssetCache } from './assets/AssetCacheProvider'
 import { requestFrame } from './frames'
-import { createMeter, floatTargetsSupported, meterAverageLuminance, type Meter } from './metering'
+import { createMeter, EDITOR_ONLY, floatTargetsSupported, meterAverageLuminance, type Meter } from './metering'
 import { getCameraPose, type CameraPose } from './cameraPose'
 import { lastHold, type HoldEvent } from './hold'
 import { getObject } from './objectRegistry'
@@ -435,6 +435,14 @@ export function E2EHook() {
       nodeTarget(nodeId: string): { x: number; y: number; z: number } | null | undefined {
         const n = useDocumentStore.getState().doc.nodes[nodeId]
         return n && hasTarget(n) ? (n.target ? { ...n.target } : null) : undefined
+      },
+      /** The 3D target marker of the selected aimed light or camera (TargetMarker): where its dot is, and whether it is editor-only; null when none is drawn. */
+      targetMarker(): { at: { x: number; y: number; z: number }; editorOnly: boolean } | null {
+        const marker = scene.getObjectByName('target-marker')
+        const dot = marker?.getObjectByName('target-marker-dot')
+        if (!marker || !dot) return null
+        const at = dot.getWorldPosition(new THREE.Vector3())
+        return { at: { x: at.x, y: at.y, z: at.z }, editorOnly: marker.userData[EDITOR_ONLY] === true }
       },
       /** The world direction a node's object looks along now (its local -Z; a drag in progress turns it before it is committed). */
       worldForward(nodeId: string): { x: number; y: number; z: number } | null {
