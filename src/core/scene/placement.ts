@@ -1,4 +1,4 @@
-import type { Quat, Vec3 } from '../schema/types';
+import type { Bounds, Quat, Vec3 } from '../schema/types';
 
 /** How far away the floor may be met by the view ray before the view counts as looking at the horizon (metres). */
 const MAX_FLOOR_DISTANCE = 50;
@@ -102,4 +102,49 @@ export function freeCameraPosition(start: Vec3, right: { x: number; z: number },
     if (free(p)) return p;
   }
   return { ...last, y: last.y + CAMERA_LIFT * (4 * existing.length + 2) };
+}
+
+/** A new camera's height, its distance from the subject (held to this range), and how far round it each further camera is turned. */
+export const NEW_CAMERA_HEIGHT_M = 1.6;
+const SUBJECT_DISTANCE = { min: 2.5, max: 6 };
+const ROUND_STEP_RAD = Math.PI / 6;
+/** How clear of props and models (a ball of this radius) and how far inside the bounds a new camera stands (metres). */
+const PROP_CLEARANCE = 0.3;
+const BOUNDS_INSET = 0.3;
+
+/**
+ * Where a new camera goes round its subject (camera-placement design, rules 2, 3 and 6): on the floor-level line from `subject` toward the
+ * editor camera (`eye`; back along the view's heading when the eye is straight above it), at the eye's horizontal distance held to
+ * 2.5-6 m, 1.6 m up; when that spot is within 0.5 m of a camera in `existing`, inside a prop or model (0.3 m clear) or outside the bounds
+ * (0.3 m in), the same circle turned 30, -30, 60, -60 ... degrees (positive: to the view's right). Null when no spot on the circle is free.
+ */
+export function cameraAroundSubject(subject: Vec3, eye: Vec3, viewDirection: Vec3, existing: readonly Vec3[], boxes: readonly Box[], bounds: Bounds): Vec3 | null {
+  let ux = eye.x - subject.x;
+  let uz = eye.z - subject.z;
+  let flat = Math.hypot(ux, uz);
+  if (flat < MIN_AIM_DISTANCE) {
+    const h = Math.hypot(viewDirection.x, viewDirection.z);
+    if (h === 0) return null;
+    [ux, uz] = [-viewDirection.x / h, -viewDirection.z / h];
+  } else [ux, uz] = [ux / flat, uz / flat];
+  flat = Math.min(SUBJECT_DISTANCE.max, Math.max(SUBJECT_DISTANCE.min, flat));
+  // The view's right, seen from the eye looking back at the subject: the subject-to-eye direction turned a quarter turn.
+  const [rx, rz] = [uz, -ux];
+  const halfW = bounds.width / 2 - BOUNDS_INSET;
+  const halfD = bounds.depth / 2 - BOUNDS_INSET;
+  const free = (p: Vec3) =>
+    Math.abs(p.x) <= halfW &&
+    Math.abs(p.z) <= halfD &&
+    existing.every((c) => Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) >= CAMERA_CLEARANCE) &&
+    boxes.every((b) => distanceToBox(p, b) >= PROP_CLEARANCE);
+  const steps = Math.round(Math.PI / ROUND_STEP_RAD);
+  for (let k = 0; k <= steps; k++) {
+    for (const sign of k === 0 || k === steps ? [1] : [1, -1]) {
+      const a = sign * k * ROUND_STEP_RAD;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      const p = { x: subject.x + (ux * c + rx * s) * flat, y: NEW_CAMERA_HEIGHT_M, z: subject.z + (uz * c + rz * s) * flat };
+      if (free(p)) return p;
+    }
+  }
+  return null;
 }

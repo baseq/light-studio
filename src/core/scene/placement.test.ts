@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aimAtTarget, clearOfBoxes, floorPointInView, freeCameraPosition } from './placement';
+import { aimAtTarget, cameraAroundSubject, clearOfBoxes, floorPointInView, freeCameraPosition } from './placement';
 
 const R = 0.125;
 const close = (v: { x: number; y: number; z: number }) => [v.x, v.y, v.z].map((n) => Math.round(n * 1e9) / 1e9 + 0);
@@ -185,5 +185,48 @@ describe('freeCameraPosition', () => {
   it('always ends clear of every camera, however they are placed', () => {
     const crowd = [at(0), at(1), at(2), at(3), at(4), at(5), at(6), at(7), at(8), at(8, 0.3), at(8, 0.6), at(8, 0.9), at(8, 1.2)];
     expect(far(freeCameraPosition(start, right, crowd), crowd)).toBe(true);
+  });
+});
+
+describe('cameraAroundSubject (camera-placement design, rules 2, 3 and 6)', () => {
+  const subject = { x: 0, y: 0.75, z: 0 };
+  const bounds = { width: 20, depth: 20, height: 8 };
+  const flat = (p: { x: number; z: number }) => Math.hypot(p.x, p.z);
+  // The eye 4 m south (+Z) of the subject, looking north (-Z): the view's right is +X.
+  const eye = { x: 0, y: 3, z: 4 };
+  const look = { x: 0, y: -0.5, z: -1 };
+  it('the first spot is toward the eye, at its distance (held to 2.5-6 m), 1.6 m up', () => {
+    expect(cameraAroundSubject(subject, eye, look, [], [], bounds)).toEqual({ x: 0, y: 1.6, z: 4 });
+    const near = cameraAroundSubject(subject, { x: 0, y: 2, z: 1 }, look, [], [], bounds)!;
+    expect(near.z).toBeCloseTo(2.5, 9);
+    const far = cameraAroundSubject(subject, { x: 0, y: 2, z: 9 }, look, [], [], bounds)!;
+    expect(far.z).toBeCloseTo(6, 9);
+  });
+  it('with a camera on that spot, the next is 30° round to the view’s right; with ±30° taken, 60° to the right', () => {
+    const second = cameraAroundSubject(subject, eye, look, [{ x: 0, y: 1.6, z: 4 }], [], bounds)!;
+    expect(second.x).toBeCloseTo(4 * Math.sin(Math.PI / 6), 9);
+    expect(second.z).toBeCloseTo(4 * Math.cos(Math.PI / 6), 9);
+    const left = { x: -second.x, y: 1.6, z: second.z };
+    const third = cameraAroundSubject(subject, eye, look, [{ x: 0, y: 1.6, z: 4 }, second, left], [], bounds)!;
+    expect(third.x).toBeCloseTo(4 * Math.sin(Math.PI / 3), 9);
+    expect(flat(third)).toBeCloseTo(4, 9);
+  });
+  it('skips a spot inside a prop (0.3 m clear) or outside the set (0.3 m in)', () => {
+    const prop = { min: { x: -0.5, y: 0, z: 3.5 }, max: { x: 0.5, y: 2, z: 4.5 } };
+    expect(cameraAroundSubject(subject, eye, look, [], [prop], bounds)!.x).toBeGreaterThan(1);
+    const small = { width: 20, depth: 7, height: 8 };
+    // Depth 7: z at most 3.2, so the spot 4 m south is outside; the first inside is round the circle.
+    const p = cameraAroundSubject(subject, eye, look, [], [], small)!;
+    expect(Math.abs(p.z)).toBeLessThanOrEqual(3.2 + 1e-9);
+    expect(flat(p)).toBeCloseTo(4, 9);
+  });
+  it('the eye straight above the subject: the view’s heading decides the side (back along it)', () => {
+    const p = cameraAroundSubject(subject, { x: 0, y: 10, z: 0 }, { x: 0, y: -1, z: -0.0001 }, [], [], bounds)!;
+    expect(p.z).toBeGreaterThan(2);
+    expect(flat(p)).toBeCloseTo(2.5, 6);
+  });
+  it('every spot blocked: null (today’s placement is used)', () => {
+    const tiny = { width: 2, depth: 2, height: 8 };
+    expect(cameraAroundSubject(subject, eye, look, [], [], tiny)).toBeNull();
   });
 });
