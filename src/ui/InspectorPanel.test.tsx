@@ -131,6 +131,14 @@ describe('Size (m) (size-in-metres design)', () => {
     expect(screen.getByLabelText('Height')).toBeEnabled()
     act(() => setModelStatus('m', null))
   })
+  it('a model whose file has nothing to measure shows dashes, disabled (final review)', () => {
+    S().apply((d) => { d.assets['a'.repeat(64)] = { id: 'a'.repeat(64), kind: 'model', name: 'empty.glb', ext: 'glb', bytes: 1 }; addNode(d, { ...createModel('a'.repeat(64), 'Empty'), id: 'm' }) })
+    act(() => setModelStatus('m', { state: 'ready', size: { x: 0, y: 0, z: 0 }, box: { min: { x: Infinity, y: Infinity, z: Infinity }, max: { x: -Infinity, y: -Infinity, z: -Infinity } } }))
+    useEditorStore.getState().select('m')
+    render(<SelectedSettings />)
+    for (const label of ['Width', 'Depth', 'Height']) expect(screen.getByLabelText(label)).toBeDisabled()
+    act(() => setModelStatus('m', null))
+  })
   it('a model keeps its base when its height is typed', async () => {
     S().apply((d) => { d.assets['a'.repeat(64)] = { id: 'a'.repeat(64), kind: 'model', name: 'chair.glb', ext: 'glb', bytes: 1 }; addNode(d, { ...createModel('a'.repeat(64), 'Chair'), id: 'm' }) })
     act(() => setModelStatus('m', { state: 'ready', size: { x: 0.5, y: 0.9, z: 0.6 }, box: { min: { x: -0.25, y: 0.1, z: -0.3 }, max: { x: 0.25, y: 1, z: 0.3 } } }))

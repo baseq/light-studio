@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyScene, createProp } from '../schema/factory';
 import type { SceneDocument, SceneNode, Transform } from '../schema/types';
-import { keepBottom, lowestWorldY, propLocalBox, scaleForSize, sizeOf } from './size';
+import { hasSize, keepBottom, lowestWorldY, propLocalBox, scaleForSize, sizeOf } from './size';
 
 function sceneWith(...nodes: SceneNode[]): SceneDocument {
   const d = createEmptyScene('T', 1);
@@ -65,5 +65,16 @@ describe('keepBottom (rule 2)', () => {
     // The parent turns its X upright: the shift is along the child's own X, and its world X and Z stay.
     expect(after.position.y).toBeCloseTo(0.2, 9);
     expect(after.position.z).toBeCloseTo(0.1, 9);
+  });
+});
+
+describe('a model with nothing to measure (final review)', () => {
+  // A file of only empties, lights or cameras: three's box of it is empty (min +Infinity, max -Infinity).
+  const empty = { min: { x: Infinity, y: Infinity, z: Infinity }, max: { x: -Infinity, y: -Infinity, z: -Infinity } };
+  it('has no size, and keepBottom leaves it where it is rather than at NaN', () => {
+    expect(hasSize(empty)).toBe(false);
+    expect(hasSize(box)).toBe(true);
+    const t = keepBottom(sceneWith(), null, null, at(0.5), at(0.5, { x: 1, y: 2, z: 1 }), empty);
+    expect(t.position).toEqual({ x: 0.3, y: 0.5, z: -0.7 });
   });
 });

@@ -1,5 +1,5 @@
 import { setTransform } from '../core/scene/edit'
-import { keepBottom, propLocalBox, scaleForSize, sizeOf, type LocalBox } from '../core/scene/size'
+import { hasSize, keepBottom, propLocalBox, scaleForSize, sizeOf, type LocalBox } from '../core/scene/size'
 import { parseFiniteNumber } from '../core/validate'
 import type { ModelNode, PropNode } from '../core/schema/types'
 import { useModelStatus } from '../engine/assets/modelStatus'
@@ -20,11 +20,12 @@ const metres = (n: number) => String(Number(n.toFixed(3)))
 /**
  * A prop's or model's size in metres (size-in-metres design): its local box times its scale. A typed size sets the scale on that axis and
  * moves the object straight up or down so its lowest point stays where it was (rule 2), in one undo step. A plane has no depth; a model's
- * size is known once its file has loaded (a dash, disabled, until then).
+ * size is known once its file has loaded (a dash, disabled, until then, and for a file with nothing to measure).
  */
 export function SizeFields({ node, disabled }: { node: PropNode | ModelNode; disabled: boolean }) {
   const status = useModelStatus(node.id)
-  const box: LocalBox | null = node.kind === 'prop' ? propLocalBox(node.shape) : status?.state === 'ready' ? status.box : null
+  const loaded = status?.state === 'ready' && hasSize(status.box) ? status.box : null
+  const box: LocalBox | null = node.kind === 'prop' ? propLocalBox(node.shape) : loaded
   const t = node.transform
   const size = box ? sizeOf(box, t.scale) : null
   const commit = (axis: Axis, metresTyped: number) => {

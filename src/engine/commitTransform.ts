@@ -5,7 +5,7 @@ import { parentToWorld } from '../core/scene/world'
 import { resolveNode } from '../core/scene/resolve'
 import { transformOf, wallTransform } from '../core/scene/walls'
 import { setTransform } from '../core/scene/edit'
-import { keepBottom, propLocalBox, type LocalBox } from '../core/scene/size'
+import { hasSize, keepBottom, propLocalBox, type LocalBox } from '../core/scene/size'
 import type { SceneNode, Transform } from '../core/schema/types'
 import { modelStatusOf } from './assets/modelStatus'
 import { useDocumentStore } from '../store/documentStore'
@@ -86,7 +86,7 @@ function sizedBox(node: SceneNode, id: string): LocalBox | null {
   if (node.kind === 'prop') return propLocalBox(node.shape)
   if (node.kind !== 'model') return null
   const status = modelStatusOf(id)
-  return status?.state === 'ready' ? status.box : null
+  return status?.state === 'ready' && hasSize(status.box) ? status.box : null
 }
 
 /**

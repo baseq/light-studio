@@ -193,8 +193,9 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 8. **Fine toggled mid-drag by touch.** Start dragging the box's X arrow with one finger and, with the finger still down, tap **Fine** with the other hand; keep dragging.
    - Write down whether Fine turned on (the box slows to a tenth, without a jump, and the readout says "Fine") or the tap did nothing. In Chrome on Android it is expected to do nothing (see the known limitations); Safari is unmeasured.
 9. **Aims stay locked (aim-lock design).** Select a box, then add a Fresnel from the Light stage's "+": it aims at the box's top. Hold on the light: **Rotate** is greyed out with "Aimed at its target: drag its target dot in the Plan, or Release aim". In the Plan, drag its target dot with Fine on; drop it on the box: its height becomes the box's top. Choose **Release aim**: "Fresnel spot 1 is no longer aimed" shows with **Undo**; tap it (the aim comes back), then Release aim again and turn the light with the gizmo.
-10. **Sizes in metres (size-in-metres design).** Add a box. The drawer shows **Size (m)** with Width, Depth and Height (no Scale). Type Width 1.6, Depth 0.8, Height 0.75: switch to a camera view, the table stands on the floor with its shadow under it. Hold on the box, **Scale**, drag its green (up) handle: it grows upward, its bottom stays on the floor; one Undo puts it back.
    - Pass: nothing drops the aim except Release aim; the notice's Undo brings it back; the 3D view shows a small amber dot at the target of the selected light.
+10. **Sizes in metres (size-in-metres design).** Add a box. The drawer shows **Size (m)** with Width, Depth and Height (no Scale). Type Width 1.6, Depth 0.8, Height 0.75: switch to a camera view, the table stands on the floor with its shadow under it. Hold on the box, **Scale**, drag its green (up) handle: it grows upward, its bottom stays on the floor; one Undo puts it back.
+   - Pass: the sizes typed are the sizes shown; the box never floats or sinks after a size change or a Scale drag; one Undo per change.
 
 ## Results
 
