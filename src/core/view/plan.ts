@@ -89,6 +89,21 @@ export function fitPlan(boxes: readonly FloorBox[], rect: Rect, marginPx = FIT_M
   return { centre, metresPerPixel: clampPlanZoom(Math.max(spanX / roomX, spanZ / roomZ)) }
 }
 
+/** The least span the small inset plan frames about its objects (metres): one table does not fill it. */
+export const SMALL_PLAN_MIN_SPAN_M = 4
+
+/**
+ * What a fit frames: the set's boundary in the full-size plan (plan-fit design); in the small inset plan (the camera stage), the objects'
+ * floor boxes, at least 4 m across about their middle, or the boundary when there are none (camera-placement design, rule 7).
+ */
+export function planFitTarget(small: boolean, objects: readonly FloorBox[], bounds: Bounds): FloorBox[] {
+  if (!small || objects.length === 0) return [boundsFloorBox(bounds)]
+  const cx = (Math.min(...objects.map((b) => b.minX)) + Math.max(...objects.map((b) => b.maxX))) / 2
+  const cz = (Math.min(...objects.map((b) => b.minZ)) + Math.max(...objects.map((b) => b.maxZ))) / 2
+  const h = SMALL_PLAN_MIN_SPAN_M / 2
+  return [...objects, { minX: cx - h, maxX: cx + h, minZ: cz - h, maxZ: cz + h }]
+}
+
 /**
  * `fitPlan` in the part of `shown` that `hole` (the camera view drawn over the plan, as the inset) leaves clear: of the four areas beside,
  * above and below it, the one that shows the boxes largest. No hole, or one outside `shown`: `shown` itself.

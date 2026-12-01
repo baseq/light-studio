@@ -64,48 +64,63 @@ describe('addCamera in view of the editor camera', () => {
   }
   const forward = (q: { x: number; y: number; z: number; w: number }) => new THREE.Vector3(0, 0, -1).applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w))
 
-  it('puts it at 1.6 m on the floor point in view; at the orbit point itself it is level and takes the editor camera\'s horizontal facing', () => {
-    camera.pose = editorPose()
-    addCamera()
-    const c = cameras()[0]!
+  // A 1 m box at the origin (its top, 1 m, is the aim point); an obstacle box carries its node id like the real ones.
+  const table = (id = 't', x = 0, z = 0) => ({ id, kind: 'prop', min: { x: x - 0.5, y: 0, z: z - 0.5 }, max: { x: x + 0.5, y: 1, z: z + 0.5 } })
+  const looksAt = (c: CameraNode, at: { x: number; y: number; z: number }) => {
     const p = c.transform.position
-    expect(p).toEqual({ x: expect.closeTo(0, 9), y: 1.6, z: expect.closeTo(0, 9) })
-    // At the target itself it takes the editor camera's horizontal facing: level, looking (-4, -6) normalised.
-    const f = forward(c.transform.rotation)
-    expect(f.y).toBeCloseTo(0, 9)
-    expect(f.x).toBeCloseTo(-4 / Math.hypot(4, 6), 9)
-    expect(f.z).toBeCloseTo(-6 / Math.hypot(4, 6), 9)
-  })
-  it('is pulled toward the editor camera until clear of a prop, and then looks at the orbit point, tilted down to it', () => {
+    return forward(c.transform.rotation).angleTo(new THREE.Vector3(at.x - p.x, at.y - p.y, at.z - p.z).normalize())
+  }
+  const flat = (p: { x: number; z: number }, q: { x: number; z: number } = { x: 0, z: 0 }) => Math.hypot(p.x - q.x, p.z - q.z)
+
+  it('stands toward the editor camera from the subject, at 60% of the view’s 7.2 m (in front of it), 1.6 m up, looking at its top (camera-placement rules 1, 2, 4)', () => {
     camera.pose = editorPose()
-    obstacles.boxes = [{ min: { x: -0.5, y: 0, z: -0.5 }, max: { x: 0.5, y: 1, z: 0.5 } }]
+    obstacles.boxes = [table()] as never
     addCamera()
     const c = cameras()[0]!
     const p = c.transform.position
     expect(p.y).toBe(1.6)
-    expect(Math.hypot(p.x, p.z)).toBeGreaterThan(0.9)
-    const f = forward(c.transform.rotation)
-    // It looks at the orbit point itself, pitch included: its -Z points from the camera to the origin, tilted down.
-    const toTarget = new THREE.Vector3(-p.x, -1.6, -p.z).normalize()
-    expect(f.angleTo(toTarget)).toBeLessThan(1e-7)
-    expect(f.y).toBeLessThan(0)
-    // no roll: its X axis is horizontal and its Y axis does not point down
-    const q = new THREE.Quaternion(c.transform.rotation.x, c.transform.rotation.y, c.transform.rotation.z, c.transform.rotation.w)
-    expect(new THREE.Vector3(1, 0, 0).applyQuaternion(q).y).toBeCloseTo(0, 9)
-    expect(new THREE.Vector3(0, 1, 0).applyQuaternion(q).y).toBeGreaterThan(0)
-    // toward the editor camera: on its side of the target
-    expect(p.x * 4 + p.z * 6).toBeGreaterThan(0)
+    expect(flat(p)).toBeCloseTo(0.6 * Math.hypot(4, 6), 9)
+    // On the line toward the eye (4, 6) seen from above.
+    expect(p.x / p.z).toBeCloseTo(4 / 6, 9)
+    expect(looksAt(c, { x: 0, y: 1, z: 0 })).toBeLessThan(1e-7)
   })
-  it('a second camera is 0.75 m to the right of the first, not on top of it; a third 1.5 m', () => {
+  it('a second camera is 30° round to the view’s right, a third 30° to the left, all as far from the subject and looking at it (rule 3)', () => {
     camera.pose = editorPose()
-    obstacles.boxes = [{ min: { x: -0.5, y: 0, z: -0.5 }, max: { x: 0.5, y: 1, z: 0.5 } }]
+    obstacles.boxes = [table()] as never
     addCamera()
     addCamera()
     addCamera()
-    const [a, b, c] = cameras().map((n) => n.transform.position)
-    expect(Math.hypot(b!.x - a!.x, b!.z - a!.z)).toBeCloseTo(0.75, 9)
-    expect(Math.hypot(c!.x - a!.x, c!.z - a!.z)).toBeCloseTo(1.5, 9)
-    expect(b!.y).toBe(1.6)
+    const [a, b, c] = cameras()
+    const angle = (n: CameraNode) => Math.atan2(n.transform.position.x, n.transform.position.z)
+    // Looking from (4, 6) toward the origin, the view's right is along (6, -4): a larger atan2(x, z).
+    expect(angle(b!) - angle(a!)).toBeCloseTo(Math.PI / 6, 9)
+    expect(angle(a!) - angle(c!)).toBeCloseTo(Math.PI / 6, 9)
+    for (const n of [a!, b!, c!]) {
+      expect(flat(n.transform.position)).toBeCloseTo(0.6 * Math.hypot(4, 6), 9)
+      expect(looksAt(n, { x: 0, y: 1, z: 0 })).toBeLessThan(1e-7)
+    }
+  })
+  it('the selected object is the subject, even when another is nearer the view’s floor point (rule 1)', () => {
+    camera.pose = editorPose()
+    obstacles.boxes = [table('near'), table('far', 5, -5)] as never
+    S().apply((d) => {
+      addNode(d, { ...createProp('box', 'Near'), id: 'near' })
+      addNode(d, { ...createProp('box', 'Far'), id: 'far' })
+    })
+    useEditorStore.getState().select('far')
+    addCamera()
+    const c = cameras()[0]!
+    expect(looksAt(c, { x: 5, y: 1, z: -5 })).toBeLessThan(1e-7)
+    expect(flat(c.transform.position, { x: 5, z: -5 })).toBeGreaterThanOrEqual(2.5 - 1e-9)
+  })
+  it('from a ring it is aimed at the subject; a hold’s floor point puts it there, looking at the subject (rules 4 and 5)', () => {
+    camera.pose = editorPose()
+    obstacles.boxes = [table()] as never
+    addCamera({ x: -3, y: 0, z: 2 }, { aimed: true })
+    const c = cameras()[0]!
+    expect(c.transform.position).toEqual({ x: -3, y: 1.6, z: 2 })
+    expect(c.target).toEqual({ x: 0, y: 1, z: 0 })
+    expect(looksAt(c, { x: 0, y: 1, z: 0 })).toBeLessThan(1e-7)
   })
 })
 

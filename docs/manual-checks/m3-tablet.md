@@ -200,6 +200,8 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
    - Pass: the box turns with no hold; the hint shows once, never after the first hold or ×; nothing overlaps.
 12. **Plan fit (plan-fit design).** With a box and a light in the scene, tap **Plan**: the whole set's boundary is in view, below the top bar. Pinch in close and pan away, then tap **Fit** beside the scale bar: the whole set again. Undo is not changed by Fit. Try it in portrait and with the drawer open.
    - Pass: the plan always opens on the whole set; Fit brings it back in one tap, clear of the drawer.
+13. **Camera placement (camera-placement design).** Add a table (Height 0.75) and select it. In the Camera stage, add a camera with **+**, then another: Camera 1 stands a few metres from the table on your side of it, at eye height, looking at the table; Camera 2 is a second angle about 30° round, not on top of Camera 1. The camera grid shows two different shots. In the Camera stage, the small plan shows the table and cameras large enough to drag; back in the Set stage the plan shows the whole set.
+   - Pass: each new camera is a readable shot of the table from a new angle; the small plan is usable.
 
 ## Results
 
@@ -238,6 +240,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K10, sizes in metres: the table rests on the floor; the Scale handle grows it upward | | |
 | K11, findable tools: Rotate on the bar turns the box; the hint shows once; nothing overlaps in portrait | | |
 | K12, plan fit: opens on the whole set; Fit returns to it | | |
+| K13, camera placement: a readable first shot; the second camera a new angle; the small plan usable | | |
 
 **Pass / Fail**
 
@@ -300,6 +303,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K10 | | | |
 | K11 | | | |
 | K12 | | | |
+| K13 | | | |
 
 Anything else odd: ______________
 

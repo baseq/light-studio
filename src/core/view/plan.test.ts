@@ -11,6 +11,7 @@ import {
   directionOfYaw,
   fitPlan,
   fitPlanAround,
+  planFitTarget,
   type FloorBox,
   MAX_PLAN_MPP,
   MIN_PLAN_MPP,
@@ -392,5 +393,23 @@ describe('fitPlanAround: the fit kept clear of the camera view drawn over the pl
   it('a hole outside the shown area changes nothing', () => {
     const r = fitPlanAround([set], shown, { x: 2000, y: 0, width: 100, height: 100 })
     expect(r.area).toEqual(shown)
+  })
+})
+
+describe('planFitTarget: what a fit frames (plan-fit design; camera-placement design, rule 7)', () => {
+  const bounds = { width: 20, depth: 12, height: 8 }
+  const table: FloorBox = { minX: 1, maxX: 2, minZ: -1, maxZ: 0 }
+  it('the full-size plan frames the set’s boundary, objects or none', () => {
+    expect(planFitTarget(false, [table], bounds)).toEqual([boundsFloorBox(bounds)])
+    expect(planFitTarget(false, [], bounds)).toEqual([boundsFloorBox(bounds)])
+  })
+  it('the small inset plan frames the objects, at least 4 m across about their middle; an empty scene its boundary', () => {
+    const boxes = planFitTarget(true, [table], bounds)
+    const minX = Math.min(...boxes.map((b) => b.minX))
+    const maxX = Math.max(...boxes.map((b) => b.maxX))
+    const minZ = Math.min(...boxes.map((b) => b.minZ))
+    const maxZ = Math.max(...boxes.map((b) => b.maxZ))
+    expect([minX, maxX, minZ, maxZ]).toEqual([-0.5, 3.5, -2.5, 1.5])
+    expect(planFitTarget(true, [], bounds)).toEqual([boundsFloorBox(bounds)])
   })
 })

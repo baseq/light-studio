@@ -13,8 +13,9 @@ inset plan (a 20 m set in about 250 px).
 
 1. **Subject**: as for new lights (`defaultTarget`): the selected object, else the one nearest the floor point in view; the aim point is
    its top, no higher than 1.6 m (aim-lock design rule 1). No objects: 3 m ahead of the view at 1.6 m, as for lights.
-2. **First direction and distance**: from the subject toward the editor (3D) camera, horizontally; distance = the editor camera's
-   horizontal distance to the subject, held to 2.5–6 m. Height 1.6 m.
+2. **First direction and distance**: from the subject toward the editor (3D) camera, horizontally; distance = 60% of the editor camera's
+   horizontal distance to the subject, held to 2.5–6 m, so the new camera stands in front of the eye and is seen (builder's call, found
+   when a camera at the eye's own distance landed out of view). Height 1.6 m.
 3. **Further cameras**: the same distance and height, the direction turned round the subject by +30°, −30°, +60°, −60°, ... (positive =
    to the view's right), the first spot that is at least 0.5 m from every camera, clear of props and models (0.3 m), and inside the set's
    bounds (0.3 m in). Since the first spot is taken by Camera 1 while the view stays put, Camera 2 lands 30° round.

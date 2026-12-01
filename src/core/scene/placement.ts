@@ -108,14 +108,16 @@ export function freeCameraPosition(start: Vec3, right: { x: number; z: number },
 export const NEW_CAMERA_HEIGHT_M = 1.6;
 const SUBJECT_DISTANCE = { min: 2.5, max: 6 };
 const ROUND_STEP_RAD = Math.PI / 6;
+/** The share of the editor camera's distance from the subject a new camera stands at: in front of the eye, so it is seen. */
+const EYE_SHARE = 0.6;
 /** How clear of props and models (a ball of this radius) and how far inside the bounds a new camera stands (metres). */
 const PROP_CLEARANCE = 0.3;
 const BOUNDS_INSET = 0.3;
 
 /**
  * Where a new camera goes round its subject (camera-placement design, rules 2, 3 and 6): on the floor-level line from `subject` toward the
- * editor camera (`eye`; back along the view's heading when the eye is straight above it), at the eye's horizontal distance held to
- * 2.5-6 m, 1.6 m up; when that spot is within 0.5 m of a camera in `existing`, inside a prop or model (0.3 m clear) or outside the bounds
+ * editor camera (`eye`; back along the view's heading when the eye is straight above it), at 60% of the eye's horizontal distance held to
+ * 2.5-6 m (in front of the eye, so the new camera is in view), 1.6 m up; when that spot is within 0.5 m of a camera in `existing`, inside a prop or model (0.3 m clear) or outside the bounds
  * (0.3 m in), the same circle turned 30, -30, 60, -60 ... degrees (positive: to the view's right). Null when no spot on the circle is free.
  */
 export function cameraAroundSubject(subject: Vec3, eye: Vec3, viewDirection: Vec3, existing: readonly Vec3[], boxes: readonly Box[], bounds: Bounds): Vec3 | null {
@@ -127,7 +129,8 @@ export function cameraAroundSubject(subject: Vec3, eye: Vec3, viewDirection: Vec
     if (h === 0) return null;
     [ux, uz] = [-viewDirection.x / h, -viewDirection.z / h];
   } else [ux, uz] = [ux / flat, uz / flat];
-  flat = Math.min(SUBJECT_DISTANCE.max, Math.max(SUBJECT_DISTANCE.min, flat));
+  // Well in front of the eye, so the new camera is in view: 60% of the eye's distance, held to 2.5-6 m.
+  flat = Math.min(SUBJECT_DISTANCE.max, Math.max(SUBJECT_DISTANCE.min, flat * EYE_SHARE));
   // The view's right, seen from the eye looking back at the subject: the subject-to-eye direction turned a quarter turn.
   const [rx, rz] = [uz, -ux];
   const halfW = bounds.width / 2 - BOUNDS_INSET;

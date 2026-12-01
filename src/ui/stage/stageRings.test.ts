@@ -197,21 +197,21 @@ describe('runRingItem: adding', () => {
   })
   // M3 Task 4 (spec 7.6) changed this: a camera from a ring arrives aimed. It is still turned to face what the view orbits around when
   // placed (that is the way it faces when added); on an empty floor its target is then 3 m that way, at 1.6 m, so it looks level.
-  it('a camera stands at eye height over the point and arrives aimed: on an empty floor 3 m the way it faced (toward the orbit point), level at 1.6 m', () => {
+  it('a camera stands at eye height over the point and arrives aimed: on an empty floor 3 m ahead along the view’s heading, level at 1.6 m (camera-placement rule 1)', () => {
     camera.pose = { position: { x: 4, y: 3, z: 6 }, direction: { x: -0.5, y: -0.4, z: -0.77 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, target: { x: 0, y: 0, z: 0 } }
     runRingItem('Camera', { floorPoint: { x: 1, y: 0, z: 2 }, nodeId: null })
     const c = nodes()[0]!
     expect(c.kind).toBe('camera')
     expect(c.transform.position).toEqual({ x: 1, y: 1.6, z: 2 })
-    const flat = Math.hypot(1, 2)
+    const flat = Math.hypot(0.5, 0.77)
     const t = c.kind === 'camera' ? c.target! : null
-    expect(t!.x).toBeCloseTo(1 - (3 * 1) / flat, 9)
+    expect(t!.x).toBeCloseTo(1 - (3 * 0.5) / flat, 9)
     expect(t!.y).toBe(1.6)
-    expect(t!.z).toBeCloseTo(2 - (3 * 2) / flat, 9)
+    expect(t!.z).toBeCloseTo(2 - (3 * 0.77) / flat, 9)
     const fwd = forwardOf(c.transform.rotation)
-    expect(fwd.x).toBeCloseTo(-1 / flat, 9)
+    expect(fwd.x).toBeCloseTo(-0.5 / flat, 9)
     expect(fwd.y).toBeCloseTo(0, 9)
-    expect(fwd.z).toBeCloseTo(-2 / flat, 9)
+    expect(fwd.z).toBeCloseTo(-0.77 / flat, 9)
     expect(S().doc.activeCameraId).toBe(c.id)
   })
   it('a camera from a ring near a box is aimed at the box’s centre at its top (no higher than 1.6 m), in the add’s one undo step', () => {

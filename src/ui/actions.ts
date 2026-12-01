@@ -3,14 +3,14 @@ import type { BoardSurface } from '../core/scene/modifiers'
 import { DEFAULT_TARGET_AHEAD_M, defaultTarget, focusDistanceToTarget, forwardOf, targetAhead, yawOfRotation } from '../core/scene/aim'
 import { boundsInParent, reachInBounds } from '../core/scene/bounds'
 import { LIGHT_PRESETS } from '../core/light/presets'
-import { clearOfBoxes, floorPointInView, aimAtTarget, freeCameraPosition } from '../core/scene/placement'
+import { aimAtTarget, cameraAroundSubject, clearOfBoxes, floorPointInView, freeCameraPosition, NEW_CAMERA_HEIGHT_M } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/optics/exposure'
 import { createBoard, createCamera, createFrame, createLight, createProp, createWall, newId } from '../core/schema/factory'
 import { resolveNode } from '../core/scene/resolve'
 import { transformOf } from '../core/scene/walls'
 import { canAddCamera, canDuplicate } from '../core/scene/cameraLimit'
-import type { FloorPoint, PropShape, SceneDocument, Transform, Vec3 } from '../core/schema/types'
+import type { Bounds, FloorPoint, PropShape, SceneDocument, Transform, Vec3 } from '../core/schema/types'
 import { getCameraPose } from '../engine/cameraPose'
 import { getObstacleBoxes } from '../engine/obstacleBoxes'
 import { afterNextFrame, hasMeterProbe, meterAverageLuminance } from '../engine/metering'
@@ -85,10 +85,8 @@ const FIRST_LIGHT_METER_TIMEOUT_MS = 2000
 function aimNew(draft: SceneDocument, id: string, from: Vec3): void {
   const node = draft.nodes[id]
   if (!node || !isAimable(node)) return
-  // Walls are passed with their kind: `defaultTarget` leaves them out.
-  const objects = (getObstacleBoxes() ?? []).map((b) => ({ id: b.id, kind: b.kind, top: b.max.y, centre: { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 } }))
-  const selected = useEditorStore.getState().selectedId
-  setTarget(draft, null, id, defaultTarget(from, objects, yawOfRotation(transformOf(node).rotation), { preferredId: selected === id ? null : selected }))
+  // Walls are passed with their kind: `defaultTarget` leaves them out (subjectFrom).
+  setTarget(draft, null, id, subjectFrom(from, yawOfRotation(transformOf(node).rotation), id))
 }
 
 /**
@@ -181,23 +179,32 @@ function meterFirstLight(lightId: string, stillOwn: () => boolean, done: () => v
 }
 
 /** The height a new camera is placed at: standing eye height (metres). */
-const NEW_CAMERA_HEIGHT = 1.6
+const NEW_CAMERA_HEIGHT = NEW_CAMERA_HEIGHT_M
 /** A new camera keeps this far from props and models, measured as a ball of this radius resting on the floor (metres). */
 const NEW_CAMERA_RADIUS = 0.3
+
+/** The subject a new light or camera is aimed at from `from` (aim-lock design, rule 1): the selected object, else the nearest, at its top (at most 1.6 m). */
+function subjectFrom(from: Vec3, facingYaw: number, exceptId: string | null = null): Vec3 {
+  const objects = (getObstacleBoxes() ?? []).map((b) => ({ id: b.id, kind: b.kind, top: b.max.y, centre: { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 } }))
+  const selected = useEditorStore.getState().selectedId
+  return defaultTarget(from, objects, facingYaw, { preferredId: selected === exceptId ? null : selected })
+}
+
 /**
- * Where a new camera goes. In the editor view, as for a reference ball: the floor point in view, moved toward the editor camera until clear of
- * the props and models, lifted to 1.6 m. Editor helpers are not obstacles, so the point is then stepped 0.75 m at a time to the view's right (or
- * raised, after eight steps) until no camera already in the scene (`existing`, as shown in the active shot) is within 0.5 m, and cleared of the
- * props again. The camera is then turned, pitch included and no roll, to look at the point the view orbits around (level, the way the editor
- * camera faces, when it is within 0.5 m of it horizontally), once its place is known. With no canvas the factory default place is kept, stepped
- * along +X the same way.
+ * Where a new camera goes and what it looks at (camera-placement design). With the editor camera's pose: the subject is found from the floor
+ * point in view (or `at`, a held floor point); the camera stands round the subject (`cameraAroundSubject`: toward the editor camera, 2.5-6 m
+ * away, each further camera 30 degrees round), or at `at` when given, and looks at the subject. Where no spot round the subject is free, or
+ * with no canvas, the earlier placement: the floor point in view (or the factory place), stepped clear of props and cameras.
  */
-function newCameraTransform(existing: readonly Vec3[], base: Transform, at?: Vec3): Transform {
+function newCameraTransform(existing: readonly Vec3[], base: Transform, bounds: Bounds, at?: Vec3): { transform: Transform; subject: Vec3 | null } {
   const pose = getCameraPose()
-  if (!pose) return { ...base, position: freeCameraPosition(at ? { x: at.x, y: NEW_CAMERA_HEIGHT, z: at.z } : base.position, { x: 1, z: 0 }, existing) }
+  if (!pose) return { transform: { ...base, position: freeCameraPosition(at ? { x: at.x, y: NEW_CAMERA_HEIGHT, z: at.z } : base.position, { x: 1, z: 0 }, existing) }, subject: null }
   const onFloor = at ? { x: at.x, y: NEW_CAMERA_RADIUS, z: at.z } : floorPointInView(pose.position, pose.direction, NEW_CAMERA_RADIUS)
-  const toCamera = { x: pose.position.x - onFloor.x, y: 0, z: pose.position.z - onFloor.z }
+  const subject = subjectFrom(onFloor, Math.atan2(-pose.direction.x, -pose.direction.z))
   const boxes = getObstacleBoxes() ?? []
+  const around = at ? null : cameraAroundSubject(subject, pose.position, pose.direction, existing, boxes, bounds)
+  if (around) return { transform: { ...base, position: around, rotation: aimAtTarget(around, subject, pose.direction) }, subject }
+  const toCamera = { x: pose.position.x - onFloor.x, y: 0, z: pose.position.z - onFloor.z }
   const clear = clearOfBoxes(onFloor, toCamera, NEW_CAMERA_RADIUS, boxes)
   // To the right of the view, on the floor plane: the view direction turned a quarter turn clockwise seen from above.
   const ahead = Math.hypot(pose.direction.x, pose.direction.z) || 1
@@ -206,7 +213,7 @@ function newCameraTransform(existing: readonly Vec3[], base: Transform, at?: Vec
   // Stepping aside can put it among the props: clear it again (horizontally, as a ball on the floor), then step again if that met a camera.
   const moved = clearOfBoxes({ x: stepped.x, y: NEW_CAMERA_RADIUS, z: stepped.z }, toCamera, NEW_CAMERA_RADIUS, boxes)
   const position = freeCameraPosition({ x: moved.x, y: stepped.y, z: moved.z }, right, existing)
-  return { ...base, position, rotation: aimAtTarget(position, pose.target, pose.direction) }
+  return { transform: { ...base, position, rotation: aimAtTarget(position, subject, pose.direction) }, subject }
 }
 
 /**
@@ -223,9 +230,14 @@ export function addCamera(at?: Vec3, { aimed = false }: { aimed?: boolean } = {}
     const existing = Object.values(draft.nodes)
       .filter((n) => n.kind === 'camera')
       .map((n) => transformOf(resolveNode(draft, shot, n.id)).position)
-    camera.transform = newCameraTransform(existing, camera.transform, at)
+    const placed = newCameraTransform(existing, camera.transform, draft.bounds, at)
+    camera.transform = placed.transform
     addNode(draft, camera)
-    if (aimed) aimNew(draft, camera.id, at ?? camera.transform.position)
+    // Aimed (from a ring) at the subject it was placed round; with no canvas, as a light is.
+    if (aimed) {
+      if (placed.subject) setTarget(draft, null, camera.id, placed.subject)
+      else aimNew(draft, camera.id, at ?? camera.transform.position)
+    }
     if (draft.activeCameraId === null) setActiveCamera(draft, camera.id)
     created = camera.id
   })

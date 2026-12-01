@@ -83,6 +83,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Suggestion: place a new camera where the editor view is (as Set from view does), aimed at the nearest object; offset each further
   camera (for example 30° round the subject) so a second camera is a second angle.
 - Confidence: high.
+- Status (2026-12-01): fixed, `docs/superpowers/specs/2026-12-01-camera-placement-design.md`: new cameras stand 2.5-6 m from the subject toward the view, each further one 30° round; the camera stage's small plan frames the objects.
 
 ### Minor
 

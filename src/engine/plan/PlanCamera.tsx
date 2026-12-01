@@ -1,19 +1,22 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { boundsFloorBox, fitPlanAround, planViewAbout } from '../../core/view/plan'
+import { fitPlanAround, planFitTarget, planViewAbout } from '../../core/view/plan'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { liveViews } from '../views/viewState'
 import { requestFrame } from '../frames'
-import { planCameraInset, planFitInsets, setPlanCamera } from './planScene'
+import { planCameraInset, planFitBoxes, planFitInsets, setPlanCamera } from './planScene'
 
-/** The scene (by its load generation) the plan was last fitted to: entering the plan for another scene fits it again. */
-let fittedLoad: number | null = null
+/**
+ * The scene (by its load generation) and the plan's size (full or the small inset) it was last fitted for: entering the plan for another
+ * scene, or the plan changing between full size and the small inset, fits it again (camera-placement design, rule 8).
+ */
+let fittedFor: string | null = null
 
-/** Frames the set's boundary again on the next plan frame (the plan's Fit button, plan-fit design rule 3): the view only, no undo step. */
+/** Frames the plan again on the next plan frame (the plan's Fit button, plan-fit design rule 3): the view only, no undo step. */
 export function requestPlanFit(): void {
-  fittedLoad = null
+  fittedFor = null
   requestFrame()
 }
 
@@ -23,8 +26,9 @@ export function requestPlanFit(): void {
  * canvas; the camera is published for the renderer, the controls and the picks (`planCamera`).
  *
  * The first frame that shows the plan for a scene (the first time per scene, by its load generation), and the next after `requestPlanFit`,
- * frames the set's boundary (plan-fit design: its bounds, which hold every object; `fitPlan` in the part of the editor rectangle the screen
- * leaves uncovered: `setPlanFitInsets`), before anything is drawn.
+ * frames the set's boundary (plan-fit design: its bounds, which hold every object), or in the small inset plan the objects
+ * (camera-placement design, rule 7), in the part of the editor rectangle the screen leaves uncovered (`setPlanFitInsets`) and clear of
+ * the camera view drawn over it, before anything is drawn.
  */
 export function PlanCamera() {
   const canvas = useThree((s) => s.gl.domElement)
@@ -37,9 +41,10 @@ export function PlanCamera() {
   useFrame(({ scene, size }) => {
     const editor = useEditorStore.getState()
     if (editor.editorProjection !== 'plan') return
-    const load = useDocumentStore.getState().loadGeneration()
-    if (fittedLoad === load) return
-    fittedLoad = load
+    const small = liveViews()?.inset === 'editor'
+    const key = `${useDocumentStore.getState().loadGeneration()}:${small ? 'small' : 'full'}`
+    if (fittedFor === key) return
+    fittedFor = key
     scene.updateMatrixWorld()
     const rect = liveViews()?.css.editor ?? { x: 0, y: 0, width: size.width, height: size.height }
     // Fitted into the part the screen leaves uncovered (planFitInsets), then centred there.
@@ -55,7 +60,8 @@ export function PlanCamera() {
     const page = canvas.getBoundingClientRect()
     const over = planCameraInset()
     const hole = over ? { x: over.x - page.left, y: over.y - page.top, width: over.width, height: over.height } : null
-    const { view: fit, area } = fitPlanAround([boundsFloorBox(useDocumentStore.getState().doc.bounds)], shown, hole)
+    // The small inset plan frames the objects instead (camera-placement design, rule 7).
+    const { view: fit, area } = fitPlanAround(planFitTarget(small, small ? planFitBoxes() : [], useDocumentStore.getState().doc.bounds), shown, hole)
     editor.setPlanView(planViewAbout(rect, { x: area.x + area.width / 2, y: area.y + area.height / 2 }, fit.centre, fit.metresPerPixel))
   }, -3)
   return null
