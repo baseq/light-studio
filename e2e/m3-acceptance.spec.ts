@@ -156,12 +156,11 @@ test('M3 journey: a room, a table, a chair and an actor laid out in the plan; th
   await holdAndAdd(page, { x: 0.5, z: 0.5 }, 'Cylinder')
   await fill(page, 'Name', 'Actor')
   // An actor's size: 0.5 m across, 1.8 m tall, standing on the floor.
-  await fill(page, 'Scale X', '0.5')
-  await fill(page, 'Scale Y', String(ACTOR_HEIGHT))
-  await fill(page, 'Scale Z', '0.5')
+  await fill(page, 'Width', '0.5')
+  await fill(page, 'Height', String(ACTOR_HEIGHT))
+  await fill(page, 'Depth', '0.5')
   const actorId = await nodeIdNamed(page, 'Actor')
-  const lifted = (await worldBox(page, actorId))!
-  await fill(page, 'Position Y', String(Number(await page.getByLabel('Position Y', { exact: true }).inputValue()) - lifted.min.y))
+  // Sized in metres, it stays on the floor (size-in-metres design).
   await expect.poll(async () => (await worldBox(page, actorId))!.min.y).toBeCloseTo(0, 3)
   await tapEmptyScene(page)
   await dragInPlan(page, 'Table', TABLE)

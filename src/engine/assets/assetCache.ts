@@ -1,10 +1,12 @@
 import * as THREE from 'three'
+import type { LocalBox } from '../../core/scene/size'
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
 import type { EnvironmentSource } from '../../core/schema/types'
 import { disposeClayFor } from '../clay'
 import { decodeHdri, hdriTexture, HdriError } from './hdri'
 
-export type ModelTemplate = { scene: THREE.Object3D; size: THREE.Vector3 }
+/** A loaded model: its scene, its size, and its box in its root's space (where it starts as well as how big: the drawer's Size fields). */
+export type ModelTemplate = { scene: THREE.Object3D; size: THREE.Vector3; box: LocalBox }
 
 /**
  * A decoded environment: the equirectangular texture, normalised so that its own horizontal illuminance is 1 (scale it by the lux the scene
@@ -171,8 +173,8 @@ export function createAssetCache(deps: AssetCacheDeps): AssetCache {
       // A skinned mesh is posed by its bones, so a tree built on the rest pose would miss.
       if (mesh.isMesh && !(o as THREE.SkinnedMesh).isSkinnedMesh && mesh.geometry.getAttribute('position')) mesh.geometry.computeBoundsTree()
     })
-    const size = new THREE.Box3().setFromObject(scene).getSize(new THREE.Vector3())
-    return { scene, size }
+    const b = new THREE.Box3().setFromObject(scene)
+    return { scene, size: b.getSize(new THREE.Vector3()), box: { min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: b.max.y, z: b.max.z } } }
   }
 
   return {

@@ -65,7 +65,7 @@ export function ModelMesh({ node }: { node: ModelNode }) {
   const cache = useAssetCache()
   const model = useModel(cache, node.assetId)
   useEffect(() => {
-    if (model.status === 'ready') setModelStatus(node.id, { state: 'ready', size: { x: model.template.size.x, y: model.template.size.y, z: model.template.size.z } })
+    if (model.status === 'ready') setModelStatus(node.id, { state: 'ready', size: { x: model.template.size.x, y: model.template.size.y, z: model.template.size.z }, box: model.template.box })
     else setModelStatus(node.id, { state: model.status === 'error' ? 'missing' : 'loading' })
   }, [node.id, model])
   useEffect(() => () => setModelStatus(node.id, null), [node.id])

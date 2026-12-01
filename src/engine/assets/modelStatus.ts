@@ -1,7 +1,8 @@
 import { create } from 'zustand'
+import type { LocalBox } from '../../core/scene/size'
 
-/** What the viewport knows about a model node's file: the panels show it (a warning row, the Size field). */
-export type ModelStatus = { state: 'loading' } | { state: 'ready'; size: { x: number; y: number; z: number } } | { state: 'missing' }
+/** What the viewport knows about a model node's file: the panels show it (a warning row, the Size fields). */
+export type ModelStatus = { state: 'loading' } | { state: 'ready'; size: { x: number; y: number; z: number }; box: LocalBox } | { state: 'missing' }
 
 type StatusStore = { byNode: Record<string, ModelStatus>; set(nodeId: string, status: ModelStatus | null): void }
 

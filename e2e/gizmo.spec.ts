@@ -68,11 +68,12 @@ test('a scale gizmo drag snaps to 0.1 steps and is one undo step', async ({ page
   await setSnap(page, true)
   const dir = await screenAxisOf(page, id, 'x')
   await dragGizmoHandle(page, id, 'X', { dx: dir.x * 120, dy: dir.y * 120 })
-  await expect.poll(() => num(page, 'Scale X')).not.toBe(1)
-  expect(isMultiple(await num(page, 'Scale X'), 0.1)).toBe(true)
-  await expect(field(page, 'Scale Y')).toHaveValue('1')
-  await expect(field(page, 'Scale Z')).toHaveValue('1')
-  await expectOneUndoStep(page, 'Scale X', '1')
+  // A 1 m box: its Width is its X scale in metres.
+  await expect.poll(() => num(page, 'Width')).not.toBe(1)
+  expect(isMultiple(await num(page, 'Width'), 0.1)).toBe(true)
+  await expect(field(page, 'Height')).toHaveValue('1')
+  await expect(field(page, 'Depth')).toHaveValue('1')
+  await expectOneUndoStep(page, 'Width', '1')
 })
 
 // ---- The first drag after selecting ----

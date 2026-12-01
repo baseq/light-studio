@@ -33,12 +33,12 @@ const planPoint = (page: Page, w: World) => call<Point>(page, 'planPointAtWorld'
 const radio = (page: Page, group: 'View' | 'Stage', name: string) => page.getByRole('radiogroup', { name: group, exact: true }).getByRole('radio', { name, exact: true })
 const REASON = 'Aimed at its target: drag its target dot in the Plan, or Release aim'
 
-/** A 0.75 m table (a box scaled to 0.75 m high, resting on the floor at the origin), still selected, then a Fresnel added in the Light stage. */
+/** A 0.75 m table (a box 0.75 m high, resting on the floor at the origin), still selected, then a Fresnel added in the Light stage. */
 async function tableAndLight(page: Page): Promise<{ light: string; table: string }> {
   await freshNewLayout(page)
   await addFromAddButton(page, 'Box')
-  await fill(page, 'Scale Y', '0.75')
-  await fill(page, 'Position Y', '0.375')
+  // Sized in metres, it stays on the floor (size-in-metres design).
+  await fill(page, 'Height', '0.75')
   const table = await nodeIdNamed(page, 'Box 1')
   await expect.poll(async () => (await editorState(page)).selectedId).toBe(table)
   await activate(page, radio(page, 'Stage', 'Light'))

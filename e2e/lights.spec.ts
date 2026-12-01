@@ -154,7 +154,7 @@ test('a light is selected by tapping its helper, and has no scale mode', async (
   await expect(field(page, 'Name')).toHaveValue('Practical bulb 1')
   expect(await offersScale(light)).toBe(false)
   await expect(field(page, 'Name')).toHaveValue('Practical bulb 1')
-  await expect(field(page, 'Scale X')).toHaveCount(0)
+  await expect(field(page, 'Width')).toHaveCount(0)
   // Hiding the light leaves it in the hierarchy.
   await uncheck(page, 'Visible')
   await expect.poll(() => nodeNames(page)).toContain('Practical bulb 1')

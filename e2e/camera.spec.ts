@@ -88,7 +88,7 @@ test('the Add menu adds a selected camera, which is the active camera, and Scale
   expect(items.find((i) => i.name === 'Rotate')).toEqual({ name: 'Rotate', disabled: true })
   expect(items.find((i) => i.name === 'Release aim')).toEqual({ name: 'Release aim', disabled: false })
   await expect(field(page, 'Name')).toHaveValue('Camera 1')
-  await expect(field(page, 'Scale X')).toHaveCount(0)
+  await expect(field(page, 'Width')).toHaveCount(0)
   await page.keyboard.press('r')
   await expect.poll(() => isOn(page, 'Scale')).toBe(false)
   await press(page, 'Undo') // the camera and its becoming active are one step

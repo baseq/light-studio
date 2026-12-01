@@ -7,10 +7,10 @@ import { boundsInParent } from '../core/scene/bounds'
 import { CAMERA_LIMIT_REASON, canDuplicate } from '../core/scene/cameraLimit'
 import { WALL_HEIGHT_RANGE, WALL_THICKNESS_RANGE, wallLength } from '../core/scene/walls'
 import type { Quat, SceneNode, Transform, Vec3, WallNode } from '../core/schema/types'
-import { parseFiniteNumber, parseScale } from '../core/validate'
+import { parseFiniteNumber } from '../core/validate'
+import { SizeFields } from './SizeFields'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
-import { useModelStatus } from '../engine/assets/modelStatus'
 import { activeShot, useResolvedNode } from '../store/resolvedNode'
 import { deleteSelected, dropSelectedToFloor, duplicateSelected } from './actions'
 import { Button } from './components/ui/button'
@@ -153,19 +153,6 @@ function PositionFields({ node, disabled, onCommit }: { node: Exclude<SceneNode,
 
 const metres = (v: number) => v.toFixed(2)
 
-/** The model's bounding box in metres after the node's scale; a dash until the file has loaded. */
-function ModelSize({ id, scale }: { id: string; scale: Vec3 }) {
-  const status = useModelStatus(id)
-  const text = status?.state === 'ready' ? `${metres(status.size.x * scale.x)} x ${metres(status.size.y * scale.y)} x ${metres(status.size.z * scale.z)} m` : '-'
-  return (
-    <Row title="Size">
-      <output aria-label="Size" className="text-sm tabular-nums">
-        {text}
-      </output>
-    </Row>
-  )
-}
-
 /** A number within a range, or null (the field then shows its value again). */
 const inRange = (range: { min: number; max: number }) => (text: string) => {
   const n = parseFiniteNumber(text)
@@ -254,7 +241,6 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
     commitNodeTransform(id, { ...t, rotation: quatOfDeg(typed) })
     useEditorStore.getState().setTypedRotation(id, typed)
   }
-  const setScale = (i: number, v: number) => commitNodeTransform(id, { ...t, scale: { ...t.scale, [AXES[i] as 'x']: v } })
   const kindSection = node.kind === 'light' ? <LightSection node={node} /> : node.kind === 'camera' ? <CameraSection node={node} /> : node.kind === 'board' || node.kind === 'frame' ? <BoardSection node={node} /> : null
 
   return (
@@ -275,10 +261,9 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
       {aimed && <p className="-mt-2 text-xs text-muted-foreground">{AIMED_ROTATE_REASON}</p>}
       {/* Where a light (not the sun) or a camera is aimed, beside its rotation (final review M3); a board's or frame's is in its own section. */}
       {(node.kind === 'light' || node.kind === 'camera') && isAimable(node) && <TargetFields node={node} disabled={readOnly} />}
-      {/* Lights and cameras have no size to scale; a board or frame has a standard size (its Size). */}
-      {(node.kind === 'prop' || node.kind === 'model') && <Vec3Row title="Scale" unit="x" prefix="Scale" values={[t.scale.x, t.scale.y, t.scale.z]} parse={parseScale} disabled={readOnly} onCommit={setScale} />}
+      {/* A prop's or model's size in metres (size-in-metres design); lights and cameras have none, a board or frame a standard one. */}
+      {(node.kind === 'prop' || node.kind === 'model') && <SizeFields node={node} disabled={readOnly} />}
       {!kindFirst && kindSection}
-      {node.kind === 'model' && <ModelSize id={id} scale={t.scale} />}
       <div className="flex flex-wrap items-center gap-4">
         {node.kind === 'prop' && node.surface !== 'paint' && (
           <Row title="Surface">

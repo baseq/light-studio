@@ -34,7 +34,7 @@ function template() {
   const material = new THREE.MeshStandardMaterial()
   const scene = new THREE.Group()
   scene.add(new THREE.Mesh(geometry, material))
-  return { geometry, material, scene, size: new THREE.Vector3(1, 1, 1) }
+  return { geometry, material, scene, size: new THREE.Vector3(1, 1, 1), box: { min: { x: -0.5, y: -0.5, z: -0.5 }, max: { x: 0.5, y: 0.5, z: 0.5 } } }
 }
 
 function load(cast: boolean) {
@@ -77,7 +77,7 @@ it('unmounting an instance frees the clone\'s instance buffers, not the template
   const inst = new THREE.InstancedMesh(geometry, material, 3)
   const scene = new THREE.Group()
   scene.add(inst)
-  const t = { scene, size: new THREE.Vector3(1, 1, 1) }
+  const t = { scene, size: new THREE.Vector3(1, 1, 1), box: { min: { x: -0.5, y: -0.5, z: -0.5 }, max: { x: 0.5, y: 0.5, z: 0.5 } } }
   const cache: AssetCache = { acquireModel: () => Promise.resolve(t), releaseModel: () => {}, stats: () => ({ models: 1, references: 1 }), ...noEnvironments }
   const doc = createEmptyScene('t', 0)
   doc.assets[ID] = { id: ID, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }
@@ -141,7 +141,8 @@ it('through the app wiring (one cache whose blob source comes and goes) a model 
   // Storage arrives: the same cache is given it, and the model loads without a remount.
   await ReactThreeTestRenderer.act(async () => cache.setBlobSource(() => Promise.resolve(new Blob([new Uint8Array(4)]))))
   await ReactThreeTestRenderer.act(async () => {})
-  expect(statusOf('M')).toMatchObject({ state: 'ready' })
+  // The drawer's Size fields need its box in its own space, where it starts as well as how big (size-in-metres design).
+  expect(statusOf('M')).toMatchObject({ state: 'ready', box: { min: { y: expect.closeTo(-0.5, 6) }, max: { y: expect.closeTo(0.5, 6) } } })
   const shown = getObject('M')!.children[0]
   // Storage goes away (saving stopped): what is on screen stays.
   await ReactThreeTestRenderer.act(async () => cache.setBlobSource(null))
@@ -218,7 +219,7 @@ describe('clay on a model', () => {
     skinned.bind(new THREE.Skeleton([bone]))
     const scene = new THREE.Group()
     scene.add(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [a, b]), skinned)
-    const t = { scene, size: new THREE.Vector3(1, 1, 1) }
+    const t = { scene, size: new THREE.Vector3(1, 1, 1), box: { min: { x: -0.5, y: -0.5, z: -0.5 }, max: { x: 0.5, y: 0.5, z: 0.5 } } }
     const cache: AssetCache = { acquireModel: () => Promise.resolve(t), releaseModel: () => {}, stats: () => ({ models: 1, references: 1 }), ...noEnvironments }
     const doc = createEmptyScene('t', 0)
     doc.assets[ID] = { id: ID, kind: 'model', name: 'x.glb', ext: 'glb', bytes: 1 }

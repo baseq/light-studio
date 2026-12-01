@@ -3,8 +3,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Profiler } from 'react'
 import * as THREE from 'three'
 import userEvent from '@testing-library/user-event'
-import { addNode, setTransform, updateNode } from '../core/scene/edit'
-import { createBoard, createCamera, createFrame, createEmptyScene, createLight, createProp, createWall } from '../core/schema/factory'
+import { addNode, addShot, setTransform, updateNode } from '../core/scene/edit'
+import { createBoard, createCamera, createFrame, createEmptyScene, createLight, createModel, createProp, createWall } from '../core/schema/factory'
+import { resolveNode } from '../core/scene/resolve'
+import { setModelStatus } from '../engine/assets/modelStatus'
 import type { BoardNode, FrameNode, PropNode, WallNode, PlacedNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
@@ -52,13 +54,96 @@ it('editing Position X is one undoable edit', async () => {
   expect(S().canUndo).toBe(false)
 })
 
-it('rejects zero scale and creates no history entry', async () => {
-  useEditorStore.getState().select('p')
-  render(<SelectedSettings />)
-  await commit('Scale X', '0')
-  expect((S().doc.nodes.p as PlacedNode).transform.scale.x).toBe(1)
-  expect(S().canUndo).toBe(false)
-  expect(screen.getByLabelText('Scale X')).toHaveValue('1')
+describe('Size (m) (size-in-metres design)', () => {
+  const placed = () => S().doc.nodes.p as PlacedNode
+  const standOnFloor = () => {
+    S().apply((d) => setTransform(d, null, 'p', { ...placed().transform, position: { x: 0.3, y: 0.5, z: -0.2 } }))
+    S().load(S().doc)
+  }
+  it('a box shows Width, Depth and Height of 1 m and no Scale fields', () => {
+    useEditorStore.getState().select('p')
+    render(<SelectedSettings />)
+    expect(screen.getByText('Size (m)')).toBeInTheDocument()
+    for (const label of ['Width', 'Depth', 'Height']) expect(screen.getByLabelText(label)).toHaveValue('1')
+    for (const axis of ['X', 'Y', 'Z']) expect(screen.queryByLabelText(`Scale ${axis}`)).toBeNull()
+  })
+  it('typing Height 0.75 on a box on the floor makes it 0.75 m tall, still on the floor, in one undo step', async () => {
+    standOnFloor()
+    useEditorStore.getState().select('p')
+    render(<SelectedSettings />)
+    await commit('Height', '0.75')
+    expect(placed().transform.scale.y).toBeCloseTo(0.75, 9)
+    expect(placed().transform.position).toEqual({ x: 0.3, y: expect.closeTo(0.375, 9), z: -0.2 })
+    act(() => S().undo())
+    expect(placed().transform.scale.y).toBe(1)
+    expect(placed().transform.position.y).toBe(0.5)
+    expect(S().canUndo).toBe(false)
+  })
+  it('Width and Depth set the X and Z scale and keep the bottom', async () => {
+    standOnFloor()
+    useEditorStore.getState().select('p')
+    render(<SelectedSettings />)
+    await commit('Width', '1.6')
+    await commit('Depth', '0.8')
+    expect(placed().transform.scale).toEqual({ x: expect.closeTo(1.6, 9), y: 1, z: expect.closeTo(0.8, 9) })
+    expect(placed().transform.position.y).toBeCloseTo(0.5, 9)
+  })
+  it('a plane shows Width and Height only', () => {
+    S().apply((d) => addNode(d, { ...createProp('plane', 'Plane 1'), id: 'pl' }))
+    useEditorStore.getState().select('pl')
+    render(<SelectedSettings />)
+    expect(screen.getByLabelText('Width')).toBeInTheDocument()
+    expect(screen.getByLabelText('Height')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Depth')).toBeNull()
+  })
+  it('a size below the minimum, or zero, is refused with no history entry', async () => {
+    useEditorStore.getState().select('p')
+    render(<SelectedSettings />)
+    await commit('Width', '0.0001')
+    await commit('Width', '0')
+    expect(placed().transform.scale.x).toBe(1)
+    expect(S().canUndo).toBe(false)
+    expect(screen.getByLabelText('Width')).toHaveValue('1')
+  })
+  it('a size typed in a shot keeps the bottom in that shot, and leaves the base alone', async () => {
+    standOnFloor()
+    S().apply((d) => addShot(d, { id: 'shot', name: 'S', notes: '', cameraId: null, overrides: {} }, null))
+    useEditorStore.setState({ activeShotId: 'shot' })
+    S().apply((d) => setTransform(d, 'shot', 'p', { ...placed().transform, position: { x: 0.3, y: 1.5, z: -0.2 } }))
+    useEditorStore.getState().select('p')
+    render(<SelectedSettings />)
+    await commit('Height', '0.5')
+    const seen = resolveNode(S().doc, 'shot', 'p') as PlacedNode
+    expect(seen.transform.position.y).toBeCloseTo(1.25, 9)
+    expect(placed().transform.scale.y).toBe(1)
+  })
+  it('a model shows dashes, disabled, while its file loads; its loaded size times its scale once it has', () => {
+    S().apply((d) => { d.assets['a'.repeat(64)] = { id: 'a'.repeat(64), kind: 'model', name: 'chair.glb', ext: 'glb', bytes: 1 }; addNode(d, { ...createModel('a'.repeat(64), 'Chair'), id: 'm' }) })
+    act(() => setModelStatus('m', { state: 'loading' }))
+    useEditorStore.getState().select('m')
+    render(<SelectedSettings />)
+    for (const label of ['Width', 'Depth', 'Height']) {
+      expect(screen.getByLabelText(label)).toHaveValue('-')
+      expect(screen.getByLabelText(label)).toBeDisabled()
+    }
+    act(() => setModelStatus('m', { state: 'ready', size: { x: 0.5, y: 0.9, z: 0.6 }, box: { min: { x: -0.25, y: 0, z: -0.3 }, max: { x: 0.25, y: 0.9, z: 0.3 } } }))
+    expect(screen.getByLabelText('Height')).toHaveValue('0.9')
+    expect(screen.getByLabelText('Height')).toBeEnabled()
+    act(() => setModelStatus('m', null))
+  })
+  it('a model keeps its base when its height is typed', async () => {
+    S().apply((d) => { d.assets['a'.repeat(64)] = { id: 'a'.repeat(64), kind: 'model', name: 'chair.glb', ext: 'glb', bytes: 1 }; addNode(d, { ...createModel('a'.repeat(64), 'Chair'), id: 'm' }) })
+    act(() => setModelStatus('m', { state: 'ready', size: { x: 0.5, y: 0.9, z: 0.6 }, box: { min: { x: -0.25, y: 0.1, z: -0.3 }, max: { x: 0.25, y: 1, z: 0.3 } } }))
+    S().apply((d) => setTransform(d, null, 'm', { ...(d.nodes.m as PlacedNode).transform, position: { x: 0, y: 0.5, z: 0 } }))
+    useEditorStore.getState().select('m')
+    render(<SelectedSettings />)
+    await commit('Height', '1.8')
+    const m = S().doc.nodes.m as PlacedNode
+    expect(m.transform.scale.y).toBeCloseTo(2, 9)
+    // Its lowest point was 0.6 m up (its file's box starts 0.1 m above its origin); scaled by 2 it would be 0.7 m: moved down 0.1 m.
+    expect(m.transform.position.y).toBeCloseTo(0.4, 9)
+    act(() => setModelStatus('m', null))
+  })
 })
 
 it('rotation round-trips through degrees', async () => {

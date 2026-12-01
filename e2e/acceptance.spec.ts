@@ -52,10 +52,10 @@ test('M0 journey', async ({ page }) => {
   await fill(page, 'Rotation X', '90')
   await expect(field(page, 'Rotation X')).toHaveValue('90')
 
-  // Scale the box to 2 in X.
+  // Make the box 2 m wide.
   await select(page, 'Box 1')
-  await fill(page, 'Scale X', '2')
-  await expect(field(page, 'Scale X')).toHaveValue('2')
+  await fill(page, 'Width', '2')
+  await expect(field(page, 'Width')).toHaveValue('2')
 
   // Duplicate the box.
   await press(page, 'Duplicate')
@@ -90,5 +90,5 @@ test('M0 journey', async ({ page }) => {
   await expect(field(page, 'Visible')).not.toBeChecked()
   await expect(field(page, 'Rotation X')).toHaveValue('90')
   await select(page, 'Box 1')
-  await expect(field(page, 'Scale X')).toHaveValue('2')
+  await expect(field(page, 'Width')).toHaveValue('2')
 })

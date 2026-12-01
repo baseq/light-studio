@@ -6,7 +6,7 @@ import { AssetError, type AssetCache, type ModelTemplate } from './assetCache'
 import { noEnvironments } from './cacheFakes'
 import { useModel } from './useModel'
 
-const template = (): ModelTemplate => ({ scene: new THREE.Group(), size: new THREE.Vector3(1, 1, 1) })
+const template = (): ModelTemplate => ({ scene: new THREE.Group(), size: new THREE.Vector3(1, 1, 1), box: { min: { x: -0.5, y: -0.5, z: -0.5 }, max: { x: 0.5, y: 0.5, z: 0.5 } } })
 
 /** A cache that only counts: references per id, and how many times each was acquired. */
 function fakeCache(acquire: (id: string) => Promise<ModelTemplate> = () => Promise.resolve(template())) {
