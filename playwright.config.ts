@@ -29,8 +29,11 @@ const browser =
         launchOptions: { args: [...gpuArgs, '--ignore-gpu-blocklist', '--enable-gpu'] },
       }
 
-/** At most half the logical cores, and at most 6: several browsers rendering at once otherwise make the whole desktop unresponsive. */
-const workers = Math.max(1, Math.min(6, Math.floor(os.cpus().length / 2)))
+/**
+ * At most half the logical cores, and at most 6: several browsers rendering at once otherwise make the whole desktop unresponsive.
+ * LIGHT_STUDIO_WORKERS sets another number (more when the PC is not in use).
+ */
+const workers = Number(process.env.LIGHT_STUDIO_WORKERS) || Math.max(1, Math.min(6, Math.floor(os.cpus().length / 2)))
 const LAN_SPEC = '**/lan.spec.ts'
 const MEMORY_SPEC = '**/memory.spec.ts'
 const SKIP = [LAN_SPEC, MEMORY_SPEC]
@@ -41,6 +44,8 @@ export default defineConfig({
   // Headless software WebGL is slow: the default 30 s left too little headroom for the longer specs.
   timeout: 60_000,
   workers,
+  // The list on screen, and every test's time in e2e-timings/ (`npm run e2e:slowest` reads it). A --reporter on the command line replaces both.
+  reporter: [['list'], ['json', { outputFile: `e2e-timings/${process.env.LIGHT_STUDIO_MEMORY === '1' ? 'memory' : 'main'}.json` }]],
   webServer: {
     // --host also serves on the LAN address, which the `lan` project loads.
     command: 'npm run build && npm run preview -- --port 4173 --strictPort --host',

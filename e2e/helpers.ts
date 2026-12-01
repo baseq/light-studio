@@ -1444,6 +1444,8 @@ export const ALL_TIERS: readonly QualityTier[] = ['high', 'medium', 'low']
 
 /** The tiers a tier-parameterised accuracy test runs at on a project: every tier on desktop and the iPad, High only on the Android tablet. */
 export function tiersFor(project: string, tiers: readonly QualityTier[] = ALL_TIERS): QualityTier[] {
+  // `npm run e2e:quick` and `e2e:changed` run High only; the full run covers Medium and Low.
+  if (process.env.LIGHT_STUDIO_QUICK === '1') return tiers.filter((t) => t === 'high')
   return project === 'desktop' || project === 'ipad' ? [...tiers] : tiers.filter((t) => t === 'high')
 }
 
