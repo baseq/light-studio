@@ -10,6 +10,8 @@ import {
   convexHull,
   directionOfYaw,
   fitPlan,
+  fitPlanAround,
+  type FloorBox,
   MAX_PLAN_MPP,
   MIN_PLAN_MPP,
   planFrustum,
@@ -369,5 +371,26 @@ describe('a diffused beam (M3 Task 5c-2)', () => {
   it('the side the frame is passed through does not matter: the normal says which way the fan goes', () => {
     const fan = diffusionFan({ x: 1, z: 0 }, { x: -1, z: 0 }, { x: 0, z: -1 }, 1)
     for (const p of fan.slice(2)) expect(p.z).toBeLessThan(0)
+  })
+})
+
+describe('fitPlanAround: the fit kept clear of the camera view drawn over the plan (plan-fit final review)', () => {
+  const set: FloorBox = { minX: -10, maxX: 10, minZ: -10, maxZ: 10 }
+  const shown = { x: 0, y: 70, width: 1194, height: 764 }
+  it('with nothing over the plan, is fitPlan in the shown area', () => {
+    const r = fitPlanAround([set], shown, null)
+    expect(r.area).toEqual(shown)
+    expect(r.view).toEqual(fitPlan([set], shown))
+  })
+  it('with the camera view as the bottom-left inset, fits beside or above it, whichever shows the set larger; no part under it', () => {
+    const hole = { x: 16, y: 568, width: 358, height: 250 }
+    const r = fitPlanAround([set], shown, hole)
+    // Right of the inset: 1194 - 374 = 820 px wide, 764 tall; above it: 1194 wide, 498 tall. Beside is larger for a square set.
+    expect(r.area).toEqual({ x: 374, y: 70, width: 820, height: 764 })
+    expect(r.view).toEqual(fitPlan([set], r.area))
+  })
+  it('a hole outside the shown area changes nothing', () => {
+    const r = fitPlanAround([set], shown, { x: 2000, y: 0, width: 100, height: 100 })
+    expect(r.area).toEqual(shown)
   })
 })

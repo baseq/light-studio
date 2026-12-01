@@ -1,12 +1,12 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { boundsFloorBox, fitPlan, planViewAbout } from '../../core/view/plan'
+import { boundsFloorBox, fitPlanAround, planViewAbout } from '../../core/view/plan'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { liveViews } from '../views/viewState'
 import { requestFrame } from '../frames'
-import { planFitInsets, setPlanCamera } from './planScene'
+import { planCameraInset, planFitInsets, setPlanCamera } from './planScene'
 
 /** The scene (by its load generation) the plan was last fitted to: entering the plan for another scene fits it again. */
 let fittedLoad: number | null = null
@@ -51,9 +51,12 @@ export function PlanCamera() {
     const y1 = Math.min(rect.y + rect.height, size.height - i.bottom)
     const open = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
     const shown = open.width > 100 && open.height > 100 ? open : rect
-    // The set's boundary, objects or none (plan-fit design, rules 1 and 2).
-    const fit = fitPlan([boundsFloorBox(useDocumentStore.getState().doc.bounds)], shown)
-    editor.setPlanView(planViewAbout(rect, { x: shown.x + shown.width / 2, y: shown.y + shown.height / 2 }, fit.centre, fit.metresPerPixel))
+    // The set's boundary, objects or none (plan-fit design, rules 1 and 2), clear of the camera view where it is the inset over the plan.
+    const page = canvas.getBoundingClientRect()
+    const over = planCameraInset()
+    const hole = over ? { x: over.x - page.left, y: over.y - page.top, width: over.width, height: over.height } : null
+    const { view: fit, area } = fitPlanAround([boundsFloorBox(useDocumentStore.getState().doc.bounds)], shown, hole)
+    editor.setPlanView(planViewAbout(rect, { x: area.x + area.width / 2, y: area.y + area.height / 2 }, fit.centre, fit.metresPerPixel))
   }, -3)
   return null
 }

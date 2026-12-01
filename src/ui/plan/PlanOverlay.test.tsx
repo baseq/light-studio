@@ -225,6 +225,20 @@ describe('PlanOverlay', () => {
     expect(S().canUndo).toBe(false)
   })
 
+  it('the Fit button stands just right of the scale bar, inside the visible plan (clear of a camera inset on the left, above a drawer below)', () => {
+    const area = { x: RECT.x + 300, y: RECT.y, width: RECT.width - 300, height: RECT.height - 100 }
+    render(<PlanOverlay visible={() => area} />)
+    const bar = screen.getByTestId('scale-bar')
+    const barRight = area.x + 16 + Number(bar.getAttribute('data-px'))
+    const fit = screen.getByRole('button', { name: 'Fit' })
+    const left = Number.parseFloat(fit.style.left)
+    const top = Number.parseFloat(fit.style.top)
+    expect(left).toBeGreaterThanOrEqual(barRight + 8)
+    expect(left + 44).toBeLessThanOrEqual(area.x + area.width)
+    expect(top).toBeGreaterThanOrEqual(area.y)
+    expect(top + 44).toBeLessThanOrEqual(area.y + area.height)
+  })
+
   it('the selected object gets its outline and a rotate handle 40 px outside its bounds along its heading; dragging the handle east turns it to -90° in one undo step', () => {
     S().apply((d) => addNode(d, { ...createProp('box', 'Box 1'), id: 'b' }))
     S().load(S().doc)

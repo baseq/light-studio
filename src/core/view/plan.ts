@@ -90,6 +90,31 @@ export function fitPlan(boxes: readonly FloorBox[], rect: Rect, marginPx = FIT_M
 }
 
 /**
+ * `fitPlan` in the part of `shown` that `hole` (the camera view drawn over the plan, as the inset) leaves clear: of the four areas beside,
+ * above and below it, the one that shows the boxes largest. No hole, or one outside `shown`: `shown` itself.
+ */
+export function fitPlanAround(boxes: readonly FloorBox[], shown: Rect, hole: Rect | null): { view: PlanView; area: Rect } {
+  const x0 = shown.x
+  const y0 = shown.y
+  const x1 = shown.x + shown.width
+  const y1 = shown.y + shown.height
+  const overlaps = hole !== null && hole.x < x1 && hole.x + hole.width > x0 && hole.y < y1 && hole.y + hole.height > y0
+  if (!overlaps) return { view: fitPlan(boxes, shown), area: shown }
+  const candidates: Rect[] = [
+    { x: x0, y: y0, width: hole.x - x0, height: shown.height },
+    { x: hole.x + hole.width, y: y0, width: x1 - (hole.x + hole.width), height: shown.height },
+    { x: x0, y: y0, width: shown.width, height: hole.y - y0 },
+    { x: x0, y: hole.y + hole.height, width: shown.width, height: y1 - (hole.y + hole.height) },
+  ].filter((r) => r.width > 0 && r.height > 0)
+  let best: { view: PlanView; area: Rect } | null = null
+  for (const area of candidates) {
+    const view = fitPlan(boxes, area)
+    if (!best || view.metresPerPixel < best.view.metresPerPixel) best = { view, area }
+  }
+  return best ?? { view: fitPlan(boxes, shown), area: shown }
+}
+
+/**
  * The view at zoom `mpp` (clamped) that draws the floor point `world` at the point `at` of `rect`: a pinch or a wheel turn zooms about the
  * fingers or the cursor this way, and a drag pans this way (the same zoom).
  */
