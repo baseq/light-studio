@@ -16,8 +16,8 @@ inset plan (a 20 m set in about 250 px).
 2. **First direction and distance**: from the subject toward the editor (3D) camera, horizontally; distance = 60% of the editor camera's
    horizontal distance to the subject, held to 2.5–6 m, so the new camera stands in front of the eye and is seen (builder's call, found
    when a camera at the eye's own distance landed out of view). Height 1.6 m.
-3. **Further cameras**: the same distance and height, the direction turned round the subject by +30°, −30°, +60°, −60°, ... (positive =
-   to the view's right), the first spot that is at least 0.5 m from every camera, clear of props and models (0.3 m), and inside the set's
+3. **Further cameras**: the same distance and height, the direction turned round the subject by 30° to the view's left, then right, then 60° left, ... (left first:
+   a new camera is selected and its drawer opens on the right in landscape; builder's call after the final review), the first spot that is at least 0.5 m from every camera, clear of props and models (0.3 m), and inside the set's
    bounds (0.3 m in). Since the first spot is taken by Camera 1 while the view stays put, Camera 2 lands 30° round.
 4. Every camera looks at the subject's aim point (pitch, no roll). Added from a ring (aimed), it is aimed at that point.
 5. **A floor point from a hold** puts the camera there, as today (1.6 m, stepped clear of other cameras), looking at the subject.

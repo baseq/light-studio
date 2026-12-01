@@ -8,6 +8,7 @@ import { sunPositionFor } from '../core/light/sunAngles'
 import { evForAverageLuminance } from '../core/optics/exposure'
 import { createBoard, createCamera, createFrame, createLight, createProp, createWall, newId } from '../core/schema/factory'
 import { resolveNode } from '../core/scene/resolve'
+import { parentToWorld } from '../core/scene/world'
 import { transformOf } from '../core/scene/walls'
 import { canAddCamera, canDuplicate } from '../core/scene/cameraLimit'
 import type { Bounds, FloorPoint, PropShape, SceneDocument, Transform, Vec3 } from '../core/schema/types'
@@ -183,10 +184,19 @@ const NEW_CAMERA_HEIGHT = NEW_CAMERA_HEIGHT_M
 /** A new camera keeps this far from props and models, measured as a ball of this radius resting on the floor (metres). */
 const NEW_CAMERA_RADIUS = 0.3
 
-/** The subject a new light or camera is aimed at from `from` (aim-lock design, rule 1): the selected object, else the nearest, at its top (at most 1.6 m). */
+/**
+ * The subject a new light or camera is aimed at from `from` (aim-lock design, rule 1): the selected object, else the nearest, at its top (at
+ * most 1.6 m). A selected light or camera that is aimed lends its target (camera-placement final review): adding cameras one after another,
+ * each selected as it arrives, keeps circling the same subject.
+ */
 function subjectFrom(from: Vec3, facingYaw: number, exceptId: string | null = null): Vec3 {
-  const objects = (getObstacleBoxes() ?? []).map((b) => ({ id: b.id, kind: b.kind, top: b.max.y, centre: { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 } }))
   const selected = useEditorStore.getState().selectedId
+  const d = doc().doc
+  if (selected !== null && selected !== exceptId && Object.hasOwn(d.nodes, selected)) {
+    const seen = resolveNode(d, activeShot(), selected)
+    if (hasTarget(seen) && seen.target !== null) return parentToWorld(d, activeShot(), seen.parentId, seen.target)
+  }
+  const objects = (getObstacleBoxes() ?? []).map((b) => ({ id: b.id, kind: b.kind, top: b.max.y, centre: { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2, z: (b.min.z + b.max.z) / 2 } }))
   return defaultTarget(from, objects, facingYaw, { preferredId: selected === exceptId ? null : selected })
 }
 

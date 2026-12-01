@@ -110,6 +110,27 @@ const SUBJECT_DISTANCE = { min: 2.5, max: 6 };
 const ROUND_STEP_RAD = Math.PI / 6;
 /** The share of the editor camera's distance from the subject a new camera stands at: in front of the eye, so it is seen. */
 const EYE_SHARE = 0.6;
+/** Closer to the subject than 2.5 / 0.6 m, the eye would have the camera behind it at 2.5 m: it stands at this share of the eye's distance. */
+const NEAR_EYE_SHARE = 0.8;
+
+/** Whether the segment from `a` to `b` passes through the box (the slab method). */
+function segmentHitsBox(a: Vec3, b: Vec3, box: Box): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  for (const k of ['x', 'y', 'z'] as const) {
+    const d = b[k] - a[k];
+    if (d === 0) {
+      if (a[k] < box.min[k] || a[k] > box.max[k]) return false;
+      continue;
+    }
+    const near = (box.min[k] - a[k]) / d;
+    const far = (box.max[k] - a[k]) / d;
+    t0 = Math.max(t0, Math.min(near, far));
+    t1 = Math.min(t1, Math.max(near, far));
+    if (t0 > t1) return false;
+  }
+  return true;
+}
 /** How clear of props and models (a ball of this radius) and how far inside the bounds a new camera stands (metres). */
 const PROP_CLEARANCE = 0.3;
 const BOUNDS_INSET = 0.3;
@@ -117,20 +138,24 @@ const BOUNDS_INSET = 0.3;
 /**
  * Where a new camera goes round its subject (camera-placement design, rules 2, 3 and 6): on the floor-level line from `subject` toward the
  * editor camera (`eye`; back along the view's heading when the eye is straight above it), at 60% of the eye's horizontal distance held to
- * 2.5-6 m (in front of the eye, so the new camera is in view), 1.6 m up; when that spot is within 0.5 m of a camera in `existing`, inside a prop or model (0.3 m clear) or outside the bounds
- * (0.3 m in), the same circle turned 30, -30, 60, -60 ... degrees (positive: to the view's right). Null when no spot on the circle is free.
+ * 2.5-6 m (in front of the eye, so the new camera is in view; an eye nearer than that has it at 0.8 of its distance), 1.6 m up; when that spot is within 0.5 m of a camera in `existing`, inside a prop or model (0.3 m clear) or outside the bounds
+ * (0.3 m in), or with a wall between it and the subject, the same circle turned 30, -30, 60, -60 ... degrees to the view's left, then right
+ * (left first: a camera just added is selected and its drawer opens on the right in landscape). Null when no spot on the circle is free.
  */
-export function cameraAroundSubject(subject: Vec3, eye: Vec3, viewDirection: Vec3, existing: readonly Vec3[], boxes: readonly Box[], bounds: Bounds): Vec3 | null {
+export function cameraAroundSubject(subject: Vec3, eye: Vec3, viewDirection: Vec3, existing: readonly Vec3[], boxes: readonly (Box & { kind?: string })[], bounds: Bounds): Vec3 | null {
   let ux = eye.x - subject.x;
   let uz = eye.z - subject.z;
   let flat = Math.hypot(ux, uz);
-  if (flat < MIN_AIM_DISTANCE) {
+  // An eye straight above the subject sees a camera 2.5 m out; one close to it at eye level would not, behind it: then 0.8 of its distance.
+  const above = flat < MIN_AIM_DISTANCE;
+  const least = above ? SUBJECT_DISTANCE.min : Math.min(SUBJECT_DISTANCE.min, flat * NEAR_EYE_SHARE);
+  if (above) {
     const h = Math.hypot(viewDirection.x, viewDirection.z);
     if (h === 0) return null;
     [ux, uz] = [-viewDirection.x / h, -viewDirection.z / h];
   } else [ux, uz] = [ux / flat, uz / flat];
   // Well in front of the eye, so the new camera is in view: 60% of the eye's distance, held to 2.5-6 m.
-  flat = Math.min(SUBJECT_DISTANCE.max, Math.max(SUBJECT_DISTANCE.min, flat * EYE_SHARE));
+  flat = Math.min(SUBJECT_DISTANCE.max, Math.max(least, flat * EYE_SHARE));
   // The view's right, seen from the eye looking back at the subject: the subject-to-eye direction turned a quarter turn.
   const [rx, rz] = [uz, -ux];
   const halfW = bounds.width / 2 - BOUNDS_INSET;
@@ -139,10 +164,13 @@ export function cameraAroundSubject(subject: Vec3, eye: Vec3, viewDirection: Vec
     Math.abs(p.x) <= halfW &&
     Math.abs(p.z) <= halfD &&
     existing.every((c) => Math.hypot(c.x - p.x, c.y - p.y, c.z - p.z) >= CAMERA_CLEARANCE) &&
-    boxes.every((b) => distanceToBox(p, b) >= PROP_CLEARANCE);
+    boxes.every((b) => distanceToBox(p, b) >= PROP_CLEARANCE) &&
+    // A wall between it and the subject would fill its first frame.
+    boxes.every((b) => b.kind !== 'wall' || !segmentHitsBox(p, subject, b));
   const steps = Math.round(Math.PI / ROUND_STEP_RAD);
   for (let k = 0; k <= steps; k++) {
-    for (const sign of k === 0 || k === steps ? [1] : [1, -1]) {
+    // The view's left first: a camera just added is selected, and its drawer opens on the right in landscape.
+    for (const sign of k === 0 || k === steps ? [1] : [-1, 1]) {
       const a = sign * k * ROUND_STEP_RAD;
       const [c, s] = [Math.cos(a), Math.sin(a)];
       const p = { x: subject.x + (ux * c + rx * s) * flat, y: NEW_CAMERA_HEIGHT_M, z: subject.z + (uz * c + rz * s) * flat };

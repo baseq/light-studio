@@ -199,23 +199,25 @@ describe('cameraAroundSubject (camera-placement design, rules 2, 3 and 6)', () =
   it('the first spot is toward the eye, at 60% of its distance (held to 2.5-6 m, well in front of the eye), 1.6 m up', () => {
     const first = cameraAroundSubject(subject, eye, look, [], [], bounds)!;
     expect(first).toEqual({ x: 0, y: 1.6, z: expect.closeTo(R, 9) });
-    const near = cameraAroundSubject(subject, { x: 0, y: 2, z: 3 }, look, [], [], bounds)!;
-    expect(near.z).toBeCloseTo(2.5, 9);
+    const near = cameraAroundSubject(subject, { x: 0, y: 2, z: 4.5 }, look, [], [], bounds)!;
+    expect(near.z).toBeCloseTo(2.7, 9);
+    // Nearer than 2.5 / 0.6 m the floor gives way to 0.8 of the eye's distance (in front of it): 3 m gives 2.4 m.
+    expect(cameraAroundSubject(subject, { x: 0, y: 2, z: 3 }, look, [], [], bounds)!.z).toBeCloseTo(2.4, 9);
     const far = cameraAroundSubject(subject, { x: 0, y: 2, z: 12 }, look, [], [], bounds)!;
     expect(far.z).toBeCloseTo(6, 9);
   });
-  it('with a camera on that spot, the next is 30° round to the view’s right; with ±30° taken, 60° to the right', () => {
+  it('with a camera on that spot, the next is 30° round to the view’s left (away from the side drawer); with ±30° taken, 60° to the left', () => {
     const second = cameraAroundSubject(subject, eye, look, [{ x: 0, y: 1.6, z: R }], [], bounds)!;
-    expect(second.x).toBeCloseTo(R * Math.sin(Math.PI / 6), 9);
+    expect(second.x).toBeCloseTo(-R * Math.sin(Math.PI / 6), 9);
     expect(second.z).toBeCloseTo(R * Math.cos(Math.PI / 6), 9);
-    const left = { x: -second.x, y: 1.6, z: second.z };
-    const third = cameraAroundSubject(subject, eye, look, [{ x: 0, y: 1.6, z: R }, second, left], [], bounds)!;
-    expect(third.x).toBeCloseTo(R * Math.sin(Math.PI / 3), 9);
+    const right = { x: -second.x, y: 1.6, z: second.z };
+    const third = cameraAroundSubject(subject, eye, look, [{ x: 0, y: 1.6, z: R }, second, right], [], bounds)!;
+    expect(third.x).toBeCloseTo(-R * Math.sin(Math.PI / 3), 9);
     expect(flat(third)).toBeCloseTo(R, 9);
   });
   it('skips a spot inside a prop (0.3 m clear) or outside the set (0.3 m in)', () => {
     const prop = { min: { x: -0.5, y: 0, z: R - 0.5 }, max: { x: 0.5, y: 2, z: R + 0.5 } };
-    expect(cameraAroundSubject(subject, eye, look, [], [prop], bounds)!.x).toBeGreaterThan(1);
+    expect(Math.abs(cameraAroundSubject(subject, eye, look, [], [prop], bounds)!.x)).toBeGreaterThan(1);
     const small = { width: 20, depth: 8, height: 8 };
     // Depth 8: z at most 3.7, so the spot 4.8 m south is outside; the first inside is round the circle.
     const p = cameraAroundSubject(subject, eye, look, [], [], small)!;
@@ -230,5 +232,24 @@ describe('cameraAroundSubject (camera-placement design, rules 2, 3 and 6)', () =
   it('every spot blocked: null (today’s placement is used)', () => {
     const tiny = { width: 2, depth: 2, height: 8 };
     expect(cameraAroundSubject(subject, eye, look, [], [], tiny)).toBeNull();
+  });
+});
+
+describe('cameraAroundSubject after the final review', () => {
+  const subject = { x: 0, y: 0.75, z: 0 };
+  const bounds = { width: 20, depth: 20, height: 8 };
+  const look = { x: 0, y: -0.5, z: -1 };
+  it('with the eye 2 m from the subject, the camera stands in front of the eye (0.8 of its distance), not 2.5 m out behind it', () => {
+    const p = cameraAroundSubject(subject, { x: 0, y: 2, z: 2 }, look, [], [], bounds)!;
+    expect(p.z).toBeCloseTo(1.6, 9);
+    expect(p.z).toBeLessThan(2);
+  });
+  it('a spot with a wall between it and the subject is skipped: the camera stays on the subject’s side', () => {
+    // A wall across the line at z = 3, the eye outside it at z = 8: the first spot (4.8 m) is beyond the wall.
+    const wall = { kind: 'wall', min: { x: -3, y: 0, z: 2.9 }, max: { x: 3, y: 2.5, z: 3.1 } };
+    const p = cameraAroundSubject(subject, { x: 0, y: 3, z: 8 }, look, [], [wall], bounds)!;
+    // Round the circle until the line to the subject clears the wall's end (x = ±3).
+    const crosses = Math.abs(p.z) > 2.9 && Math.abs((p.x * 3) / p.z) < 3;
+    expect(crosses).toBe(false);
   });
 });

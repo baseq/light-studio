@@ -84,7 +84,7 @@ describe('addCamera in view of the editor camera', () => {
     expect(p.x / p.z).toBeCloseTo(4 / 6, 9)
     expect(looksAt(c, { x: 0, y: 1, z: 0 })).toBeLessThan(1e-7)
   })
-  it('a second camera is 30° round to the view’s right, a third 30° to the left, all as far from the subject and looking at it (rule 3)', () => {
+  it('a second camera is 30° round to the view’s left, a third 30° to the right, all as far from the subject and looking at it (rule 3)', () => {
     camera.pose = editorPose()
     obstacles.boxes = [table()] as never
     addCamera()
@@ -92,9 +92,9 @@ describe('addCamera in view of the editor camera', () => {
     addCamera()
     const [a, b, c] = cameras()
     const angle = (n: CameraNode) => Math.atan2(n.transform.position.x, n.transform.position.z)
-    // Looking from (4, 6) toward the origin, the view's right is along (6, -4): a larger atan2(x, z).
-    expect(angle(b!) - angle(a!)).toBeCloseTo(Math.PI / 6, 9)
-    expect(angle(a!) - angle(c!)).toBeCloseTo(Math.PI / 6, 9)
+    // Looking from (4, 6) toward the origin, the view's left is along (-6, 4): a smaller atan2(x, z).
+    expect(angle(a!) - angle(b!)).toBeCloseTo(Math.PI / 6, 9)
+    expect(angle(c!) - angle(a!)).toBeCloseTo(Math.PI / 6, 9)
     for (const n of [a!, b!, c!]) {
       expect(flat(n.transform.position)).toBeCloseTo(0.6 * Math.hypot(4, 6), 9)
       expect(looksAt(n, { x: 0, y: 1, z: 0 })).toBeLessThan(1e-7)
@@ -112,6 +112,25 @@ describe('addCamera in view of the editor camera', () => {
     const c = cameras()[0]!
     expect(looksAt(c, { x: 5, y: 1, z: -5 })).toBeLessThan(1e-7)
     expect(flat(c.transform.position, { x: 5, z: -5 })).toBeGreaterThanOrEqual(2.5 - 1e-9)
+  })
+  it('the next camera keeps the subject of the selected aimed camera: select the far table, add from the ring twice, both circle it (final review)', () => {
+    camera.pose = editorPose()
+    obstacles.boxes = [table('near'), table('far', 5, -5)] as never
+    S().apply((d) => {
+      addNode(d, { ...createProp('box', 'Near'), id: 'near' })
+      addNode(d, { ...createProp('box', 'Far'), id: 'far' })
+    })
+    useEditorStore.getState().select('far')
+    addCamera(undefined, { aimed: true })
+    // Camera 1 is now selected; the next add takes its subject.
+    addCamera(undefined, { aimed: true })
+    const [a, b] = cameras()
+    for (const c of [a!, b!]) {
+      expect(c.target).toEqual({ x: 5, y: 1, z: -5 })
+      expect(looksAt(c, { x: 5, y: 1, z: -5 })).toBeLessThan(1e-7)
+    }
+    const from = (c: CameraNode) => Math.atan2(c.transform.position.x - 5, c.transform.position.z + 5)
+    expect(Math.abs(from(b!) - from(a!))).toBeCloseTo(Math.PI / 6, 9)
   })
   it('from a ring it is aimed at the subject; a hold’s floor point puts it there, looking at the subject (rules 4 and 5)', () => {
     camera.pose = editorPose()
