@@ -99,6 +99,8 @@ test('a focal length set with the slider is one undo step and survives a reload'
   await fresh(page)
   await addCamera(page)
   const slider = field(page, 'Focal length')
+  // An aimed camera's drawer is taller (Release aim and the aimed reason): on the small tablet the slider can be below the fold.
+  await slider.scrollIntoViewIfNeeded()
   const b = (await slider.boundingBox())!
   const y = b.y + b.height / 2
   const start = Number(await field(page, 'Focal length value').inputValue())
