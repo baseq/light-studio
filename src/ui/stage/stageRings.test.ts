@@ -477,6 +477,19 @@ describe('runRingItem: Aim (M3 Task 4)', () => {
     expect(S().doc.nodes[l.id]).toMatchObject({ target: null })
     expect(S().canUndo).toBe(false)
   })
+  it('keeps a steep light’s direction: a target 3 m ahead below the floor is brought in along the same line (final review I2)', () => {
+    // At 2 m, pointing 60 degrees down: 3 m ahead would be under the floor.
+    const q = { x: Math.sin(-Math.PI / 6), y: 0, z: 0, w: Math.cos(-Math.PI / 6) }
+    const l = add({ ...createLight('spot', 'L'), transform: { position: { x: 0, y: 2, z: 0 }, rotation: q, scale: { x: 1, y: 1, z: 1 } } })
+    const before = forwardOf(q)
+    runRingItem('Aim', { floorPoint: null, nodeId: l.id })
+    const n = S().doc.nodes[l.id] as PlacedNode
+    expect(n.kind === 'light' && n.target!.y).toBeGreaterThanOrEqual(0)
+    const after = forwardOf(n.transform.rotation)
+    expect(after.x).toBeCloseTo(before.x, 9)
+    expect(after.y).toBeCloseTo(before.y, 9)
+    expect(after.z).toBeCloseTo(before.z, 9)
+  })
   it('does nothing to an aimed light or a sun', () => {
     const l = add({ ...createLight('spot', 'L') })
     S().apply((d) => setTarget(d, null, l.id, { x: 1, y: 1, z: 1 }))

@@ -1,6 +1,7 @@
 import { addNode, duplicateNode, hasTarget, isAimable, removeNode, setActiveCamera, setBounce, setEnvironment, setTarget, setTransform, updateNode } from '../core/scene/edit'
 import type { BoardSurface } from '../core/scene/modifiers'
-import { defaultTarget, focusDistanceToTarget, forwardOf, targetAhead, yawOfRotation } from '../core/scene/aim'
+import { DEFAULT_TARGET_AHEAD_M, defaultTarget, focusDistanceToTarget, forwardOf, targetAhead, yawOfRotation } from '../core/scene/aim'
+import { boundsInParent, reachInBounds } from '../core/scene/bounds'
 import { LIGHT_PRESETS } from '../core/light/presets'
 import { clearOfBoxes, floorPointInView, aimAtTarget, freeCameraPosition } from '../core/scene/placement'
 import { sunPositionFor } from '../core/light/sunAngles'
@@ -281,8 +282,9 @@ export function setCameraFromView(id: string, current: Transform): void {
     setTransform(draft, shot, id, next)
     // An aimed camera stays aimed (aim-lock design, rule 7): its target moves onto the view's centre line at the distance it had.
     if (target && was) {
-      const d = Math.hypot(target.x - was.x, target.y - was.y, target.z - was.z)
       const f = forwardOf(next.rotation)
+      // At the distance it had, brought in where that leaves the bounds, so it looks where the view looked (final review I2).
+      const d = reachInBounds(next.position, f, Math.hypot(target.x - was.x, target.y - was.y, target.z - was.z), boundsInParent(draft, shot, seen!.parentId))
       setTarget(draft, shot, id, { x: next.position.x + f.x * d, y: next.position.y + f.y * d, z: next.position.z + f.z * d })
     }
   })
@@ -378,7 +380,10 @@ export function aimAhead(id: string): void {
     if (!Object.hasOwn(draft.nodes, id)) return
     const seen = resolveNode(draft, shot, id)
     if (!isAimable(seen) || !hasTarget(seen) || seen.target !== null) return
-    setTarget(draft, shot, id, targetAhead(seen.transform.position, seen.transform.rotation))
+    // Along the way it points, brought in where 3 m ahead would leave the bounds, so it keeps its direction (final review I2).
+    const { position, rotation } = seen.transform
+    const reach = reachInBounds(position, forwardOf(rotation), DEFAULT_TARGET_AHEAD_M, boundsInParent(draft, shot, seen.parentId))
+    setTarget(draft, shot, id, targetAhead(position, rotation, reach))
   })
 }
 

@@ -92,10 +92,13 @@ export function defaultTarget(at: Vec3, objects: readonly { id?: string; centre:
   return { x: at.x - Math.sin(facingYaw) * DEFAULT_TARGET_AHEAD_M, y: DEFAULT_TARGET_HEIGHT_M, z: at.z - Math.cos(facingYaw) * DEFAULT_TARGET_AHEAD_M };
 }
 
-/** The point 3 m ahead of a node along the way it points, tilt included: what "Aim" gives a free light or camera (aim-lock design, rule 11). */
-export function targetAhead(position: Vec3, rotation: Quat): Vec3 {
+/**
+ * The point `distance` (3 m by default) ahead of a node along the way it points, tilt included: what "Aim" gives a free light or camera
+ * (aim-lock design, rule 11). Shorten `distance` with `reachInBounds` so the point is inside the bounds and the direction is kept.
+ */
+export function targetAhead(position: Vec3, rotation: Quat, distance = DEFAULT_TARGET_AHEAD_M): Vec3 {
   const f = forwardOf(rotation);
-  return { x: position.x + f.x * DEFAULT_TARGET_AHEAD_M, y: position.y + f.y * DEFAULT_TARGET_AHEAD_M, z: position.z + f.z * DEFAULT_TARGET_AHEAD_M };
+  return { x: position.x + f.x * distance, y: position.y + f.y * distance, z: position.z + f.z * distance };
 }
 
 /** How far below level the line from `position` to `target` points, in degrees (negative: above level); 0 for coincident points. */

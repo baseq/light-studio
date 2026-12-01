@@ -267,6 +267,21 @@ describe('setCameraFromView', () => {
     expect((S().doc.nodes[c.id] as CameraNode).transform).toEqual(aimedBefore.transform)
     expect((S().doc.nodes[c.id] as CameraNode).target).toEqual(aimedBefore.target)
   })
+  it('an aimed camera set from a high view looking steeply down looks where the view looked, though its old distance reaches under the floor (final review I2)', () => {
+    addCamera()
+    const c = cameras()[0]!
+    S().apply((d) => setTarget(d, null, c.id, { x: 0, y: 1.6, z: -6 })) // about 10 m away
+    const steep = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.0, 0.3, 0, 'YXZ'))
+    camera.pose = { position: { x: 1, y: 5, z: 2 }, direction: { x: 0, y: -1, z: 0 }, rotation: { x: steep.x, y: steep.y, z: steep.z, w: steep.w }, target: { x: 0, y: 0, z: 0 } }
+    setCameraFromView(c.id, (S().doc.nodes[c.id] as CameraNode).transform)
+    const n = S().doc.nodes[c.id] as CameraNode
+    const want = new THREE.Vector3(0, 0, -1).applyQuaternion(steep)
+    const f = forwardOf(n.transform.rotation)
+    expect(f.x).toBeCloseTo(want.x, 6)
+    expect(f.y).toBeCloseTo(want.y, 6)
+    expect(f.z).toBeCloseTo(want.z, 6)
+    expect(n.target!.y).toBeGreaterThanOrEqual(0)
+  })
   it('an aimed camera set from a view looking straight down stays aimed and finite', () => {
     addCamera()
     const c = cameras()[0]!

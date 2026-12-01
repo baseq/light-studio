@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { createCamera, createEmptyScene, createLight, createProp, createWall } from '../schema/factory';
 import type { SceneDocument, SceneNode } from '../schema/types';
-import { BOUNDS_LIMITS, BOUNDS_PRESETS, clampToBounds, contentExtent, DEFAULT_BOUNDS, fitBounds, minBoundsFor } from './bounds';
+import { BOUNDS_LIMITS, BOUNDS_PRESETS, clampToBounds, contentExtent, DEFAULT_BOUNDS, fitBounds, minBoundsFor, reachInBounds } from './bounds';
+import { MIN_AIM_DISTANCE_M } from './aim';
 
 function sceneWith(...nodes: SceneNode[]): SceneDocument {
   const d = createEmptyScene('T', 1);
@@ -132,5 +133,22 @@ describe('minBoundsFor', () => {
   });
   it('does not round a whole tenth up', () => {
     expect(minBoundsFor(sceneWith(boxAt(1.5, 0.5, 0), boxAt(0, 3, 0)))).toEqual({ width: 3, depth: 2, height: 3 });
+  });
+});
+
+describe('reachInBounds (final review I2: Aim and Set from view keep their direction near the bounds)', () => {
+  const box = { min: { x: -10, y: 0, z: -10 }, max: { x: 10, y: 8, z: 10 } };
+  it('is the whole distance when the point stays inside', () => {
+    expect(reachInBounds({ x: 0, y: 2, z: 0 }, { x: 1, y: 0, z: 0 }, 3, box)).toBeCloseTo(3, 12);
+  });
+  it('stops where the line meets the floor, a wall or the ceiling', () => {
+    const down = { x: Math.cos(Math.PI / 3), y: -Math.sin(Math.PI / 3), z: 0 };
+    expect(reachInBounds({ x: 0, y: 2, z: 0 }, down, 3, box)).toBeCloseTo(2 / Math.sin(Math.PI / 3), 9);
+    expect(reachInBounds({ x: 8, y: 2, z: 0 }, { x: 1, y: 0, z: 0 }, 5, box)).toBeCloseTo(2, 9);
+    expect(reachInBounds({ x: 0, y: 7, z: 0 }, { x: 0, y: 1, z: 0 }, 3, box)).toBeCloseTo(1, 9);
+  });
+  it('is never below the least aim distance, and is the whole distance from a point outside the bounds', () => {
+    expect(reachInBounds({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }, 3, box)).toBeCloseTo(MIN_AIM_DISTANCE_M, 12);
+    expect(reachInBounds({ x: 50, y: 2, z: 0 }, { x: 1, y: 0, z: 0 }, 3, box)).toBe(3);
   });
 });

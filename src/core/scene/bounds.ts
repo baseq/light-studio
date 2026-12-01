@@ -1,5 +1,6 @@
 import type { Bounds, FloorPoint, SceneDocument, SceneNode, Vec3 } from '../schema/types';
 import { resolveNode } from './resolve';
+import { MIN_AIM_DISTANCE_M } from './aim';
 import { parentToWorld, worldToParent } from './world';
 
 // The scene's boundaries (M3 Task 5b): a box centred on the origin, `width` along X, `depth` along Z and `height` up from the floor, in
@@ -177,4 +178,22 @@ export function boundsInParent(doc: SceneDocument, shotId: string | null, parent
     }
   }
   return { min, max };
+}
+
+/**
+ * How far (metres, at most `distance`) a point can go from `from` along the unit direction `dir` and stay inside the box `box` (the bounds in
+ * the node's parent space, `boundsInParent`): where the line meets the floor, a wall or the ceiling, never less than `MIN_AIM_DISTANCE_M`.
+ * A target put there keeps the direction it was put along, where holding it inside the bounds would turn it (final review I2: Aim and Set
+ * from view keep their direction). From a point outside the box, the whole distance.
+ */
+export function reachInBounds(from: Vec3, dir: Vec3, distance: number, box: { min: Vec3; max: Vec3 }): number {
+  let t = distance;
+  for (const axis of ['x', 'y', 'z'] as const) {
+    const p = from[axis];
+    if (p < box.min[axis] || p > box.max[axis]) return distance;
+    const d = dir[axis];
+    if (d > 0) t = Math.min(t, (box.max[axis] - p) / d);
+    else if (d < 0) t = Math.min(t, (box.min[axis] - p) / d);
+  }
+  return Math.max(MIN_AIM_DISTANCE_M, t);
 }

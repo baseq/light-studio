@@ -16,7 +16,14 @@ export function EditorNotice() {
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => useEditorStore.getState().clearNotice(), NOTICE_MS)
-    return () => clearTimeout(timer)
+    // Any later change to the document (the top bar's Undo, another edit) closes it: its Undo must only ever undo the step it reports.
+    const unsubscribe = useDocumentStore.subscribe((s, before) => {
+      if (s.doc !== before.doc) useEditorStore.getState().clearNotice()
+    })
+    return () => {
+      clearTimeout(timer)
+      unsubscribe()
+    }
   }, [notice])
   if (!notice) return null
   return (
