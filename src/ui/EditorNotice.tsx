@@ -1,0 +1,45 @@
+import { useEffect } from 'react'
+import { useDocumentStore } from '../store/documentStore'
+import { useEditorStore } from '../store/editorStore'
+import { Button } from './components/ui/button'
+
+/** How long a notice stays (ms) before it goes by itself. */
+export const NOTICE_MS = 5000
+
+/**
+ * A short notice over the bottom of the scene (`notice`, set by an action such as Release aim, aim-lock design rule 9): its text, and an
+ * Undo button when the action can be undone, which undoes it and closes the notice. It goes by itself after `NOTICE_MS`; a new notice
+ * starts the time again.
+ */
+export function EditorNotice() {
+  const notice = useEditorStore((s) => s.notice)
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => useEditorStore.getState().clearNotice(), NOTICE_MS)
+    return () => clearTimeout(timer)
+  }, [notice])
+  if (!notice) return null
+  return (
+    <div
+      role="status"
+      aria-label="Notice"
+      className="fixed bottom-20 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full bg-black/80 py-1 pl-4 pr-1 text-sm font-medium text-white shadow-md"
+    >
+      <span>{notice.text}</span>
+      {notice.undo && (
+        <Button
+          variant="ghost"
+          // Named with what it undoes: the top bar has an Undo of its own.
+          aria-label={`Undo: ${notice.text}`}
+          className="h-11 min-w-11 rounded-full bg-white text-black hover:bg-white/90"
+          onClick={() => {
+            useDocumentStore.getState().undo()
+            useEditorStore.getState().clearNotice()
+          }}
+        >
+          Undo
+        </Button>
+      )}
+    </div>
+  )
+}

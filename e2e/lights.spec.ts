@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { pickColour, clearStorage, test, expect, activate, bounceOff, closeEnvironment, deselect, distinctPixelColours, dragFromNode, fill, framesRenderedDuring, freeFromTarget, gizmoHandleAt, holdDrag, importModel, isOn, luminanceAt, luminanceAtWorld, nodeIdOf, nodeNames, objectRing, pixelColour, press, readStoredScene, requireFloatTargets, runAtTier, screenPointAtWorld, screenPointOf, selectNode, settled as settledFrames, shadowStats, storedNodes, tapNode, tierTitle, type StoredNode, uncheck } from './helpers.js'
+import { releaseSelectedAim, pickColour, clearStorage, test, expect, activate, bounceOff, closeEnvironment, deselect, distinctPixelColours, dragFromNode, fill, framesRenderedDuring, freeFromTarget, gizmoHandleAt, holdDrag, importModel, isOn, luminanceAt, luminanceAtWorld, nodeIdOf, nodeNames, objectRing, pixelColour, press, readStoredScene, requireFloatTargets, runAtTier, screenPointAtWorld, screenPointOf, selectNode, settled as settledFrames, shadowStats, storedNodes, tapNode, tierTitle, type StoredNode, uncheck } from './helpers.js'
 
 
 /** The tiers the light calibration and shadow checks run at (the brief asks for Low; Medium lies between). */
@@ -503,6 +503,7 @@ test('a soft box lights the ground, like a white prop at the same place', async 
   await press(page, 'Add')
   await press(page, 'Large soft box')
   await fill(page, 'Position Y', '2')
+  await releaseSelectedAim(page) // it arrives aimed (aim-lock design): freed to be turned
   await fill(page, 'Rotation X', '-90') // faces down
   const spot = { x: 0, y: 0, z: 0 }
   const unlit = 0 // nothing else lights the scene
@@ -535,6 +536,7 @@ for (const tier of LIGHT_TIERS) test(`a spot lights the whole shadow of a box st
   await fill(page, 'Position X', '0')
   await fill(page, 'Position Y', '3')
   await fill(page, 'Position Z', '0')
+  await releaseSelectedAim(page) // it arrives aimed (aim-lock design): freed to be turned
   await fill(page, 'Rotation X', '-90') // straight down
   await fill(page, 'Cone angle value', '150')
   // The floor point the top of the box shadows: the ray from the spot through the box's top face reaches the floor at x 3.5.
@@ -568,6 +570,7 @@ for (const tier of LIGHT_TIERS) test(`a spot level with the tops of the objects 
   await fill(page, 'Position X', '3')
   await fill(page, 'Position Y', '0.6')
   await fill(page, 'Position Z', '0')
+  await releaseSelectedAim(page) // it arrives aimed (aim-lock design): freed to be turned
   await fill(page, 'Rotation Y', '90') // aims along -X, at the sphere
   await fill(page, 'Cone angle value', '60')
   // 3 m behind the sphere on the light's axis: the ray from the light to it passes through the sphere, 0.3 m above the floor at x = 0.

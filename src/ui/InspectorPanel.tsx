@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import * as THREE from 'three'
-import { isAimable, updateNode, setTransform, setVisible } from '../core/scene/edit'
+import { hasTarget, isAimable, updateNode, setTransform, setVisible } from '../core/scene/edit'
+import { AIMED_ROTATE_REASON } from './aimLock'
 import { boundsInParent } from '../core/scene/bounds'
 import { CAMERA_LIMIT_REASON, canDuplicate } from '../core/scene/cameraLimit'
 import { WALL_HEIGHT_RANGE, WALL_THICKNESS_RANGE, wallLength } from '../core/scene/walls'
@@ -240,6 +241,7 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
   const t = node.transform
   const id = node.id
   const shownDeg = useShownRotation(id, t.rotation)
+  const aimed = hasTarget(node) && node.target !== null
   // A copy may not take the scene past the camera limit.
   const duplicable = useDocumentStore((s) => canDuplicate(s.doc, id))
 
@@ -268,7 +270,9 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
         <PositionFields node={node} disabled={readOnly} onCommit={setPosition} />
       )}
       {/* A sun is aimed by where it is (its Elevation and Azimuth), not by its rotation. */}
-      {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setRotation} />}
+      {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly || aimed} onCommit={setRotation} />}
+      {/* An aimed light or camera is turned by its target (aim-lock design, rule 4): its rotation is shown, not edited. */}
+      {aimed && <p className="-mt-2 text-xs text-muted-foreground">{AIMED_ROTATE_REASON}</p>}
       {/* Where a light (not the sun) or a camera is aimed, beside its rotation (final review M3); a board's or frame's is in its own section. */}
       {(node.kind === 'light' || node.kind === 'camera') && isAimable(node) && <TargetFields node={node} disabled={readOnly} />}
       {/* Lights and cameras have no size to scale; a board or frame has a standard size (its Size). */}

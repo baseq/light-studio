@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { clearStorage, test, expect, activate, closeEnvironment, dragGizmoHandle, fill, frameBrightness, importModel, isOn, luminanceAtWorld, nodeIdOf, nodeNames, nodeTarget, noteMissingFloatTargets, pixelColour, press, readStoredScene, screenPointOf, selectedName, selectNode, settled } from './helpers.js'
+import { releaseSelectedAim, clearStorage, test, expect, activate, closeEnvironment, dragGizmoHandle, fill, frameBrightness, importModel, isOn, luminanceAtWorld, nodeIdOf, nodeNames, nodeTarget, noteMissingFloatTargets, pixelColour, press, readStoredScene, screenPointOf, selectedName, selectNode, settled } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 
@@ -36,9 +36,10 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await fill(page, 'Position X', '3')
   await fill(page, 'Position Y', '1')
   await fill(page, 'Position Z', '1.7')
-  // A light from the Light ring arrives aimed at the nearest object (spec 7.6): turned straight ahead with its rotation fields (which frees
-  // it), it misses the cube as the classic toolbar's light did.
+  // A light from the Light ring arrives aimed at its subject (aim-lock design, rule 6): freed with Release aim and turned straight ahead with
+  // its rotation fields, it misses the cube as the classic toolbar's light did.
   const spot = await nodeIdOf(page, 'Fresnel spot 1')
+  await releaseSelectedAim(page)
   for (const axis of ['X', 'Y', 'Z']) await fill(page, `Rotation ${axis}`, '0')
   await expect.poll(() => nodeTarget(page, spot)).toBeNull()
   await fill(page, 'Cone angle value', '100') // wide, so every aim the drag can land on still reaches the cube

@@ -49,6 +49,10 @@ export type EditorState = {
    * pointer last gave the drag (null: none known). Not saved, not undoable.
    */
   dragReadout: { text: string; at: { x: number; y: number } | null } | null;
+  /** A short notice over the scene ("Fresnel spot 1 is no longer aimed"), with an Undo button when `undo`; it goes by itself. Not saved. */
+  notice: { text: string; undo: boolean } | null;
+  showNotice(text: string, options?: { undo?: boolean }): void;
+  clearNotice(): void;
   setFineEnabled(on: boolean): void;
   setDragReadout(text: string | null, at?: { x: number; y: number }): void;
   translateStep: number;
@@ -182,6 +186,7 @@ export const EDITOR_DEFAULTS = {
   snapEnabled: false,
   fineEnabled: false,
   dragReadout: null,
+  notice: null,
   translateStep: DEFAULT_TRANSLATE_STEP,
   rotateStepDeg: DEFAULT_ROTATE_STEP_DEG,
   activeShotId: null,
@@ -226,6 +231,8 @@ export const useEditorStore = create<EditorState>()((set) => ({
   setSnapEnabled: (on) => set({ snapEnabled: on }),
   setFineEnabled: (on) => set({ fineEnabled: on }),
   setDragReadout: (text, at) => set({ dragReadout: text === null ? null : { text, at: at ?? null } }),
+  showNotice: (text, { undo = false } = {}) => set({ notice: { text, undo } }),
+  clearNotice: () => set({ notice: null }),
   setTranslateStep: (s) => set({ translateStep: s }),
   setRotateStepDeg: (s) => set({ rotateStepDeg: s }),
   setTypedRotation: (id, deg) => set((s) => ({ typedRotations: { ...s.typedRotations, [id]: deg } })),
@@ -267,9 +274,9 @@ export const useEditorStore = create<EditorState>()((set) => ({
  * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame, a camera's
  * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), the open ring, and the
  * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only), Fine (read by the drag code
- * when the pointer moves) and the drag readout.
+ * when the pointer moves), the drag readout and the notice.
  */
-export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint', 'wallMode', 'stageLayouts', 'fineEnabled', 'dragReadout'] as const satisfies readonly (keyof EditorState)[];
+export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint', 'wallMode', 'stageLayouts', 'fineEnabled', 'dragReadout', 'notice'] as const satisfies readonly (keyof EditorState)[];
 
 /**
  * Editor state that only the editor view shows: changing it needs a frame of the editor view alone, in which the camera view presents the

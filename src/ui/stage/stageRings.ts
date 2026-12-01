@@ -8,7 +8,8 @@ import type { PropShape, SceneNode, Vec3 } from '../../core/schema/types'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore, type GizmoMode, type Stage, type ViewLayout } from '../../store/editorStore'
 import { activeShot } from '../../store/resolvedNode'
-import { addBoard, addCamera, addFrame, addLight, addProp, addReferenceSphere, aimAhead, deleteSelected, dropSelectedToFloor, duplicateSelected, lookThrough, REFERENCE_LABELS, SHAPE_LABELS } from '../actions'
+import { addBoard, addCamera, addFrame, addLight, addProp, addReferenceSphere, aimAhead, deleteSelected, dropSelectedToFloor, duplicateSelected, lookThrough, REFERENCE_LABELS, releaseAim, SHAPE_LABELS } from '../actions'
+import { AIMED_ROTATE_REASON } from '../aimLock'
 import type { RingItem } from '../ring/ringLayout'
 
 const doc = () => useDocumentStore.getState()
@@ -83,8 +84,8 @@ export function addRingItems(stage: Stage, { canImport = false }: { canImport?: 
 /** Why Depth of field or False colour is disabled on a device that cannot do them. */
 export const UNAVAILABLE_REASON = 'Not available on this device'
 
-/** Why "Aim" is not offered for a light or camera that is aimed already. */
-export const AIMED_REASON = 'Already aimed: drag its target in the plan'
+/** Why Rotate is disabled for an aimed light or camera (src/ui/aimLock.ts). */
+export { AIMED_ROTATE_REASON }
 
 /**
  * The object ring of a node (press and hold on it): Move, Rotate, Aim, Scale, Duplicate, Delete, Drop to floor, Hide, Settings: no Scale for lights and cameras, no Rotate for a sun (disabled), Aim for lights and cameras but not a
@@ -109,8 +110,8 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingI
   const aimed = hasTarget(node) && node.target !== null
   return [
     item('Move'),
-    item('Rotate', { disabled: sun }),
-    ...(aimable ? [item('Aim', aimed ? { disabled: true, reason: AIMED_REASON } : { disabled: readOnly })] : []),
+    item('Rotate', aimed ? { disabled: true, reason: AIMED_ROTATE_REASON } : { disabled: sun }),
+    ...(aimable ? [aimed ? item('Release aim', { disabled: readOnly }) : item('Aim', { disabled: readOnly })] : []),
     ...(sized ? [item('Scale')] : []),
     item('Duplicate', canDuplicate(doc().doc, node.id) ? { disabled: readOnly } : { disabled: true, reason: CAMERA_LIMIT_REASON }),
     item('Delete', { disabled: readOnly }),
@@ -233,5 +234,7 @@ export function runRingItem(id: string, ctx: RingContext): void {
       return lookThrough(nodeId)
     case 'Aim':
       return aimAhead(nodeId)
+    case 'Release aim':
+      return releaseAim(nodeId)
   }
 }

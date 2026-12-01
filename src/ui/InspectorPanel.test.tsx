@@ -9,8 +9,15 @@ import type { BoardNode, FrameNode, PropNode, WallNode, PlacedNode } from '../co
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { SelectedSettings } from './testing/SelectedSettings'
+import type { ObstacleBox } from '../engine/obstacleBoxes'
+import { setTarget } from '../core/scene/edit'
 
 const S = () => useDocumentStore.getState()
+const obstacles = vi.hoisted(() => ({ boxes: null as ObstacleBox[] | null }))
+vi.mock('../engine/obstacleBoxes', () => ({ getObstacleBoxes: () => obstacles.boxes }))
+afterEach(() => {
+  obstacles.boxes = null
+})
 const prop = { ...createProp('box', 'Box 1'), id: 'p' }
 prop.transform.position = { x: 0, y: 0, z: 0 }
 
@@ -509,5 +516,51 @@ describe('aiming a light or a camera from its drawer (final review M3)', () => {
     render(<SelectedSettings />)
     expect(screen.queryByRole('button', { name: 'Aim' })).toBeNull()
     expect(screen.queryByLabelText('Target X')).toBeNull()
+  })
+})
+
+describe('an aimed light in the drawer (aim-lock design, rules 4, 5 and 10)', () => {
+  const REASON = 'Aimed at its target: drag its target dot in the Plan, or Release aim'
+  function aimedLight() {
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Key'), id: 'l' }))
+    S().apply((d) => setTarget(d, null, 'l', { x: 0, y: 0.75, z: 0 }))
+    S().load(S().doc)
+    useEditorStore.getState().select('l')
+  }
+  it('its Rotation fields are read-only, with the reason under them; a free light’s are not', () => {
+    aimedLight()
+    render(<SelectedSettings />)
+    for (const a of ['X', 'Y', 'Z']) expect(screen.getByLabelText(`Rotation ${a}`)).toBeDisabled()
+    expect(screen.getByText(REASON)).toBeInTheDocument()
+  })
+  it('a free light’s Rotation fields can be edited and show no reason', () => {
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Key'), id: 'l' }))
+    useEditorStore.getState().select('l')
+    render(<SelectedSettings />)
+    expect(screen.getByLabelText('Rotation Y')).toBeEnabled()
+    expect(screen.queryByText(REASON)).toBeNull()
+  })
+  it('names what it is aimed at: the object whose box holds the target, else a point', () => {
+    aimedLight()
+    S().apply((d) => addNode(d, { ...createProp('box', 'Table 1'), id: 't' }))
+    obstacles.boxes = [{ id: 't', kind: 'prop', min: { x: -0.5, y: 0, z: -0.5 }, max: { x: 0.5, y: 0.75, z: 0.5 } }]
+    const { unmount } = render(<SelectedSettings />)
+    expect(screen.getByText('Aimed at Table 1')).toBeInTheDocument()
+    unmount()
+    obstacles.boxes = []
+    render(<SelectedSettings />)
+    expect(screen.getByText('Aimed at a point')).toBeInTheDocument()
+  })
+  it('Release aim in the drawer frees it in one undo step, keeping its rotation', async () => {
+    aimedLight()
+    const rotation = (S().doc.nodes.l as PlacedNode).transform.rotation
+    render(<SelectedSettings />)
+    await userEvent.click(screen.getByRole('button', { name: 'Release aim' }))
+    const n = S().doc.nodes.l as PlacedNode
+    expect(n.kind === 'light' && n.target).toBeNull()
+    expect(n.transform.rotation).toEqual(rotation)
+    expect(screen.getByRole('button', { name: 'Aim' })).toBeInTheDocument()
+    S().undo()
+    expect(S().doc.nodes.l).toMatchObject({ target: { x: 0, y: 0.75, z: 0 } })
   })
 })

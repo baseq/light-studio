@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/optics/exposure.js'
-import { clearStorage, test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, isOn, pagePixels, press, runAtTier, screenPointAtWorld, selectNode, setSnap, settled, tierTitle, viewRects } from './helpers.js'
+import { releaseSelectedAim, clearStorage, test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, isOn, pagePixels, press, runAtTier, screenPointAtWorld, selectNode, setSnap, settled, tierTitle, viewRects } from './helpers.js'
 
 // Tests of the camera view added in the review round of Task 4: pointer isolation with several fingers, the present pass's clipping and
 // arithmetic, the camera view's brightness against the editor view, editor objects never in the camera view, and panning in split.
@@ -27,6 +27,7 @@ async function fresh(page: Page) {
 
 async function place(page: Page, p: Partial<Vec>, r: Partial<Vec> = {}) {
   for (const [k, v] of Object.entries(p)) await fill(page, `Position ${k.toUpperCase()}`, String(v))
+  if (Object.keys(r).length > 0) await releaseSelectedAim(page) // an aimed node's rotation is its target's (aim-lock design)
   for (const [k, v] of Object.entries(r)) await fill(page, `Rotation ${k.toUpperCase()}`, String(v))
 }
 

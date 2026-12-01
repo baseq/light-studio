@@ -358,6 +358,19 @@ export function addReferenceSphere(surface: 'chrome' | 'grey18', at?: Vec3): voi
  * "Aim" (the object ring, spec 7.6): gives a free light or camera a target 3 m ahead of it at its own height (it turns level to face it, its
  * heading kept). One undo step, in the active shot. Nothing for an aimed node, a sun or moon, or in a read-only scene.
  */
+/**
+ * Release aim (aim-lock design, rules 5 and 9): frees an aimed light, camera, board or frame, keeping its rotation, in one undo step, and
+ * shows "<name> is no longer aimed" with an Undo. Nothing (no undo step, no notice) when read-only, gone or free already.
+ */
+export function releaseAim(id: string): void {
+  if (doc().readOnly || !Object.hasOwn(doc().doc.nodes, id)) return
+  const shot = activeShot()
+  const seen = resolveNode(doc().doc, shot, id)
+  if (!isAimable(seen) || !hasTarget(seen) || seen.target === null) return
+  doc().apply((draft) => setTarget(draft, shot, id, null))
+  editor().showNotice(`${seen.name} is no longer aimed`, { undo: true })
+}
+
 export function aimAhead(id: string): void {
   if (doc().readOnly) return
   const shot = activeShot()

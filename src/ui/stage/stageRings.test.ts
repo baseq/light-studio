@@ -7,7 +7,8 @@ import { forwardOf } from '../../core/scene/aim'
 import { setTarget } from '../../core/scene/edit'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
-import { addRingItems, objectRingItems, runRingItem, UNAVAILABLE_REASON } from './stageRings'
+import { addRingItems, AIMED_ROTATE_REASON, objectRingItems, runRingItem, UNAVAILABLE_REASON } from './stageRings'
+import { releaseAim } from '../actions'
 
 const camera = vi.hoisted(() => ({ pose: null as CameraPose | null }))
 vi.mock('../../engine/cameraPose', () => ({ getCameraPose: () => camera.pose }))
@@ -129,14 +130,24 @@ describe('object rings', () => {
     expect(item(objectRingItems(createCamera('C'), true), 'Look through').on).toBe(true)
     expect(item(objectRingItems(createCamera('C'), false), 'Look through').on).toBe(false)
   })
-  it('Aim (M3 Task 4): offered for a free light or camera; disabled, with a reason, once aimed; never for a sun or a prop', () => {
+  it('Aim (M3 Task 4): offered for a free light or camera; never for a sun or a prop', () => {
     expect(item(objectRingItems(createLight('spot', 'L'), false), 'Aim').disabled).toBeFalsy()
-    const aimed = { ...createLight('spot', 'L'), target: { x: 1, y: 1.6, z: 0 } }
-    expect(item(objectRingItems(aimed, false), 'Aim')).toMatchObject({ disabled: true, reason: 'Already aimed: drag its target in the plan' })
     expect(labels(objectRingItems(createLight('sun', 'S'), false))).not.toContain('Aim')
     expect(labels(objectRingItems(createProp('box', 'B'), false))).not.toContain('Aim')
     S().setReadOnly(true)
     expect(item(objectRingItems(createCamera('C'), false), 'Aim').disabled).toBe(true)
+  })
+  it('an aimed light or camera (aim-lock design): Rotate disabled with its reason, Release aim in place of Aim', () => {
+    const aimed = { ...createLight('spot', 'L'), target: { x: 1, y: 1.6, z: 0 } }
+    expect(labels(objectRingItems(aimed, false))).toEqual(['Move', 'Rotate', 'Release aim', 'Duplicate', 'Delete', 'Hide', 'Settings'])
+    expect(item(objectRingItems(aimed, false), 'Rotate')).toMatchObject({ disabled: true, reason: 'Aimed at its target: drag its target dot in the Plan, or Release aim' })
+    expect(AIMED_ROTATE_REASON).toBe('Aimed at its target: drag its target dot in the Plan, or Release aim')
+    expect(item(objectRingItems(aimed, false), 'Release aim').disabled).toBeFalsy()
+    const camera = { ...createCamera('C'), target: { x: 0, y: 1, z: 0 } }
+    expect(item(objectRingItems(camera, false), 'Rotate').disabled).toBe(true)
+    expect(labels(objectRingItems(camera, false))).toContain('Release aim')
+    S().setReadOnly(true)
+    expect(item(objectRingItems(aimed, false), 'Release aim').disabled).toBe(true)
   })
   it('a sun has no Rotate tool (disabled, as in the toolbar)', () => {
     expect(item(objectRingItems(createLight('sun', 'S'), false), 'Rotate').disabled).toBe(true)
@@ -421,6 +432,36 @@ describe('at most four cameras', () => {
   })
 })
 
+describe('runRingItem: Release aim (aim-lock design, rules 5 and 9)', () => {
+  it('frees an aimed light keeping its rotation, in one undo step, and says so with an Undo', () => {
+    const l = add({ ...createLight('spot', 'Fresnel spot 1') })
+    S().apply((d) => setTarget(d, null, l.id, { x: 2, y: 1, z: -2 }))
+    S().load(S().doc)
+    const rotation = (S().doc.nodes[l.id] as PlacedNode).transform.rotation
+    runRingItem('Release aim', { floorPoint: null, nodeId: l.id })
+    const n = S().doc.nodes[l.id] as PlacedNode
+    expect(n.kind === 'light' && n.target).toBeNull()
+    expect(n.transform.rotation).toEqual(rotation)
+    expect(E().notice).toMatchObject({ text: 'Fresnel spot 1 is no longer aimed', undo: true })
+    S().undo()
+    expect(S().doc.nodes[l.id]).toMatchObject({ target: { x: 2, y: 1, z: -2 } })
+    expect(S().canUndo).toBe(false)
+  })
+  it('does nothing (no undo step, no notice) on a free light or in a read-only scene', () => {
+    const l = add({ ...createLight('spot', 'L') })
+    S().load(S().doc)
+    runRingItem('Release aim', { floorPoint: null, nodeId: l.id })
+    expect(S().canUndo).toBe(false)
+    expect(E().notice).toBeNull()
+    S().apply((d) => setTarget(d, null, l.id, { x: 2, y: 1, z: -2 }))
+    S().load(S().doc)
+    S().setReadOnly(true)
+    releaseAim(l.id)
+    expect(S().doc.nodes[l.id]).toMatchObject({ target: { x: 2, y: 1, z: -2 } })
+    expect(E().notice).toBeNull()
+  })
+})
+
 describe('runRingItem: Aim (M3 Task 4)', () => {
   it('gives a free light a target 3 m ahead at its own height (it turns level), in one undo step', () => {
     const l = add({ ...createLight('spot', 'L'), transform: { position: { x: 1, y: 2.5, z: 0 }, rotation: { x: 0, y: Math.sin(-Math.PI / 4), z: 0, w: Math.cos(-Math.PI / 4) }, scale: { x: 1, y: 1, z: 1 } } })
@@ -483,9 +524,11 @@ describe('walls (M3 Task 5)', () => {
 })
 
 describe('bounce boards and flags (M3 Task 5c)', () => {
-  it('a board: Move, Rotate, Aim, Duplicate, Delete, Hide, Settings (no Scale, no Drop to floor); Aim disabled once aimed', () => {
+  it('a board: Move, Rotate, Aim, Duplicate, Delete, Hide, Settings (no Scale, no Drop to floor); once aimed, Release aim and no Rotate', () => {
     expect(labels(objectRingItems(createBoard('B'), false))).toEqual(['Move', 'Rotate', 'Aim', 'Duplicate', 'Delete', 'Hide', 'Settings'])
-    expect(item(objectRingItems({ ...createBoard('B'), target: { x: 1, y: 1.6, z: 0 } }, false), 'Aim').disabled).toBe(true)
+    const aimed = objectRingItems({ ...createBoard('B'), target: { x: 1, y: 1.6, z: 0 } }, false)
+    expect(labels(aimed)).toEqual(['Move', 'Rotate', 'Release aim', 'Duplicate', 'Delete', 'Hide', 'Settings'])
+    expect(item(aimed, 'Rotate').disabled).toBe(true)
   })
   it('“Bounce board” at a floor point: a white 4x4 board standing over it, aimed at the nearest object’s top, selected, in one undo step', () => {
     obstacles.boxes = [{ kind: 'prop', min: { x: 2, y: 0, z: 1 }, max: { x: 3, y: 1, z: 2 } }]

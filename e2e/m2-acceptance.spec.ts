@@ -3,7 +3,7 @@ import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/op
 import { FALSE_COLOUR_BANDS, falseColourOf, stopsFromGrey } from '../src/core/optics/falseColour.js'
 import { deliveryFrame } from '../src/core/optics/frame.js'
 import { blurCircleMm, circleOfConfusion } from '../src/core/optics/lens.js'
-import { test, expect, cacheStats, chooseLayout, closeObjects, deselect, dragEmptyArea, fill, fingers, freshScene, holdDrag, importModel, isOn, nodeIdOf, nodeNames, openObjects, press, readStoredScene, SCENE_ONLY, selectedName, selectNode, settled, viewRects, type PageRect } from './helpers.js'
+import { releaseSelectedAim, test, expect, cacheStats, chooseLayout, closeObjects, deselect, dragEmptyArea, fill, fingers, freshScene, holdDrag, importModel, isOn, nodeIdOf, nodeNames, openObjects, press, readStoredScene, SCENE_ONLY, selectedName, selectNode, settled, viewRects, type PageRect } from './helpers.js'
 
 // The M2 acceptance journey (Task 9): a cinematographer's camera workflow, done through the UI (buttons, fields, taps on the touch projects),
 // measured through the browser hook (src/engine/E2EHook.tsx) and predicted with src/core/optics. Three tests, each runnable alone: each
@@ -108,6 +108,7 @@ async function place(page: Page, p: Vec, rotationY?: number, rotationX?: number)
   await fill(page, 'Position X', fixed(p.x))
   await fill(page, 'Position Y', fixed(p.y))
   await fill(page, 'Position Z', fixed(p.z))
+  if (rotationX !== undefined || rotationY !== undefined) await releaseSelectedAim(page) // freed to be turned (aim-lock design)
   if (rotationX !== undefined) await fill(page, 'Rotation X', fixed(rotationX))
   if (rotationY !== undefined) await fill(page, 'Rotation Y', fixed(rotationY))
   await expect(field(page, 'Position Z')).toHaveValue(String(Number(fixed(p.z))))

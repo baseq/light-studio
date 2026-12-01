@@ -13,6 +13,7 @@ import { useEditorStore } from '../../store/editorStore'
 import { useResolvedNode } from '../../store/resolvedNode'
 import { CameraViewOverlay } from '../CameraViewOverlay'
 import { DragReadout } from '../DragReadout'
+import { EditorNotice } from '../EditorNotice'
 import { Button } from '../components/ui/button'
 import { EnvironmentPanel, type BundledHdri } from '../EnvironmentPanel'
 import { editorInsetHole, FalseColourLegend, FrameGuides } from '../FrameGuides'
@@ -494,6 +495,7 @@ export function StageShell(props: ShellProps) {
         </Sheet>
       )}
       <DragReadout />
+      <EditorNotice />
       {props.dialog}
     </div>
   )

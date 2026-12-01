@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test'
 import { horizontalFovDeg, verticalFovDeg } from '../src/core/optics/lens.js'
-import { clearStorage, test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, colourPixelNear, deselect, displayFrames, fill, framesRenderedDuring, holdDrag, isOn, nodeIdOf, nodeNames, nodeTarget, objectRing, openObjects, pagePixels, press, readStoredScene, reddishNear, rendererMemory, runAtTier, screenPointAtWorld, screenPointOf, selectedName, selectNode, settled, tapAt, tapNode, tierTitle, tuckDrawer, turnToward, viewRects, type PageRect, type ViewRects } from './helpers.js'
+import { releaseSelectedAim, clearStorage, test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, colourPixelNear, deselect, displayFrames, fill, framesRenderedDuring, holdDrag, isOn, nodeIdOf, nodeNames, nodeTarget, objectRing, openObjects, pagePixels, press, readStoredScene, reddishNear, rendererMemory, runAtTier, screenPointAtWorld, screenPointOf, selectedName, selectNode, settled, tapAt, tapNode, tierTitle, tuckDrawer, turnToward, viewRects, type PageRect, type ViewRects } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 
@@ -82,10 +82,11 @@ test('the Add menu adds a selected camera, which is the active camera, and Scale
   await expect(field(page, 'Name')).toHaveValue('Camera 1')
   await expectActiveInList(page, 'Camera 1')
   await expect(field(page, 'Focal length value')).toHaveValue('35')
-  // Its object ring offers Rotate and no Scale (the toolbar's Scale was disabled for it, Rotate enabled).
+  // Its object ring has no Scale; it arrives aimed, so Rotate is disabled and Release aim offered (aim-lock design, rule 4).
   const items = await objectRing(page, await nodeIdOf(page, 'Camera 1'))
   expect(items.find((i) => i.name === 'Scale')).toBeUndefined()
-  expect(items.find((i) => i.name === 'Rotate')).toEqual({ name: 'Rotate', disabled: false })
+  expect(items.find((i) => i.name === 'Rotate')).toEqual({ name: 'Rotate', disabled: true })
+  expect(items.find((i) => i.name === 'Release aim')).toEqual({ name: 'Release aim', disabled: false })
   await expect(field(page, 'Name')).toHaveValue('Camera 1')
   await expect(field(page, 'Scale X')).toHaveCount(0)
   await page.keyboard.press('r')
@@ -151,8 +152,8 @@ test('a new camera appears in full view, facing the objects, and its pickable vo
   test.info().annotations.push({ type: 'body-margins', description: JSON.stringify(Object.fromEntries(Object.entries(edges).map(([k, v]) => [k, Math.round(v)]))) })
   for (const v of Object.values(edges)) expect(v).toBeGreaterThanOrEqual(margin)
   expect(cam.position.y).toBe(1.6)
-  // It is not rolled, and, arriving from the Camera ring, it is aimed at the middle of the object nearest to it (spec 7.6), at that middle's
-  // own height (the controller's ruling for cameras, so the object is in frame): straight ahead of it, tilted down toward it. The toolbar's
+  // It is not rolled, and, arriving from the Camera ring, it is aimed at the object nearest to it, at its top no higher than 1.6 m (aim-lock
+  // design, rule 6): straight ahead of it, tilted down toward it. The toolbar's
   // camera was turned to the point the editor view turned around instead; the ring's aiming replaces that (see aim.spec for aiming).
   expect(cam.rotationDeg.z).toBeCloseTo(0, 2)
   const objects = [
@@ -164,7 +165,7 @@ test('a new camera appears in full view, facing the objects, and its pickable vo
   const middle = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2, z: (box.min.z + box.max.z) / 2 }
   const target = (await nodeTarget(page, await nodeIdOf(page, 'Camera 1')))!
   expect(target.x).toBeCloseTo(middle.x, 3)
-  expect(target.y).toBeCloseTo(middle.y, 3)
+  expect(target.y).toBeCloseTo(Math.min(box.max.y, 1.6), 3)
   expect(target.z).toBeCloseTo(middle.z, 3)
   const ahead = toLocal(cam, target)
   expect(ahead.z).toBeLessThan(0)
@@ -289,6 +290,7 @@ async function entered(page: Page) {
 /** Fills a transform: position in metres and rotation in degrees of the selected node. */
 async function place(page: Page, p: Vec, r: Vec = { x: 0, y: 0, z: 0 }) {
   for (const [k, v] of Object.entries(p)) await fill(page, `Position ${k.toUpperCase()}`, String(v))
+  await releaseSelectedAim(page) // an aimed node's rotation is its target's (aim-lock design): freed to be turned
   for (const [k, v] of Object.entries(r)) await fill(page, `Rotation ${k.toUpperCase()}`, String(v))
 }
 

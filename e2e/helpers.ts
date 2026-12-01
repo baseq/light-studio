@@ -589,25 +589,40 @@ export async function expectAddsDisabled(page: Page): Promise<void> {
 }
 
 /**
- * Frees the selected light or camera from the target it arrived aimed at (a light or camera from a ring is aimed at the nearest object, spec
- * 7.6), turning it straight ahead (-Z, level) as the classic toolbar added it: its rotation fields set to 0, which frees it (an aimed node
- * whose rotation is typed becomes free). Each typed field is one undo step. Nothing for a node that is free already.
+ * Frees the selected light or camera from its target with the drawer's Release aim (one undo step; aim-lock design, rule 5). Nothing for a
+ * node that is free already.
+ */
+export async function releaseSelectedAim(page: Page): Promise<void> {
+  const id = (await editorState(page)).selectedId
+  if (id === null || !(await nodeTarget(page, id))) return
+  const button = page.getByRole('button', { name: 'Release aim', exact: true })
+  if (!(await button.isVisible()) && (await drawerHandle(page).count()) > 0) await openDrawer(page)
+  await activate(page, button)
+  await expect.poll(() => nodeTarget(page, id)).toBeNull()
+}
+
+/**
+ * Frees the selected light or camera from the target it arrived aimed at (a light or camera from a ring is aimed at its subject, aim-lock
+ * design rule 6) with Release aim, then turns it straight ahead (-Z, level) as the classic toolbar added it: its rotation fields set to 0.
+ * Each step is one undo step. Nothing for a node that is free already.
  */
 export async function freeFromTarget(page: Page): Promise<void> {
   const id = (await editorState(page)).selectedId
   if (id === null || !(await nodeTarget(page, id))) return
+  await releaseSelectedAim(page)
   for (const axis of ['X', 'Y', 'Z']) await fill(page, `Rotation ${axis}`, '0')
   await expect.poll(() => nodeTarget(page, id)).toBeNull()
   await expect.poll(() => page.evaluate((n) => (window as unknown as { __lightStudioE2E: { nodeRotation(id: string): { w: number } | null } }).__lightStudioE2E.nodeRotation(n)?.w, id)).toBe(1)
 }
 
 /**
- * Turns the selected light or camera to look at `target` (a world point) with its rotation fields, which frees it from a target it was aimed
- * at: for tests that need a camera to look where the classic toolbar's camera looked (the point the editor view turned around, the objects'
+ * Turns the selected light or camera to look at `target` (a world point) with its rotation fields, after Release aim frees it from a target
+ * it was aimed at: for tests that need a camera to look where the classic toolbar's camera looked (the point the editor view turned around, the objects'
  * middle), as one from the Camera ring arrives aimed 1.6 m over the nearest object (spec 7.6). Rotation order YXZ, looking along -Z.
  */
 export async function turnToward(page: Page, target: { x: number; y: number; z: number }): Promise<void> {
   const at = async (axis: string) => Number(await page.getByLabel(`Position ${axis}`, { exact: true }).inputValue())
+  await releaseSelectedAim(page)
   const p = { x: await at('X'), y: await at('Y'), z: await at('Z') }
   const d = { x: target.x - p.x, y: target.y - p.y, z: target.z - p.z }
   const pitch = (Math.atan2(d.y, Math.hypot(d.x, d.z)) * 180) / Math.PI

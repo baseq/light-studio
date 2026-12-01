@@ -3,7 +3,8 @@ import type { Vec3 } from '../core/schema/types'
 import { parseFiniteNumber } from '../core/validate'
 import { useDocumentStore } from '../store/documentStore'
 import { activeShot } from '../store/resolvedNode'
-import { aimAhead } from './actions'
+import { aimAhead, releaseAim } from './actions'
+import { aimedAtName } from './aimLock'
 import { Button } from './components/ui/button'
 import { NumberField } from './NumberField'
 
@@ -17,6 +18,8 @@ const AXES = ['x', 'y', 'z'] as const
 export function TargetFields({ node, disabled }: { node: TargetedNode; disabled: boolean }) {
   const id = node.id
   const target = node.target
+  // What it is aimed at (aim-lock design, rule 10): read again whenever the document changes.
+  const aimedAt = useDocumentStore((s) => (target ? aimedAtName(s.doc, activeShot(), id) : null))
   const setAxis = (i: number, v: number) => {
     if (!target) return
     const next: Vec3 = { ...target, [AXES[i] as 'x']: v }
@@ -26,11 +29,19 @@ export function TargetFields({ node, disabled }: { node: TargetedNode; disabled:
     <div className="flex flex-col gap-1">
       <span className="text-xs font-medium text-muted-foreground">Target (m)</span>
       {target ? (
-        <div className="grid grid-cols-3 gap-1">
-          {AXES.map((a, i) => (
-            <NumberField key={a} label={`Target ${a.toUpperCase()}`} value={target[a]} parse={parseFiniteNumber} disabled={disabled} onCommit={(v) => setAxis(i, v)} />
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-3 gap-1">
+            {AXES.map((a, i) => (
+              <NumberField key={a} label={`Target ${a.toUpperCase()}`} value={target[a]} parse={parseFiniteNumber} disabled={disabled} onCommit={(v) => setAxis(i, v)} />
+            ))}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button disabled={disabled} onClick={() => releaseAim(id)}>
+              Release aim
+            </Button>
+            <span className="text-xs text-muted-foreground">{aimedAt ? `Aimed at ${aimedAt}` : 'Aimed at a point'}</span>
+          </div>
+        </>
       ) : (
         <div className="flex items-center gap-2">
           <Button disabled={disabled} onClick={() => aimAhead(id)}>
