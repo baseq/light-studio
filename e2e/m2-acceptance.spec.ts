@@ -3,7 +3,7 @@ import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/op
 import { FALSE_COLOUR_BANDS, falseColourOf, stopsFromGrey } from '../src/core/optics/falseColour.js'
 import { deliveryFrame } from '../src/core/optics/frame.js'
 import { blurCircleMm, circleOfConfusion } from '../src/core/optics/lens.js'
-import { releaseSelectedAim, test, expect, cacheStats, chooseLayout, closeObjects, deselect, dragEmptyArea, fill, fingers, freshScene, holdDrag, importModel, isOn, nodeIdOf, nodeNames, openObjects, press, readStoredScene, SCENE_ONLY, selectedName, selectNode, settled, viewRects, type PageRect } from './helpers.js'
+import { releaseSelectedAim, test, expect, cacheStats, chooseLayout, closeObjects, deselect, dragEmptyArea, fill, fingers, freshScene, holdDrag, importModel, isOn, nodeIdOf, nodeNames, openObjects, press, readStoredScene, SCENE_ONLY, selectedName, selectNode, settled, viewRects, type PageRect, expectModelSize } from './helpers.js'
 
 // The M2 acceptance journey (Task 9): a cinematographer's camera workflow, done through the UI (buttons, fields, taps on the touch projects),
 // measured through the browser hook (src/engine/E2EHook.tsx) and predicted with src/core/optics. Three tests, each runnable alone: each
@@ -198,7 +198,7 @@ async function buildScene(page: Page): Promise<Built> {
 
   // 1. The cube.
   await importModel(page, 'e2e/fixtures/cube.glb')
-  await expect(field(page, 'Size')).toHaveText('1.00 x 1.00 x 1.00 m')
+  await expectModelSize(page, ['1', '1', '1'])
   await place(page, CUBE, AZIMUTH * DEG)
 
   // 2. A Fresnel spot aimed at it.

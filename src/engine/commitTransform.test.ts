@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 import { addNode, setTransform } from '../core/scene/edit'
-import { createEmptyScene, createLight, createProp, createWall } from '../core/schema/factory'
+import { createEmptyScene, createLight, createModel, createProp, createWall } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { commitTransform, holdInBounds, readTransform, restoreTransform } from './commitTransform'
+import { commitTransform, holdBottom, holdInBounds, readTransform, restoreTransform } from './commitTransform'
 import type { PlacedNode, WallNode } from '../core/schema/types'
 
 const S = () => useDocumentStore.getState()
@@ -151,5 +151,33 @@ describe('holdInBounds: a drag shows the object held inside the bounds, as the c
     o.position.set(10, 1.25, 0)
     holdInBounds(w.id, o)
     expect(o.position.toArray()).toEqual([2, 1.25, 0])
+  })
+})
+
+describe('holdBottom: a Scale-handle drag keeps the lowest point where it was (size-in-metres design, rule 3)', () => {
+  it('moves a box scaled to 0.5 in Y from y 0.5 to y 0.25', () => {
+    const o = new THREE.Object3D()
+    o.position.set(0, 0.5, 0)
+    o.scale.set(1, 0.5, 1)
+    holdBottom(p.id, o, p.transform)
+    expect(o.position.y).toBeCloseTo(0.25, 9)
+    expect(o.position.x).toBe(0)
+    expect(o.position.z).toBe(0)
+  })
+  it('leaves a light, and a model whose file has not loaded, alone', () => {
+    const l = { ...createLight('spot', 'L'), id: 'l' }
+    S().apply((d) => addNode(d, l))
+    const o = new THREE.Object3D()
+    o.position.set(0, 2, 0)
+    o.scale.set(1, 0.5, 1)
+    holdBottom('l', o, l.transform)
+    expect(o.position.y).toBe(2)
+    const m = { ...createModel('a'.repeat(64), 'M'), id: 'm' }
+    S().apply((d) => {
+      d.assets['a'.repeat(64)] = { id: 'a'.repeat(64), kind: 'model', name: 'm.glb', ext: 'glb', bytes: 1 }
+      addNode(d, m)
+    })
+    holdBottom('m', o, m.transform)
+    expect(o.position.y).toBe(2)
   })
 })

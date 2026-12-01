@@ -19,6 +19,12 @@ const useStatusStore = create<StatusStore>()((set) => ({
 
 export const setModelStatus = (nodeId: string, status: ModelStatus | null): void => useStatusStore.getState().set(nodeId, status)
 
+/** A model node's load state now (outside React: the gizmo's Scale drag reads it). */
+export function modelStatusOf(nodeId: string): ModelStatus | undefined {
+  const byNode = useStatusStore.getState().byNode
+  return Object.hasOwn(byNode, nodeId) ? byNode[nodeId] : undefined
+}
+
 export function useModelStatus(nodeId: string): ModelStatus | undefined {
   return useStatusStore((s) => (Object.hasOwn(s.byNode, nodeId) ? s.byNode[nodeId] : undefined))
 }

@@ -1480,6 +1480,14 @@ export async function runAtTier(page: Page, tier: QualityTier, tiers: readonly Q
 
 export type SceneNodeInfo = { id: string; name: string; kind: string; visible: boolean; position: World; color: string | null }
 
+/**
+ * Waits for the selected model's Size (m) fields to show its loaded size (they show a dash until its file has loaded: size-in-metres design).
+ * `metres` is the shown text of Width, Depth and Height, in that order.
+ */
+export async function expectModelSize(page: Page, metres: [string, string, string]): Promise<void> {
+  for (const [i, label] of (['Width', 'Depth', 'Height'] as const).entries()) await expect(page.getByLabel(label, { exact: true })).toHaveValue(metres[i]!)
+}
+
 /** An empty scene (`/?e2e`), storage cleared, its first frames drawn and settled. */
 export async function freshNewLayout(page: Page): Promise<void> {
   await page.goto('/?e2e')

@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { releaseSelectedAim, clearStorage, test, expect, activate, closeEnvironment, dragGizmoHandle, fill, frameBrightness, importModel, isOn, luminanceAtWorld, nodeIdOf, nodeNames, nodeTarget, noteMissingFloatTargets, pixelColour, press, readStoredScene, screenPointOf, selectedName, selectNode, settled } from './helpers.js'
+import { releaseSelectedAim, clearStorage, test, expect, activate, closeEnvironment, dragGizmoHandle, fill, frameBrightness, importModel, isOn, luminanceAtWorld, nodeIdOf, nodeNames, nodeTarget, noteMissingFloatTargets, pixelColour, press, readStoredScene, screenPointOf, selectedName, selectNode, settled, expectModelSize } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 
@@ -25,7 +25,7 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
 
   // 1. Import the cube.
   await importModel(page, 'e2e/fixtures/cube.glb')
-  await expect(field(page, 'Size')).toHaveText('1.00 x 1.00 x 1.00 m')
+  await expectModelSize(page, ['1', '1', '1'])
 
   await expect.poll(() => isDrawn(page), { timeout: 20_000 }).toBe(true)
 

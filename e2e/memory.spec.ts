@@ -1,7 +1,6 @@
-import { test, expect, activate, cacheStats, closeEnvironment, environmentStats, importModel, isOn, nodeNames, press, rendererMemory } from './helpers.js'
+import { test, expect, activate, cacheStats, closeEnvironment, environmentStats, importModel, isOn, nodeNames, press, rendererMemory, expectModelSize } from './helpers.js'
 
 const CUBE = 'e2e/fixtures/cube.glb'
-const SIZE = '1.00 x 1.00 x 1.00 m'
 
 // The one exception to the suite's 60 s test timeout. 50 import-and-delete rounds under software WebGL cannot fit in 60 s,
 // and this spec runs alone, in the `memory` project after every other project has finished, so it starves nothing.
@@ -29,7 +28,7 @@ test('adding and removing 50 models returns GPU memory to baseline', async ({ pa
   // One round first. The first time anything is selected the renderer creates one texture of its own; that is the only
   // thing the warm-up may change. A bug that keeps the latest model alive would show here instead of hiding in the baseline.
   await importModel(page, CUBE)
-  await expect(page.getByLabel('Size', { exact: true })).toHaveText(SIZE)
+  await expectModelSize(page, ['1', '1', '1'])
   await press(page, 'Delete')
   await expect.poll(() => nodeNames(page)).toEqual([])
   const baseline = await settled()
@@ -38,7 +37,7 @@ test('adding and removing 50 models returns GPU memory to baseline', async ({ pa
   let peak = baseline.geometries
   for (let i = 0; i < 50; i++) {
     await importModel(page, CUBE)
-    await expect(page.getByLabel('Size', { exact: true })).toHaveText(SIZE)
+    await expectModelSize(page, ['1', '1', '1'])
     if (i === 0) {
       await expect.poll(async () => (await rendererMemory(page)).geometries).toBeGreaterThan(baseline.geometries)
       peak = (await rendererMemory(page)).geometries
@@ -109,7 +108,7 @@ test('toggling clay 20 times with a model in the scene returns GPU memory to bas
   await page.waitForFunction(() => '__lightStudioE2E' in window)
   await expect.poll(() => nodeNames(page)).toEqual([]) // an empty scene
   await importModel(page, CUBE)
-  await expect(page.getByLabel('Size', { exact: true })).toHaveText(SIZE)
+  await expectModelSize(page, ['1', '1', '1'])
   const settled = async () => {
     let last = ''
     await expect

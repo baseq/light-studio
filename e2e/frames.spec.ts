@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { failStorageDeletes, clearStorage, test, expect, activate, closeObjects, dragEmptyArea, fill, framesRenderedDuring, gizmoHandleAt, holdDrag, importModel, isOn, nodeIdOf, nodeNames, openObjects, pixelColour, press, redPixelNear, removeStoredAssets, savedToStorage, screenAxisOf, screenPointAtWorld, settled, storedNodes } from './helpers.js'
+import { failStorageDeletes, clearStorage, test, expect, activate, closeObjects, dragEmptyArea, fill, framesRenderedDuring, gizmoHandleAt, holdDrag, importModel, isOn, nodeIdOf, nodeNames, openObjects, pixelColour, press, redPixelNear, removeStoredAssets, savedToStorage, screenAxisOf, screenPointAtWorld, settled, storedNodes, expectModelSize } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 const differs = (a: number[], b: number[]) => a.some((v, i) => Math.abs(v - b[i]!) > 6)
@@ -20,7 +20,7 @@ async function bigBox(page: Page) {
   await fresh(page)
   await press(page, 'Add')
   await press(page, 'Box')
-  for (const axis of ['X', 'Y', 'Z']) await fill(page, `Scale ${axis}`, '3')
+  for (const label of ['Width', 'Depth', 'Height']) await fill(page, label, '3')
   await fill(page, 'Position Y', '1.5')
   return { face: { x: 1.2, y: 0.3, z: 1.5 } }
 }
@@ -95,7 +95,7 @@ test('a model that finishes loading is drawn without touching the canvas', async
   await fresh(page)
   await importModel(page, 'e2e/fixtures/cube.glb')
   const id = await nodeIdOf(page, 'cube')
-  await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
+  await expectModelSize(page, ['1', '1', '1'])
   // The cube's +Z face, off the gizmo at its centre. Compare with the empty background.
   const face = { x: 0.35, y: 0.15, z: 0.5 }
   const b = (await page.locator('canvas').boundingBox())!
@@ -117,7 +117,7 @@ test('orbit damping keeps rendering until the camera settles, then stops', async
 test('an idle scene with clay on and a model renders no frames', async ({ page }) => {
   await fresh(page)
   await importModel(page, 'e2e/fixtures/cube.glb')
-  await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
+  await expectModelSize(page, ['1', '1', '1'])
   await press(page, 'Clay')
   await expect.poll(() => isOn(page, 'Clay')).toBe(true)
   await settled(page)
@@ -207,7 +207,7 @@ test('a gizmo drag moves the object on screen while the pointer is still down', 
 test('a model whose file is missing is drawn as a placeholder without touching the canvas', async ({ page }) => {
   await fresh(page)
   await importModel(page, 'e2e/fixtures/cube.glb')
-  await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
+  await expectModelSize(page, ['1', '1', '1'])
   await expect.poll(async () => (await storedNodes(page)).some((n) => n.name === 'cube'), { timeout: 15_000 }).toBe(true)
   await removeStoredAssets(page)
   await page.reload()

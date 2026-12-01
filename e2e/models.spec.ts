@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { type BrowserContext, type Page } from '@playwright/test'
-import { test, expect, activate, closeEnvironment, closeObjects, deselect, fill, importModel, isOn, nodeIdOf, nodeNames, openEnvironment, openObjects, pixelColour, press, readStoredScene, redPixelNear, removeStoredAssets, savedToStorage, screenPointAtWorld, screenPointOf, selectedName, selectNode, settled, storedAssetIds, storedNodes, tapNode } from './helpers.js'
+import { test, expect, activate, closeEnvironment, closeObjects, deselect, fill, importModel, isOn, nodeIdOf, nodeNames, openEnvironment, openObjects, pixelColour, press, readStoredScene, redPixelNear, removeStoredAssets, savedToStorage, screenPointAtWorld, screenPointOf, selectedName, selectNode, settled, storedAssetIds, storedNodes, tapNode, expectModelSize } from './helpers.js'
 
 const CUBE = 'e2e/fixtures/cube.glb'
 const DRACO = 'e2e/fixtures/cube-draco.glb'
@@ -25,7 +25,7 @@ test('import, see, select, save and reload a model', async ({ page }) => {
   await importModel(page, CUBE)
   await expect.poll(() => nodeNames(page)).toContain('cube')
   await expect.poll(() => selectedName(page)).toBe('cube')
-  await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
+  await expectModelSize(page, ['1', '1', '1'])
   await expect.poll(() => isDrawn(page, 'cube'), { timeout: 20_000 }).toBe(true)
 
   // A tap on the model selects it.
@@ -53,7 +53,7 @@ test('a Draco-compressed model loads offline', async ({ page, context }) => {
   await importModel(page, DRACO)
   await expect.poll(() => nodeNames(page)).toContain('cube-draco')
   // The size is known only once the decoder (served from /draco/ by the service worker) has decoded the mesh.
-  await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
+  await expectModelSize(page, ['1', '1', '1'])
   await expect.poll(() => isDrawn(page, 'cube-draco'), { timeout: 20_000 }).toBe(true)
 })
 
@@ -72,7 +72,7 @@ test('a Meshopt-compressed model loads offline', async ({ page, context }) => {
   await importModel(page, MESHOPT)
   await expect.poll(() => nodeNames(page)).toContain('cube-meshopt')
   // The size is known only once the decoder has decoded the (quantized) mesh.
-  await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
+  await expectModelSize(page, ['1', '1', '1'])
   await expect.poll(() => isDrawn(page, 'cube-meshopt'), { timeout: 20_000 }).toBe(true)
 })
 
@@ -84,7 +84,7 @@ test('a model with a KTX2 (Basis Universal) texture loads offline and shows the 
   expect(served).toEqual([true, true])
   await importModel(page, KTX2)
   await expect.poll(() => nodeNames(page)).toContain('cube-ktx2')
-  await expect(page.getByLabel('Size', { exact: true })).toHaveText('1.00 x 1.00 x 1.00 m')
+  await expectModelSize(page, ['1', '1', '1'])
   await saved(page, 'cube-ktx2')
   await deselect(page)
   // The cube's material is white; only the transcoded texture makes it red. The front right edge, half way up, is clear of labels.

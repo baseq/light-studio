@@ -42,6 +42,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Suggestion: show **Size (m)**: width, depth, height, and keep the object's base where it was (resting objects stay on the floor). Keep
   Scale for imported models if needed. SketchUp and Shapr3D both type real dimensions.
 - Confidence: high.
+- Status (2026-12-01): fixed, `docs/superpowers/specs/2026-12-01-size-in-metres-design.md`: Size (m) replaces Scale; a typed size or a Scale-handle drag keeps the bottom where it was.
 
 **M3. Auto-aim aims lights at 1.6 m, not at the subject**
 - Journey 3, adding a key and a fill. Each new light was aimed at the table's X and Z but at a height of 1.6 m (eye height). The table top

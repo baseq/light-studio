@@ -10,7 +10,8 @@ import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { activeShot } from '../store/resolvedNode'
 import { aimLive } from './aimLive'
-import { commitTransform, holdInBounds, restoreTransform } from './commitTransform'
+import { commitTransform, holdBottom, holdInBounds, readTransform, restoreTransform } from './commitTransform'
+import type { Transform } from '../core/schema/types'
 import { debugNote } from './debugNote'
 import { fineDrag } from './fineGizmo'
 import { requestFrame } from './frames'
@@ -62,6 +63,8 @@ export function Gizmo() {
   }, [])
   // A drag dropped by a press-and-hold (hold.ts) leaves no trace: the object goes back where it was, so its commit adds no undo step.
   const dragged = useRef<{ id: string; object: THREE.Object3D } | null>(null)
+  /** The object's transform when a Scale drag started: its lowest point is kept there (size-in-metres design, rule 3). */
+  const scaleStart = useRef<Transform | null>(null)
   // Fine, Snap counted from the drag's start, and the swept-angle turn (fineGizmo.ts), fed the pointer as given to three.
   const [fine] = useState(fineDrag)
   const pointer = useRef<GizmoPointer | null>(null)
@@ -69,6 +72,7 @@ export function Gizmo() {
   const showing = useRef(false)
   const endDrag = useCallback(() => {
     fine.end()
+    scaleStart.current = null
     if (showing.current) useEditorStore.getState().setDragReadout(null)
     showing.current = false
   }, [fine])
@@ -155,6 +159,7 @@ export function Gizmo() {
         const c = controls as unknown as DragInternals | null
         const p = pointer.current
         if (c && p) fine.start(object, shown, p.editorPx, editorPxOf(object, c.camera, canvas))
+        scaleStart.current = shown === 'scale' ? readTransform(object) : null
       }}
       // Dragging moves the object without a document change: its shadow follows.
       onObjectChange={() => {
@@ -184,6 +189,8 @@ export function Gizmo() {
           holdInBounds(selectedId, object)
           aimLive(selectedId, object)
         }
+        // A resize grows the object from where it stands: its lowest point stays (size-in-metres design, rule 3).
+        if (shown === 'scale' && scaleStart.current) holdBottom(selectedId, object, scaleStart.current)
         // The readout shows the change the user gets: a move as the object now is, after the bounds held it (ruling R8).
         const shownChange = change?.kind === 'move' ? fine.movedSoFar(object) : change
         if (shownChange) {

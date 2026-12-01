@@ -5,7 +5,9 @@ import { parentToWorld } from '../core/scene/world'
 import { resolveNode } from '../core/scene/resolve'
 import { transformOf, wallTransform } from '../core/scene/walls'
 import { setTransform } from '../core/scene/edit'
-import type { Transform } from '../core/schema/types'
+import { keepBottom, propLocalBox, type LocalBox } from '../core/scene/size'
+import type { SceneNode, Transform } from '../core/schema/types'
+import { modelStatusOf } from './assets/modelStatus'
 import { useDocumentStore } from '../store/documentStore'
 import { activeShot } from '../store/resolvedNode'
 
@@ -76,5 +78,30 @@ export function holdInBounds(id: string, object: THREE.Object3D): void {
   world.set(inside.x, inside.y, inside.z)
   if (object.parent) object.parent.worldToLocal(world)
   object.position.copy(world)
+  object.updateMatrixWorld()
+}
+
+/** The box a node is sized by: a prop's primitive, or a model's as its file loaded (null while loading, and for anything else). */
+function sizedBox(node: SceneNode, id: string): LocalBox | null {
+  if (node.kind === 'prop') return propLocalBox(node.shape)
+  if (node.kind !== 'model') return null
+  const status = modelStatusOf(id)
+  return status?.state === 'ready' ? status.box : null
+}
+
+/**
+ * Keeps a prop's or loaded model's lowest point where it was at the drag's start (`start`) while the Scale handles resize it (size-in-metres
+ * design, rule 3): the object is moved straight up or down, so it grows upward from the floor or the table it stands on.
+ */
+export function holdBottom(id: string, object: THREE.Object3D, start: Transform): void {
+  const doc = useDocumentStore.getState().doc
+  if (!Object.hasOwn(doc.nodes, id)) return
+  const shot = activeShot()
+  const seen = resolveNode(doc, shot, id)
+  if (seen.kind === 'wall') return
+  const box = sizedBox(seen, id)
+  if (!box) return
+  const p = keepBottom(doc, shot, seen.parentId, start, readTransform(object), box).position
+  object.position.set(p.x, p.y, p.z)
   object.updateMatrixWorld()
 }

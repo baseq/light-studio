@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { releaseSelectedAim, pickColour, clearStorage, test, expect, activate, bounceOff, closeEnvironment, deselect, distinctPixelColours, dragFromNode, fill, framesRenderedDuring, freeFromTarget, gizmoHandleAt, holdDrag, importModel, isOn, luminanceAt, luminanceAtWorld, nodeIdOf, nodeNames, objectRing, pixelColour, press, readStoredScene, requireFloatTargets, runAtTier, screenPointAtWorld, screenPointOf, selectNode, settled as settledFrames, shadowStats, storedNodes, tapNode, tierTitle, type StoredNode, uncheck } from './helpers.js'
+import { releaseSelectedAim, pickColour, clearStorage, test, expect, activate, bounceOff, closeEnvironment, deselect, distinctPixelColours, dragFromNode, fill, framesRenderedDuring, freeFromTarget, gizmoHandleAt, holdDrag, importModel, isOn, luminanceAt, luminanceAtWorld, nodeIdOf, nodeNames, objectRing, pixelColour, press, readStoredScene, requireFloatTargets, runAtTier, screenPointAtWorld, screenPointOf, selectNode, settled as settledFrames, shadowStats, storedNodes, tapNode, tierTitle, type StoredNode, uncheck, expectModelSize } from './helpers.js'
 
 
 /** The tiers the light calibration and shadow checks run at (the brief asks for Low; Medium lies between). */
@@ -608,7 +608,7 @@ test('clay mode removes colour and comes back off', async ({ page }) => {
   await bounceOff(page)
   await press(page, 'Add')
   await press(page, 'Box')
-  for (const axis of ['X', 'Y', 'Z']) await fill(page, `Scale ${axis}`, '3')
+  for (const label of ['Width', 'Depth', 'Height']) await fill(page, label, '3')
   await fill(page, 'Position Y', '1.5')
   await pickColour(field(page, 'Colour'), '#ff0000')
   await press(page, 'Add')
@@ -644,7 +644,7 @@ test('clay mode removes colour and comes back off', async ({ page }) => {
 test('an imported model turns neutral in clay mode, comes back, and needs no pointer to do so', async ({ page }) => {
   await emptyScene(page)
   await importModel(page, 'e2e/fixtures/cube-red.glb')
-  await expect(field(page, 'Size')).toHaveText('1.00 x 1.00 x 1.00 m')
+  await expectModelSize(page, ['1', '1', '1'])
   await press(page, 'Add')
   await press(page, 'Practical bulb')
   await fill(page, 'Position X', '-1')

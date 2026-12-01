@@ -443,8 +443,9 @@ for (const lens of [
       await press(page, 'Add')
       await press(page, 'Plane') // a square facing +Z, toward the camera: no depth to bias its centroid
       await fill(page, 'Colour', '#ffffff')
+      // Sized first: a size keeps the bottom where it was (size-in-metres design), then placed with its centre where wanted.
+      for (const label of ['Width', 'Height']) await fill(page, label, String(size))
       await place(page, { x: side * offset, y: 1.5 + lift, z: 0 })
-      for (const axis of ['X', 'Y']) await fill(page, `Scale ${axis}`, String(size))
     }
     await addCamera(page)
     await page.getByLabel('Sensor', { exact: true }).selectOption(lens.preset)
