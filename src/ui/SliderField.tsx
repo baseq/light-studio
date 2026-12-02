@@ -61,6 +61,8 @@ export function SliderField(props: {
   exactTyped?: boolean
   /** The number field's accessible name (default `<label> value`). */
   fieldLabel?: string
+  /** How the number field shows the value (its default: up to 3 decimals). */
+  format?: (n: number) => string
   /** A typed value outside the range is held to it, instead of refused ('max': only one above the range; one below is refused). */
   clampTyped?: boolean | 'max'
   /** False: a drag only calls `onChange` (no document gesture), for a field that edits no document (a dialog's). */
@@ -115,7 +117,7 @@ export function SliderField(props: {
         className="h-11 min-w-0 flex-1 touch-none disabled:opacity-40"
       />
       <div className="w-28 shrink-0">
-        <NumberField label={props.fieldLabel ?? `${label} value`} value={value} parse={parse} unit={unit} disabled={disabled} onCommit={props.onChange} />
+        <NumberField label={props.fieldLabel ?? `${label} value`} value={value} parse={parse} unit={unit} disabled={disabled} format={props.format} onCommit={props.onChange} />
       </div>
     </div>
   )

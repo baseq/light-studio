@@ -19,7 +19,7 @@ import { CameraSection } from './CameraSection'
 import { ColourField } from './ColourField'
 import { LightSection } from './LightSection'
 import { TargetFields } from './TargetFields'
-import { NumberField } from './NumberField'
+import { degreesShown, metresShown, NumberField } from './NumberField'
 import { SliderField } from './SliderField'
 
 const AXES = ['x', 'y', 'z'] as const
@@ -91,12 +91,12 @@ function Row({ title, children }: { title: string; children: React.ReactNode }) 
   )
 }
 
-function Vec3Row(props: { title: string; unit: string; prefix: string; values: [number, number, number]; parse: (t: string) => number | null; disabled: boolean; onCommit: (axis: number, v: number) => void }) {
+function Vec3Row(props: { title: string; unit: string; prefix: string; values: [number, number, number]; parse: (t: string) => number | null; disabled: boolean; onCommit: (axis: number, v: number) => void; format?: (n: number) => string }) {
   return (
     <Row title={`${props.title} (${props.unit})`}>
       <div className="grid grid-cols-3 gap-1">
         {AXES.map((a, i) => (
-          <NumberField key={a} label={`${props.prefix} ${a.toUpperCase()}`} value={props.values[i] ?? 0} parse={props.parse} disabled={props.disabled} onCommit={(v) => props.onCommit(i, v)} />
+          <NumberField key={a} label={`${props.prefix} ${a.toUpperCase()}`} value={props.values[i] ?? 0} parse={props.parse} disabled={props.disabled} format={props.format} onCommit={(v) => props.onCommit(i, v)} />
         ))}
       </div>
     </Row>
@@ -133,6 +133,7 @@ function PositionFields({ node, disabled, onCommit }: { node: Exclude<SceneNode,
               <SliderField
                 label={`${a.toUpperCase()} position slider`}
                 fieldLabel={`Position ${a.toUpperCase()}`}
+                format={metresShown}
                 value={p[a]}
                 min={range.min[a]}
                 max={range.max[a]}
@@ -251,12 +252,12 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
       {kindFirst && kindSection}
       {/* A sun stands in the sky, outside the bounds: plain number fields. Everything else moves within the bounds (M3 Task 5b). */}
       {node.kind === 'light' && node.lightType === 'sun' ? (
-        <Vec3Row title="Position" unit="m" prefix="Position" values={[t.position.x, t.position.y, t.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} />
+        <Vec3Row title="Position" unit="m" prefix="Position" values={[t.position.x, t.position.y, t.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} format={metresShown} />
       ) : (
         <PositionFields node={node} disabled={readOnly} onCommit={setPosition} />
       )}
       {/* A sun is aimed by where it is (its Elevation and Azimuth), not by its rotation. */}
-      {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly || aimed} onCommit={setRotation} />}
+      {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly || aimed} onCommit={setRotation} format={degreesShown} />}
       {/* An aimed light or camera is turned by its target (aim-lock design, rule 4): its rotation is shown, not edited. */}
       {aimed && <p className="-mt-2 text-xs text-muted-foreground">{AIMED_ROTATE_REASON}</p>}
       {/* Where a light (not the sun) or a camera is aimed, beside its rotation (final review M3); a board's or frame's is in its own section. */}

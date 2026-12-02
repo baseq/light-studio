@@ -5,7 +5,7 @@ import type { ModelNode, PropNode } from '../core/schema/types'
 import { useModelStatus } from '../engine/assets/modelStatus'
 import { useDocumentStore } from '../store/documentStore'
 import { activeShot } from '../store/resolvedNode'
-import { NumberField } from './NumberField'
+import { metresShown, NumberField } from './NumberField'
 
 type Axis = 'x' | 'y' | 'z'
 /** Width, Depth, Height: the object's own X, Z and Y (size-in-metres design, rule 1). */
@@ -15,7 +15,6 @@ const FIELDS: readonly { label: string; axis: Axis }[] = [
   { label: 'Height', axis: 'y' },
 ]
 
-const metres = (n: number) => String(Number(n.toFixed(3)))
 
 /**
  * A prop's or model's size in metres (size-in-metres design): its local box times its scale. A typed size sets the scale on that axis and
@@ -46,7 +45,7 @@ export function SizeFields({ node, disabled }: { node: PropNode | ModelNode; dis
               <span className="text-[11px] text-muted-foreground" aria-hidden="true">
                 {f.label}
               </span>
-              <NumberField label={f.label} value={size[f.axis]} parse={(text) => { const n = parseFiniteNumber(text); return n !== null && scaleForSize(box!, f.axis, n) !== null ? n : null }} format={metres} disabled={disabled} onCommit={(v) => commit(f.axis, v)} />
+              <NumberField label={f.label} value={size[f.axis]} parse={(text) => { const n = parseFiniteNumber(text); return n !== null && scaleForSize(box!, f.axis, n) !== null ? n : null }} format={metresShown} disabled={disabled} onCommit={(v) => commit(f.axis, v)} />
             </div>
           ) : (
             <div key={f.axis} className="flex flex-col gap-0.5">

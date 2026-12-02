@@ -3,6 +3,11 @@ import { cn } from './lib/utils'
 
 const defaultFormat = (n: number): string => String(Math.round(n * 1000) / 1000 + 0) // up to 3 decimals, never "-0"
 
+/** Shown to at most `places` decimals (live-fields design, rule 2), never "-0": metres to 2 (1 cm), degrees to 1. */
+export const toPlaces = (places: number) => (n: number): string => String(Math.round(n * 10 ** places) / 10 ** places + 0)
+export const metresShown = toPlaces(2)
+export const degreesShown = toPlaces(1)
+
 export function NumberField(props: {
   label: string
   value: number

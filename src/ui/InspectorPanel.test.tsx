@@ -43,6 +43,23 @@ it('shows the node name', () => {
   expect(screen.getByLabelText('Name')).toHaveValue('Box 1')
 })
 
+describe('the fields’ rounding (live-fields design, rule 2)', () => {
+  it('shows metres to 2 decimals and degrees to 1, keeping the full value; an unchanged field commits nothing', async () => {
+    S().apply((d) => setTransform(d, null, 'p', { position: { x: -1.249, y: 0, z: 0.125 }, rotation: { x: 0, y: Math.sin((45.665 * Math.PI) / 360), z: 0, w: Math.cos((45.665 * Math.PI) / 360) }, scale: { x: 0.3754, y: 1, z: 1 } }))
+    S().load(S().doc)
+    useEditorStore.getState().select('p')
+    render(<SelectedSettings />)
+    expect(screen.getByLabelText('Position X')).toHaveValue('-1.25')
+    expect(screen.getByLabelText('Position Z')).toHaveValue('0.13')
+    expect(screen.getByLabelText('Rotation Y')).toHaveValue('45.7')
+    expect(screen.getByLabelText('Width')).toHaveValue('0.38')
+    await commit('Position X', '-1.25')
+    // Typing what is shown changes nothing: -1.249 stays.
+    expect((S().doc.nodes.p as PlacedNode).transform.position.x).toBe(-1.249)
+    expect(S().canUndo).toBe(false)
+  })
+})
+
 it('editing Position X is one undoable edit', async () => {
   useEditorStore.getState().select('p')
   render(<SelectedSettings />)
