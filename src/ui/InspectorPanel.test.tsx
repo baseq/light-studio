@@ -11,6 +11,7 @@ import type { BoardNode, FrameNode, PropNode, WallNode, PlacedNode } from '../co
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { SelectedSettings } from './testing/SelectedSettings'
+import { registerObject } from '../engine/objectRegistry'
 import type { ObstacleBox } from '../engine/obstacleBoxes'
 import { setTarget } from '../core/scene/edit'
 
@@ -41,6 +42,48 @@ it('shows the node name', () => {
   useEditorStore.getState().select('p')
   render(<SelectedSettings />)
   expect(screen.getByLabelText('Name')).toHaveValue('Box 1')
+})
+
+describe('the fields follow a drag (live-fields design, rule 1)', () => {
+  it('while a drag readout shows, Position, Rotation and Size show the dragged object; on release, the saved values', () => {
+    const o = new THREE.Group()
+    o.position.set(0, 0, 0)
+    const off = registerObject('p', o)
+    useEditorStore.getState().select('p')
+    render(<SelectedSettings />)
+    expect(screen.getByLabelText('Position X')).toHaveValue('0')
+    act(() => {
+      o.position.set(1.5, 0, 0)
+      o.rotation.set(0, Math.PI / 2, 0)
+      o.scale.set(2, 1, 1)
+      useEditorStore.getState().setDragReadout('+1.50 m along X')
+    })
+    expect(screen.getByLabelText('Position X')).toHaveValue('1.5')
+    expect(screen.getByLabelText('Rotation Y')).toHaveValue('90')
+    expect(screen.getByLabelText('Width')).toHaveValue('2')
+    // The document is untouched while dragging.
+    expect((S().doc.nodes.p as PlacedNode).transform.position.x).toBe(0)
+    act(() => useEditorStore.getState().setDragReadout(null))
+    expect(screen.getByLabelText('Position X')).toHaveValue('0')
+    expect(screen.getByLabelText('Width')).toHaveValue('1')
+    off()
+  })
+  it('a drag of another object leaves the selection’s fields as saved', () => {
+    const o = new THREE.Group()
+    const off = registerObject('p', o)
+    S().apply((d) => addNode(d, { ...createProp('box', 'Other'), id: 'q' }))
+    const q = new THREE.Group()
+    const offQ = registerObject('q', q)
+    useEditorStore.getState().select('p')
+    render(<SelectedSettings />)
+    act(() => {
+      q.position.set(3, 0, 0)
+      useEditorStore.getState().setDragReadout('+3.00 m along X')
+    })
+    expect(screen.getByLabelText('Position X')).toHaveValue('0')
+    off()
+    offQ()
+  })
 })
 
 describe('the fields’ rounding (live-fields design, rule 2)', () => {

@@ -9,6 +9,7 @@ import { WALL_HEIGHT_RANGE, WALL_THICKNESS_RANGE, wallLength } from '../core/sce
 import type { Quat, SceneNode, Transform, Vec3, WallNode } from '../core/schema/types'
 import { parseFiniteNumber } from '../core/validate'
 import { SizeFields } from './SizeFields'
+import { useLiveTransform } from './useLiveTransform'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { activeShot, useResolvedNode } from '../store/resolvedNode'
@@ -111,7 +112,7 @@ const POSITION_STEP = 0.01
  * from the floor to their height, Z across their depth (for a node under a parent, the box in its parent's space around the bounds). A
  * slider drag is one undo step; a typed value outside the range is held to it. The number fields keep the names "Position X", "Y", "Z".
  */
-function PositionFields({ node, disabled, onCommit }: { node: Exclude<SceneNode, WallNode>; disabled: boolean; onCommit: (axis: number, v: number) => void }) {
+function PositionFields({ node, position, disabled, onCommit }: { node: Exclude<SceneNode, WallNode>; position: Vec3; disabled: boolean; onCommit: (axis: number, v: number) => void }) {
   // Only the range is subscribed to (the bounds, and the parents' transforms for a child), not the whole document (review M7).
   const [x0, y0, z0, x1, y1, z1] = useDocumentStore(
     useShallow((s) => {
@@ -120,7 +121,7 @@ function PositionFields({ node, disabled, onCommit }: { node: Exclude<SceneNode,
     }),
   )
   const range = { min: { x: x0!, y: y0!, z: z0! }, max: { x: x1!, y: y1!, z: z1! } }
-  const p = node.transform.position
+  const p = position
   return (
     <Row title="Position (m)">
       <div className="flex flex-col gap-1">
@@ -228,7 +229,9 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
   const readOnly = useDocumentStore((s) => s.readOnly)
   const t = node.transform
   const id = node.id
-  const shownDeg = useShownRotation(id, t.rotation)
+  // What the fields show: the object as a drag has it, while one runs (live-fields design, rule 1); edits start from the saved `t`.
+  const shown = useLiveTransform(id, t)
+  const shownDeg = useShownRotation(id, shown.rotation)
   const aimed = hasTarget(node) && node.target !== null
   // A copy may not take the scene past the camera limit.
   const duplicable = useDocumentStore((s) => canDuplicate(s.doc, id))
@@ -252,9 +255,9 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
       {kindFirst && kindSection}
       {/* A sun stands in the sky, outside the bounds: plain number fields. Everything else moves within the bounds (M3 Task 5b). */}
       {node.kind === 'light' && node.lightType === 'sun' ? (
-        <Vec3Row title="Position" unit="m" prefix="Position" values={[t.position.x, t.position.y, t.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} format={metresShown} />
+        <Vec3Row title="Position" unit="m" prefix="Position" values={[shown.position.x, shown.position.y, shown.position.z]} parse={parseFiniteNumber} disabled={readOnly} onCommit={setPosition} format={metresShown} />
       ) : (
-        <PositionFields node={node} disabled={readOnly} onCommit={setPosition} />
+        <PositionFields node={node} position={shown.position} disabled={readOnly} onCommit={setPosition} />
       )}
       {/* A sun is aimed by where it is (its Elevation and Azimuth), not by its rotation. */}
       {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly || aimed} onCommit={setRotation} format={degreesShown} />}
@@ -263,7 +266,7 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
       {/* Where a light (not the sun) or a camera is aimed, beside its rotation (final review M3); a board's or frame's is in its own section. */}
       {(node.kind === 'light' || node.kind === 'camera') && isAimable(node) && <TargetFields node={node} disabled={readOnly} />}
       {/* A prop's or model's size in metres (size-in-metres design); lights and cameras have none, a board or frame a standard one. */}
-      {(node.kind === 'prop' || node.kind === 'model') && <SizeFields node={node} disabled={readOnly} />}
+      {(node.kind === 'prop' || node.kind === 'model') && <SizeFields node={node} shownScale={shown.scale} disabled={readOnly} />}
       {!kindFirst && kindSection}
       <div className="flex flex-wrap items-center gap-4">
         {node.kind === 'prop' && node.surface !== 'paint' && (

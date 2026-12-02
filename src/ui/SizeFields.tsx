@@ -1,7 +1,7 @@
 import { setTransform } from '../core/scene/edit'
 import { hasSize, keepBottom, propLocalBox, scaleForSize, sizeOf, type LocalBox } from '../core/scene/size'
 import { parseFiniteNumber } from '../core/validate'
-import type { ModelNode, PropNode } from '../core/schema/types'
+import type { ModelNode, PropNode, Vec3 } from '../core/schema/types'
 import { useModelStatus } from '../engine/assets/modelStatus'
 import { useDocumentStore } from '../store/documentStore'
 import { activeShot } from '../store/resolvedNode'
@@ -21,12 +21,13 @@ const FIELDS: readonly { label: string; axis: Axis }[] = [
  * moves the object straight up or down so its lowest point stays where it was (rule 2), in one undo step. A plane has no depth; a model's
  * size is known once its file has loaded (a dash, disabled, until then, and for a file with nothing to measure).
  */
-export function SizeFields({ node, disabled }: { node: PropNode | ModelNode; disabled: boolean }) {
+export function SizeFields({ node, shownScale, disabled }: { node: PropNode | ModelNode; shownScale?: Vec3; disabled: boolean }) {
   const status = useModelStatus(node.id)
   const loaded = status?.state === 'ready' && hasSize(status.box) ? status.box : null
   const box: LocalBox | null = node.kind === 'prop' ? propLocalBox(node.shape) : loaded
   const t = node.transform
-  const size = box ? sizeOf(box, t.scale) : null
+  // Shown as a drag has it while one runs (live-fields design, rule 1); a typed size starts from the saved `t`.
+  const size = box ? sizeOf(box, shownScale ?? t.scale) : null
   const commit = (axis: Axis, metresTyped: number) => {
     if (!box) return
     const s = scaleForSize(box, axis, metresTyped)

@@ -94,6 +94,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Suggestion: update the fields live during a drag; show 2 decimals for metres and 1 for degrees (keep full precision inside); round
   Auto ISO to the nearest third-stop ISO (400, 500…) or say why not.
 - Confidence: high.
+- Status (2026-12-02): fixed, `docs/superpowers/specs/2026-12-02-live-fields-design.md`: the drawer follows drags live; metres show 2 decimals and degrees 1; Auto ISO picks a real third-stop ISO.
 
 **m2. Brightness is in lumens on a very steep slider**
 - Journey 3. Dragging Output from 77% to 50% of its travel took the key from 15000 to 436 lumens (about 5 stops). Gaffers think in stops,

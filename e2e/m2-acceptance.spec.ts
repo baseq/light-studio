@@ -111,7 +111,8 @@ async function place(page: Page, p: Vec, rotationY?: number, rotationX?: number)
   if (rotationX !== undefined || rotationY !== undefined) await releaseSelectedAim(page) // freed to be turned (aim-lock design)
   if (rotationX !== undefined) await fill(page, 'Rotation X', fixed(rotationX))
   if (rotationY !== undefined) await fill(page, 'Rotation Y', fixed(rotationY))
-  await expect(field(page, 'Position Z')).toHaveValue(String(Number(fixed(p.z))))
+  // The field shows metres to 2 decimals (live-fields design, rule 2).
+  await expect(field(page, 'Position Z')).toHaveValue(String(Math.round(p.z * 100) / 100 + 0))
 }
 
 async function storedScene(page: Page): Promise<StoredScene | null> {

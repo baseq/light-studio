@@ -1,6 +1,6 @@
 import { type Locator, type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, shutterSeconds } from '../src/core/optics/exposure.js'
-import { releaseSelectedAim, clearStorage, test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, isOn, pagePixels, press, runAtTier, screenPointAtWorld, selectNode, setSnap, settled, tierTitle, viewRects } from './helpers.js'
+import { releaseSelectedAim, clearStorage, test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, deselect, displayFrames, fill, fingers, framesRenderedDuring, gizmoHandleAlong, isOn, nodeIdOf, pagePixels, sceneNodes, press, runAtTier, screenPointAtWorld, selectNode, setSnap, settled, tierTitle, viewRects } from './helpers.js'
 
 // Tests of the camera view added in the review round of Task 4: pointer isolation with several fingers, the present pass's clipping and
 // arithmetic, the camera view's brightness against the editor view, editor objects never in the camera view, and panning in split.
@@ -194,9 +194,10 @@ test('a second finger tapping a top-bar button during a gizmo drag: the drag fol
   await f.move(1, at(4))
   await f.up(2)
   expect(await buttonEvents()).toEqual(['pointerdown', 'pointerup'])
-  // Nothing was committed by that tap's release: the box is not moved in the document yet.
+  // Nothing was committed by that tap's release: the box is not moved in the document yet (the drawer shows the drag live: live-fields design).
   await displayFrames(page, 5)
-  await expect(field(page, 'Position X')).toHaveValue(startX)
+  const boxId = await nodeIdOf(page, 'Box 1')
+  expect((await sceneNodes(page)).find((n) => n.id === boxId)!.position.x).toBeCloseTo(origin.x, 2)
   for (let i = 5; i <= 8; i++) await f.move(1, at(i))
   await f.up(1)
   await f.done()
