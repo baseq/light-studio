@@ -25,7 +25,8 @@ const note = (cameraId: string, text: string | null) => useEditorStore.setState(
 
 /**
  * Auto for a camera: meters what the camera sees once (see `meterCamera`) and sets its ISO, alone, so the average lands on 18% grey, in one
- * document edit for the active shot (an override in a shot, as any camera edit). The ISO is exact, not a third-stop mark; outside the ISO
+ * document edit for the active shot (an override in a shot, as any camera edit). The ISO is a real third-stop value (within 1/6 stop of
+ * grey: live-fields design, rule 3); outside the ISO
  * range it is clamped and a note says how far off the image still is and what to change. The "Exposure" read-out gets how the reading sits
  * against 18% grey at the new settings. With nothing to meter, or no reading, it changes nothing and says why. A reading taken while the
  * scene changed is dropped.

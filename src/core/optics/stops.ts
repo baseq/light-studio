@@ -1,3 +1,5 @@
+import { THIRD_STOP_ISOS } from './exposure';
+
 /**
  * The conventional marked f-numbers, one per third of a stop, from the schema's widest aperture (0.95) to its narrowest (32).
  * The exact series is `sqrt(2)^(n / 3)` (see {@link exactFNumber}); the marks are what lenses show, rounded, so they are data.
@@ -7,10 +9,8 @@ export const F_NUMBER_STOPS: readonly number[] = Object.freeze([
   0.95, 1, 1.1, 1.2, 1.4, 1.6, 1.8, 2, 2.2, 2.5, 2.8, 3.2, 3.5, 4, 4.5, 5, 5.6, 6.3, 7.1, 8, 9, 10, 11, 13, 14, 16, 18, 20, 22, 25, 29, 32,
 ]);
 
-/** The standard third-stop ISO values from 50 to 25600 (exact series: {@link exactIso}). */
-export const ISO_STOPS: readonly number[] = Object.freeze([
-  50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800, 16000, 20000, 25600,
-]);
+/** The standard third-stop ISO values from 50 to 25600 (exact series: {@link exactIso}): the same list Auto picks from. */
+export const ISO_STOPS: readonly number[] = THIRD_STOP_ISOS;
 
 /** The exact f-number `n` third-stops from f/1: `sqrt(2)^(n / 3)`. */
 export function exactFNumber(n: number): number {

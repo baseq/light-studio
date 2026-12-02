@@ -69,7 +69,7 @@ const SENSOR_WIDTH = rangeOf(CAMERA_FIELDS.sensorWidth)
 const SENSOR_HEIGHT = rangeOf(CAMERA_FIELDS.sensorHeight)
 const ND = rangeOf(CAMERA_FIELDS.ndStops)
 
-/** ISO as shown: a whole number (Auto's exact value is kept in the document). */
+/** ISO as shown: a whole number (Auto sets a real third-stop value; one typed or from an older scene may be in between). */
 const wholeNumber = (n: number): string => String(Math.round(n))
 
 const selectClass = 'h-11 rounded-md border border-input bg-background px-2 text-sm'
@@ -232,7 +232,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
         </Field>
 
         <Field title="ISO">
-          {/* Auto sets an exact ISO (not a third-stop mark); the field shows it as a whole number. */}
+          {/* Auto sets a real third-stop ISO (live-fields design, rule 3); the field shows it as a whole number. */}
           <SeriesField label="ISO" value={iso} series={ISO_STOPS} min={ISO.min} max={ISO.max} stepDown="Lower ISO" stepUp="Higher ISO" format={wholeNumber} disabled={readOnly} onChange={(iso) => commit(id, { iso })} />
         </Field>
 
@@ -259,7 +259,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
             {busy ? 'Metering…' : (note ?? '')}
           </p>
           <p id={`auto-help-${id}`} className="text-xs text-muted-foreground">
-            Auto ISO meters this camera&apos;s view once and sets the ISO so its average lands on 18% grey. It averages the surfaces and sky image in
+            Auto ISO meters this camera&apos;s view once and sets the real ISO that lands its average nearest 18% grey (within a sixth of a stop). It averages the surfaces and sky image in
             frame; empty space does not count. Copy to viewer gives the editor view this exposure.
           </p>
         </div>
