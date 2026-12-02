@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { EXPOSURE_CONSTANT, MAX_EV, MIN_EV, autoIso, cameraEv100, cameraExposureScale, evForAverageLuminance, exposureScale, isoForEv, meteredEv100, shutterSeconds, stopsFromMidGrey, viewerEvFor } from "./exposure";
+import { EXPOSURE_CONSTANT, MAX_EV, MIN_EV, autoIso, cameraEv100, nearestRealIso, THIRD_STOP_ISOS, cameraExposureScale, evForAverageLuminance, exposureScale, isoForEv, meteredEv100, shutterSeconds, stopsFromMidGrey, viewerEvFor } from "./exposure";
 
 describe("exposure", () => {
   it("uses the handheld-meter constant 0.694", () => {
@@ -141,17 +141,28 @@ describe("camera Auto (one reading sets the ISO)", () => {
   it("meteredEv100 is null for no light, negative, NaN or infinite luminance: never a reading", () => {
     for (const nits of [0, -1, NaN, Infinity]) expect(meteredEv100(nits)).toBeNull();
   });
-  it("autoIso sets the exact ISO that lands the average on 18%: isoForEv(meteredEv100(average), N, t, ND)", () => {
+  it("autoIso picks the real third-stop ISO nearest the one that lands the average on 18%, within 1/6 stop of grey (live-fields design, rule 3)", () => {
     const t = shutterSeconds(180, 24);
     const r = autoIso(40, 2.8, t, 0)!;
+    const exact = isoForEv(meteredEv100(40)!, 2.8, t, 0).iso;
     expect(r.clampedStops).toBe(0);
-    expect(r).toEqual({ ...isoForEv(meteredEv100(40)!, 2.8, t, 0), ev100: meteredEv100(40) });
-    // Not snapped to a third-stop mark.
-    expect(r.iso).toBeCloseTo(100 * 2 ** (Math.log2(2.8 ** 2 / t) - Math.log2(40 / (0.18 * 0.694))), 9);
-    expect(Number.isInteger(r.iso)).toBe(false);
-    // At that ISO the camera exposes the average to 0.18 exactly.
-    expect(40 * cameraExposureScale(cameraEv100(2.8, t, r.iso, 0))).toBeCloseTo(0.18, 12);
-    expect(stopsFromMidGrey(40, cameraEv100(2.8, t, r.iso, 0))).toBeCloseTo(0, 12);
+    expect(r.ev100).toBe(meteredEv100(40));
+    expect(THIRD_STOP_ISOS).toContain(r.iso);
+    expect(Math.abs(Math.log2(r.iso / exact))).toBeLessThanOrEqual(1 / 6 + 1e-9);
+    expect(Math.abs(stopsFromMidGrey(40, cameraEv100(2.8, t, r.iso, 0)))).toBeLessThanOrEqual(1 / 6 + 1e-9);
+  });
+  it("nearestRealIso: the third-stop ISO nearest in stops; 447 is 400, 460 is 500; the ends stay", () => {
+    expect(THIRD_STOP_ISOS).toEqual([50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800, 16000, 20000, 25600]);
+    expect(nearestRealIso(447)).toBe(400);
+    expect(nearestRealIso(460)).toBe(500);
+    expect(nearestRealIso(50)).toBe(50);
+    expect(nearestRealIso(25600)).toBe(25600);
+  });
+  it("autoIso at the clamp ends still says how far it is clamped", () => {
+    const t = shutterSeconds(180, 24);
+    const dark = autoIso(1e-6, 2.8, t, 0)!;
+    expect(dark.iso).toBe(25600);
+    expect(dark.clampedStops).toBeGreaterThan(0);
   });
   it("autoIso clamps: a sunlit 18% ground at f/1.4, 180 degrees, 24 fps, no ND needs ISO 0.2, so ISO 50 and 7.9 stops over", () => {
     const t = shutterSeconds(180, 24);

@@ -505,7 +505,8 @@ test("M2 journey, 2 of 3: Auto ISO lands the frame's average on 18%; False colou
   await expect(note(page)).toHaveText('') // in range: not clamped
   const average = (await hook(page, 'meterAverage', 'camera'))!
   const averageStops = Math.log2((average * cameraExposureScale(ev100Of(camera))) / 0.18)
-  expect(Math.abs(averageStops), `the metered average ${average} nits at EV100 ${ev100Of(camera)}`).toBeLessThan(0.1)
+  // Within the sixth of a stop a real third-stop ISO leaves (live-fields design, rule 3), and 0.1 stop of measurement.
+  expect(Math.abs(averageStops), `the metered average ${average} nits at EV100 ${ev100Of(camera)}`).toBeLessThan(1 / 6 + 0.1)
 
   // False colour on: the ball's lit face shows the colour its signal calls for (the shader's band lookup, read from the screen).
   built.errors.phase('false colour')

@@ -137,7 +137,10 @@ for (const stop of STOPS) {
 
 // ---- Auto ----
 
-test('Auto brings the camera view to 18% within 0.1 stop, changes only ISO in one undo step, and an 18% surface filling the frame then reads green at 40.9%', async ({ page }) => {
+/** How far from 18% grey Auto may leave a frame: half a third of a stop, as it picks a real ISO (live-fields design, rule 3). */
+const REAL_ISO_STEP = 1 / 6
+
+test('Auto brings the camera view to 18% within 1/6 stop (a real ISO value) plus 0.1 stop, changes only ISO in one undo step, and an 18% surface filling the frame then reads green at 40.9%', async ({ page }) => {
   // ND 7 at f/4: the ground needs about ISO 250 (in range); ISO 800 starts it 1.7 stops over.
   const s = groundOnly({ fNumber: 4, iso: 800, shutterAngle: 180, ndStops: 7 })
   if (!(await open(page, s))) return test.skip(true, 'no linear pipeline')
@@ -148,22 +151,26 @@ test('Auto brings the camera view to 18% within 0.1 stop, changes only ISO in on
   await expect.poll(async () => (await storedCamera(page)).iso).not.toBe(800)
   const after = await storedCamera(page)
   expect({ ...after, iso: before.iso }).toEqual(before)
-  // The average the meter sees, exposed by the new settings, is 0.18 within 0.1 stop.
+  // The average the meter sees, exposed by the new settings, is 0.18 within 1/6 stop (Auto picks a real third-stop ISO: live-fields design,
+  // rule 3) and 0.1 stop of measurement.
   const average = (await hook(page, 'meterAverage', 'camera'))!
   const exposed = average * cameraExposureScale(ev100Of(after))
   test.info().annotations.push({ type: 'Auto', description: `average ${average.toFixed(1)} nits (ground ${GROUND_NITS.toFixed(1)}), ISO ${after.iso.toFixed(2)}, exposed ${exposed.toFixed(4)}` })
-  expect(Math.abs(Math.log2(exposed / 0.18))).toBeLessThan(0.1)
+  expect(Math.abs(Math.log2(exposed / 0.18))).toBeLessThan(REAL_ISO_STEP + 0.1)
   expect(after.iso).toBeCloseTo(autoIso(average, after.fNumber, shutterSeconds(after.shutterAngle, after.frameRate), after.ndStops)!.iso, 6)
   // Shown whole; the read-out says where the reading sits; no note.
   await expect(page.getByLabel('ISO', { exact: true })).toHaveValue(String(Math.round(after.iso)))
-  await expect(readOut(page)).toHaveText('+0.0 stops')
+  // Within the sixth of a stop a real ISO leaves.
+  await expect(readOut(page)).toHaveText(/^(\+0\.0 stops|0\.[12] stops (over|under))$/)
   await expect(note(page)).toHaveText('')
-  // The surface's signal is 18% grey's: 40.9% within 0.7, and green on screen with false colour.
+  // The surface's signal is 18% grey's as the real ISO leaves it (within 1/6 stop of 40.9%): the signal of the exposure measured above,
+  // within 0.7, and green on screen with false colour.
   const p = await gateCentre(page)
   const sig = (await hook(page, 'cameraSignalAt', p))!
   test.info().annotations.push({ type: 'signal after Auto', description: `${sig.signal.toFixed(2)}%` })
-  expect(Math.abs(sig.signal - 40.9)).toBeLessThanOrEqual(0.7)
-  expect(Math.abs(sig.signal - videoSignalPercent(MID_GREY_EXPOSED, MID_GREY_EXPOSED, MID_GREY_EXPOSED))).toBeLessThanOrEqual(0.7)
+  const shown = MID_GREY_EXPOSED * (exposed / 0.18)
+  expect(Math.abs(sig.signal - videoSignalPercent(shown, shown, shown))).toBeLessThanOrEqual(0.7)
+  expect(Math.abs(sig.signal - 40.9)).toBeLessThanOrEqual(2.5)
   await deselect(page)
   await press(page, 'False colour')
   await settled(page)
@@ -199,7 +206,7 @@ test('Auto on a frame half bright and half dark lands the average on 18%, neithe
   const expected = (lBright + lDark) / 2
   test.info().annotations.push({ type: 'halves', description: `bright ${bright.toFixed(3)}, dark ${dark.toFixed(4)}, average ${average.toFixed(4)}; metered ${metered.toFixed(1)} nits, halves ${lBright.toFixed(1)} and ${lDark.toFixed(1)}, expected mean ${expected.toFixed(1)}` })
   expect(Math.abs(metered / expected - 1)).toBeLessThan(0.01)
-  expect(Math.abs(Math.log2(average / 0.18))).toBeLessThan(0.1)
+  expect(Math.abs(Math.log2(average / 0.18))).toBeLessThan(REAL_ISO_STEP + 0.1)
   expect(bright).toBeGreaterThan(0.18 * 1.5)
   expect(dark).toBeLessThan(0.18 / 1.5)
 })

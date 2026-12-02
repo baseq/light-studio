@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { autoIso, cameraEv100, cameraExposureScale, shutterSeconds } from '../core/optics/exposure'
+import { autoIso, cameraEv100, shutterSeconds, stopsFromMidGrey, THIRD_STOP_ISOS } from '../core/optics/exposure'
+import { formatExposureOffset } from '../core/optics/format'
 import { autoIsoNote, viewerCopyNote } from '../core/optics/format'
 import { setMeterProbe } from '../engine/metering'
 import { LitSceneMarker } from '../engine/views/litSomewhere'
@@ -414,19 +415,21 @@ describe('the exposure group', () => {
     expect(status().textContent).toBe('')
   })
 
-  it('Auto meters this camera once and sets only its ISO, exactly, in one undo step; the field shows it whole and Exposure reads +0.0 stops', async () => {
+  it('Auto meters this camera once and sets only its ISO, a real third-stop value, in one undo step; Exposure reads the small difference left', async () => {
     load({ fNumber: 2.8, shutterAngle: 180, frameRate: 24, ndStops: 0, iso: 800 })
     show()
     const before = cam()
     await auto()
     const expected = autoIso(40, 2.8, shutterSeconds(180, 24), 0)!
     await vi.waitFor(() => expect(cam().iso).toBe(expected.iso))
-    expect(Number.isInteger(cam().iso)).toBe(false)
+    expect(THIRD_STOP_ISOS).toContain(cam().iso)
     expect({ ...cam(), iso: before.iso }).toEqual(before)
     expect(metered).toEqual([before])
-    expect((screen.getByLabelText('ISO') as HTMLInputElement).value).toBe(String(Math.round(expected.iso)))
-    expect(40 * cameraExposureScale(cameraEv100(2.8, shutterSeconds(180, 24), cam().iso, 0))).toBeCloseTo(0.18, 9)
-    expect(out('Exposure')).toBe('+0.0 stops')
+    expect((screen.getByLabelText('ISO') as HTMLInputElement).value).toBe(String(expected.iso))
+    // Within 1/6 stop of 18% grey, and the reading says by how much.
+    const off = stopsFromMidGrey(40, cameraEv100(2.8, shutterSeconds(180, 24), cam().iso, 0))
+    expect(Math.abs(off)).toBeLessThanOrEqual(1 / 6 + 1e-9)
+    expect(out('Exposure')).toBe(formatExposureOffset(off))
     expect(status().textContent).toBe('')
     expect(useEditorStore.getState().meterLights).toBe(false)
     expect(undoDepth()).toBe(1)

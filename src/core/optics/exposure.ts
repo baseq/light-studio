@@ -103,16 +103,27 @@ export function meteredEv100(nits: number): number | null {
   return Math.log2(nits / (MID_GREY * EXPOSURE_CONSTANT));
 }
 
+/** The ISO values cameras offer, in third stops from 50 to 25600 (live-fields design, rule 3). */
+export const THIRD_STOP_ISOS: readonly number[] = Object.freeze([50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800, 16000, 20000, 25600]);
+
+/** The third-stop ISO nearest `iso` in stops. */
+export function nearestRealIso(iso: number): number {
+  let best = THIRD_STOP_ISOS[0]!;
+  for (const v of THIRD_STOP_ISOS) if (Math.abs(Math.log2(v / iso)) < Math.abs(Math.log2(best / iso))) best = v;
+  return best;
+}
+
 /**
- * Auto for a camera: the ISO that lands a metered average luminance (`nits`) on 18% grey at the camera's f-number, exposure time (s) and ND
- * (stops), holding those: `isoForEv(meteredEv100(nits), fNumber, shutterS, ndStops)`, exact (not snapped to a third-stop mark), clamped to
- * the ISO range with `clampedStops` saying how far off that leaves the image (see {@link isoForEv}). `ev100` is the EV100 the average asks
- * for. Null when there is no reading.
+ * Auto for a camera: the real ISO (`nearestRealIso`, a third-stop value) nearest the one that lands a metered average luminance (`nits`) on
+ * 18% grey at the camera's f-number, exposure time (s) and ND (stops), holding those (`isoForEv(meteredEv100(nits), ...)`), so the average
+ * lands within 1/6 stop of grey; clamped to the ISO range with `clampedStops` saying how far off the clamp leaves the image (see
+ * {@link isoForEv}). `ev100` is the EV100 the average asks for. Null when there is no reading.
  */
 export function autoIso(nits: number, fNumber: number, shutterS: number, ndStops: number): { iso: number; clampedStops: number; ev100: number } | null {
   const ev100 = meteredEv100(nits);
   if (ev100 === null) return null;
-  return { ...isoForEv(ev100, fNumber, shutterS, ndStops), ev100 };
+  const exact = isoForEv(ev100, fNumber, shutterS, ndStops);
+  return { iso: nearestRealIso(exact.iso), clampedStops: exact.clampedStops, ev100 };
 }
 
 /**
