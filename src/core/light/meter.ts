@@ -1,6 +1,7 @@
 import type { Vec3 } from '../schema/types';
 import { illuminanceAt, type BounceLight } from './bounce';
 import { gelOutputFactor } from './gels';
+import { softboxNits } from './photometry';
 
 // An incident light meter for one light (docs/superpowers/specs/2026-12-07-brightness-in-stops-design.md, rules 3 and 4): the lux a light
 // gives a point, the meter facing the light, and the f-stop a camera's ISO, shutter and ND need for it.
@@ -14,12 +15,36 @@ export const METER_C = (12.5 * Math.PI) / 0.18;
 /** Lux at `at` from this light alone, a meter facing it, after its gel: nothing in the way, no bounce. A sun gives its lux anywhere. Never NaN. */
 export function meterLux(light: BounceLight, at: Vec3): number {
   const gel = gelOutputFactor(light.colorKelvin, light.gel);
-  if (light.lightType === 'sun') return light.intensity > 0 ? light.intensity * gel : 0;
+  // A sun below the horizon lights nothing.
+  if (light.lightType === 'sun') return light.intensity > 0 && light.position.y > 0 ? light.intensity * gel : 0;
   const d = { x: light.position.x - at.x, y: light.position.y - at.y, z: light.position.z - at.z };
   const len = Math.hypot(d.x, d.y, d.z);
   if (!(len > 1e-6)) return 0;
+  const onAxis = light.lightType === 'softbox' ? softboxOnAxisLux(light, d, len) : null;
+  if (onAxis !== null) return Number.isFinite(onAxis * gel) && onAxis > 0 ? onAxis * gel : 0;
   const lux = illuminanceAt(light, at, { x: d.x / len, y: d.y / len, z: d.z / len }).lux * gel;
   return Number.isFinite(lux) && lux > 0 ? lux : 0;
+}
+
+/**
+ * A soft box's lux at a point on its axis, facing it: a Lambertian rectangle of luminance L, the sum of its four quarters from the foot of
+ * the normal, each (L / 2)(x/√(1+x²) atan(y/√(1+x²)) + y/√(1+y²) atan(x/√(1+y²))) with x, y its sides over the distance. The point formula
+ * over-reads a large box up close (2 x 2 m at 1 m: 4 L against 1.74 L). Null when the point is not on the axis (`d`: point to light).
+ */
+function softboxOnAxisLux(light: BounceLight, d: Vec3, len: number): number | null {
+  const dir = light.direction;
+  const dirLen = Math.hypot(dir.x, dir.y, dir.z);
+  if (!(dirLen > 0)) return null;
+  const along = -(d.x * dir.x + d.y * dir.y + d.z * dir.z) / dirLen;
+  if (!(along > 0) || along < len * (1 - 1e-9)) return null;
+  const w = Math.min(10, Math.max(0.05, light.width));
+  const h = Math.min(10, Math.max(0.05, light.height));
+  const x = w / 2 / along;
+  const y = h / 2 / along;
+  const rx = Math.sqrt(1 + x * x);
+  const ry = Math.sqrt(1 + y * y);
+  const quarter = (x / rx) * Math.atan(y / rx) + (y / ry) * Math.atan(x / ry);
+  return 2 * softboxNits(light.intensity, w, h) * quarter;
 }
 
 /** The f-number that exposes `lux` (incident) at grey for ISO `iso`, exposure time `shutterS` (s) and `ndStops` of ND; null without light. */

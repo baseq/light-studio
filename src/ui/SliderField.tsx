@@ -130,8 +130,9 @@ export function SliderField(props: {
         {props.dragNote(dragFrom, value)}
       </output>
     ) : null
+  // With a drag note the wrapper is always there: swapping the root mid-drag would replace the range input and drop its listeners.
   if (!caption)
-    return note ? (
+    return props.dragNote ? (
       <div className="flex min-w-0 flex-col">
         {field}
         {note}

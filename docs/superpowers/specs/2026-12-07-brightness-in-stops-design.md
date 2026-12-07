@@ -13,6 +13,7 @@ drag moved the key about 5 stops). Lumens stay the stored unit (lux for a sun).
 3. **Reading at the target.** For an aimed light (a target set) and for a sun: "At target: 860 lux · f/4 ⅓".
    - Lux: this light alone at its target (a sun: its lux anywhere), a meter facing the light, after its gel; no bounce, no other lights,
      nothing in the way. The help line says so.
+   - A soft box is measured as a lit rectangle on its axis (exact for its size and distance), not as a point. A sun below the horizon reads 0.
    - f-stop: for the camera the camera view shows (resolved for the active shot), with its ISO, shutter and ND:
      N = sqrt(E · t · ISO / C / 2^ND), C = 12.5 · π / 0.18 ≈ 218, the incident constant that agrees with the renderer's exposure
      (an 18% grey card in E lux renders at grey at exactly that N). A handheld meter's usual C (250) would read about ⅙ stop apart.

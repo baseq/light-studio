@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { cameraEv100 } from '../optics/exposure';
 import type { BounceLight } from './bounce';
 import { gelOutputFactor } from './gels';
+import { softboxNits } from './photometry';
 import { fNumberFor, fStopLabel, METER_C, meterLux, stopsLabel } from './meter';
 
 const light = (over: Partial<BounceLight> = {}): BounceLight => ({
@@ -64,5 +65,19 @@ describe('stopsLabel (rule 2: to the nearest third, with a true minus)', () => {
     [0, '0 stops'], [0.1, '0 stops'], [1, '+1 stop'], [-1 / 3, '−⅓ stop'], [-7 / 3, '−2⅓ stops'], [5 / 3, '+1⅔ stops'], [2, '+2 stops'], [-0.62, '−⅔ stop'],
   ])('%s is %s', (s, label) => {
     expect(stopsLabel(s)).toBe(label);
+  });
+});
+
+describe('review fixes', () => {
+  it('a sun below the horizon reads 0 lux (the scene is dark)', () => {
+    expect(meterLux(light({ lightType: 'sun', intensity: 100000, position: { x: 0, y: -50, z: 80 } }), ORIGIN)).toBe(0);
+  });
+  it('a soft box on its axis reads as a lit rectangle, not a point: a 2 x 2 m box 1 m away gives 1.741 x its luminance', () => {
+    const box = light({ lightType: 'softbox', width: 2, height: 2, position: { x: 0, y: 1, z: 0 }, direction: { x: 0, y: -1, z: 0 } });
+    expect(meterLux(box, ORIGIN) / (softboxNits(1000, 2, 2) * gelOutputFactor(5600, { kind: 'none' }))).toBeCloseTo(1.7409, 3);
+  });
+  it('far away, a soft box tends to the point formula', () => {
+    const box = light({ lightType: 'softbox', width: 0.5, height: 0.5, position: { x: 0, y: 50, z: 0 }, direction: { x: 0, y: -1, z: 0 } });
+    expect(meterLux(box, ORIGIN) / ((softboxNits(1000, 0.5, 0.5) * 0.25) / 2500)).toBeCloseTo(1, 4);
   });
 });

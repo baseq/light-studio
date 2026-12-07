@@ -185,3 +185,16 @@ it('shows a drag note, from the value the drag began at, only while the drag is 
   act(() => void fireEvent.change(range(), { target: { value: '4' } }))
   expect(note()).toBeNull()
 })
+
+it('a caption-less slider with a drag note keeps working through a drag (review I1)', () => {
+  const seen: number[] = []
+  function Bare() {
+    const value = useDocumentStore((s) => (s.doc.nodes.p as PropNode).transform.scale.x)
+    return <SliderField label="Size" value={value} min={0} max={10} step={0.5} caption={false} onChange={(v) => { seen.push(v); setX(v) }} dragNote={(from, now) => `${from} to ${now}`} />
+  }
+  render(<Bare />)
+  act(() => void fireEvent.input(range(), { target: { value: '2' } }))
+  act(() => void fireEvent.input(range(), { target: { value: '4' } }))
+  expect(seen).toEqual([2, 4])
+  expect(screen.getByRole('status', { name: 'Size change' })).toHaveTextContent('1 to 4')
+})
