@@ -2,10 +2,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { gelOutputFactor } from '../core/light/gels'
+import { fNumberFor, fStopLabel } from '../core/light/meter'
 import { spotCandela } from '../core/light/photometry'
 import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
-import { addNode, addShot, updateNode } from '../core/scene/edit'
-import { createEmptyScene, createLight } from '../core/schema/factory'
+import { addNode, addShot, reparent, updateNode } from '../core/scene/edit'
+import { createCamera, createEmptyScene, createLight, createProp } from '../core/schema/factory'
 import type { LightNode, LightType } from '../core/schema/types'
 import { resolveNode } from '../core/scene/resolve'
 import { useDocumentStore } from '../store/documentStore'
@@ -487,5 +488,115 @@ describe('gel', () => {
     expect(gelSelect()).toBeDisabled()
     expect(screen.getByLabelText('Gel colour')).toBeDisabled()
     S().setReadOnly(false)
+  })
+})
+
+// Brightness in stops (docs/superpowers/specs/2026-12-07-brightness-in-stops-design.md).
+describe('brightness in stops', () => {
+  const at = (n: number) => Number(n.toPrecision(3))
+  /** The point light L, 1000 lm at (0, 2, 0) aimed at the origin; with `camera`, a camera C (ISO 800, 180° at 24 fps, no ND). */
+  function aimed(camera: boolean) {
+    load('point')
+    S().apply((d) => {
+      updateNode(d, null, 'L', { intensity: 1000, transform: { ...light().transform, position: { x: 0, y: 2, z: 0 } }, target: { x: 0, y: 0, z: 0 } })
+      if (camera) addNode(d, { ...createCamera('Camera 1'), id: 'C', transform: { ...createCamera('x').transform, position: { x: 0, y: 1.6, z: 4 } } })
+    })
+    S().load(S().doc)
+  }
+  const reading = () => screen.queryByRole('status', { name: 'At target' })
+
+  it('+1 stop doubles the output, −⅓ stop takes a third off; one undo step each (rule 1)', async () => {
+    aimed(false)
+    render(<SelectedSettings />)
+    await userEvent.click(screen.getByRole('button', { name: '+1 stop' }))
+    expect(light().intensity).toBeCloseTo(2000, 9)
+    await userEvent.click(screen.getByRole('button', { name: '−⅓ stop' }))
+    expect(light().intensity).toBeCloseTo(2000 * 2 ** (-1 / 3), 9)
+    await userEvent.click(screen.getByRole('button', { name: '+⅓ stop' }))
+    await userEvent.click(screen.getByRole('button', { name: '−1 stop' }))
+    expect(light().intensity).toBeCloseTo(1000, 9)
+    expect(undoDepth()).toBe(4)
+  })
+
+  it('a stop button is held to the range, and adds no step when nothing changes; read-only disables them', async () => {
+    load('point')
+    S().apply((d) => void updateNode(d, null, 'L', { intensity: 1 }))
+    S().load(S().doc)
+    const r = render(<SelectedSettings />)
+    await userEvent.click(screen.getByRole('button', { name: '−⅓ stop' }))
+    expect(light().intensity).toBe(1)
+    expect(S().canUndo).toBe(false)
+    S().apply((d) => void updateNode(d, null, 'L', { intensity: 150000 }))
+    await userEvent.click(screen.getByRole('button', { name: '+1 stop' }))
+    expect(light().intensity).toBe(200000)
+    r.unmount()
+    act(() => S().setReadOnly(true))
+    render(<SelectedSettings />)
+    for (const name of ['−1 stop', '−⅓ stop', '+⅓ stop', '+1 stop']) expect(screen.getByRole('button', { name })).toBeDisabled()
+  })
+
+  it('dragging Output shows the change in stops since the drag began, gone on release (rule 2)', () => {
+    aimed(false)
+    render(<SelectedSettings />)
+    const range = screen.getByLabelText('Output (lumens)')
+    const pos = (lm: number) => String(Math.log(lm) / Math.log(200000))
+    act(() => void fireEvent.input(range, { target: { value: pos(4000) } }))
+    expect(screen.getByRole('status', { name: 'Output (lumens) change' })).toHaveTextContent('+2 stops')
+    act(() => void fireEvent.change(range, { target: { value: pos(4000) } }))
+    expect(screen.queryByRole('status', { name: 'Output (lumens) change' })).toBeNull()
+  })
+
+  it('an aimed light reads lux and the f-stop at its target, for the scene’s camera, and names its settings (rule 3)', () => {
+    aimed(true)
+    render(<SelectedSettings />)
+    const lux = 1000 / (4 * Math.PI) / 4
+    const n = fNumberFor(lux, 800, 1 / 48, 0)!
+    expect(reading()).toHaveTextContent(`${at(lux)} lux · ${fStopLabel(n)}`)
+    expect(screen.getByText('For Camera 1: ISO 800, 1/48 s, no ND. This light alone, no bounce.')).toBeInTheDocument()
+  })
+
+  it('the reading follows the shot’s ISO', () => {
+    aimed(true)
+    S().apply((d) => addShot(d, { id: 's1', name: 'S', notes: '', cameraId: 'C', overrides: { C: { iso: 3200 } } }, null))
+    useEditorStore.setState({ activeShotId: 's1' })
+    render(<SelectedSettings />)
+    const n = fNumberFor(1000 / (4 * Math.PI) / 4, 3200, 1 / 48, 0)!
+    expect(reading()).toHaveTextContent(fStopLabel(n))
+    expect(screen.getByText(/ISO 3200/)).toBeInTheDocument()
+  })
+
+  it('with no camera it reads lux only and says how to get an f-stop', () => {
+    aimed(false)
+    render(<SelectedSettings />)
+    expect(reading()).toHaveTextContent(`${at(1000 / (4 * Math.PI) / 4)} lux`)
+    expect(reading()).not.toHaveTextContent('f/')
+    expect(screen.getByText('Add a camera to read an f-stop. This light alone, no bounce.')).toBeInTheDocument()
+  })
+
+  it('a light with no target, or switched off, shows no reading; a sun reads its lux', () => {
+    load('point')
+    const r = render(<SelectedSettings />)
+    expect(reading()).toBeNull()
+    r.unmount()
+    aimed(false)
+    S().apply((d) => void updateNode(d, null, 'L', { enabled: false }))
+    const r2 = render(<SelectedSettings />)
+    expect(reading()).toBeNull()
+    r2.unmount()
+    load('sun')
+    render(<SelectedSettings />)
+    expect(reading()).toHaveTextContent(`${at(light().intensity * gelOutputFactor(light().colorKelvin, light().gel))} lux`)
+  })
+
+  it('a light inside a parent is measured in the world', () => {
+    aimed(false)
+    S().apply((d) => {
+      addNode(d, { ...createProp('box', 'P'), id: 'P', transform: { ...createProp('box', 'P').transform, position: { x: 0, y: 2, z: 0 } } })
+      reparent(d, 'L', 'P', { ...(d.nodes.L as LightNode).transform, position: { x: 0, y: 2, z: 0 } })
+      updateNode(d, null, 'L', { target: { x: 0, y: -2, z: 0 } })
+    })
+    render(<SelectedSettings />)
+    // World: the light at (0, 4, 0), its target at the origin, 4 m apart.
+    expect(reading()).toHaveTextContent(`${at(1000 / (4 * Math.PI) / 16)} lux`)
   })
 })

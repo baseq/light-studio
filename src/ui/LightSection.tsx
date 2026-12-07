@@ -1,14 +1,19 @@
 import { gelOutputFactor, GELS, gelSwatchHex, gelTransmission, type Gel, type GelId } from '../core/light/gels'
+import { fNumberFor, fStopLabel, meterLux, stopsLabel } from '../core/light/meter'
 import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
 import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import { updateNode } from '../core/scene/edit'
-import type { LightNode } from '../core/schema/types'
+import { resolveNode } from '../core/scene/resolve'
+import { parentToWorld } from '../core/scene/world'
+import { shutterSeconds } from '../core/optics/exposure'
+import type { CameraNode, LightNode } from '../core/schema/types'
+import { viewCameraOf } from '../core/view/viewCamera'
 import { cappedShadowMapSize } from '../core/view/quality'
 import { otherShadowCasterCount, useShadowCasterIds } from '../engine/shadowCasters'
 import { pointShadowMapSize } from '../engine/shadows'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
-import { activeShot } from '../store/resolvedNode'
+import { activeShot, liveShotId } from '../store/resolvedNode'
 import { ColourField } from './ColourField'
 import { Button } from './components/ui/button'
 import { SliderField } from './SliderField'
@@ -154,6 +159,82 @@ function GelControls({ node, readOnly }: { node: LightNode; readOnly: boolean })
   )
 }
 
+const STOP_STEPS = [
+  { stops: -1, label: '−1' },
+  { stops: -1 / 3, label: '−⅓' },
+  { stops: 1 / 3, label: '+⅓' },
+  { stops: 1, label: '+1' },
+] as const
+
+/** Output up or down by stops (brightness-in-stops rule 1), held to the slider's range; nothing is committed when it would not change. */
+function StopButtons({ node, min, readOnly }: { node: LightNode; min: number; readOnly: boolean }) {
+  const step = (stops: number) => {
+    const next = Math.min(MAX_OUTPUT, Math.max(min, node.intensity * 2 ** stops))
+    if (next !== node.intensity) commit(node.id, { intensity: next })
+  }
+  return (
+    <div role="group" aria-label="Output in stops" className="flex gap-1">
+      {STOP_STEPS.map(({ stops, label }) => (
+        <Button key={label} aria-label={`${label} stop`} disabled={readOnly} className="flex-1" onClick={() => step(stops)}>
+          {label}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+const shutterText = (t: number) => (t < 1 ? `1/${Math.round(1 / t)} s` : `${Number(t.toPrecision(3))} s`)
+const ndText = (nd: number) => (nd > 0 ? `${Number(nd.toPrecision(3))} stops ND` : 'no ND')
+
+/**
+ * What an incident meter at the light's target reads from this light alone (brightness-in-stops rule 3): its lux, and the f-stop for the
+ * camera the camera view shows, with that camera's settings named. Only for a light that is on and aimed, or a sun.
+ */
+function TargetReading({ node }: { node: LightNode }) {
+  const shotId = useEditorStore((s) => s.activeShotId)
+  const selectedId = useEditorStore((s) => s.selectedId)
+  const doc = useDocumentStore((s) => s.doc)
+  const sun = node.lightType === 'sun'
+  if (!node.enabled || (!sun && node.target === null)) return null
+  const shot = liveShotId(doc, shotId)
+  const position = parentToWorld(doc, shot, node.parentId, node.transform.position)
+  const target = node.target ? parentToWorld(doc, shot, node.parentId, node.target) : { x: 0, y: 0, z: 0 }
+  const toward = { x: target.x - position.x, y: target.y - position.y, z: target.z - position.z }
+  const len = Math.hypot(toward.x, toward.y, toward.z) || 1
+  const lux = meterLux(
+    {
+      id: node.id,
+      lightType: node.lightType,
+      position,
+      direction: { x: toward.x / len, y: toward.y / len, z: toward.z / len },
+      intensity: node.intensity,
+      colorKelvin: node.colorKelvin,
+      gel: node.gel,
+      coneDeg: node.coneDeg,
+      penumbra: node.penumbra,
+      width: node.width,
+      height: node.height,
+    },
+    target,
+  )
+  const cameraId = viewCameraOf(doc, shot, selectedId)
+  const camera = cameraId ? (resolveNode(doc, shot, cameraId) as CameraNode) : null
+  const t = camera ? shutterSeconds(camera.shutterAngle, camera.frameRate) : 0
+  const n = camera ? fNumberFor(lux, camera.iso, t, camera.ndStops) : null
+  const help = camera ? `For ${camera.name}: ISO ${camera.iso}, ${shutterText(t)}, ${ndText(camera.ndStops)}.` : 'Add a camera to read an f-stop.'
+  return (
+    <div className="flex flex-col gap-0.5">
+      <div className="flex items-center justify-between text-sm">
+        <span className="text-xs font-medium text-muted-foreground">At target</span>
+        <output aria-label="At target" className="tabular-nums">
+          {Number(lux.toPrecision(3))} lux{n !== null ? ` · ${fStopLabel(n)}` : ''}
+        </output>
+      </div>
+      <p className="text-xs text-muted-foreground">{help} This light alone, no bounce.</p>
+    </div>
+  )
+}
+
 /** The inspector controls of a light, by type. `node` is resolved for the active shot. */
 export function LightSection({ node }: { node: LightNode }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
@@ -194,8 +275,11 @@ export function LightSection({ node }: { node: LightNode }) {
         step={1}
         scale="log"
         disabled={readOnly}
+        dragNote={(from, now) => stopsLabel(Math.log2(now / from))}
         onChange={(intensity) => commit(id, { intensity })}
       />
+      <StopButtons node={node} min={sun ? 0.01 : 1} readOnly={readOnly} />
+      <TargetReading node={node} />
       {node.lightType !== 'softbox' && <ShadowControls node={node} readOnly={readOnly} />}
       {node.lightType === 'spot' && (
         <>

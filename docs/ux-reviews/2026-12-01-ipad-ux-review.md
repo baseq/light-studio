@@ -103,6 +103,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Suggestion: add "−⅓ stop / +⅓ stop" buttons and show the change in stops (and, if possible, the f-stop the light gives at its target).
   Keep lumens as the stored unit.
 - Confidence: high.
+- Status (2026-12-07): fixed, `docs/superpowers/specs/2026-12-07-brightness-in-stops-design.md`: −1, −⅓, +⅓, +1 stop buttons; the change in stops while dragging Output; lux and the f-stop at the light's target for the camera view's camera.
 
 **m3. The side view covers the selected light in the plan**
 - Journey 3, landscape. With the key selected in the plan, the side view sat over the lower part of the plan, including the light itself
