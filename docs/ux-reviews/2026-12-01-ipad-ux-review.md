@@ -111,6 +111,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Screenshot: `30-plan-key-selected.png`.
 - Suggestion: pan the plan so the selection sits above the side view, or let the side view be collapsed to a strip.
 - Confidence: high for this framing; depends on where the plan is panned.
+- Status (2026-12-07): fixed, `docs/superpowers/specs/2026-12-07-side-view-clear-design.md`: when the side view would cover the selection in either corner, the plan pans up once so the symbol (and its target, when both fit) shows above it.
 
 **m4. Rings mix "add" items with view switches and Snap**
 - Journeys 1 and 3. The ring titled "Add" also holds Snap (Set), and in Light it holds Snap, Environment, Layout view, Lit view and Clay view

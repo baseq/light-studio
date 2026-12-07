@@ -1,8 +1,8 @@
-import { useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { dragScaler, formatDragReadout, type DragScaler } from '../../core/math/fineDrag'
 import { tiltDegrees } from '../../core/scene/aim'
 import { planToScreen } from '../../core/view/plan'
-import { heightFromDrag, SIDE_VIEW_MARGIN_PX, SIDE_VIEW_MIN_HEIGHT_M, sideViewLayout, sideViewPlace, sideViewSize, type SideViewLayout } from '../../core/view/sideView'
+import { heightFromDrag, SIDE_VIEW_MARGIN_PX, SIDE_VIEW_MIN_HEIGHT_M, sideViewClearShift, sideViewLayout, sideViewPlace, sideViewSize, type SideViewLayout } from '../../core/view/sideView'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import { consumeTouchMoves } from '../../engine/touchMoves'
@@ -11,6 +11,7 @@ import {
   commitPlanEdit,
   endTargetPreview,
   objectChanged,
+  planDragging,
   planFrameCount,
   planRect,
   previewTarget,
@@ -65,7 +66,40 @@ export function SideView({ visible }: { visible?: (editor: Rect) => Rect }) {
   return plan && !inset && selectedId !== null ? <SideViewOf id={selectedId} visible={visible ?? null} /> : null
 }
 
+/**
+ * How far up (CSS px) the plan should pan so the side view clears the selected symbol and its target (side-view-clear design), or null
+ * while the side view cannot be drawn yet.
+ */
+function clearShiftFor(id: string, visible: ((editor: Rect) => Rect) | null): number | null {
+  const editor = planRect()
+  const object = getObject(id)
+  const target = worldTargetOf(id)
+  if (!editor || !object || !target) return null
+  const area = visible ? visible(editor) : editor
+  const size = sideViewSize(editor.width, area.width - 2 * SIDE_VIEW_MARGIN_PX)
+  if (size.width <= 0) return null
+  const planView = useEditorStore.getState().planView
+  const p = worldPositionOf(object)
+  return sideViewClearShift(area, size, planToScreen(planView, editor, { x: p.x, z: p.z }), planToScreen(planView, editor, { x: target.x, z: target.z }))
+}
+
 function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => Rect) | null }) {
+  // Once per selection, as soon as the side view can be drawn: the plan pans up so it covers neither the symbol nor its target. Never
+  // during a plan drag (that selection is skipped), and never again for it: the user's own pans stand. A view change: no undo step.
+  const cleared = useRef<string | null>(null)
+  useEffect(() => {
+    if (cleared.current === id) return
+    if (planDragging() !== null) {
+      cleared.current = id
+      return
+    }
+    const shift = clearShiftFor(id, visible)
+    if (shift === null) return
+    cleared.current = id
+    if (shift <= 0) return
+    const v = useEditorStore.getState().planView
+    useEditorStore.getState().setPlanView({ ...v, centre: { x: v.centre.x, z: v.centre.z + shift * v.metresPerPixel } })
+  })
   useSyncExternalStore(subscribePlanFrames, planFrameCount)
   useSyncExternalStore(subscribeLiveViews, liveViews)
   const readOnly = useDocumentStore((s) => s.readOnly)

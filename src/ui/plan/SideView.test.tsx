@@ -5,7 +5,7 @@ import { forwardOf } from '../../core/scene/aim'
 import { addNode, setTarget } from '../../core/scene/edit'
 import { createBoard, createCamera, createFrame, createEmptyScene, createLight } from '../../core/schema/factory'
 import { registerObject } from '../../engine/objectRegistry'
-import { endTargetPreview, notePlanFrame } from '../../engine/plan/planScene'
+import { endTargetPreview, notePlanFrame, setPlanDragging } from '../../engine/plan/planScene'
 import { setLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
@@ -19,10 +19,10 @@ const RECT = { x: 0, y: 0, width: 1000, height: 700 }
 const unregister: (() => void)[] = []
 
 /** A spot 'n' at (0, 2.4, 0) aimed at (2.9, 1.6, 0), its object placed as SceneNodes would, selected, in the plan. */
-function rig(kind: 'light' | 'camera' | 'board' | 'frame' = 'light', target: { x: number; y: number; z: number } | null = { x: 2.9, y: 1.6, z: 0 }) {
+function rig(kind: 'light' | 'camera' | 'board' | 'frame' = 'light', target: { x: number; y: number; z: number } | null = { x: 2.9, y: 1.6, z: 0 }, at = { x: 0, y: 2.4, z: 0 }) {
   S().apply((d) => {
     const base = kind === 'light' ? createLight('spot', 'Key') : kind === 'board' ? createBoard('Bounce board 1') : kind === 'frame' ? createFrame('Diffusion frame 1') : createCamera('Cam')
-    addNode(d, { ...base, id: 'n', transform: { position: { x: 0, y: 2.4, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })
+    addNode(d, { ...base, id: 'n', transform: { position: at, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } })
     if (target) setTarget(d, null, 'n', target)
   })
   S().load(S().doc)
@@ -262,5 +262,40 @@ describe('SideView: diffusion frames (M3 Task 5c-2)', () => {
     render(<SideView />)
     expect(screen.getByRole('slider', { name: 'Height of Diffusion frame 1' })).toBeTruthy()
     expect(screen.getByRole('slider', { name: 'Height of Diffusion frame 1’s target' })).toBeTruthy()
+  })
+})
+
+// Side-view-clear design: the plan pans up once so the side view does not cover the selection.
+describe('the plan keeps the selection clear of the side view', () => {
+  // 1000 x 700 at 0.01 m/px about the origin: the side view is 360 x 180 at x 624..984 (right) or 16..376 (left), y 432..612.
+  // A light at (2, 2.4, 1.5) draws at (700, 500), under the right corner; its target at (-4, 1, 1.5) at (100, 500), under the left one.
+  const low = { x: 2, y: 2.4, z: 1.5 }
+  const leftTarget = { x: -4, y: 1, z: 1.5 }
+  it('pans up once, by the least that puts the light 22 px above the side view; the zoom is kept', () => {
+    rig('light', leftTarget, low)
+    render(<SideView />)
+    expect(E().planView.centre.z).toBeCloseTo((500 - (432 - 22)) * 0.01, 9)
+    expect(E().planView.centre.x).toBe(0)
+    expect(E().planView.metresPerPixel).toBe(0.01)
+    expect(S().canUndo).toBe(false)
+  })
+  it('does not pan when a corner is clear, nor during a plan drag', () => {
+    rig('light', { x: 1, y: 1, z: -2 }, low)
+    render(<SideView />)
+    expect(E().planView.centre.z).toBe(0)
+  })
+  it('does not pan while the light is being dragged on the plan, and does not undo a later pan', () => {
+    setPlanDragging('n')
+    try {
+      rig('light', leftTarget, low)
+      const r = render(<SideView />)
+      expect(E().planView.centre.z).toBe(0)
+      setPlanDragging(null)
+      act(() => E().setPlanView({ centre: { x: 0, z: -0.5 }, metresPerPixel: 0.01 }))
+      r.rerender(<SideView />)
+      expect(E().planView.centre.z).toBe(-0.5)
+    } finally {
+      setPlanDragging(null)
+    }
   })
 })
