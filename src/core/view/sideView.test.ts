@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { dragScaler } from '../math/fineDrag'
-import { heightFromDrag, SIDE_VIEW_MIN_SEPARATION_PX, SIDE_VIEW_PAD, sideViewLayout, sideViewPlace, sideViewSize } from './sideView'
+import { heightFromDrag, SIDE_VIEW_MIN_SEPARATION_PX, SIDE_VIEW_PAD, sideViewClearShift, sideViewLayout, sideViewPlace, sideViewSize } from './sideView'
 
 describe('sideViewSize', () => {
   it('is 36% of the editor view wide, half as high (held to 150 to 220 px), and no wider than allowed', () => {
@@ -90,5 +90,34 @@ describe('sideViewPlace (review M-3)', () => {
     const right = sideViewPlace(area, size, [])
     const p = sideViewPlace(area, size, [{ x: right.left + 10, y: right.top + 10 }, { x: 30, y: right.top + 10 }])
     expect(p.left).toBe(right.left)
+  })
+})
+
+describe('sideViewClearShift (side-view-clear design)', () => {
+  const area = { x: 0, y: 60, width: 800, height: 700 }
+  const size = { width: 300, height: 150 }
+  const right = sideViewPlace(area, size, []) // x 484..784, y 522..672; the left corner is x 16..316
+  const at = (x: number, dy: number) => ({ x, y: right.top + dy })
+  it('is 0 when the side view covers neither point', () => {
+    expect(sideViewClearShift(area, size, { x: 400, y: 200 }, { x: 420, y: 300 })).toBe(0)
+  })
+  it('is 0 when the other corner is clear (the side view moves there instead)', () => {
+    expect(sideViewClearShift(area, size, at(500, 10), at(600, 100))).toBe(0)
+  })
+  it('covered in both corners: up until the covered point is 22 px above the side view', () => {
+    expect(sideViewClearShift(area, size, at(500, 40), at(30, 5))).toBe(40 + 22)
+    expect(sideViewClearShift(area, size, at(30, 5), at(500, 90))).toBe(90 + 22)
+  })
+  // A narrow plan: the corners overlap (x 184..484 and 16..316), so a point at x 250 is under the side view either way.
+  const narrow = { x: 0, y: 60, width: 500, height: 700 }
+  it('clears every covered point when that keeps both in view', () => {
+    expect(sideViewClearShift(narrow, size, { x: 250, y: 150 }, at(250, 20))).toBe(20 + 22)
+  })
+  it('clears only the symbol when clearing its target would push the symbol out of the top', () => {
+    expect(sideViewClearShift(narrow, size, { x: 250, y: 100 }, at(250, 100))).toBe(0)
+    expect(sideViewClearShift(narrow, size, at(250, 10), { x: 250, y: 300 })).toBe(10 + 22)
+  })
+  it('is 0 when the symbol is outside the visible area', () => {
+    expect(sideViewClearShift(area, size, { x: 900, y: right.top + 10 }, at(30, 10))).toBe(0)
   })
 })

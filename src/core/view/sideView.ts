@@ -64,10 +64,33 @@ export function sideViewPlace(
   const top = area.y + area.height - SIDE_VIEW_MARGIN_PX - SIDE_VIEW_ADD_BUTTON_ROOM_PX - size.height;
   const right = area.x + area.width - SIDE_VIEW_MARGIN_PX - size.width;
   const left = area.x + SIDE_VIEW_MARGIN_PX;
-  const covered = (x: number) =>
-    keepClear.filter((p) => p.x >= x - KEEP_CLEAR_PX && p.x <= x + size.width + KEEP_CLEAR_PX && p.y >= top - KEEP_CLEAR_PX && p.y <= top + size.height + KEEP_CLEAR_PX).length;
+  const covered = (x: number) => keepClear.filter((p) => isCovered({ left: x, top }, size, p)).length;
   const onRight = covered(right);
   return { left: onRight > 0 && covered(left) < onRight ? left : right, top };
+}
+
+/** Whether the side view at `place` covers `p` (within half a 44 px target). */
+function isCovered(place: { left: number; top: number }, size: { width: number; height: number }, p: { x: number; y: number }): boolean {
+  return p.x >= place.left - KEEP_CLEAR_PX && p.x <= place.left + size.width + KEEP_CLEAR_PX && p.y >= place.top - KEEP_CLEAR_PX && p.y <= place.top + size.height + KEEP_CLEAR_PX;
+}
+
+/**
+ * How far up (CSS px, at least 0) the plan should pan so the side view, placed by {@link sideViewPlace}, covers neither the selected
+ * `symbol` nor its `target` (side-view-clear design): the least that puts each covered point 22 px above it; only as far as the symbol
+ * needs when that would take the symbol or the target within 22 px of the area's top; 0 when the symbol is outside `area`.
+ */
+export function sideViewClearShift(
+  area: { x: number; y: number; width: number; height: number },
+  size: { width: number; height: number },
+  symbol: { x: number; y: number },
+  target: { x: number; y: number },
+): number {
+  if (symbol.x < area.x || symbol.x > area.x + area.width || symbol.y < area.y || symbol.y > area.y + area.height) return 0;
+  const place = sideViewPlace(area, size, [symbol, target]);
+  const need = (p: { x: number; y: number }) => (isCovered(place, size, p) ? p.y - (place.top - KEEP_CLEAR_PX) : 0);
+  const both = Math.max(need(symbol), need(target));
+  const inView = (p: { x: number; y: number }) => p.y - both >= area.y + KEEP_CLEAR_PX;
+  return both > 0 && inView(symbol) && inView(target) ? both : need(symbol);
 }
 
 /**
