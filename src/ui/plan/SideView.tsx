@@ -20,6 +20,7 @@ import {
   worldPositionOf,
   worldTargetOf,
 } from '../../engine/plan/planScene'
+import { planFitPending } from '../../engine/plan/PlanCamera'
 import { dragKeys, useReadoutClearedOnUnmount } from './planDrag'
 import { liveViews, subscribeLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
@@ -85,7 +86,8 @@ function clearShiftFor(id: string, visible: ((editor: Rect) => Rect) | null): nu
 
 function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => Rect) | null }) {
   // Once per selection, as soon as the side view can be drawn: the plan pans up so it covers neither the symbol nor its target. Never
-  // during a plan drag (that selection is skipped), and never again for it: the user's own pans stand. A view change: no undo step.
+  // during a plan drag (that selection is skipped), nor before a pending fit is drawn, and never again for it: the user's own pans stand.
+  // A view change: no undo step.
   const cleared = useRef<string | null>(null)
   useEffect(() => {
     if (cleared.current === id) return
@@ -93,6 +95,8 @@ function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => R
       cleared.current = id
       return
     }
+    // A fit about to be drawn would replace the pan: wait for it (the side view redraws with each plan frame).
+    if (planFitPending()) return
     const shift = clearShiftFor(id, visible)
     if (shift === null) return
     cleared.current = id

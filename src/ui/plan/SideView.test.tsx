@@ -9,6 +9,7 @@ import { endTargetPreview, notePlanFrame, setPlanDragging } from '../../engine/p
 import { setLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
+import { notePlanFitted, requestPlanFit } from '../../engine/plan/PlanCamera'
 import { SideView } from './SideView'
 import type { PlacedNode } from '../../core/schema/types'
 
@@ -273,14 +274,29 @@ describe('the plan keeps the selection clear of the side view', () => {
   const leftTarget = { x: -4, y: 1, z: 1.5 }
   it('pans up once, by the least that puts the light 22 px above the side view; the zoom is kept', () => {
     rig('light', leftTarget, low)
+    notePlanFitted() // the plan has been framed for this scene
     render(<SideView />)
-    expect(E().planView.centre.z).toBeCloseTo((500 - (432 - 22)) * 0.01, 9)
+    expect(E().planView.centre.z).toBeCloseTo((500 - (432 - 22) + 1) * 0.01, 9)
     expect(E().planView.centre.x).toBe(0)
     expect(E().planView.metresPerPixel).toBe(0.01)
     expect(S().canUndo).toBe(false)
   })
-  it('does not pan when a corner is clear, nor during a plan drag', () => {
+  it('waits for a pending fit of the plan (switching to it with the light selected), then pans once (review I1)', () => {
+    rig('light', leftTarget, low)
+    requestPlanFit()
+    const r = render(<SideView />)
+    expect(E().planView.centre.z).toBe(0)
+    // The fit's frame: the plan framed, a plan frame drawn; the side view redraws and pans from the fitted view.
+    notePlanFitted()
+    act(() => notePlanFrame())
+    r.rerender(<SideView />)
+    expect(E().planView.centre.z).toBeCloseTo((500 - (432 - 22) + 1) * 0.01, 9)
+    act(() => notePlanFrame())
+    expect(E().planView.centre.z).toBeCloseTo((500 - (432 - 22) + 1) * 0.01, 9)
+  })
+  it('does not pan when a corner is clear', () => {
     rig('light', { x: 1, y: 1, z: -2 }, low)
+    notePlanFitted()
     render(<SideView />)
     expect(E().planView.centre.z).toBe(0)
   })
@@ -288,6 +304,7 @@ describe('the plan keeps the selection clear of the side view', () => {
     setPlanDragging('n')
     try {
       rig('light', leftTarget, low)
+      notePlanFitted()
       const r = render(<SideView />)
       expect(E().planView.centre.z).toBe(0)
       setPlanDragging(null)

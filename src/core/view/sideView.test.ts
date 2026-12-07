@@ -105,17 +105,24 @@ describe('sideViewClearShift (side-view-clear design)', () => {
     expect(sideViewClearShift(area, size, at(500, 10), at(600, 100))).toBe(0)
   })
   it('covered in both corners: up until the covered point is 22 px above the side view', () => {
-    expect(sideViewClearShift(area, size, at(500, 40), at(30, 5))).toBe(40 + 22)
-    expect(sideViewClearShift(area, size, at(30, 5), at(500, 90))).toBe(90 + 22)
+    expect(sideViewClearShift(area, size, at(500, 40), at(30, 5))).toBe(40 + 22 + 1)
+    expect(sideViewClearShift(area, size, at(30, 5), at(500, 90))).toBe(90 + 22 + 1)
+  })
+  it('after the pan, the side view stays in its corner and covers neither point', () => {
+    const [symbol, target] = [at(500, 40), at(30, 5)]
+    const s = sideViewClearShift(area, size, symbol, target)
+    const moved = [symbol, target].map((p) => ({ x: p.x, y: p.y - s }))
+    expect(sideViewPlace(area, size, moved)).toEqual(right)
+    expect(sideViewClearShift(area, size, moved[0]!, moved[1]!)).toBe(0)
   })
   // A narrow plan: the corners overlap (x 184..484 and 16..316), so a point at x 250 is under the side view either way.
   const narrow = { x: 0, y: 60, width: 500, height: 700 }
   it('clears every covered point when that keeps both in view', () => {
-    expect(sideViewClearShift(narrow, size, { x: 250, y: 150 }, at(250, 20))).toBe(20 + 22)
+    expect(sideViewClearShift(narrow, size, { x: 250, y: 150 }, at(250, 20))).toBe(20 + 22 + 1)
   })
   it('clears only the symbol when clearing its target would push the symbol out of the top', () => {
     expect(sideViewClearShift(narrow, size, { x: 250, y: 100 }, at(250, 100))).toBe(0)
-    expect(sideViewClearShift(narrow, size, at(250, 10), { x: 250, y: 300 })).toBe(10 + 22)
+    expect(sideViewClearShift(narrow, size, at(250, 10), { x: 250, y: 300 })).toBe(10 + 22 + 1)
   })
   it('is 0 when the symbol is outside the visible area', () => {
     expect(sideViewClearShift(area, size, { x: 900, y: right.top + 10 }, at(30, 10))).toBe(0)

@@ -14,6 +14,21 @@ import { planCameraInset, planFitBoxes, planFitInsets, setPlanCamera } from './p
  */
 let fittedFor: string | null = null
 
+/** The key the plan is fitted for now: the scene's load generation and whether the plan is the small inset. */
+function fitKey(): string {
+  return `${useDocumentStore.getState().loadGeneration()}:${liveViews()?.inset === 'editor' ? 'small' : 'full'}`
+}
+
+/** Whether the plan's next frame will frame it afresh (a scene or a plan size not fitted yet, or a Fit asked for): its view is about to change. */
+export function planFitPending(): boolean {
+  return fittedFor !== fitKey()
+}
+
+/** Marks the plan as fitted for what it shows now (the fit itself; tests that stand in for it). */
+export function notePlanFitted(): void {
+  fittedFor = fitKey()
+}
+
 /** Frames the plan again on the next plan frame (the plan's Fit button, plan-fit design rule 3): the view only, no undo step. */
 export function requestPlanFit(): void {
   fittedFor = null
@@ -41,10 +56,9 @@ export function PlanCamera() {
   useFrame(({ scene, size }) => {
     const editor = useEditorStore.getState()
     if (editor.editorProjection !== 'plan') return
+    if (!planFitPending()) return
+    notePlanFitted()
     const small = liveViews()?.inset === 'editor'
-    const key = `${useDocumentStore.getState().loadGeneration()}:${small ? 'small' : 'full'}`
-    if (fittedFor === key) return
-    fittedFor = key
     scene.updateMatrixWorld()
     const rect = liveViews()?.css.editor ?? { x: 0, y: 0, width: size.width, height: size.height }
     // Fitted into the part the screen leaves uncovered (planFitInsets), then centred there.

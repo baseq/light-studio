@@ -76,7 +76,7 @@ function isCovered(place: { left: number; top: number }, size: { width: number; 
 
 /**
  * How far up (CSS px, at least 0) the plan should pan so the side view, placed by {@link sideViewPlace}, covers neither the selected
- * `symbol` nor its `target` (side-view-clear design): the least that puts each covered point 22 px above it; only as far as the symbol
+ * `symbol` nor its `target` (side-view-clear design): the least that puts each covered point just over 22 px above it; only as far as the symbol
  * needs when that would take the symbol or the target within 22 px of the area's top; 0 when the symbol is outside `area`.
  */
 export function sideViewClearShift(
@@ -87,7 +87,8 @@ export function sideViewClearShift(
 ): number {
   if (symbol.x < area.x || symbol.x > area.x + area.width || symbol.y < area.y || symbol.y > area.y + area.height) return 0;
   const place = sideViewPlace(area, size, [symbol, target]);
-  const need = (p: { x: number; y: number }) => (isCovered(place, size, p) ? p.y - (place.top - KEEP_CLEAR_PX) : 0);
+  // One pixel past the 22 px edge (which still counts as covered), so the side view does not change corners once it has panned.
+  const need = (p: { x: number; y: number }) => (isCovered(place, size, p) ? p.y - (place.top - KEEP_CLEAR_PX) + 1 : 0);
   const both = Math.max(need(symbol), need(target));
   const inView = (p: { x: number; y: number }) => p.y - both >= area.y + KEEP_CLEAR_PX;
   return both > 0 && inView(symbol) && inView(target) ? both : need(symbol);
