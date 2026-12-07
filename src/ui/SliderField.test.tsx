@@ -169,3 +169,19 @@ it('shows its label as visible text above the range (final review I3), unless th
   expect(screen.queryByText('Size')).toBeNull()
   expect(range()).toHaveAccessibleName('Size')
 })
+
+it('shows a drag note, from the value the drag began at, only while the drag is open (brightness-in-stops rule 2)', () => {
+  function Noted() {
+    const value = useDocumentStore((s) => (s.doc.nodes.p as PropNode).transform.scale.x)
+    return <SliderField label="Size" value={value} min={0} max={10} step={0.5} onChange={setX} dragNote={(from, now) => `${from} to ${now}`} />
+  }
+  render(<Noted />)
+  const note = () => screen.queryByRole('status', { name: 'Size change' })
+  expect(note()).toBeNull()
+  act(() => void fireEvent.input(range(), { target: { value: '2' } }))
+  expect(note()).toHaveTextContent('1 to 2')
+  act(() => void fireEvent.input(range(), { target: { value: '4' } }))
+  expect(note()).toHaveTextContent('1 to 4')
+  act(() => void fireEvent.change(range(), { target: { value: '4' } }))
+  expect(note()).toBeNull()
+})

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { parseFiniteNumber } from '../core/validate'
 import { bindGestureInput } from './gestureInput'
 import { NumberField } from './NumberField'
@@ -69,16 +69,19 @@ export function SliderField(props: {
   gestures?: boolean
   /** False: `label` is not shown (the caller captions the field itself). Default true. */
   caption?: boolean
+  /** While a drag is open: a note on the change from the value it began at to the value now (named `<label> change`). */
+  dragNote?: (from: number, now: number) => string
   onChange(value: number): void
 }) {
   const { label, value, min, max, step, unit, disabled, scale = 'linear', exactTyped = false, clampTyped = false, gestures = true, caption = true } = props
   if (import.meta.env.DEV && scale === 'log' && !(min > 0)) throw new Error(`SliderField "${label}": a log scale needs min > 0, got ${min}`)
   const range: Range = { min, max, step, scale }
   const ref = useRef<HTMLInputElement>(null)
-  const latest = useRef({ range, onChange: props.onChange })
+  const latest = useRef({ range, onChange: props.onChange, value })
   useEffect(() => {
-    latest.current = { range, onChange: props.onChange }
+    latest.current = { range, onChange: props.onChange, value }
   })
+  const [dragFrom, setDragFrom] = useState<number | null>(null)
   // Show the document's value (typed in the number field, undo, another node) without replacing the input.
   // While dragging, the range already stands for this value; moving the thumb to it would make it jitter.
   useEffect(() => {
@@ -89,7 +92,7 @@ export function SliderField(props: {
     const el = ref.current
     if (!el) return undefined
     const onValue = (raw: string) => latest.current.onChange(fromRangeValue(raw, latest.current.range))
-    if (gestures) return bindGestureInput(el, onValue)
+    if (gestures) return bindGestureInput(el, onValue, { onBegin: () => setDragFrom(latest.current.value), onEnd: () => setDragFrom(null) })
     const onInput = () => onValue(el.value)
     el.addEventListener('input', onInput)
     return () => el.removeEventListener('input', onInput)
@@ -121,7 +124,21 @@ export function SliderField(props: {
       </div>
     </div>
   )
-  if (!caption) return field
+  const note =
+    props.dragNote && dragFrom !== null ? (
+      <output aria-label={`${label} change`} className="text-xs tabular-nums text-muted-foreground">
+        {props.dragNote(dragFrom, value)}
+      </output>
+    ) : null
+  if (!caption)
+    return note ? (
+      <div className="flex min-w-0 flex-col">
+        {field}
+        {note}
+      </div>
+    ) : (
+      field
+    )
   // The caption is what a sighted user reads; the range and the number field are named by their own labels (so it is hidden from them).
   return (
     <div className="flex min-w-0 flex-col">
@@ -129,6 +146,7 @@ export function SliderField(props: {
         {label}
       </span>
       {field}
+      {note}
     </div>
   )
 }
