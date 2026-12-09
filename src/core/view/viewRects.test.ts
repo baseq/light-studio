@@ -416,6 +416,10 @@ describe('with false colour on, one camera’s picture and legend fit the visibl
       expect(off.legend).toBeNull()
     }
   })
+  it('the camera as the small inset (views swapped) keeps its picture: the bottom controls are not over it (review I1)', () => {
+    const input = { layout: 'inset' as const, swapped: true, cssWidth: 1194, cssHeight: 834, pixelRatio: 1, bufferWidth: 1194, bufferHeight: 834, sensorAspect: 1.5, legend }
+    expect(viewRects({ ...input, gridInsets: { top: 70, right: 0, bottom: 0, left: 0, controls: 80 } })).toEqual(viewRects({ ...input, gridInsets: null }))
+  })
   it('the camera grid’s strip is above the bottom controls too', () => {
     const insets = { top: 70, right: 0, bottom: 0, left: 0, controls: 80 }
     const r = viewRects({ layout: 'camera', cssWidth: 1194, cssHeight: 834, pixelRatio: 2, bufferWidth: 2388, bufferHeight: 1668, sensorAspect: 1.5, tileAspects: [1.5, 1.5], legend, gridInsets: insets })

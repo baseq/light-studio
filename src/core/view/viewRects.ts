@@ -297,7 +297,8 @@ function viewRectsOf(input: ViewRectsInput): ViewRects {
   // so the legend is never under the Add button, the Fine and Snap bar, the drawer or the editor inset (legend-clear design).
   // Only when the legend would be covered there: a legend already clear (a column beside the gate in a wide view) leaves the picture as it is.
   const whole = fitGateAndLegend(camera, aspect, input.legend, input.pixelRatio)
-  if (!input.gridInsets) return { ...base, gate: whole.gate, legend: whole.legend }
+  // Not for the camera as the small inset (views swapped): it sits bottom left, clear of the bottom controls, and is too small to refit.
+  if (!input.gridInsets || css.inset === 'camera') return { ...base, gate: whole.gate, legend: whole.legend }
   const insets = withControls(input.gridInsets)
   const toDevice = (r: Rect) => toDevicePixels(r, input.pixelRatio, input.bufferWidth, input.bufferHeight)
   const open = toDevice({ x: insets.left, y: insets.top, width: input.cssWidth - insets.left - insets.right, height: input.cssHeight - insets.top - insets.bottom })
