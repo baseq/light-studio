@@ -321,8 +321,9 @@ test('with depth of field, a blurred clipped highlight is marked red where the s
 test('metering and the linear reads are the same with false colour and guides on as off', async ({ page }) => {
   const s = sunlit()
   exposeAt(s, 15)
-  // A page wide enough for the legend beside the gate on every project: the gate (and the image) stay where they are.
-  await page.setViewportSize({ width: 2600, height: 1000 })
+  // A page wide enough for the legend beside the gate on every project, clear of the camera drawer the guides open (legend-clear design: a
+  // legend that would be covered refits the picture): the gate (and the image) stay where they are.
+  await page.setViewportSize({ width: 3600, height: 1000 })
   if (!(await open(page, s, 'Camera view'))) return test.skip(true, 'no linear pipeline')
   const { gate } = await viewRects(page)
   const read = async () => ({

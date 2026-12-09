@@ -11,7 +11,7 @@ export type LiveViews = {
   /** Device pixels, from the top left of the drawing buffer (see `viewRects`). */
   device: ViewRects
   /** The same rectangles in CSS pixels, from the top left of the canvas (the legend: the false-colour legend's, when it is shown). */
-  css: { editor: Rect | null; camera: Rect | null; gate: Rect | null; legend: Rect | null }
+  css: { editor: Rect | null; camera: Rect | null; gate: Rect | null; legend: Rect | null; stripWidth?: number | null }
   arrangement: ViewRects['arrangement']
   /** In the inset arrangement, the small view, drawn over the large one; null (or absent) otherwise. */
   inset?: 'editor' | 'camera' | null
@@ -53,7 +53,7 @@ export function liveViewsOf(device: ViewRects, pixelRatio: number, cameraId: str
   const deviceTiles = device.tiles ? device.tiles.map((t, i) => ({ cameraId: tileCameraIds[i] ?? '', rect: t.rect, gate: t.gate })) : null
   return {
     device,
-    css: { editor: cssOf(device.editor, pixelRatio), camera: cssOf(device.camera, pixelRatio), gate: cssOf(device.gate, pixelRatio), legend: cssOf(device.legend?.rect ?? null, pixelRatio) },
+    css: { editor: cssOf(device.editor, pixelRatio), camera: cssOf(device.camera, pixelRatio), gate: cssOf(device.gate, pixelRatio), legend: cssOf(device.legend?.rect ?? null, pixelRatio), stripWidth: device.stripWidth != null ? device.stripWidth / pixelRatio : null },
     arrangement: device.arrangement,
     inset: device.inset ?? null,
     cameraId: device.tiles ? null : cameraId,
@@ -78,6 +78,7 @@ export function sameRects(a: ViewRects, b: ViewRects): boolean {
     sameRect(a.gate, b.gate) &&
     sameRect(a.legend?.rect ?? null, b.legend?.rect ?? null) &&
     a.legend?.placement === b.legend?.placement &&
+    (a.stripWidth ?? null) === (b.stripWidth ?? null) &&
     tiles
   )
 }

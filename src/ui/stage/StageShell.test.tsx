@@ -7,7 +7,7 @@ import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
 import { setLiveViews } from '../../engine/views/viewState'
 import { cameraGridInsets } from '../../engine/views/gridInsets'
 import { ringArea, stageGeometry } from './geometry'
-import { StageShell } from './StageShell'
+import { BOTTOM_CONTROLS_ROW_PX, StageShell } from './StageShell'
 
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
@@ -554,9 +554,9 @@ describe('the visible scene area for the camera grid', () => {
     setWindow(1194, 834)
     const g = stageGeometry(1194, 834)
     const { unmount } = shell()
-    expect(cameraGridInsets()).toEqual({ top: g.bar, right: 0, bottom: 0, left: 0 })
+    expect(cameraGridInsets()).toEqual({ top: g.bar, right: 0, bottom: 0, left: 0, controls: BOTTOM_CONTROLS_ROW_PX })
     act(() => E().select('b'))
-    expect(cameraGridInsets()).toEqual({ top: g.bar, right: g.drawer.width, bottom: 0, left: 0 })
+    expect(cameraGridInsets()).toEqual({ top: g.bar, right: g.drawer.width, bottom: 0, left: 0, controls: BOTTOM_CONTROLS_ROW_PX })
     unmount()
     expect(cameraGridInsets()).toBeNull()
   })

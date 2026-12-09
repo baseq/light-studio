@@ -180,8 +180,6 @@ const BLACK = new THREE.Color(0x000000)
 
 /** The false-colour legend's room before the legend has measured its content (from the core table's length). */
 const LEGEND_FALLBACK = falseColourLegendSize(FALSE_COLOUR_BANDS.length)
-/** The frame key's legend room while no legend is shown. */
-const NO_LEGEND = { side: { width: 0, height: 0 }, strip: 0 }
 
 /** Whether the camera views show false colour this frame: asked for, a camera view shown, and a display pass to do it (not 'direct'). */
 function falseColourShown(ctx: FrameContext): boolean {
@@ -252,12 +250,15 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
   // The legend takes room beside or under the gate (never over it) while false colour is shown.
   const legend = falseColourShown(ctx) ? 1 : 0
   // The room only matters while the legend is shown: while it is off a re-measure must not make new rectangles (or a camera redraw).
-  const room = legend ? legendRoom() ?? LEGEND_FALLBACK : NO_LEGEND
+  // While it is off the room still gives the width its strip would have (`stripWidth`), so it is measured there before it is shown: a
+  // re-measure then only recomputes rectangles in a frame that is drawn anyway (it asks for none while false colour is off).
+  const room = legendRoom() ?? LEGEND_FALLBACK
   // The camera grid (the stage screen, 2 to 4 cameras, the camera view on its own or large in the inset): each tile's camera aspect.
   const count = takeGridCameras(ctx, layout, swapped)
   const grid = count > 0
-  // The visible scene area the grid fits in (the stage screen's top bar and open drawer, ruling R6-3).
-  const insets = grid ? cameraGridInsets() : null
+  // The visible scene area the grid fits in (the stage screen's top bar and open drawer, ruling R6-3), and one camera's picture and legend
+  // while false colour is shown (legend-clear design).
+  const insets = cameraGridInsets()
   const k = ctx.key
   let same =
     ctx.rects !== null &&
@@ -277,8 +278,9 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
     k[13] === (insets?.top ?? -1) &&
     k[14] === (insets?.right ?? -1) &&
     k[15] === (insets?.bottom ?? -1) &&
-    k[16] === (insets?.left ?? -1)
-  for (let i = 0; same && grid && i < count; i++) same = k[17 + i] === ctx.tileNodes[i]!.sensorWidth / ctx.tileNodes[i]!.sensorHeight
+    k[16] === (insets?.left ?? -1) &&
+    k[17] === (insets?.controls ?? -1)
+  for (let i = 0; same && grid && i < count; i++) same = k[18 + i] === ctx.tileNodes[i]!.sensorWidth / ctx.tileNodes[i]!.sensorHeight
   const live = liveViews()
   const cameraId = node ? node.id : null
   const tileIds = grid ? ctx.tileIds : NO_IDS
@@ -287,7 +289,7 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
     if (live && !sameCameras(live, cameraId, tileIds)) setLiveViews(liveViewsOf(ctx.rects!, ratio, cameraId, tileIds.slice()))
     return ctx.rects!
   }
-  k.length = 17
+  k.length = 18
   k[0] = layoutCode
   k[1] = size.width
   k[2] = size.height
@@ -305,9 +307,20 @@ function updateRects(state: RootState, ctx: FrameContext, node: CameraNode | nul
   k[14] = insets?.right ?? -1
   k[15] = insets?.bottom ?? -1
   k[16] = insets?.left ?? -1
+  k[17] = insets?.controls ?? -1
   const tileAspects = grid ? ctx.tileNodes.map((t) => t.sensorWidth / t.sensorHeight) : null
-  if (tileAspects) tileAspects.forEach((a, i) => (k[17 + i] = a))
-  const rects = viewRects({ layout, swapped, cssWidth: size.width, cssHeight: size.height, pixelRatio: ratio, bufferWidth, bufferHeight, sensorAspect: node ? aspect : null, legend: legend ? room : null, tileAspects, gridInsets: insets })
+  if (tileAspects) tileAspects.forEach((a, i) => (k[18 + i] = a))
+  const rects = viewRects({ layout, swapped, cssWidth: size.width, cssHeight: size.height, pixelRatio: ratio, bufferWidth, bufferHeight, sensorAspect: node ? aspect : null, legend: legend ? room : null, legendRoom: room, tileAspects, gridInsets: insets })
+  // The same views drawn in the same places (only the legend's would-be strip width, say, changed): the rectangles keep their identity, so a
+  // camera view kept for them is still kept (a re-measure while false colour is off redraws nothing).
+  const old = ctx.rects
+  if (old !== null && sameRects(old, { ...rects, stripWidth: old.stripWidth ?? null })) {
+    old.stripWidth = rects.stripWidth ?? null
+    // The live views hold `old` itself: compare the strip width they publish, not the (now updated) rectangles.
+    const strip = old.stripWidth !== null ? old.stripWidth / ratio : null
+    if (!live || live.pixelRatio !== ratio || (live.css.stripWidth ?? null) !== strip || !sameCameras(live, cameraId, tileIds)) setLiveViews(liveViewsOf(old, ratio, cameraId, tileIds.slice()))
+    return old
+  }
   ctx.rects = rects
   if (!live || live.pixelRatio !== ratio || !sameRects(live.device, rects) || !sameCameras(live, cameraId, tileIds)) setLiveViews(liveViewsOf(rects, ratio, cameraId, tileIds.slice()))
   return rects

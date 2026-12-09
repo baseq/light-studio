@@ -136,6 +136,9 @@ function ringAreaFor(win: Size, g: StageGeometry, drawerOpen: boolean, fromButto
   return ringArea(editor, g, drawerOpen)
 }
 
+/** The bottom controls' row, from the bottom of the visible area: the Add button (56 px, 16 px from the edge) and 8 px clear above it. */
+export const BOTTOM_CONTROLS_ROW_PX = 16 + 56 + 8
+
 /**
  * The part of the plan in view for its overlay and side view: the visible scene (`ringArea`), and, where the camera view is the inset over
  * the plan (bottom left), only what lies right of it (the scale bar and the side view are placed clear of it).
@@ -350,7 +353,8 @@ export function StageShell(props: ShellProps) {
   const coveredBottom = open && g.mode === 'sheet' ? g.drawer.height : 0
   useEffect(() => setPlanFitInsets({ top: g.bar, right: coveredRight, bottom: coveredBottom, left: 0 }), [g.bar, coveredRight, coveredBottom])
   // The camera grid fits the same visible scene area (ruling R6-3): below the top bar and clear of an open drawer.
-  useEffect(() => setCameraGridInsets({ top: g.bar, right: coveredRight, bottom: coveredBottom, left: 0 }), [g.bar, coveredRight, coveredBottom])
+  // With false colour on, its legend keeps above the bottom controls' row too (the Add button and the Fine and Snap bar, legend-clear design).
+  useEffect(() => setCameraGridInsets({ top: g.bar, right: coveredRight, bottom: coveredBottom, left: 0, controls: BOTTOM_CONTROLS_ROW_PX }), [g.bar, coveredRight, coveredBottom])
   useEffect(() => () => setCameraGridInsets(null), [])
   const addRight = 16 + (open && g.mode === 'side' ? g.drawer.width : 0)
   const addBottom = 16 + (open && g.mode === 'sheet' ? g.drawer.height : 0)

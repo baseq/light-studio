@@ -207,7 +207,8 @@ export function FalseColourLegend() {
       : legend
   return (
     <>
-      <LegendMeasure width={Math.max(1, camera.width - clear)} />
+      {/* Measured at the width its strip has, or would have once shown (legend-clear design), else at the camera view's. */}
+      <LegendMeasure width={Math.max(1, views.css.stripWidth ?? camera.width - clear)} />
       {on && rect && (
         <section aria-label="False colour legend" className="pointer-events-none absolute flex flex-col justify-center" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}>
           <LegendContent side={views.device.legend?.placement === 'side'} />

@@ -136,6 +136,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Screenshot: `63-false-colour.png`.
 - Suggestion: put the legend in its own strip above the bottom controls, or in the drawer, or show it only while a "?" is held.
 - Confidence: high.
+- Status (2026-12-09): fixed, `docs/superpowers/specs/2026-12-09-legend-clear-design.md`: while false colour is on, the camera picture and its legend fit the visible area, above the bottom controls and clear of the small plan and the drawer.
 
 **m7. An open ring covers the Fine/Snap bar**
 - Journeys 5 and 8. The ring from "+" opens over the Fine button (it shows faintly through the ring).

@@ -134,7 +134,8 @@ export type ViewRectsInput = {
   tileAspects?: readonly number[] | null
   /**
    * The visible scene area for a grid, as insets from the canvas's edges (CSS px): what the screen covers (its top bar, an open drawer).
-   * The grid's tiles lie inside it and, when the editor is the inset, clear of it (`gridArea`). Absent or null: the whole camera rectangle.
+   * The grid's tiles lie inside it and, when the editor is the inset, clear of it (`gridArea`). While the legend is shown, one camera's
+   * picture and legend do too, and both keep above the bottom controls. Absent or null: the whole camera rectangle.
    */
   gridInsets?: GridInsets | null
   /** The viewport area (the canvas) in CSS pixels. */
@@ -148,6 +149,11 @@ export type ViewRectsInput = {
   sensorAspect: number | null
   /** Room the false-colour legend needs beside the gate (CSS px), or null (absent) when no legend is shown. */
   legend?: LegendSize | null
+  /**
+   * The legend's measured room while it is not shown, so the width its strip would have is known before it is (`stripWidth`): the legend is
+   * measured at that width, and showing it then lays out once. Ignored while `legend` is given.
+   */
+  legendRoom?: LegendSize | null
 }
 
 /**
@@ -167,8 +173,17 @@ export function falseColourLegendSize(bands: number): LegendSize {
 /** Where the legend sits: under the gate (a strip) or beside it (a column). */
 export type LegendRect = { rect: Rect; placement: 'below' | 'side' }
 
-/** How much of the canvas, from each edge, the screen covers (CSS px). */
-export type GridInsets = { top: number; right: number; bottom: number; left: number }
+/**
+ * How much of the canvas, from each edge, the screen covers (CSS px). `controls`: the height of the bottom controls' row (the Add button and
+ * the Fine and Snap bar) above `bottom`, kept clear while the false-colour legend is shown (legend-clear design); absent: none.
+ */
+export type GridInsets = { top: number; right: number; bottom: number; left: number; controls?: number }
+
+const contains = (a: Rect, b: Rect) => b.x >= a.x && b.y >= a.y && b.x + b.width <= a.x + a.width && b.y + b.height <= a.y + a.height
+const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+/** The insets with the bottom controls' row added to the bottom, for while the legend is shown. */
+const withControls = (i: GridInsets): GridInsets => ({ ...i, bottom: i.bottom + (i.controls ?? 0) })
 
 /** The gap between the grid and the editor inset (CSS px). */
 export const GRID_INSET_GAP_PX = 8
@@ -217,6 +232,8 @@ export type ViewRects = {
   gate: Rect | null
   /** The false-colour legend inside the camera rectangle, never over the gate; null when none is asked for or there is no gate (absent: none). */
   legend?: LegendRect | null
+  /** The width of the legend's strip under the picture (device px), shown or as it would be shown; null (or absent) when it would be a column or none. */
+  stripWidth?: number | null
 }
 
 /**
@@ -243,8 +260,14 @@ export function fitGateAndLegend(camera: Rect, aspect: number, legend: LegendSiz
   return { gate: shrunk, legend: { rect: { x: camera.x, y: y + shrunk.height, width: camera.width, height: room }, placement: 'below' } }
 }
 
-/** Every rectangle a frame is drawn in, in device pixels. */
+/** Every rectangle a frame is drawn in, in device pixels, with the legend's strip width (shown, or as it would be: `legendRoom`). */
 export function viewRects(input: ViewRectsInput): ViewRects {
+  const rects = viewRectsOf(input)
+  const legend = input.legend ? rects.legend : input.legendRoom ? viewRectsOf({ ...input, legend: input.legendRoom }).legend : null
+  return { ...rects, stripWidth: legend && legend.placement === 'below' ? legend.rect.width : null }
+}
+
+function viewRectsOf(input: ViewRectsInput): ViewRects {
   const swapped = input.swapped === true
   const css = layoutRects(input.layout, input.cssWidth, input.cssHeight, swapped)
   const device = (r: Rect | null) => (r ? toDevicePixels(r, input.pixelRatio, input.bufferWidth, input.bufferHeight) : null)
@@ -254,8 +277,9 @@ export function viewRects(input: ViewRectsInput): ViewRects {
   const aspects = input.tileAspects ?? null
   if (camera && aspects && showsCameraGrid(input.layout, swapped, aspects.length)) {
     // Inside the visible scene area, clear of the editor inset (CSS px, then device px); one legend for the whole grid: a strip under it.
+    const insets = input.gridInsets && input.legend ? withControls(input.gridInsets) : (input.gridInsets ?? null)
     const visible = toDevicePixels(
-      gridArea(css.camera!, { width: input.cssWidth, height: input.cssHeight }, input.gridInsets ?? null, css.inset === 'editor' ? css.editor : null, aspects),
+      gridArea(css.camera!, { width: input.cssWidth, height: input.cssHeight }, insets, css.inset === 'editor' ? css.editor : null, aspects),
       input.pixelRatio,
       input.bufferWidth,
       input.bufferHeight,
@@ -269,7 +293,18 @@ export function viewRects(input: ViewRectsInput): ViewRects {
   const aspect = input.sensorAspect
   if (!camera || aspect === null || !(aspect > 0)) return { ...base, gate: null, legend: null }
   if (!input.legend) return { ...base, gate: fitGate(camera, aspect), legend: null }
-  const fitted = fitGateAndLegend(camera, aspect, input.legend, input.pixelRatio)
+  // On the stage screen (insets given), the picture and its legend fit the visible area as the grid does, also above the bottom controls,
+  // so the legend is never under the Add button, the Fine and Snap bar, the drawer or the editor inset (legend-clear design).
+  // Only when the legend would be covered there: a legend already clear (a column beside the gate in a wide view) leaves the picture as it is.
+  const whole = fitGateAndLegend(camera, aspect, input.legend, input.pixelRatio)
+  if (!input.gridInsets) return { ...base, gate: whole.gate, legend: whole.legend }
+  const insets = withControls(input.gridInsets)
+  const toDevice = (r: Rect) => toDevicePixels(r, input.pixelRatio, input.bufferWidth, input.bufferHeight)
+  const open = toDevice({ x: insets.left, y: insets.top, width: input.cssWidth - insets.left - insets.right, height: input.cssHeight - insets.top - insets.bottom })
+  const small = css.inset === 'editor' ? editor : null
+  if (contains(open, whole.legend.rect) && !(small && overlaps(small, whole.legend.rect))) return { ...base, gate: whole.gate, legend: whole.legend }
+  const area = toDevice(gridArea(css.camera!, { width: input.cssWidth, height: input.cssHeight }, insets, css.inset === 'editor' ? css.editor : null, [aspect]))
+  const fitted = fitGateAndLegend(area, aspect, input.legend, input.pixelRatio)
   return { ...base, gate: fitted.gate, legend: fitted.legend }
 }
 

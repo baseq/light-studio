@@ -9,7 +9,7 @@ import { requestFrame } from '../frames'
 let insets: GridInsets | null = null
 
 export function setCameraGridInsets(next: GridInsets | null): void {
-  const same = next === null || insets === null ? next === insets : next.top === insets.top && next.right === insets.right && next.bottom === insets.bottom && next.left === insets.left
+  const same = next === null || insets === null ? next === insets : next.top === insets.top && next.right === insets.right && next.bottom === insets.bottom && next.left === insets.left && next.controls === insets.controls
   if (same) return
   insets = next
   requestFrame()

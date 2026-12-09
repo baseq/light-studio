@@ -363,3 +363,62 @@ describe('the cameras a grid shows (review M2)', () => {
     expect(gridCameras(['a', 'b'], 'inset', true)).toBeNull()
   })
 })
+
+// False colour legend clear of the screen's controls (UX review m6, docs/superpowers/specs/2026-12-09-legend-clear-design.md).
+describe('with false colour on, one camera’s picture and legend fit the visible area, above the bottom controls', () => {
+  const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+  const inside = (a: Rect, b: Rect) => a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height
+  const legend = { side: { width: 184, height: 300 }, strip: 64 }
+  const ratio = 2
+  const cases = [
+    { name: 'landscape, drawer closed', w: 1194, h: 834, insets: { top: 70, right: 0, bottom: 0, left: 0, controls: 80 } },
+    { name: 'landscape, drawer open', w: 1194, h: 834, insets: { top: 70, right: 380, bottom: 0, left: 0, controls: 80 } },
+    { name: 'portrait, drawer closed', w: 834, h: 1194, insets: { top: 132, right: 0, bottom: 0, left: 0, controls: 80 } },
+    { name: 'portrait, sheet open', w: 834, h: 1194, insets: { top: 132, right: 0, bottom: 400, left: 0, controls: 80 } },
+  ]
+  for (const c of cases) {
+    for (const layout of ['camera', 'inset'] as const) {
+      it(`${c.name}, ${layout} layout`, () => {
+        const r = viewRects({ layout, cssWidth: c.w, cssHeight: c.h, pixelRatio: ratio, bufferWidth: c.w * ratio, bufferHeight: c.h * ratio, sensorAspect: 1.5, legend, gridInsets: c.insets })
+        const visible = { x: 0, y: c.insets.top * ratio, width: (c.w - c.insets.right) * ratio, height: (c.h - c.insets.bottom - c.insets.controls - c.insets.top) * ratio }
+        expect(inside(r.gate!, visible)).toBe(true)
+        expect(inside(r.legend!.rect, visible)).toBe(true)
+        expect(overlaps(r.gate!, r.legend!.rect)).toBe(false)
+        if (layout === 'inset') {
+          expect(overlaps(r.gate!, r.editor!)).toBe(false)
+          expect(overlaps(r.legend!.rect, r.editor!)).toBe(false)
+        }
+        expect(r.gate!.width).toBeGreaterThan(200)
+      })
+    }
+  }
+  it('with false colour off, the picture keeps the whole camera rectangle', () => {
+    const insets = { top: 70, right: 0, bottom: 0, left: 0, controls: 80 }
+    const r = viewRects({ layout: 'camera', cssWidth: 1194, cssHeight: 834, pixelRatio: 2, bufferWidth: 2388, bufferHeight: 1668, sensorAspect: 1.5, legend: null, gridInsets: insets })
+    expect(r.gate).toEqual(fitGate({ x: 0, y: 0, width: 2388, height: 1668 }, 1.5))
+  })
+  it('a legend already clear (a column beside the gate in a wide view) leaves the picture where it is', () => {
+    const insets = { top: 70, right: 0, bottom: 0, left: 0, controls: 80 }
+    const input = { layout: 'camera' as const, cssWidth: 2600, cssHeight: 1000, pixelRatio: 1, bufferWidth: 2600, bufferHeight: 1000, sensorAspect: 1.5, gridInsets: insets }
+    const off = viewRects({ ...input, legend: null })
+    const on = viewRects({ ...input, legend })
+    expect(on.legend!.placement).toBe('side')
+    expect(on.gate).toEqual(off.gate)
+  })
+  it('the strip width is known before the legend is shown: the same as once shown', () => {
+    for (const layout of ['camera', 'inset'] as const) {
+      const input = { layout, cssWidth: 1194, cssHeight: 834, pixelRatio: 2, bufferWidth: 2388, bufferHeight: 1668, sensorAspect: 1.5, gridInsets: { top: 70, right: 380, bottom: 0, left: 0, controls: 80 } }
+      const off = viewRects({ ...input, legend: null, legendRoom: legend })
+      const on = viewRects({ ...input, legend, legendRoom: legend })
+      expect(on.legend!.placement).toBe('below')
+      expect(off.stripWidth).toBe(on.legend!.rect.width)
+      expect(on.stripWidth).toBe(on.legend!.rect.width)
+      expect(off.legend).toBeNull()
+    }
+  })
+  it('the camera grid’s strip is above the bottom controls too', () => {
+    const insets = { top: 70, right: 0, bottom: 0, left: 0, controls: 80 }
+    const r = viewRects({ layout: 'camera', cssWidth: 1194, cssHeight: 834, pixelRatio: 2, bufferWidth: 2388, bufferHeight: 1668, sensorAspect: 1.5, tileAspects: [1.5, 1.5], legend, gridInsets: insets })
+    expect(r.legend!.rect.y + r.legend!.rect.height).toBeLessThanOrEqual((834 - 80) * 2)
+  })
+})
