@@ -28,7 +28,7 @@ type Point = { x: number; y: number }
 type PageRect = { x: number; y: number; width: number; height: number }
 
 /** The transform gizmo's pick meshes, as three-stdlib builds them: one group per mode, one mesh per handle name. */
-type GizmoLike = THREE.Object3D & { isTransformControlsGizmo: true; mode: string; picker: Record<string, THREE.Object3D> }
+type GizmoLike = THREE.Object3D & { isTransformControlsGizmo: true; mode: string; picker: Record<string, THREE.Object3D>; gizmo: Record<string, THREE.Object3D> }
 
 function findGizmo(scene: THREE.Scene): GizmoLike | undefined {
   let found: GizmoLike | undefined
@@ -645,6 +645,30 @@ export function E2EHook() {
         const raycaster = new THREE.Raycaster()
         raycaster.setFromCamera(new THREE.Vector2(((p.x - r.left) / r.width) * 2 - 1, -((p.y - r.top) / r.height) * 2 + 1), camera)
         return raycaster.intersectObject(picker, true).find((i) => i.object.visible)?.object.name ?? null
+      },
+      /**
+       * The page box (CSS px) of the gizmo's drawn handles in its current mode, as the last frame left them (it updates no matrices), or null
+       * with no gizmo shown.
+       */
+      gizmoDrawnBox(): { left: number; top: number; right: number; bottom: number } | null {
+        const gizmo = findGizmo(scene)
+        const drawn = gizmo?.gizmo[gizmo.mode]
+        if (!drawn || !gizmo.visible) return null
+        const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }
+        const v = new THREE.Vector3()
+        for (const child of drawn.children) {
+          const mesh = child as THREE.Mesh
+          if (!mesh.visible || !mesh.geometry) continue
+          const pos = mesh.geometry.getAttribute('position')
+          for (let i = 0; i < pos.count; i++) {
+            const p = toScreen(v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld))
+            box.left = Math.min(box.left, p.x)
+            box.top = Math.min(box.top, p.y)
+            box.right = Math.max(box.right, p.x)
+            box.bottom = Math.max(box.bottom, p.y)
+          }
+        }
+        return Number.isFinite(box.left) ? box : null
       },
       /** The on-page direction (unit length) in which the node's local `axis` points. */
       screenAxisOf(nodeId: string, axis: 'x' | 'y' | 'z'): Point | null {

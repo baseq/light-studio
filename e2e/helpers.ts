@@ -806,7 +806,14 @@ type E2EHook = {
 export async function dragGizmoHandle(page: Page, nodeId: string, handle: string, d: { dx: number; dy: number }): Promise<void> {
   const from = await gizmoHandleAt(page, nodeId, handle)
   const to = { x: from.x + d.dx, y: from.y + d.dy }
-  await clearOfDrawer(page, [from, to], () => dragBetween(page, from, to))
+  if (!(await underDrawer(page, [from, to]))) return dragBetween(page, from, to)
+  // The gizmo keeps inside the view the drawer leaves (gizmo-fit design): with the drawer tucked away it may be larger, so its handle is
+  // found again (clearOfDrawer's points would be stale).
+  await tuckDrawer(page)
+  await settled(page)
+  const again = await gizmoHandleAt(page, nodeId, handle)
+  await dragBetween(page, again, { x: again.x + d.dx, y: again.y + d.dy })
+  await openDrawer(page)
 }
 
 /** The on-page unit direction of a node's local axis. */
