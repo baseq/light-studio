@@ -143,6 +143,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Screenshots: `82-camera-limit.png`, `86-portrait-add-ring.png`.
 - Suggestion: hide the Fine/Snap bar while a ring is open, or open the ring further up.
 - Confidence: high.
+- Status (2026-12-10): fixed, `docs/superpowers/specs/2026-12-10-ring-hides-transform-bar-design.md`: the Transform bar is hidden while a ring is open and comes back unchanged when it closes.
 
 **m8. Portrait keeps a side drawer that leaves little room**
 - Journey 8. In portrait (834 pt wide) the drawer takes about 40% of the width at full height, its lower half empty, and the box's X arrow

@@ -305,3 +305,25 @@ describe('"Aimed: move only" (aim-lock design, rules 4 and 10)', () => {
     expect(label()).toBeNull()
   })
 })
+
+describe('an open ring hides the Transform bar (UX review m7)', () => {
+  it('is hidden while a ring is open and shown again, unchanged, when it closes', () => {
+    bar()
+    act(() => {
+      E().select('b')
+      E().setFineEnabled(true)
+    })
+    expect(group()).not.toBeNull()
+    act(() => E().openRing({ kind: 'add', at: { x: 500, y: 400 }, nodeId: null, floorPoint: null, pointerId: null, fromButton: true }))
+    expect(group()).toBeNull()
+    act(() => E().closeRing())
+    expect(group()).not.toBeNull()
+    expect(button('Fine')).toHaveAttribute('aria-pressed', 'true')
+  })
+  it('is hidden by a hold’s ring on an object too', () => {
+    bar()
+    act(() => E().select('b'))
+    act(() => E().openRing({ kind: 'object', at: { x: 500, y: 700 }, nodeId: 'b', floorPoint: null, pointerId: 1 }))
+    expect(group()).toBeNull()
+  })
+})
