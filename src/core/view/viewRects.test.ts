@@ -426,3 +426,42 @@ describe('with false colour on, one camera’s picture and legend fit the visibl
     expect(r.legend!.rect.y + r.legend!.rect.height).toBeLessThanOrEqual((834 - 80) * 2)
   })
 })
+
+describe('a bottom sheet covering the canvas (portrait-sheet design, review fix): the views it would hide lie above it', () => {
+  // iPad portrait, the sheet's top at 597 px.
+  const W = 834
+  const H = 1194
+  const covered = H - 597
+  it('stacked split: both views above the sheet, the camera on top', () => {
+    expect(layoutRects('split', W, H, false, covered)).toEqual({
+      editor: { x: 0, y: 298.5, width: W, height: 298.5 },
+      camera: { x: 0, y: 0, width: W, height: 298.5 },
+      arrangement: 'stacked',
+    })
+  })
+  it('side-by-side split (a 12.9" iPad in portrait): both views above the sheet', () => {
+    const r = layoutRects('split', 1024, 1366, false, 683)
+    expect(r.editor).toEqual({ x: 0, y: 0, width: 512, height: 683 })
+    expect(r.camera).toEqual({ x: 512, y: 0, width: 512, height: 683 })
+  })
+  it('the camera view alone: above the sheet', () => {
+    expect(layoutRects('camera', W, H, false, covered).camera).toEqual({ x: 0, y: 0, width: W, height: 597 })
+  })
+  it('the editor view alone keeps the whole canvas (the 3D view pans instead)', () => {
+    expect(layoutRects('editor', W, H, false, covered).editor).toEqual({ x: 0, y: 0, width: W, height: H })
+  })
+  it('inset, camera large: the camera view above the sheet, the editor inset at its bottom left', () => {
+    const r = layoutRects('inset', W, H, false, covered)
+    expect(r.camera).toEqual({ x: 0, y: 0, width: W, height: 597 })
+    expect(r.editor).toEqual({ x: INSET_MARGIN_PX, y: 597 - INSET_MARGIN_PX - 597 * INSET_WIDTH_FRACTION, width: W * INSET_WIDTH_FRACTION, height: 597 * INSET_WIDTH_FRACTION })
+  })
+  it('inset, swapped: the editor keeps the whole canvas, the camera inset sits above the sheet', () => {
+    const r = layoutRects('inset', W, H, true, covered)
+    expect(r.editor).toEqual({ x: 0, y: 0, width: W, height: H })
+    expect(r.camera!.y + r.camera!.height).toBe(597 - INSET_MARGIN_PX)
+  })
+  it('viewRects takes the covered part from the grid insets’ bottom', () => {
+    const r = viewRects({ layout: 'split', cssWidth: W, cssHeight: H, pixelRatio: 1, bufferWidth: W, bufferHeight: H, sensorAspect: 1.5, gridInsets: { top: 132, right: 0, bottom: covered, left: 0, controls: 80 } })
+    expect(r.editor!.y + r.editor!.height).toBe(597)
+  })
+})

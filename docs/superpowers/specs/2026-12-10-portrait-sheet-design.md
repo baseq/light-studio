@@ -26,6 +26,13 @@ narrower than 700 px: no iPad is.
    none, starts again. Not in the plan (it has its own pan) or with the editor view hidden; not for the side drawer (landscape is
    unchanged).
 
+5. **Views the sheet would hide lie above it** (review fix). With a bottom sheet open (the grid insets' bottom), `layoutRects` lays out in
+   the area above it: both split views (stacked, or side by side on a 12.9" iPad), the camera view alone or large, and the inset (just
+   above the sheet). The editor view alone or large keeps the whole canvas: rule 4 pans its selection clear. The pan does nothing when the
+   free area is smaller than twice the margin.
+6. Known moments a selection gets its pan later, by rule 4's wording: switching from the plan to 3D, turning the iPad to portrait, undo or
+   redo changing the selection, opening a tucked sheet. Each is the first frame the sheet is open while that object is selected.
+
 ## Approaches considered
 
 - A sheet dragged between half and nearly full height (detents, as Apple Maps): every part that keeps clear of the sheet would follow its

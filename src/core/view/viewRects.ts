@@ -34,27 +34,35 @@ export const INSET_WIDTH_FRACTION = 0.3
  * camera right) when the area is at least `SIDE_BY_SIDE_MIN_WIDTH` wide, otherwise stacked with the camera view on top. Inset: the large
  * view fills the area, the small one is `INSET_WIDTH_FRACTION` of the area's width and of its height (the large view's aspect),
  * `INSET_MARGIN_PX` in from the left and bottom edges; the camera view is the large one unless `swapped`.
+ *
+ * `coveredBottom` (CSS px): how much of the area's bottom a bottom sheet covers. Every view it would hide lies above it: both split views,
+ * the camera view alone or large, and the inset; only the editor view alone or large keeps the whole area (the 3D view pans its selection
+ * clear instead: portrait-sheet design).
  */
-export function layoutRects(layout: ViewLayout, width: number, height: number, swapped = false): LayoutRects {
+export function layoutRects(layout: ViewLayout, width: number, height: number, swapped = false, coveredBottom = 0): LayoutRects {
   const w = Math.max(0, width)
   const h = Math.max(0, height)
+  const hv = Math.max(0, h - Math.max(0, coveredBottom))
   const all = { x: 0, y: 0, width: w, height: h }
+  const above = { x: 0, y: 0, width: w, height: hv }
   if (layout === 'editor') return { editor: all, camera: null, arrangement: 'single' }
-  if (layout === 'camera') return { editor: null, camera: all, arrangement: 'single' }
+  if (layout === 'camera') return { editor: null, camera: above, arrangement: 'single' }
   if (layout === 'inset') {
-    const sw = w * INSET_WIDTH_FRACTION
-    const sh = h * INSET_WIDTH_FRACTION
+    // The small view has the large one's aspect: a fraction of its width and height.
+    const large = swapped ? all : above
+    const sw = large.width * INSET_WIDTH_FRACTION
+    const sh = large.height * INSET_WIDTH_FRACTION
     const x = Math.min(INSET_MARGIN_PX, Math.max(0, w - sw))
-    const y = Math.max(0, h - INSET_MARGIN_PX - sh)
+    const y = Math.max(0, hv - INSET_MARGIN_PX - sh)
     const small = { x, y, width: sw, height: sh }
-    return swapped ? { editor: all, camera: small, arrangement: 'inset', inset: 'camera' } : { editor: small, camera: all, arrangement: 'inset', inset: 'editor' }
+    return swapped ? { editor: all, camera: small, arrangement: 'inset', inset: 'camera' } : { editor: small, camera: above, arrangement: 'inset', inset: 'editor' }
   }
   if (w >= SIDE_BY_SIDE_MIN_WIDTH) {
     const half = w / 2
-    return { editor: { x: 0, y: 0, width: half, height: h }, camera: { x: half, y: 0, width: w - half, height: h }, arrangement: 'side-by-side' }
+    return { editor: { x: 0, y: 0, width: half, height: hv }, camera: { x: half, y: 0, width: w - half, height: hv }, arrangement: 'side-by-side' }
   }
-  const half = h / 2
-  return { editor: { x: 0, y: half, width: w, height: h - half }, camera: { x: 0, y: 0, width: w, height: half }, arrangement: 'stacked' }
+  const half = hv / 2
+  return { editor: { x: 0, y: half, width: w, height: hv - half }, camera: { x: 0, y: 0, width: w, height: half }, arrangement: 'stacked' }
 }
 
 /**
@@ -269,7 +277,7 @@ export function viewRects(input: ViewRectsInput): ViewRects {
 
 function viewRectsOf(input: ViewRectsInput): ViewRects {
   const swapped = input.swapped === true
-  const css = layoutRects(input.layout, input.cssWidth, input.cssHeight, swapped)
+  const css = layoutRects(input.layout, input.cssWidth, input.cssHeight, swapped, input.gridInsets?.bottom ?? 0)
   const device = (r: Rect | null) => (r ? toDevicePixels(r, input.pixelRatio, input.bufferWidth, input.bufferHeight) : null)
   const editor = device(css.editor)
   const camera = device(css.camera)

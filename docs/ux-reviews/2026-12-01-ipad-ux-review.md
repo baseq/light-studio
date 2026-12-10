@@ -153,6 +153,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Screenshot: `85-portrait-table-selected.png`.
 - Suggestion: use the bottom sheet in iPad portrait too (half height, draggable), as Procreate and Figma do on iPad.
 - Confidence: high.
+- Status (2026-12-10): fixed, `docs/superpowers/specs/2026-12-10-portrait-sheet-design.md`: every portrait window has the drawer as a bottom sheet over the lower half (not draggable to resize, for now); the 3D view pans once so a selection sits in the free view above it (owner's choice); split, camera and inset views lie above the sheet.
 
 **m9. Labels overlap in the plan**
 - Journeys 4 and 8. "Fresnel spot 1" and "Large soft box 1" print over each other; Camera 2, 3 and 4 stack; beam angles ("30°", "180°")

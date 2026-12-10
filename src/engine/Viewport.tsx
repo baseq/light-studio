@@ -215,8 +215,9 @@ export function Viewport() {
           <GridFloor />
         </group>
         <SceneNodes />
-        <Gizmo />
+        {/* Before the gizmo: a pan lands before the gizmo sizes itself for the frame. */}
         <ClearOfSheet />
+        <Gizmo />
         <TargetMarker />
         <E2EHook />
         <HoldPicker pickerRef={picker} />

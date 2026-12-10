@@ -16,6 +16,11 @@ describe('clearShiftPx', () => {
     expect(clearShiftPx({ x: 20, y: 300 }, free)).toEqual({ dx: 20 - 417, dy: 300 - (132 + 385 / 2) })
   })
 
+  it('is null when the free area is too small to hold a centre (an editor view under the sheet)', () => {
+    expect(clearShiftPx({ x: 417, y: 900 }, { x: 0, y: 597, width: 834, height: 0 })).toBeNull()
+    expect(clearShiftPx({ x: 417, y: 900 }, { x: 0, y: 500, width: 834, height: 2 * CLEAR_MARGIN_PX - 1 })).toBeNull()
+  })
+
   it('is null for a point that is not a number (an object at the eye)', () => {
     expect(clearShiftPx({ x: Number.NaN, y: 300 }, free)).toBeNull()
   })

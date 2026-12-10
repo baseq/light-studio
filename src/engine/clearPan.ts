@@ -11,11 +11,14 @@ type Point = { x: number; y: number }
 
 /**
  * The page shift (CSS px, from where the centre is drawn to where it should be: positive dx left, positive dy up) that brings `centre` to
- * the middle of `free`, or null when it lies inside `free` shrunk by CLEAR_MARGIN_PX (or is not a number).
+ * the middle of `free`, or null when it lies inside `free` shrunk by CLEAR_MARGIN_PX, `free` is too small for that, or the centre is not a
+ * number.
  */
 export function clearShiftPx(centre: Point, free: Rect): { dx: number; dy: number } | null {
   if (!Number.isFinite(centre.x) || !Number.isFinite(centre.y)) return null
   const m = CLEAR_MARGIN_PX
+  // Too small to hold a centre (an editor view the sheet covers): no pan would help.
+  if (free.width < 2 * m || free.height < 2 * m) return null
   const inside = centre.x >= free.x + m && centre.x <= free.x + free.width - m && centre.y >= free.y + m && centre.y <= free.y + free.height - m
   if (inside) return null
   return { dx: centre.x - (free.x + free.width / 2), dy: centre.y - (free.y + free.height / 2) }

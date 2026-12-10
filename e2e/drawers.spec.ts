@@ -1,5 +1,12 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, fill, nodeIdOf, openDrawer, press, screenPointOf, settled, tuckDrawer } from './helpers.js'
+import { test, expect, activate, addFromAddButton, chooseLayout, fill, inStage, nodeIdOf, openDrawer, press, screenPointOf, settled, tuckDrawer, viewRects } from './helpers.js'
+
+/** StageShell's BOTTOM_CONTROLS_ROW_PX (16 + 56 + 8): the Add button's row over the sheet. */
+const BOTTOM_CONTROLS_ROW_PX = 80
+
+type Box = { left: number; top: number; right: number; bottom: number }
+const drawnGizmoBox = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __lightStudioE2E: { gizmoDrawnBox(): Box | null } }).__lightStudioE2E.gizmoDrawnBox())
 
 // A portrait tablet: the settings drawer opens as a bottom sheet over the lower half on a selection (UX review m8), and the object list is a sheet opened from the top bar.
 test.use({ viewport: { width: 834, height: 1194 }, hasTouch: true })
@@ -65,16 +72,46 @@ test('portrait: a box added under the sheet’s edge is panned into the free vie
   await expect(drawer(page)).toHaveAttribute('data-mode', 'sheet')
   const id = await nodeIdOf(page, 'Box 1')
   const bar = (await page.getByRole('banner').boundingBox())!
-  const sheetTop = 597
+  await expect.poll(async () => (await drawer(page).boundingBox())?.y).toBe(597) // at rest
   const freeTop = bar.y + bar.height
-  const freeBottom = sheetTop - 80 // the bottom controls' row over the sheet
+  const freeBottom = 597 - BOTTOM_CONTROLS_ROW_PX
   const middle = (freeTop + freeBottom) / 2
   await expect.poll(async () => Math.abs((await screenPointOf(page, id)).y - middle), { message: 'the box is in the middle of the free view' }).toBeLessThan(2)
-  const panned = await screenPointOf(page, id)
-  expect(Math.abs(panned.x - 834 / 2)).toBeLessThan(2)
-  // Tucked away and opened again, the same selection: no second pan.
+  expect(Math.abs((await screenPointOf(page, id)).x - 834 / 2)).toBeLessThan(2)
+  // Its gizmo has room: larger than the smallest (rings 56 px across, reach 70 px).
+  await settled(page)
+  const gizmo = (await drawnGizmoBox(page))!
+  expect(gizmo.bottom - gizmo.top).toBeGreaterThan(120)
+
+  // Moved towards the eye, under the sheet; tucked away and opened again with the same selection: the view does not follow (once only).
+  // Moved where a pan would be due again (within 48 px of the free view's edge, or past it), within the room's bounds.
+  const due = (p: { x: number; y: number }) => p.x < 48 || p.x > 834 - 48 || p.y < freeTop + 48 || p.y > freeBottom - 48
+  let moved = await screenPointOf(page, id)
+  for (const [x, z] of [['3', '3'], ['-3', '3'], ['4', '4'], ['-4', '4']] as const) {
+    await fill(page, 'Position X', x)
+    await fill(page, 'Position Z', z)
+    await settled(page)
+    moved = await screenPointOf(page, id)
+    if (due(moved)) break
+  }
+  expect(due(moved), `the box moved where a pan would be due: ${JSON.stringify(moved)}`).toBe(true)
   await tuckDrawer(page)
   await openDrawer(page)
   await settled(page)
-  expect(await screenPointOf(page, id)).toEqual(panned)
+  expect(await screenPointOf(page, id)).toEqual(moved)
+})
+
+// Review fix: in portrait the split views lie above an open sheet, not under it.
+test('portrait: split view’s two views lie above the open sheet', async ({ page }) => {
+  await page.setViewportSize({ width: 834, height: 1194 })
+  await page.goto('/?e2e')
+  await inStage(page, 'camera')
+  await addFromAddButton(page, 'Camera')
+  await openDrawer(page)
+  await expect(drawer(page)).toHaveAttribute('data-mode', 'sheet')
+  const rects = await chooseLayout(page, 'Split view')
+  expect(rects.arrangement).toBe('stacked')
+  await expect.poll(async () => { const r = await viewRects(page); return r.editor!.y + r.editor!.height }).toBeLessThanOrEqual(597)
+  const r = await viewRects(page)
+  expect(r.camera!.y + r.camera!.height).toBeLessThanOrEqual(r.editor!.y + 0.5)
 })
