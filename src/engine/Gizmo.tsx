@@ -17,7 +17,7 @@ import { fineDrag } from './fineGizmo'
 import { requestFrame } from './frames'
 import { useGestureElement } from './gesturePointers'
 import { getObject, subscribeRegistry } from './objectRegistry'
-import { GIZMO_REACH, fitGizmoSize, freeGizmoArea, gizmoUnitPx, perspectiveStretch, thickenGizmoLines } from './gizmoFit'
+import { GIZMO_REACH, fitGizmoSize, freeGizmoArea, gizmoUnitPx, perspectiveStretch, setGizmoSize, thickenGizmoLines } from './gizmoFit'
 import { NEAR_MISS_PX, PICKER_WIDTH, widenPickers } from './gizmoPickers'
 import { grabNearMiss, orientPlaneBeforePress } from './gizmoPress'
 import { EDITOR_ONLY } from './metering'
@@ -52,7 +52,7 @@ function editorPxOf(object: THREE.Object3D, camera: THREE.Camera, canvas: HTMLCa
 }
 
 /** What fitGizmo reads and sets of three-stdlib's TransformControls (public fields, untyped in drei's ref). */
-type FitControls = DragInternals & { dragging: boolean; size: number; gizmo: Parameters<typeof thickenGizmoLines>[0] }
+type FitControls = DragInternals & { dragging: boolean; gizmo: Parameters<typeof thickenGizmoLines>[0] & { size: number } }
 
 /**
  * Sizes the gizmo so its reach keeps inside the part of the editor view the screen leaves uncovered (shrunk near an edge, down to rings
@@ -62,7 +62,7 @@ function fitGizmo(c: FitControls, object: THREE.Object3D, canvas: HTMLCanvasElem
   const page = canvas.getBoundingClientRect()
   const editor = editorRectOnPage(page) ?? { x: page.left, y: page.top, width: page.width, height: page.height }
   const base = coarsePointer() ? 1.6 : 1
-  const stretch = perspectiveStretch(c.camera, object.getWorldPosition(centre), editor, c.dragging ? c.size : base)
+  const stretch = perspectiveStretch(c.camera, object.getWorldPosition(centre), editor, c.dragging ? c.gizmo.size : base)
   if (!c.dragging) {
     const at = editorPxOf(object, c.camera, canvas)
     const size = fitGizmoSize({
@@ -72,9 +72,9 @@ function fitGizmo(c: FitControls, object: THREE.Object3D, canvas: HTMLCanvasElem
       centre: { x: editor.x + at.x, y: editor.y + at.y },
       free: freeGizmoArea(editor, { x: page.left, y: page.top, width: page.width, height: page.height }, cameraGridInsets()),
     })
-    if (c.size !== size) c.size = size
+    setGizmoSize(c, size)
   }
-  thickenGizmoLines(c.gizmo, gizmoUnitPx(c.size, editor.height, c.camera, stretch))
+  thickenGizmoLines(c.gizmo, gizmoUnitPx(c.gizmo.size, editor.height, c.camera, stretch))
 }
 
 export function Gizmo() {

@@ -9,6 +9,7 @@ import {
   freeGizmoArea,
   gizmoUnitPx,
   perspectiveStretch,
+  setGizmoSize,
   thickenGizmoLines,
 } from './gizmoFit'
 
@@ -219,5 +220,41 @@ describe('thickenGizmoLines', () => {
     const g = controls()
     thickenGizmoLines(g, 100)
     expect(bands(g.gizmo.translate, 'X')).toHaveLength(2)
+  })
+})
+
+describe('setGizmoSize', () => {
+  it('sizes the drawn gizmo without a change event (which would draw the camera view again each frame)', () => {
+    const c = new TransformControls(new THREE.PerspectiveCamera(), undefined as unknown as HTMLElement)
+    const changes = vi.fn()
+    ;(c as unknown as THREE.EventDispatcher<{ change: object }>).addEventListener('change', changes)
+    setGizmoSize(c as unknown as Parameters<typeof setGizmoSize>[0], 0.7)
+    expect(changes).not.toHaveBeenCalled()
+    expect((c as unknown as { gizmo: { size: number } }).gizmo.size).toBe(0.7)
+  })
+})
+
+describe('the outline while a handle is grabbed', () => {
+  it('stays black, at 0.6 of its band’s opacity, when three-stdlib highlights or dims the handles', () => {
+    const camera = new THREE.PerspectiveCamera()
+    camera.position.set(0, 2, 5)
+    camera.lookAt(0, 0, 0)
+    camera.updateMatrixWorld()
+    const c = new TransformControls(camera, undefined as unknown as HTMLElement)
+    const target = new THREE.Object3D()
+    new THREE.Scene().add(target, c)
+    c.attach(target)
+    c.setMode('rotate')
+    const g = (c as unknown as { gizmo: { gizmo: Groups } }).gizmo
+    thickenGizmoLines(g, 100)
+    ;(c as unknown as { axis: string }).axis = 'X'
+    c.updateMatrixWorld()
+    for (const name of ['X', 'Y']) {
+      const [band, outline] = bands(g.gizmo.rotate, name).sort((a, b) => tube(a) - tube(b))
+      outline!.onBeforeRender(undefined as never, undefined as never, camera, outline!.geometry, outline!.material as THREE.Material, null as never)
+      const m = outline!.material as THREE.MeshBasicMaterial
+      expect(m.color.getHex()).toBe(0x000000)
+      expect(m.opacity).toBeCloseTo(0.6 * (band!.material as THREE.MeshBasicMaterial).opacity, 6)
+    }
   })
 })

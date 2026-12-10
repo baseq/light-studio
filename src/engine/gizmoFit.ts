@@ -90,6 +90,15 @@ export function fitGizmoSize(p: { base: number; unitPxAtOne: number; reach: numb
   return Math.min(base, Math.max(smallest, room / (reach * unitPxAtOne)))
 }
 
+/**
+ * Sizes the drawn gizmo (`controls.gizmo.size`, the only reader of the size in three-stdlib) without the controls' `size` setter, whose
+ * change event would mark the camera view for drawing again on every frame the size follows an orbit. Set before the frame's render, so
+ * no frame needs requesting. The pickers are scaled with the handles, so the frame pressed on picks at the size drawn.
+ */
+export function setGizmoSize(controls: { gizmo: { size: number } }, size: number): void {
+  controls.gizmo.size = size
+}
+
 type Band = { band: THREE.Mesh; outline: THREE.Mesh; curve: THREE.Curve<THREE.Vector3>; segments: number; closed: boolean }
 const BANDS = 'lightStudioBands'
 const BUILT_AT = 'lightStudioBandsPx'
@@ -144,6 +153,14 @@ export function thickenGizmoLines(gizmo: { gizmo: Record<'translate' | 'rotate' 
         }
         b.band.renderOrder = line.renderOrder
         b.outline.renderOrder = OUTLINE_ORDER
+        // three-stdlib's update greys every handle's material on highlight or dimming: the outline stays black, following only its band's
+        // opacity (dimmed with it).
+        const outlineMaterial = b.outline.material as THREE.MeshBasicMaterial
+        const bandMaterialOf = b.band.material as THREE.MeshBasicMaterial
+        b.outline.onBeforeRender = () => {
+          outlineMaterial.color.setHex(0x000000)
+          outlineMaterial.opacity = 0.6 * bandMaterialOf.opacity
+        }
         group.remove(line)
         line.geometry.dispose()
         group.add(b.outline, b.band)

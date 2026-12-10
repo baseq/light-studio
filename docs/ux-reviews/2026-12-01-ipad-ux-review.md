@@ -129,6 +129,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Screenshots: `09-rotate-gizmo.png`, `41-light-rotate-gizmo.png`, `24-fresnel-added.png`.
 - Suggestion: draw the rings 3 to 4 pt wide (with a darker outline for contrast on bright floors), and cap the gizmo's screen size to the
   free area between the top bar, the drawer and the bottom bar.
+- Status (2026-12-10): fixed, `docs/superpowers/specs/2026-12-10-gizmo-fit-design.md`: the gizmo's lines are 4 px bands with a dark outline; its size keeps its reach inside the view left free by the top bar, an open drawer and the bottom controls (down to rings 56 px across), held during a drag.
 - Confidence: medium-high; finger feel is not testable here.
 
 **m6. The false colour legend is partly hidden**
