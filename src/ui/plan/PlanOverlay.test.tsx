@@ -968,8 +968,37 @@ describe('PlanOverlay: labels never print over each other (plan-labels design, U
     act(() => E().select('b'))
     render(<PlanOverlay />)
     expect(screen.getByText('Large soft box 1').getAttribute('text-anchor')).toBe('start')
-    const other = screen.queryByText('Fresnel spot 1')
-    if (other) expect(other.getAttribute('text-anchor')).not.toBe('start')
+    // The other light's name is not left out: its other side is free.
+    expect(screen.getByText('Fresnel spot 1').getAttribute('text-anchor')).toBe('end')
+  })
+
+  it('a name stays inside the plan: near its left edge, with its right taken, it goes below, not off the edge to the left', () => {
+    S().apply((d) => addNode(d, { ...createLight('point', 'Fresnel 1'), id: 'a' }))
+    S().apply((d) => addNode(d, { ...createLight('point', 'Fresnel 2'), id: 'b' }))
+    // Drawn at x 40: a name to the left would start off the plan.
+    place('a', [-3.6, 2, 0])
+    place('b', [-3.6, 2, 0.1])
+    render(<PlanOverlay />)
+    const name = screen.getByText('Fresnel 2')
+    expect(name.getAttribute('text-anchor')).toBe('middle')
+    expect(labelBox({ x: Number(name.getAttribute('x')), y: Number(name.getAttribute('y')), anchor: 'middle' }, 'Fresnel 2').x).toBeGreaterThanOrEqual(0)
+  })
+
+  it('a name keeps out of the camera inset’s hole: a spot facing right beside it writes its name on its right', () => {
+    const corner = { x: 16, y: 404, width: 240, height: 180 }
+    setLiveViews({ device: { editor: RECT, camera: corner, gate: null, legend: null, arrangement: 'inset', inset: 'camera' }, css: { editor: RECT, camera: corner, gate: null, legend: null }, arrangement: 'inset', inset: 'camera', pixelRatio: 1 })
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Fresnel 1'), id: 'l' }))
+    // Drawn at (290, 420), facing east: its name would usually go left, into the hole.
+    place('l', [-1.1, 2, 1.2], -Math.PI / 2)
+    render(<PlanOverlay />)
+    expect(screen.getByText('Fresnel 1').getAttribute('text-anchor')).toBe('start')
+  })
+
+  it('an object wholly under the drawer: every place runs past the plan in view, so its name keeps its usual side (rule 2)', () => {
+    S().apply((d) => addNode(d, { ...createLight('point', 'Fresnel 1'), id: 'l' }))
+    place('l', [3, 2, 0])
+    render(<PlanOverlay visible={(r) => ({ ...r, width: r.width - 300 })} />)
+    expect(screen.getByText('Fresnel 1').getAttribute('text-anchor')).toBe('start')
   })
 
   it('angles say what they are: a light’s beam, a camera’s view', () => {

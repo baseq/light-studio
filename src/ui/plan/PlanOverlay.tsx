@@ -123,9 +123,8 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
   const symbols = planSymbols()
   const selectedAimed = symbols.some((s) => s.id === selectedId && 'target' in s && s.target !== null)
   const dragging = planDragging()
-  // Where the plan in view ends on the right (an open drawer covers the rest), in the overlay's own pixels: names stay left of it.
+  // The plan in view (the screen's bars and an open drawer cover the rest): labels stay inside it.
   const area = visible ? visible(rect) : rect
-  const rightEdge = area.x + area.width - rect.x
   const targetDragging = planTargetDragging()
   // The inset (M3 Task 6): in the small editor view the distance labels are left out (no room); where the camera view is the inset over the
   // plan, nothing of the plan is drawn over it, nor takes its presses (a hole in the overlay).
@@ -168,7 +167,14 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
           <LightSymbol key={s.id} s={s} view={view} local={local} />
         ),
       )}
-      <PlanLabels symbols={symbols} view={view} local={local} rightEdge={rightEdge} keep={[selectedId, dragging, targetDragging]} />
+      <PlanLabels
+        symbols={symbols}
+        view={view}
+        local={local}
+        inView={{ x: area.x - rect.x, y: area.y - rect.y, width: area.width, height: area.height }}
+        hole={over ? { x: over.x - rect.x, y: over.y - rect.y, width: over.width, height: over.height } : null}
+        keep={[selectedId, dragging, targetDragging]}
+      />
       {dragging !== null && !small && <DragDistance id={dragging} local={local} />}
       {!small && symbols.map((s) => ((s.id === dragging || s.id === targetDragging) && s.target ? <TargetDistance key={`distance-${s.id}`} s={s} local={local} /> : null))}
       {/* A wall is turned by its corners, not a rotate handle. */}
@@ -204,19 +210,22 @@ const ANGLE_SHIFT_PX = 16
 /**
  * Where an object's name may go, most preferred first (plan-labels design, rule 2): to the right of its symbol, or to its left when the
  * symbol faces right (`facing`, its heading on the screen, so the name never covers its beam or wedge and the angle written there); then the
- * other side, then above it, then below it. A spot that would run past `rightEdge` (where the plan in view ends: an open drawer covers the
- * rest) is not offered, unless every spot would.
+ * other side, then above it, then below it.
  */
-function nameSpots(at: Local, text: string, facing: PlanPoint | undefined, rightEdge: number): LabelSpot[] {
+function nameSpots(at: Local, facing: PlanPoint | undefined): LabelSpot[] {
   const right: LabelSpot = { x: at.x + NAME_BESIDE_PX, y: at.y + 4, anchor: 'start' }
   const left: LabelSpot = { x: at.x - NAME_BESIDE_PX, y: at.y + 4, anchor: 'end' }
   const sides = facing !== undefined && facing.x > 0.3 ? [left, right] : [right, left]
-  const all: LabelSpot[] = [...sides, { x: at.x, y: at.y - NAME_ABOVE_PX, anchor: 'middle' }, { x: at.x, y: at.y + NAME_BELOW_PX, anchor: 'middle' }]
-  const inView = all.filter((p) => {
+  return [...sides, { x: at.x, y: at.y - NAME_ABOVE_PX, anchor: 'middle' }, { x: at.x, y: at.y + NAME_BELOW_PX, anchor: 'middle' }]
+}
+
+/** The spots whose label lies wholly inside `area` (the plan in view); all of them when none does (an object under the drawer). */
+function spotsInView(spots: LabelSpot[], text: string, area: Rect): LabelSpot[] {
+  const inside = spots.filter((p) => {
     const b = labelBox(p, text)
-    return b.x + b.width <= rightEdge
+    return b.x >= area.x && b.y >= area.y && b.x + b.width <= area.x + area.width && b.y + b.height <= area.y + area.height
   })
-  return inView.length > 0 ? inView : [left]
+  return inside.length > 0 ? inside : spots
 }
 
 /** A label's look: what it says, its colour and weight, whether it is dimmed (a light turned off), and (an angle's) its test id. */
@@ -228,13 +237,14 @@ const labelRank = (r: LabelRequest) => (r.keep ? 0 : 2) + (r.key.startsWith('nam
 /**
  * The plan's names and angles, placed so none prints over another or over another object's symbol (plan-labels design): the selection's
  * (and a dragged object's: `keep`) first and always drawn, then the other names, then the other angles; a label with no free place is left
- * out. Drawn over every symbol, with a paper-coloured halo so they read over the grid and objects. An angle says what it is ("30° beam",
+ * out, as is one outside the plan in view (`inView`) or in the camera inset's `hole`. Drawn over every symbol, with a paper-coloured halo so they read over the grid and objects. An angle says what it is ("30° beam",
  * "40° view").
  */
-function PlanLabels({ symbols, view, local, rightEdge, keep }: { symbols: PlanSymbol[]; view: PlanView; local: (p: PlanPoint) => Local; rightEdge: number; keep: (string | null)[] }) {
+function PlanLabels({ symbols, view, local, inView, hole, keep }: { symbols: PlanSymbol[]; view: PlanView; local: (p: PlanPoint) => Local; inView: Rect; hole: Rect | null; keep: (string | null)[] }) {
   const looks = new Map<string, LabelLook>()
   const requests: LabelRequest[] = []
-  const boxes: SymbolBox[] = []
+  // The camera inset's hole shows none of the plan: a label there would not be seen (an owner no object has).
+  const boxes: SymbolBox[] = hole ? [{ owner: '', box: hole }] : []
   for (const s of symbols) {
     const at = local(s.at)
     const half = s.kind === 'board' || s.kind === 'frame' ? PANEL_HALF_PX : SYMBOL_HALF_PX
@@ -243,7 +253,7 @@ function PlanLabels({ symbols, view, local, rightEdge, keep }: { symbols: PlanSy
     const dim = s.kind === 'light' && !s.enabled
     const facing = s.kind === 'light' && !beamAlongFloor(s) ? undefined : directionOfYaw(s.yaw)
     looks.set(`name-${s.id}`, { text: s.name, colour: INK, weight: 600, dim })
-    requests.push({ key: `name-${s.id}`, owner: s.id, text: s.name, spots: nameSpots(at, s.name, facing, rightEdge), keep: kept })
+    requests.push({ key: `name-${s.id}`, owner: s.id, text: s.name, spots: spotsInView(nameSpots(at, facing), s.name, inView), keep: kept })
     const angle = s.kind === 'light' ? beamAngle(s, view, local) : s.kind === 'camera' ? fovAngle(s, local) : null
     if (!angle) continue
     const text = `${Math.round(angle.deg)}° ${s.kind === 'camera' ? 'view' : 'beam'}`
@@ -251,7 +261,7 @@ function PlanLabels({ symbols, view, local, rightEdge, keep }: { symbols: PlanSy
     looks.set(key, { text, colour: angle.colour, weight: 700, dim, testId: key })
     // Where it is usually written, else a line below or above it (a pool's angle would otherwise meet its own light's name).
     const spots = [0, ANGLE_SHIFT_PX, -ANGLE_SHIFT_PX].map((dy): LabelSpot => ({ x: angle.at.x, y: angle.at.y + 4 + dy, anchor: 'middle' }))
-    requests.push({ key, owner: s.id, text, spots, keep: kept })
+    requests.push({ key, owner: s.id, text, spots: spotsInView(spots, text, inView), keep: kept })
   }
   // A stable sort: within each rank, the drawing order.
   const order = requests.sort((a, b) => labelRank(a) - labelRank(b))
@@ -278,12 +288,6 @@ function beamAlongFloor(s: Extract<PlanSymbol, { kind: 'light' }>): boolean {
   return !(s.aim.y < 0 && Math.hypot(s.aim.x, s.aim.z) < STEEP_FLOOR_PART)
 }
 
-/**
- * Where a light shines (owner checkpoint 2), with its spread written beside it: a spot's beam as a wedge of its cone angle along its
- * heading, or, aimed steeply down, the pool it lights on the floor (where its axis meets the floor, radius distance x tan(cone / 2)); a soft
- * box's light as a half disc on the side it faces (180°), or a circle when it faces the floor; a bulb's as a circle all round (no angle).
- * The sun and moon shine from the sky everywhere: no beam. A gelled light's beam is filled with its gelled colour (as its helper shows it).
- */
 type LightSymbolOf = Extract<PlanSymbol, { kind: 'light' }>
 
 /**
@@ -330,6 +334,12 @@ function fovAngle(s: Extract<PlanSymbol, { kind: 'camera' }>, local: (p: PlanPoi
   return { at: { x: at.x + h.x * FOV_LABEL_PX, y: at.y + h.z * FOV_LABEL_PX }, deg: (s.fovRad * 180) / Math.PI, colour: s.active ? ACTIVE_CAMERA : CAMERA }
 }
 
+/**
+ * Where a light shines (owner checkpoint 2), with its spread written beside it: a spot's beam as a wedge of its cone angle along its
+ * heading, or, aimed steeply down, the pool it lights on the floor (where its axis meets the floor, radius distance x tan(cone / 2)); a soft
+ * box's light as a half disc on the side it faces (180°), or a circle when it faces the floor; a bulb's as a circle all round (no angle).
+ * The sun and moon shine from the sky everywhere: no beam. A gelled light's beam is filled with its gelled colour (as its helper shows it).
+ */
 function LightBeam({ s, view, local }: { s: LightSymbolOf; view: PlanView; local: (p: PlanPoint) => Local }) {
   if (s.inSky) return null
   const mpp = view.metresPerPixel

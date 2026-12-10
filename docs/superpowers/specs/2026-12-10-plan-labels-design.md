@@ -15,9 +15,9 @@ In the plan, names print over each other ("Fresnel spot 1" over "Large soft box 
 
 1. Each angle says what it is: "30° beam" for a light's spread (a spot's cone, a soft box's 180°), "40° view" for a camera's horizontal field
    of view. A bulb has none, as before.
-2. A name's places, in order: its usual side (right of its symbol, or left when the symbol faces right), the other side, above, below. A
-   place that would run past the plan in view (under an open drawer) is not used unless every place would. An angle's places: where it is
-   written today, else one line below or above.
+2. A name's places, in order: its usual side (right of its symbol, or left when the symbol faces right), the other side, above, below. An
+   angle's places: where it is written today, else one line below or above. A place whose label would not lie wholly inside the plan in view (under the top bar or an open drawer, off an edge) is not used, unless
+   no place would (an object under the drawer). The camera inset's hole counts as taken.
 3. Labels are placed in this order: the selection's name and angle (and a dragged object's, or one whose target is dragged), then the other
    names, then the other angles, each in drawing order. Each takes its first place that covers no label already placed (2 px apart) and no
    other object's symbol (a light's or camera's within 15 px of its centre, a board's or frame's within 6 px); with none free it is left out.
