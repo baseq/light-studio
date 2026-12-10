@@ -2,7 +2,7 @@ import { type Page } from '@playwright/test'
 import { cameraEv100, cameraExposureScale, evForAverageLuminance, shutterSeconds } from '../src/core/optics/exposure.js'
 import { FALSE_COLOUR_BANDS, MID_GREY_EXPOSED, bandPercentText, bandStopsText, falseColourOf, stopsFromGrey, videoSignalPercent } from '../src/core/optics/falseColour.js'
 import { ACTION_SAFE, TITLE_SAFE, deliveryFrame } from '../src/core/optics/frame.js'
-import { clearStorage, test, expect, activate, addRing, ALL_TIERS, chooseLayout, closeEnvironment, deselect, fill, frameCount, framesRenderedDuring, importModel, isOn, nodeIdOf, openSceneDocument, pagePixels, pickOnAddRing, press, rendererMemory, ringItem, runAtTier, savedToStorage, sceneNodes, selectNode, settled, storedNodes, tierTitle, turnToward, viewRects, type PageRect } from './helpers.js'
+import { clearStorage, test, expect, activate, optionsMenu, ALL_TIERS, chooseLayout, closeEnvironment, deselect, fill, frameCount, framesRenderedDuring, importModel, isOn, nodeIdOf, openSceneDocument, pagePixels, pickOnAddRing, press, rendererMemory, ringItem, runAtTier, savedToStorage, sceneNodes, selectNode, settled, storedNodes, tierTitle, turnToward, viewRects, type PageRect } from './helpers.js'
 import { dofScene, type SceneBuilder } from './dofScenes.js'
 
 // The camera view's display pass (exposure, ACES Filmic, false colour from the Rec. 709 video signal) and its frame guides (Task 6). Display
@@ -373,17 +373,17 @@ test('false colour renders nothing while idle, toggling it draws exactly one fra
   const s = sunlit()
   exposeAt(s, 15)
   if (!(await open(page, s))) return test.skip(true, 'no linear pipeline')
-  // The guides' toggles are in the camera's drawer (the Camera ring's Frame guides opens it): open throughout, so the views keep one size.
+  // The guides' toggles are in the camera's drawer (the Camera stage's Options' Frame guides opens it): open throughout, so the views keep one size.
   await pickOnAddRing(page, 'Frame guides')
   await expect(page.getByRole('button', { name: 'Action safe', exact: true })).toBeVisible()
   await settled(page)
-  // The toggle is the Camera ring's "False colour", a 44 px target.
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  const box = (await ringItem(addRing(page), 'False colour').boundingBox())!
+  // The toggle is the Camera stage's Options "False colour", a 44 px target.
+  await activate(page, page.getByRole('button', { name: 'Options', exact: true }))
+  const box = (await ringItem(optionsMenu(page), 'False colour').boundingBox())!
   expect(box.width).toBeGreaterThanOrEqual(44)
   expect(box.height).toBeGreaterThanOrEqual(44)
   await page.keyboard.press('Escape')
-  await expect(addRing(page)).toHaveCount(0)
+  await expect(optionsMenu(page)).toHaveCount(0)
   await setFalseColour(page, true)
   await setFalseColour(page, false)
   // Frames drawn first, as below: depth of field frees its targets once it finds every blur circle under a pixel here (a large gate, the

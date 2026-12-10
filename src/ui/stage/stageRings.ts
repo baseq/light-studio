@@ -41,20 +41,18 @@ const VIEW_LAYOUTS: [ViewLayout, string][] = [
 const GIZMO: Record<string, GizmoMode> = { Move: 'translate', Rotate: 'rotate', Scale: 'scale' }
 
 /**
- * The add ring of a stage (press and hold on empty space, or the Add button), in the order of the spec's table (7.2). Items that add to
- * the scene are disabled in a read-only scene; "Import model" also without `canImport` (no storage yet). Settings show whether they are on;
- * "Snap" (Set and Light) opens the snap settings and shows whether snapping is on.
+ * The add ring of a stage (press and hold on empty space, or the Add button), in the order of the spec's table (7.2): only what adds to the
+ * scene (rings-add-only design, rule 1). Every item is disabled in a read-only scene; "Import model" also without `canImport` (no storage
+ * yet); "Camera" at the camera limit, with the reason.
  */
 export function addRingItems(stage: Stage, { canImport = false }: { canImport?: boolean } = {}): RingItem[] {
   const readOnly = doc().readOnly
-  const e = editor()
   if (stage === 'set')
     return [
       ...SHAPES.map(([, label]) => item(label, { disabled: readOnly })),
       item('Wall', { disabled: readOnly }),
       item('Import model', { disabled: readOnly || !canImport }),
       ...BALLS.map(([, label]) => item(label, { disabled: readOnly })),
-      item('Snap', { on: e.snapEnabled }),
     ]
   if (stage === 'light')
     return [
@@ -62,17 +60,29 @@ export function addRingItems(stage: Stage, { canImport = false }: { canImport?: 
       // Light modifiers (M3 Task 5c): a white bounce board, a black flag and a diffusion frame.
       ...MODIFIERS.map(([, label]) => item(label, { disabled: readOnly })),
       item('Diffusion frame', { disabled: readOnly }),
-      item('Snap', { on: e.snapEnabled }),
-      item('Environment'),
+    ]
+  return [item('Camera', canAddCamera(doc().doc) ? { disabled: readOnly } : { disabled: true, reason: CAMERA_LIMIT_REASON })]
+}
+
+/**
+ * The Options menu of a stage (the top bar's Options button: rings-add-only design, rule 2): the stage's view settings, which show whether
+ * they are on, and "Snap settings" (Set and Light), which opens the snap settings. Picked through `runRingItem`, as the ring's items are.
+ */
+export function optionItems(stage: Stage): RingItem[] {
+  const e = editor()
+  if (stage === 'set') return [item('Snap settings')]
+  if (stage === 'light')
+    return [
       item('Layout view', { on: e.viewMode === 'layout' }),
       item('Lit view', { on: e.viewMode === 'lit' && !e.clay }),
       item('Clay view', { on: e.viewMode === 'lit' && e.clay }),
+      item('Environment'),
+      item('Snap settings'),
     ]
   // The camera view's settings do nothing without a camera view, or on a device that cannot do them (which they then say).
   const noCameraView = e.viewLayout === 'editor'
   const unavailable = (cannot: boolean, on: boolean): Omit<RingItem, 'id' | 'label'> => (cannot ? { on, disabled: true, reason: UNAVAILABLE_REASON } : { on, disabled: noCameraView })
   return [
-    item('Camera', canAddCamera(doc().doc) ? { disabled: readOnly } : { disabled: true, reason: CAMERA_LIMIT_REASON }),
     ...VIEW_LAYOUTS.map(([l, label]) => item(label, { on: e.viewLayout === l })),
     item('Depth of field', unavailable(e.depthOfFieldUnavailable, e.depthOfField)),
     item('False colour', unavailable(e.falseColourUnavailable, e.falseColour)),
@@ -196,7 +206,7 @@ export function runRingItem(id: string, ctx: RingContext): void {
     }
     case 'Quality':
       return ctx.showQuality?.()
-    case 'Snap':
+    case 'Snap settings':
       return ctx.showSnap?.()
   }
   const nodeId = ctx.nodeId

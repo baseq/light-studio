@@ -19,6 +19,8 @@ import {
   setSnap,
   tapAt,
   tapEmptyScene,
+  optionsMenu,
+  pickOption,
 } from './helpers.js'
 
 // M3 Task 2: the stage screen (the only screen since Task 7): the stage switch, the rings wired to today's actions and the settings drawer.
@@ -214,24 +216,35 @@ test('a hold on the box: Duplicate, then Delete, each one undo step', async ({ p
   await expect.poll(async () => (await sceneNodes(page)).map((n) => n.name)).toEqual(['Box 1'])
 })
 
-test('each stage’s rings: the add rings in the spec’s order, and the object rings of a light and a camera', async ({ page }) => {
+test('each stage’s rings: the add rings in the spec’s order (adding only), the Options menus, and the object rings of a light and a camera', async ({ page }) => {
   await freshNewLayout(page)
   const want = {
-    Set: ['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'],
-    Light: ['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'],
-    Camera: ['Camera', 'Editor view', 'Camera view', 'Split view', 'Inset view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'],
+    Set: ['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball'],
+    Light: ['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame'],
+    Camera: ['Camera'],
+  }
+  const options = {
+    Set: ['Snap settings'],
+    Light: ['Layout view', 'Lit view', 'Clay view', 'Environment', 'Snap settings'],
+    Camera: ['Editor view', 'Camera view', 'Split view', 'Inset view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'],
   }
   for (const [stage, items] of Object.entries(want)) {
     await activate(page, stageRadio(page, stage))
     await expect(stageRadio(page, stage)).toHaveAttribute('aria-checked', 'true')
-    // The Add button and a hold on empty floor open the same ring.
-    await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-    await expect(ringItems(ring(page, 'Add'))).toHaveText(items)
-    await closeRing(page)
+    // The Add button and a hold on empty floor open the same ring (the Camera stage's Add button adds a camera at once: no ring).
+    if (stage !== 'Camera') {
+      await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+      await expect(ringItems(ring(page, 'Add'))).toHaveText(items)
+      await closeRing(page)
+    }
     // The Camera stage opens with the editor inset at the bottom left (M3 Task 6): the hold goes there.
     await holdAt(page, stage === 'Camera' ? await inEditor(page, 0.5, 0.7) : await at(page, 0.5, 0.72))
     await expect(ringItems(ring(page, 'Add'))).toHaveText(items)
     await closeRing(page)
+    await activate(page, page.getByRole('button', { name: 'Options', exact: true }))
+    await expect(ringItems(optionsMenu(page))).toHaveText(options[stage as keyof typeof options])
+    await page.keyboard.press('Escape')
+    await expect(optionsMenu(page)).toHaveCount(0)
   }
 
   await activate(page, stageRadio(page, 'Light'))
@@ -252,9 +265,9 @@ test('each stage’s rings: the add rings in the spec’s order, and the object 
   await expect(ringItems(ring(page, 'Camera 1'))).toHaveText(['Move', 'Rotate', 'Release aim', 'Duplicate', 'Delete', 'Hide', 'Settings', 'Look through'])
   // Look through: the camera view is already shown (the Camera stage's inset, M3 Task 6) and stays as it is.
   await activate(page, ring(page, 'Camera 1').getByRole('menuitemcheckbox', { name: 'Look through', exact: true }))
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await expect(ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Inset view', exact: true })).toHaveAttribute('aria-checked', 'true')
-  await closeRing(page)
+  await activate(page, page.getByRole('button', { name: 'Options', exact: true }))
+  await expect(optionsMenu(page).getByRole('menuitemcheckbox', { name: 'Inset view', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('Escape')
 })
 
 test('every interactive control on the page is at least 44 by 44 px, in every stage, with the drawer, a ring, the object list and the scene menu open', async ({ page }) => {
@@ -287,28 +300,28 @@ test('every interactive control on the page is at least 44 by 44 px, in every st
   await addFromAddButton(page, 'Camera')
   await expect(drawer(page).getByRole('group', { name: 'Camera', exact: true })).toBeVisible()
   await check('a camera in the drawer')
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await expect(ring(page, 'Add')).toBeVisible()
-  await check('the Camera stage’s add ring')
-  await activate(page, ring(page, 'Add').getByRole('menuitem', { name: 'Quality', exact: true }))
+  await activate(page, page.getByRole('button', { name: 'Options', exact: true }))
+  await expect(optionsMenu(page)).toBeVisible()
+  await check('the Camera stage’s Options menu')
+  await activate(page, optionsMenu(page).getByRole('menuitem', { name: 'Quality', exact: true }))
   await expect(page.getByRole('dialog', { name: 'Quality settings' })).toBeVisible()
   await check('the quality settings')
   await activate(page, page.getByRole('button', { name: 'Close quality', exact: true }))
   await activate(page, stageRadio(page, 'Set'))
   await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await activate(page, ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Snap', exact: true }))
+  await expect(ring(page, 'Add')).toBeVisible()
+  await check('the Set stage’s add ring')
+  await closeRing(page)
+  await pickOption(page, 'Snap settings')
   await expect(page.getByRole('region', { name: 'Snap settings' })).toBeVisible()
   await check('the snap settings')
 })
 
-test('the Snap settings: snapping off and on, and the move and rotate steps, from the Set ring; the ring shows the state', async ({ page }) => {
+test('the Snap settings: snapping off and on, and the move and rotate steps, from the Set stage’s Options', async ({ page }) => {
   await freshNewLayout(page)
   // Snapping is off by default (fine transform): on explicitly.
   await setSnap(page, true)
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  const item = ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Snap', exact: true })
-  await expect(item).toHaveAttribute('aria-checked', 'true')
-  await activate(page, item)
+  await pickOption(page, 'Snap settings')
   const sheet = page.getByRole('region', { name: 'Snap settings', exact: true })
   await activate(page, sheet.getByRole('button', { name: 'Snap', exact: true }))
   await expect(sheet.getByRole('button', { name: 'Snap', exact: true })).toHaveAttribute('aria-pressed', 'false')
@@ -317,9 +330,8 @@ test('the Snap settings: snapping off and on, and the move and rotate steps, fro
   // A tap outside closes them, and the choices stay.
   await tapAt(page, await at(page, 0.04, 0.5))
   await expect(sheet).toHaveCount(0)
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await expect(ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Snap', exact: true })).toHaveAttribute('aria-checked', 'false')
-  await activate(page, ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Snap', exact: true }))
+  await pickOption(page, 'Snap settings')
+  await expect(sheet.getByRole('button', { name: 'Snap', exact: true })).toHaveAttribute('aria-pressed', 'false')
   await expect(sheet.getByLabel('Move step', { exact: true })).toHaveValue('0.5')
   await expect(sheet.getByLabel('Rotate step', { exact: true })).toHaveValue('45')
   // And on again from there.
@@ -403,7 +415,7 @@ for (const orientation of ['landscape', 'portrait'] as const) {
 }
 
 for (const orientation of ['landscape', 'portrait'] as const) {
-  test(`${orientation}: the "+" ring opens beside its button, in the editor view and in split view, inside the visible scene`, async ({ page }) => {
+  test(`${orientation}: the "+" ring opens beside its button, in the Set and Light stages, inside the visible scene`, async ({ page }) => {
     const v = page.viewportSize()!
     if (orientation === 'portrait') await page.setViewportSize({ width: Math.min(v.width, v.height), height: Math.max(v.width, v.height) })
     await freshNewLayout(page)
@@ -432,12 +444,10 @@ for (const orientation of ['landscape', 'portrait'] as const) {
       }
       await closeRing(page)
     }
-    await check('editor view')
-    await activate(page, stageRadio(page, 'Camera'))
-    await activate(page, add)
-    await activate(page, ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Split view', exact: true }))
-    await expect(ring(page, 'Add')).toHaveCount(0)
-    await check('split view')
+    await check('Set')
+    // The Camera stage's Add button adds a camera at once (rings-add-only design, rule 3): only Set and Light open a ring from it.
+    await activate(page, stageRadio(page, 'Light'))
+    await check('Light')
   })
 }
 
@@ -447,9 +457,10 @@ test('deleting the only light falls back to Layout view (the scene stays visible
   await activate(page, stageRadio(page, 'Light'))
   await addFromAddButton(page, 'Fresnel spot')
   const viewItem = async (name: string) => {
-    await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-    const checked = await ring(page, 'Add').getByRole('menuitemcheckbox', { name, exact: true }).getAttribute('aria-checked')
-    await closeRing(page)
+    await activate(page, page.getByRole('button', { name: 'Options', exact: true }))
+    const checked = await optionsMenu(page).getByRole('menuitemcheckbox', { name, exact: true }).getAttribute('aria-checked')
+    await page.keyboard.press('Escape')
+    await expect(optionsMenu(page)).toHaveCount(0)
     return checked
   }
   expect(await viewItem('Lit view')).toBe('true')
@@ -494,8 +505,8 @@ test('Look through from a camera’s ring shows the camera view, in the Camera s
   await activate(page, close)
   await expect(close).toHaveCount(0)
   await expect.poll(async () => (await views()).camera).toBeNull()
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await expect(ring(page, 'Add').getByRole('menuitemcheckbox', { name: 'Editor view', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await activate(page, page.getByRole('button', { name: 'Options', exact: true }))
+  await expect(optionsMenu(page).getByRole('menuitemcheckbox', { name: 'Editor view', exact: true })).toHaveAttribute('aria-checked', 'true')
 })
 
 test('Look through in Set, then Close camera view: the camera view stays closed after Light and back to Set (final review I1)', async ({ page }) => {
@@ -528,7 +539,13 @@ test('at most four cameras: after four, the Camera item is disabled with its rea
     await addFromAddButton(page, 'Camera')
     await nodeNamed(page, `Camera ${i}`)
   }
+  // The Add button adds none and says why (rings-add-only design, rule 3).
   await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  await expect(page.getByText('At most 4 cameras', { exact: true }).first()).toBeVisible()
+  expect((await sceneNodes(page)).filter((n) => n.kind === 'camera')).toHaveLength(4)
+  await expect(ring(page, 'Add')).toHaveCount(0)
+  // A hold on the floor opens the ring, its one item disabled with the reason.
+  await holdAt(page, await inEditor(page, 0.5, 0.7))
   const item = ring(page, 'Add').getByRole('menuitem', { name: 'Camera', exact: true })
   await expect(item).toBeDisabled()
   await expect(ring(page, 'Add').getByText('At most 4 cameras', { exact: true })).toBeVisible()

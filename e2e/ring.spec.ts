@@ -106,9 +106,9 @@ test('a hold near the left edge opens a ring wholly inside the editor view, whic
   const inside = (r: { x: number; y: number; width: number; height: number }) => r.x >= b.x - 0.5 && r.y >= b.y - 0.5 && r.x + r.width <= b.x + b.width + 0.5 && r.y + r.height <= b.y + b.height + 0.5
   expect(inside((await menu.boundingBox())!)).toBe(true)
   const items = menu.locator('[role^="menuitem"]')
-  // The Set ring: eight items and Snap.
-  await expect(items).toHaveCount(9)
-  for (let i = 0; i < 9; i++) {
+  // The Set ring: eight items (rings only add: rings-add-only design, rule 1).
+  await expect(items).toHaveCount(8)
+  for (let i = 0; i < 8; i++) {
     const r = (await items.nth(i).boundingBox())!
     expect(inside(r), `item ${i} at ${JSON.stringify(r)}`).toBe(true)
     expect(r.width).toBeGreaterThanOrEqual(44)

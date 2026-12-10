@@ -34,6 +34,7 @@ import { useShortcuts } from '../useShortcuts'
 import { Drawer, DrawerHandle } from './Drawer'
 import { ringArea, stageGeometry, type StageGeometry } from './geometry'
 import { ScenePill } from './ScenePill'
+import { OptionsMenu } from './OptionsMenu'
 import { Sheet } from './Sheet'
 import { addRingItems, objectRingItems, runRingItem } from './stageRings'
 import { FLOATING, StageSwitch, ViewSwitch } from './StageSwitch'
@@ -382,6 +383,7 @@ export function StageShell(props: ShellProps) {
           </div>
           {twoRows ? <span /> : <StageSwitch />}
           <div className="flex min-w-0 items-center justify-end gap-2">
+            <OptionsMenu showQuality={showQuality} showSnap={showSnap} />
             <ViewSwitch />
             <div className={FLOATING}>
               <Button variant="ghost" className="rounded-full px-4" aria-expanded={sheet === 'objects'} onClick={() => setSheet(sheet === 'objects' ? null : 'objects')}>
@@ -427,6 +429,13 @@ export function StageShell(props: ShellProps) {
         className="fixed z-20 flex size-14 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-lg ring-4 ring-black/20 transition-[right,bottom] duration-200 hover:bg-accent focus-visible:ring-ring focus-visible:outline-none"
         style={{ right: addRight, bottom: addBottom }}
         onClick={(e) => {
+          // The Camera stage adds only a camera: at once, with no ring of one; at the limit, the notice says why (rings-add-only design, rule 3).
+          if (stage === 'camera') {
+            const [camera] = addRingItems('camera')
+            if (camera!.reason) return useEditorStore.getState().showNotice(camera!.reason)
+            if (camera!.disabled) return
+            return runRingItem(camera!.id, { floorPoint: useEditorStore.getState().addPoint, nodeId: null })
+          }
           // Beside the button, not on it: up and to the left of it, clear of it, wherever the views are.
           const r = e.currentTarget.getBoundingClientRect()
           const count = addRingItems(stage, { canImport }).length

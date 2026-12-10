@@ -351,14 +351,38 @@ const ADD_RING_STAGE: Record<string, Stage> = {
   Camera: 'camera',
 }
 
+/** A ring's or menu's items, of any kind. */
+const ringItems = (menu: Locator): Locator => menu.locator('[role^="menuitem"]')
 /** The add ring (while open). */
 export const addRing = (page: Page): Locator => page.getByRole('menu', { name: 'Add', exact: true })
 /** A ring's item named `name`: a plain item or one that shows whether it is on. */
 export const ringItem = (ring: Locator, name: string): Locator => ring.getByRole('menuitem', { name, exact: true }).or(ring.getByRole('menuitemcheckbox', { name, exact: true }))
 
-/** Opens the add ring of the stage the screen is in with the round Add button, unless it is open, and picks `item` on it. */
+/** The top bar's Options menu's items (rings-add-only design, rule 2): the view settings and Snap settings the add rings no longer hold. */
+const OPTION_ITEMS = new Set(['Layout view', 'Lit view', 'Clay view', 'Environment', 'Snap settings', 'Editor view', 'Camera view', 'Split view', 'Inset view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'])
+
+/** The Options menu (while open). */
+export const optionsMenu = (page: Page): Locator => page.getByRole('menu', { name: 'Options', exact: true })
+
+/** Opens the top bar's Options menu and picks `item` on it (the stage the screen is in decides what it holds). */
+export async function pickOption(page: Page, item: string): Promise<void> {
+  const menu = optionsMenu(page)
+  if (!(await menu.isVisible())) {
+    await activate(page, page.getByRole('button', { name: 'Options', exact: true }))
+    await expect(menu).toBeVisible()
+  }
+  await activate(page, ringItem(menu, item))
+  await expect(menu).toHaveCount(0)
+}
+
+/**
+ * Picks `item` from what the stage the screen is in offers: on its add ring (opened with the round Add button, unless it is open), or, for a
+ * view setting, on the Options menu (`pickOption`). In the Camera stage the Add button adds a camera at once (rings-add-only design, rule 3).
+ */
 export async function pickOnAddRing(page: Page, item: string): Promise<void> {
+  if (OPTION_ITEMS.has(item)) return pickOption(page, item)
   const ring = addRing(page)
+  if (item === 'Camera' && !(await ring.isVisible())) return activate(page, page.getByRole('button', { name: 'Add', exact: true }))
   if (!(await ring.isVisible())) {
     await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
     await expect(ring).toBeVisible()
@@ -574,16 +598,17 @@ export async function expectNotListed(page: Page, name: string): Promise<void> {
   await closeObjects(page)
 }
 
-/** Expects the Add button's ring to offer its adds disabled (a read-only scene), and closes it again. */
+/**
+ * Expects the Add button's ring to offer its adds disabled (a read-only scene), and closes it again. In the Set or Light stage: the Camera
+ * stage's Add button opens no ring (it adds a camera at once: rings-add-only design, rule 3).
+ */
 export async function expectAddsDisabled(page: Page): Promise<void> {
+  expect(await currentStage(page), 'the Set or Light stage, whose Add button opens a ring').not.toBe('camera')
   await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
   await expect(addRing(page)).toBeVisible()
-  for (const item of await addRing(page).getByRole('menuitem').all()) {
-    const name = (await item.getAttribute('aria-label')) ?? (await item.textContent()) ?? ''
-    // Settings items (Snap, Environment, the views, Quality) stay enabled: they change nothing in the scene.
-    if (Object.hasOwn(ADD_RING_STAGE, name.trim()) || name.trim() === 'Import model') await expect(item).toBeDisabled()
-  }
-  await expect(ringItem(addRing(page), (await currentStage(page)) === 'set' ? 'Box' : (await currentStage(page)) === 'light' ? 'Fresnel spot' : 'Camera')).toBeDisabled()
+  // A ring holds only adds now (rings-add-only design, rule 1): every item is disabled.
+  for (const item of await ringItems(addRing(page)).all()) await expect(item).toBeDisabled()
+  await expect(ringItem(addRing(page), (await currentStage(page)) === 'set' ? 'Box' : 'Fresnel spot')).toBeDisabled()
   await page.keyboard.press('Escape')
   await expect(addRing(page)).toHaveCount(0)
 }
@@ -1332,11 +1357,11 @@ export async function chooseLayout(page: Page, layout: 'Editor view' | 'Camera v
   await press(page, layout)
   const want = layout === 'Editor view' ? 'editor' : layout === 'Camera view' ? 'camera' : 'split'
   await expect.poll(async () => (await editorState(page)).viewLayout).toBe(want)
-  // The control shows it (as the toolbar's button was pressed): the Camera ring's item is checked.
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await expect(ringItem(addRing(page), layout)).toHaveAttribute('aria-checked', 'true')
+  // The control shows it (as the toolbar's button was pressed): the Camera stage's Options item is checked.
+  await activate(page, page.getByRole('button', { name: 'Options', exact: true }))
+  await expect(ringItem(optionsMenu(page), layout)).toHaveAttribute('aria-checked', 'true')
   await page.keyboard.press('Escape')
-  await expect(addRing(page)).toHaveCount(0)
+  await expect(optionsMenu(page)).toHaveCount(0)
   await expect
     .poll(async () => {
       const r = await viewRects(page)
@@ -1522,6 +1547,8 @@ export async function nodeIdNamed(page: Page, name: string): Promise<string> {
 
 /** Opens the add ring with the round Add button and picks `item` on it. */
 export async function addFromAddButton(page: Page, item: string): Promise<void> {
+  // The Camera stage's Add button adds a camera at once (rings-add-only design, rule 3).
+  if (item === 'Camera') return activate(page, page.getByRole('button', { name: 'Add', exact: true }))
   await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
   const ring = page.getByRole('menu', { name: 'Add', exact: true })
   await expect(ring).toBeVisible()
@@ -1547,15 +1574,14 @@ async function setBarToggle(page: Page, name: 'Fine' | 'Snap', on: boolean): Pro
 
 /**
  * Turns snapping on or off (off by default). With an object selected, through the Transform bar's Snap; with nothing selected (no bar),
- * through the Set or Light add ring's Snap settings (the Add button, "Snap", the Snap toggle), then closes them. Selects nothing.
+ * through the Set or Light stage's Options menu's Snap settings (the Snap toggle), then closes them. Selects nothing.
  */
 export async function setSnap(page: Page, on: boolean): Promise<void> {
   if (await transformBar(page).isVisible()) return setBarToggle(page, 'Snap', on)
-  // The Camera stage's ring has no Snap: the Set stage's, and back.
+  // The Camera stage's Options menu has no Snap settings: the Set stage's, and back.
   const before = await currentStage(page)
   if (before === 'camera') await inStage(page, 'set')
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await activate(page, page.getByRole('menu', { name: 'Add', exact: true }).getByRole('menuitemcheckbox', { name: 'Snap', exact: true }))
+  await pickOption(page, 'Snap settings')
   const sheet = page.getByRole('region', { name: 'Snap settings', exact: true })
   const toggle = sheet.getByRole('button', { name: 'Snap', exact: true })
   if ((await toggle.getAttribute('aria-pressed')) !== String(on)) await activate(page, toggle)

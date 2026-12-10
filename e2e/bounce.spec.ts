@@ -20,6 +20,7 @@ import {
   sceneNodes,
   selectNode,
   settled,
+  pickOption,
 } from './helpers.js'
 
 // M3 Task 5c: approximate one-bounce light. A CPU pass turns lit surfaces (walls, the floor, objects, bounce boards) into a budgeted set of
@@ -96,9 +97,8 @@ test('a white bounce board on the shadow side fills it; switched to a black flag
   await page.goto('/?e2e')
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Light', exact: true }))
-  // Lit view (one of the Light stage ring's view items).
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await activate(page, page.getByRole('menu', { name: 'Add', exact: true }).getByRole('menuitemcheckbox', { name: 'Lit view', exact: true }))
+  // Lit view (one of the Light stage's Options).
+  await pickOption(page, 'Lit view')
   await expect.poll(() => page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): { hasEnvironment: boolean } } }).__lightStudioE2E.sceneEnvironment().hasEnvironment), { timeout: 15_000 }).toBe(true)
   const before = await shadowSide(page)
   expect(before).toBeGreaterThan(0)

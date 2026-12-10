@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test'
 import { blurCircleMm, minFocusM } from '../src/core/optics/lens.js'
-import { test, expect, activate, addRing, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, deselect, fill, framesRenderedDuring, isOn, openSceneDocument, pagePixels, press, rendererMemory, ringItem, runAtTier, SCENE_ONLY, selectNode, settled, tierTitle, viewRects, type PageRect } from './helpers.js'
+import { test, expect, activate, optionsMenu, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, deselect, fill, framesRenderedDuring, isOn, openSceneDocument, pagePixels, press, rendererMemory, ringItem, runAtTier, SCENE_ONLY, selectNode, settled, tierTitle, viewRects, type PageRect } from './helpers.js'
 import { dofScene, type Lens, type SceneBuilder } from './dofScenes.js'
 import { hashTile, packHash } from '../src/core/view/tileHash.js'
 import { cameraViewBudget } from '../src/core/view/cameraBudget.js'
@@ -1199,15 +1199,15 @@ test('the toggle: off runs no pass and frees its targets, on runs them again; an
   const lens = { focalLength: 85, fNumber: 1.4, focusDistance: 3 }
   const s = edgeScene(lens, 3, 20)
   if (!(await open(page, s, 'Split view'))) return test.skip(true, 'no linear pipeline')
-  // The toggle is the Camera ring's "Depth of field": on, and a 44 px target.
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  const button = ringItem(addRing(page), 'Depth of field')
+  // The toggle is the Camera stage's Options "Depth of field": on, and a 44 px target.
+  await activate(page, page.getByRole('button', { name: 'Options', exact: true }))
+  const button = ringItem(optionsMenu(page), 'Depth of field')
   await expect(button).toHaveAttribute('aria-checked', 'true')
   const box = (await button.boundingBox())!
   expect(box.width).toBeGreaterThanOrEqual(44)
   expect(box.height).toBeGreaterThanOrEqual(44)
   await page.keyboard.press('Escape')
-  await expect(addRing(page)).toHaveCount(0)
+  await expect(optionsMenu(page)).toHaveCount(0)
   const on = await stats(page)
   expect(on.dofRan).toBe(true)
   // The change test (hash, rows, gate), the working image (colour, blur circles), tiles, dilation, 6 x 2 prefilter levels and the two

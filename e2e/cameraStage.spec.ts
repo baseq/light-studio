@@ -21,6 +21,7 @@ import {
   settled,
   tapAt,
   type PageRect,
+  pickOption,
 } from './helpers.js'
 import { dofScene, lookRotation, type SceneBuilder } from './dofScenes.js'
 
@@ -210,9 +211,8 @@ test('Close camera view is for now: Set, then Camera again, shows the inset agai
   await expect.poll(async () => (await views(page)).arrangement).toBe('inset')
   expect((await views(page)).inset).toBe('editor')
   await expect(swapButton(page)).toBeVisible()
-  // Editor view chosen on the Camera ring: a choice, kept for the stage.
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await activate(page, page.getByRole('menu', { name: 'Add', exact: true }).getByRole('menuitemcheckbox', { name: 'Editor view', exact: true }))
+  // Editor view chosen in the Camera stage's Options: a choice, kept for the stage.
+  await pickOption(page, 'Editor view')
   await expect.poll(async () => (await views(page)).camera).toBeNull()
   await activate(page, stageRadio(page, 'Set'))
   await activate(page, stageRadio(page, 'Camera'))
@@ -347,8 +347,7 @@ test('the camera grid: 3 cameras show 3 tiles; tapping tile 2 selects camera 2 w
   // In the Camera stage the grid is the large view, the editor inset over it; the camera layout shows it alone.
   let v = await cameraStage(page)
   expect(v.tiles!.map((t) => t.cameraId)).toEqual(['camera', 'cam2', 'cam3'])
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await activate(page, page.getByRole('menu', { name: 'Add', exact: true }).getByRole('menuitemcheckbox', { name: 'Camera view', exact: true }))
+  await pickOption(page, 'Camera view')
   await expect.poll(async () => (await views(page)).editor).toBeNull()
   await settled(page)
   v = await views(page)
@@ -392,8 +391,7 @@ test('the camera grid: 3 cameras show 3 tiles; tapping tile 2 selects camera 2 w
   expect(await readStoredScene(page)).toBe(stored)
   // Back to the inset, swapped: the small camera view shows the selected camera, not a grid.
   await activate(page, page.getByRole('button', { name: 'Tuck settings away', exact: true }))
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
-  await activate(page, page.getByRole('menu', { name: 'Add', exact: true }).getByRole('menuitemcheckbox', { name: 'Inset view', exact: true }))
+  await pickOption(page, 'Inset view')
   await expect.poll(async () => (await views(page)).tiles?.length ?? 0).toBe(3)
   await swap(page, 'camera')
   v = await views(page)

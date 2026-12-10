@@ -199,14 +199,13 @@ describe('the drawer state follows what there is to show', () => {
 })
 
 describe('snap settings', () => {
-  it('the Set ring’s Snap opens them: the Snap toggle and the Move step and Rotate step choices, as in the toolbar', () => {
+  it('Options’ Snap settings opens them: the Snap toggle and the Move step and Rotate step choices', () => {
     // Snapping is off by default (fine transform): on explicitly.
     useEditorStore.setState({ snapEnabled: true })
     shell()
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
-    const item = within(screen.getByRole('menu', { name: 'Add' })).getByRole('menuitemcheckbox', { name: 'Snap' })
-    expect(item).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(item)
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }))
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Options' })).getByRole('menuitem', { name: 'Snap settings' }))
+    expect(screen.queryByRole('menu', { name: 'Options' })).toBeNull()
     const sheet = screen.getByRole('region', { name: 'Snap settings' })
     const snap = within(sheet).getByRole('button', { name: 'Snap' })
     expect(snap).toHaveAttribute('aria-pressed', 'true')
@@ -251,7 +250,7 @@ describe('rings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     const ring = screen.getByRole('menu', { name: 'Add' })
     expect(within(ring).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball'])
-    expect(within(ring).getByRole('menuitemcheckbox', { name: 'Snap' })).toBeInTheDocument()
+    expect(within(ring).queryAllByRole('menuitemcheckbox')).toEqual([])
     fireEvent.click(within(ring).getByRole('menuitem', { name: 'Sphere' }))
     expect(screen.queryByRole('menu')).toBeNull()
     expect(Object.values(S().doc.nodes).some((n) => n.name === 'Sphere 1')).toBe(true)
@@ -627,5 +626,56 @@ describe('importing a model (the Set ring’s Import model opens this picker)', 
   it('is disabled without an import callback (no storage yet)', () => {
     render(<StageShell viewport={<div data-testid="viewport" />} onImportModel={null} />)
     expect(screen.getByLabelText('Import model')).toBeDisabled()
+  })
+})
+
+describe('the Options menu (rings-add-only design, rule 2)', () => {
+  it('in Light lists the stage’s settings, marks the one on, and a pick runs it and closes the menu', () => {
+    useEditorStore.setState({ stage: 'light', viewMode: 'lit', clay: false })
+    shell()
+    const button = screen.getByRole('button', { name: 'Options' })
+    expect(button).toHaveAttribute('aria-haspopup', 'menu')
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    const menu = screen.getByRole('menu', { name: 'Options' })
+    expect([...menu.querySelectorAll('[role^="menuitem"]')].map((i) => i.textContent)).toEqual(['Layout view', 'Lit view', 'Clay view', 'Environment', 'Snap settings'])
+    expect(within(menu).getByRole('menuitemcheckbox', { name: 'Lit view' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(menu).getByRole('menuitemcheckbox', { name: 'Clay view' }))
+    expect(E()).toMatchObject({ viewMode: 'lit', clay: true })
+    expect(screen.queryByRole('menu', { name: 'Options' })).toBeNull()
+  })
+  it('in Camera a disabled item says why; Escape closes the menu and puts focus back on the button', () => {
+    useEditorStore.setState({ stage: 'camera', viewLayout: 'split', falseColourUnavailable: true })
+    shell()
+    const button = screen.getByRole('button', { name: 'Options' })
+    fireEvent.click(button)
+    const menu = screen.getByRole('menu', { name: 'Options' })
+    const fc = within(menu).getByRole('menuitemcheckbox', { name: 'False colour' })
+    expect(fc).toBeDisabled()
+    expect(fc).toHaveAccessibleDescription('Not available on this device')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('menu', { name: 'Options' })).toBeNull()
+    expect(button).toHaveFocus()
+  })
+})
+
+describe('the Camera stage’s Add button (rings-add-only design, rule 3)', () => {
+  const cameras = () => Object.values(S().doc.nodes).filter((n) => n.kind === 'camera')
+  it('adds a camera at once, with no ring', () => {
+    useEditorStore.setState({ stage: 'camera' })
+    shell()
+    const before = cameras().length
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(cameras().length).toBe(before + 1)
+  })
+  it('at the camera limit adds none and says why', () => {
+    useEditorStore.setState({ stage: 'camera' })
+    for (let i = cameras().length; i < 4; i++) S().apply((d) => addNode(d, { ...createCamera(`Camera ${i + 1}`), id: `cam${i}` }))
+    shell()
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(cameras().length).toBe(4)
+    expect(E().notice?.text).toBe('At most 4 cameras')
   })
 })

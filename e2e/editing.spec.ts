@@ -1,4 +1,4 @@
-import { pickColour, test, expect, activate, addRing, deselect, displayFrames, dragEmptyArea, dragFromNode, expectNothingSelected, fill, inStage, isOn, nodeIdOf, nodeNames, pixelColour, press, ringItem, screenPointOf, selectNode, setSnap, tapAt, tapNode } from './helpers.js'
+import { pickColour, test, expect, activate, optionsMenu, deselect, displayFrames, dragEmptyArea, dragFromNode, expectNothingSelected, fill, inStage, isOn, nodeIdOf, nodeNames, pixelColour, press, ringItem, screenPointOf, selectNode, setSnap, tapAt, tapNode } from './helpers.js'
 
 async function addBox(page: import('@playwright/test').Page) {
   await page.goto('/?e2e')
@@ -156,16 +156,16 @@ test('changing the colour repaints the object, on every pick', async ({ page }) 
 
 test('the view controls exist, toggle by tap or click and are at least 44 px', async ({ page }) => {
   await page.goto('/?e2e')
-  // On the stage screen they are the Light ring's view items.
+  // On the stage screen they are the Light stage's Options.
   await inStage(page, 'light')
-  await activate(page, page.getByRole('button', { name: 'Add', exact: true }))
+  await activate(page, page.getByRole('button', { name: 'Options', exact: true }))
   for (const name of ['Layout view', 'Lit view', 'Clay view']) {
-    const b = await ringItem(addRing(page), name).boundingBox()
+    const b = await ringItem(optionsMenu(page), name).boundingBox()
     expect(b).not.toBeNull()
     expect(Math.min(b!.width, b!.height)).toBeGreaterThanOrEqual(44)
   }
   await page.keyboard.press('Escape')
-  await expect(addRing(page)).toHaveCount(0)
+  await expect(optionsMenu(page)).toHaveCount(0)
   await inStage(page, 'set')
   await expect.poll(() => isOn(page, 'Layout')).toBe(true)
   await press(page, 'Lit')

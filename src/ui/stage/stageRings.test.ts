@@ -7,7 +7,7 @@ import { forwardOf } from '../../core/scene/aim'
 import { setTarget } from '../../core/scene/edit'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
-import { addRingItems, AIMED_ROTATE_REASON, objectRingItems, runRingItem, UNAVAILABLE_REASON } from './stageRings'
+import { addRingItems, AIMED_ROTATE_REASON, objectRingItems, optionItems, runRingItem, UNAVAILABLE_REASON } from './stageRings'
 import { releaseAim } from '../actions'
 
 const camera = vi.hoisted(() => ({ pose: null as CameraPose | null }))
@@ -36,81 +36,78 @@ beforeEach(() => {
   obstacles.boxes = null
 })
 
-describe('add rings: each stage’s items in the order of the spec’s table (7.2)', () => {
+describe('add rings: each stage’s items in the order of the spec’s table (7.2), adding only (rings-add-only design, rule 1)', () => {
   it('Set', () => {
-    expect(labels(addRingItems('set'))).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball', 'Snap'])
+    expect(labels(addRingItems('set'))).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball'])
   })
   it('Light', () => {
-    expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame', 'Snap', 'Environment', 'Layout view', 'Lit view', 'Clay view'])
+    expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame'])
   })
   it('Camera', () => {
-    expect(labels(addRingItems('camera'))).toEqual(['Camera', 'Editor view', 'Camera view', 'Split view', 'Inset view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'])
+    expect(labels(addRingItems('camera'))).toEqual(['Camera'])
   })
-  it('item ids are the labels, unique within a ring', () => {
+  it('item ids are the labels, unique within a ring or menu', () => {
     for (const stage of ['set', 'light', 'camera'] as const) {
-      const items = addRingItems(stage)
-      expect(items.map((i) => i.id)).toEqual(labels(items))
+      for (const items of [addRingItems(stage), optionItems(stage)]) {
+        expect(items.map((i) => i.id)).toEqual(labels(items))
+        expect(new Set(labels(items)).size).toBe(items.length)
+      }
     }
   })
-  it('in a read-only scene the adding items are disabled; view items are not', () => {
+  it('in a read-only scene every adding item is disabled; the options are not', () => {
     S().setReadOnly(true)
-    expect(addRingItems('set').filter((i) => i.label !== 'Snap').every((i) => i.disabled)).toBe(true)
-    expect(item(addRingItems('set'), 'Snap').disabled).toBeFalsy()
-    const light = addRingItems('light')
-    expect(item(light, 'Fresnel spot').disabled).toBe(true)
-    expect(item(light, 'Lit view').disabled).toBeFalsy()
-    expect(item(addRingItems('camera'), 'Camera').disabled).toBe(true)
-    expect(item(addRingItems('camera'), 'Split view').disabled).toBeFalsy()
+    for (const stage of ['set', 'light', 'camera'] as const) expect(addRingItems(stage).every((i) => i.disabled)).toBe(true)
+    expect(item(optionItems('set'), 'Snap settings').disabled).toBeFalsy()
+    expect(item(optionItems('light'), 'Lit view').disabled).toBeFalsy()
+    expect(item(optionItems('camera'), 'Split view').disabled).toBeFalsy()
   })
   it('Import model is disabled without an import (no storage yet)', () => {
     expect(item(addRingItems('set'), 'Import model').disabled).toBe(true)
     expect(item(addRingItems('set', { canImport: true }), 'Import model').disabled).toBeFalsy()
   })
+})
+
+describe('the Options menu’s items (rings-add-only design, rule 2)', () => {
+  it('each stage’s settings, in order', () => {
+    expect(labels(optionItems('set'))).toEqual(['Snap settings'])
+    expect(labels(optionItems('light'))).toEqual(['Layout view', 'Lit view', 'Clay view', 'Environment', 'Snap settings'])
+    expect(labels(optionItems('camera'))).toEqual(['Editor view', 'Camera view', 'Split view', 'Inset view', 'Depth of field', 'False colour', 'Frame guides', 'Quality'])
+  })
   it('the view items show which is on', () => {
     useEditorStore.setState({ viewMode: 'lit', clay: false, viewLayout: 'split', depthOfField: true, falseColour: false })
-    const light = addRingItems('light')
+    const light = optionItems('light')
     expect([item(light, 'Layout view').on, item(light, 'Lit view').on, item(light, 'Clay view').on]).toEqual([false, true, false])
     useEditorStore.setState({ clay: true })
-    expect(item(addRingItems('light'), 'Clay view').on).toBe(true)
-    expect(item(addRingItems('light'), 'Lit view').on).toBe(false)
-    const cam = addRingItems('camera')
+    expect(item(optionItems('light'), 'Clay view').on).toBe(true)
+    expect(item(optionItems('light'), 'Lit view').on).toBe(false)
+    const cam = optionItems('camera')
     expect([item(cam, 'Editor view').on, item(cam, 'Camera view').on, item(cam, 'Split view').on, item(cam, 'Inset view').on]).toEqual([false, false, true, false])
     useEditorStore.setState({ viewLayout: 'inset' })
-    expect(item(addRingItems('camera'), 'Inset view').on).toBe(true)
-    useEditorStore.setState({ viewLayout: 'split' })
+    expect(item(optionItems('camera'), 'Inset view').on).toBe(true)
     expect([item(cam, 'Depth of field').on, item(cam, 'False colour').on]).toEqual([true, false])
   })
-  it('Snap (Set and Light) shows whether snapping is on', () => {
-    // Snapping is off by default (fine transform): on explicitly.
-    useEditorStore.setState({ snapEnabled: true })
-    for (const stage of ['set', 'light'] as const) {
-      expect(item(addRingItems(stage), 'Snap').on).toBe(true)
-      useEditorStore.setState({ snapEnabled: false })
-      expect(item(addRingItems(stage), 'Snap').on).toBe(false)
-      useEditorStore.setState({ snapEnabled: true })
-    }
-    expect(labels(addRingItems('camera'))).not.toContain('Snap')
+  it('Snap settings is an action, not a toggle (the Transform bar and the sheet toggle snapping)', () => {
+    expect(item(optionItems('set'), 'Snap settings').on).toBeUndefined()
   })
-  it('Depth of field and False colour are disabled without a camera view, or when the device cannot do them (as in the toolbar)', () => {
-    expect(item(addRingItems('camera'), 'Depth of field').disabled).toBe(true)
+  it('Depth of field and False colour are disabled without a camera view, or when the device cannot do them', () => {
+    expect(item(optionItems('camera'), 'Depth of field').disabled).toBe(true)
     useEditorStore.setState({ viewLayout: 'split' })
-    expect(item(addRingItems('camera'), 'Depth of field').disabled).toBe(false)
+    expect(item(optionItems('camera'), 'Depth of field').disabled).toBe(false)
     useEditorStore.setState({ depthOfFieldUnavailable: true, falseColourUnavailable: true })
-    expect(item(addRingItems('camera'), 'Depth of field').disabled).toBe(true)
-    expect(item(addRingItems('camera'), 'False colour').disabled).toBe(true)
-    // Disabled because the device cannot: they say so, as the toolbar did ("Not available on this device").
-    expect(item(addRingItems('camera'), 'Depth of field').reason).toBe(UNAVAILABLE_REASON)
-    expect(item(addRingItems('camera'), 'False colour').reason).toBe(UNAVAILABLE_REASON)
+    expect(item(optionItems('camera'), 'Depth of field').disabled).toBe(true)
+    expect(item(optionItems('camera'), 'False colour').disabled).toBe(true)
+    expect(item(optionItems('camera'), 'Depth of field').reason).toBe(UNAVAILABLE_REASON)
+    expect(item(optionItems('camera'), 'False colour').reason).toBe(UNAVAILABLE_REASON)
     expect(UNAVAILABLE_REASON).toBe('Not available on this device')
-    // Disabled for want of a camera view only: no reason (the layout items are on the same ring).
+    // Disabled for want of a camera view only: no reason (the layout items are in the same menu).
     useEditorStore.setState({ viewLayout: 'editor', depthOfFieldUnavailable: false, falseColourUnavailable: false })
-    expect(item(addRingItems('camera'), 'Depth of field').reason).toBeUndefined()
+    expect(item(optionItems('camera'), 'Depth of field').reason).toBeUndefined()
   })
   it('Frame guides is disabled without an active camera', () => {
-    expect(item(addRingItems('camera'), 'Frame guides').disabled).toBe(true)
+    expect(item(optionItems('camera'), 'Frame guides').disabled).toBe(true)
     const c = add(createCamera('Camera 1'))
     S().apply((d) => setActiveCamera(d, c.id))
-    expect(item(addRingItems('camera'), 'Frame guides').disabled).toBe(false)
+    expect(item(optionItems('camera'), 'Frame guides').disabled).toBe(false)
   })
 })
 
@@ -318,11 +315,11 @@ describe('runRingItem: views and settings (editor state, no undo step)', () => {
     runRingItem('Frame guides', none)
     expect(E()).toMatchObject({ selectedId: 'c1', drawer: 'open' })
   })
-  it('Snap asks for the snap settings (it does not toggle snapping itself)', () => {
+  it('Snap settings asks for the snap settings (it does not toggle snapping itself)', () => {
     // Snapping is off by default (fine transform): on explicitly, so a toggle would show.
     useEditorStore.setState({ snapEnabled: true })
     const showSnap = vi.fn()
-    runRingItem('Snap', { ...none, showSnap })
+    runRingItem('Snap settings', { ...none, showSnap })
     expect(showSnap).toHaveBeenCalledOnce()
     expect(E().snapEnabled).toBe(true)
   })

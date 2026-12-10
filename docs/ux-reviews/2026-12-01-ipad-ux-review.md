@@ -120,6 +120,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Suggestion: keep the ring for adding; move view modes and Environment to a small "View" control (or the Plan/3D pill), and drop Snap
   from the ring now that the bar has it.
 - Confidence: medium (a matter of taste, but the count of 14 is high for a radial menu).
+- Status (2026-12-10): fixed, `docs/superpowers/specs/2026-12-10-rings-add-only-design.md`: rings only add (Set 8, Light 9); view settings, Environment, Snap settings and Quality are in the top bar's Options menu; the Camera stage's Add button adds a camera at once.
 
 **m5. Rotate rings are thin lines and run under the top bar and off screen**
 - Journeys 2 and 4. The rotate gizmo's rings are about 1 pt lines. Their grab area is wider than they look (a press beside an arrow did
