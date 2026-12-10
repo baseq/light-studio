@@ -7,6 +7,7 @@ import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
 import type { FloorPoint, Vec3, WallNode } from '../../core/schema/types'
 import { subjectHeightAt } from '../aimLock'
 import { boxGap, diffusionFan, directionOfYaw, FAN_SPREAD_DEG, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, screenToPlan, turnedOnPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
+import { labelBox, placeLabels, type LabelRequest, type LabelSpot, type SymbolBox } from '../../core/view/planLabels'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import { PLAN_COLOURS } from '../../engine/plan/planLook'
@@ -158,15 +159,16 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
       ))}
       {symbols.map((s) =>
         s.kind === 'camera' ? (
-          <CameraSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} />
+          <CameraSymbol key={s.id} s={s} view={view} local={local} />
         ) : s.kind === 'board' ? (
-          <BoardSymbol key={s.id} s={s} local={local} rightEdge={rightEdge} />
+          <BoardSymbol key={s.id} s={s} local={local} />
         ) : s.kind === 'frame' ? (
-          <FrameSymbol key={s.id} s={s} local={local} rightEdge={rightEdge} />
+          <FrameSymbol key={s.id} s={s} local={local} />
         ) : (
-          <LightSymbol key={s.id} s={s} view={view} local={local} rightEdge={rightEdge} />
+          <LightSymbol key={s.id} s={s} view={view} local={local} />
         ),
       )}
+      <PlanLabels symbols={symbols} view={view} local={local} rightEdge={rightEdge} keep={[selectedId, dragging, targetDragging]} />
       {dragging !== null && !small && <DragDistance id={dragging} local={local} />}
       {!small && symbols.map((s) => ((s.id === dragging || s.id === targetDragging) && s.target ? <TargetDistance key={`distance-${s.id}`} s={s} local={local} /> : null))}
       {/* A wall is turned by its corners, not a rotate handle. */}
@@ -189,29 +191,84 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
   )
 }
 
-/** About how wide a name is drawn (CSS px per character at 12 px, semibold): enough to tell whether it fits. */
-const LABEL_CHAR_PX = 7.2
+/** How far from its symbol's centre a name is written: beside it (left or right), or above or below it. */
+const NAME_BESIDE_PX = 16
+const NAME_ABOVE_PX = 20
+const NAME_BELOW_PX = 28
+/** How far round a light's or camera's centre its symbol reaches, and a board's or frame's middle (CSS px): other labels keep clear of it. */
+const SYMBOL_HALF_PX = 15
+const PANEL_HALF_PX = 6
+/** How far an angle moves down or up from its usual place when that is taken (CSS px). */
+const ANGLE_SHIFT_PX = 16
 
 /**
- * A name beside a symbol, with a paper-coloured halo so it reads over the grid and objects: to its right, or to its left when the symbol
- * faces right (`facing`, its heading on the screen), so the name never covers its beam or wedge and the angle written there, or when it
- * would run past `rightEdge` (where the plan in view ends: an open drawer covers the rest).
+ * Where an object's name may go, most preferred first (plan-labels design, rule 2): to the right of its symbol, or to its left when the
+ * symbol faces right (`facing`, its heading on the screen, so the name never covers its beam or wedge and the angle written there); then the
+ * other side, then above it, then below it. A spot that would run past `rightEdge` (where the plan in view ends: an open drawer covers the
+ * rest) is not offered, unless every spot would.
  */
-function Label({ at, text, colour, facing, rightEdge = Infinity }: { at: Local; text: string; colour: string; facing?: PlanPoint; rightEdge?: number }) {
-  const left = (facing !== undefined && facing.x > 0.3) || at.x + 16 + text.length * LABEL_CHAR_PX > rightEdge
-  return (
-    <text x={left ? at.x - 16 : at.x + 16} y={at.y + 4} textAnchor={left ? 'end' : 'start'} fontSize={12} fontWeight={600} fill={colour} stroke={PAPER} strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
-      {text}
-    </text>
-  )
+function nameSpots(at: Local, text: string, facing: PlanPoint | undefined, rightEdge: number): LabelSpot[] {
+  const right: LabelSpot = { x: at.x + NAME_BESIDE_PX, y: at.y + 4, anchor: 'start' }
+  const left: LabelSpot = { x: at.x - NAME_BESIDE_PX, y: at.y + 4, anchor: 'end' }
+  const sides = facing !== undefined && facing.x > 0.3 ? [left, right] : [right, left]
+  const all: LabelSpot[] = [...sides, { x: at.x, y: at.y - NAME_ABOVE_PX, anchor: 'middle' }, { x: at.x, y: at.y + NAME_BELOW_PX, anchor: 'middle' }]
+  const inView = all.filter((p) => {
+    const b = labelBox(p, text)
+    return b.x + b.width <= rightEdge
+  })
+  return inView.length > 0 ? inView : [left]
 }
 
-/** An angle written on the plan (whole degrees), centred on a point, with the paper halo. */
-function AngleLabel({ at, deg, colour, testId }: { at: Local; deg: number; colour: string; testId: string }) {
+/** A label's look: what it says, its colour and weight, whether it is dimmed (a light turned off), and (an angle's) its test id. */
+type LabelLook = { text: string; colour: string; weight: number; dim: boolean; testId?: string }
+
+/** Names before angles; the selection's (kept) before both. */
+const labelRank = (r: LabelRequest) => (r.keep ? 0 : 2) + (r.key.startsWith('name-') ? 0 : 1)
+
+/**
+ * The plan's names and angles, placed so none prints over another or over another object's symbol (plan-labels design): the selection's
+ * (and a dragged object's: `keep`) first and always drawn, then the other names, then the other angles; a label with no free place is left
+ * out. Drawn over every symbol, with a paper-coloured halo so they read over the grid and objects. An angle says what it is ("30° beam",
+ * "40° view").
+ */
+function PlanLabels({ symbols, view, local, rightEdge, keep }: { symbols: PlanSymbol[]; view: PlanView; local: (p: PlanPoint) => Local; rightEdge: number; keep: (string | null)[] }) {
+  const looks = new Map<string, LabelLook>()
+  const requests: LabelRequest[] = []
+  const boxes: SymbolBox[] = []
+  for (const s of symbols) {
+    const at = local(s.at)
+    const half = s.kind === 'board' || s.kind === 'frame' ? PANEL_HALF_PX : SYMBOL_HALF_PX
+    boxes.push({ owner: s.id, box: { x: at.x - half, y: at.y - half, width: 2 * half, height: 2 * half } })
+    const kept = keep.includes(s.id)
+    const dim = s.kind === 'light' && !s.enabled
+    const facing = s.kind === 'light' && !beamAlongFloor(s) ? undefined : directionOfYaw(s.yaw)
+    looks.set(`name-${s.id}`, { text: s.name, colour: INK, weight: 600, dim })
+    requests.push({ key: `name-${s.id}`, owner: s.id, text: s.name, spots: nameSpots(at, s.name, facing, rightEdge), keep: kept })
+    const angle = s.kind === 'light' ? beamAngle(s, view, local) : s.kind === 'camera' ? fovAngle(s, local) : null
+    if (!angle) continue
+    const text = `${Math.round(angle.deg)}° ${s.kind === 'camera' ? 'view' : 'beam'}`
+    const key = `${s.kind === 'camera' ? 'fov' : 'beam'}-angle-${s.id}`
+    looks.set(key, { text, colour: angle.colour, weight: 700, dim, testId: key })
+    // Where it is usually written, else a line below or above it (a pool's angle would otherwise meet its own light's name).
+    const spots = [0, ANGLE_SHIFT_PX, -ANGLE_SHIFT_PX].map((dy): LabelSpot => ({ x: angle.at.x, y: angle.at.y + 4 + dy, anchor: 'middle' }))
+    requests.push({ key, owner: s.id, text, spots, keep: kept })
+  }
+  // A stable sort: within each rank, the drawing order.
+  const order = requests.sort((a, b) => labelRank(a) - labelRank(b))
+  const placed = placeLabels(order, boxes)
   return (
-    <text data-testid={testId} x={at.x} y={at.y + 4} textAnchor="middle" fontSize={12} fontWeight={700} fill={colour} stroke={PAPER} strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
-      {`${Math.round(deg)}°`}
-    </text>
+    <g>
+      {order.map((r) => {
+        const at = placed.get(r.key)
+        const look = looks.get(r.key)!
+        if (!at) return null
+        return (
+          <text key={r.key} data-label="" data-testid={look.testId} x={at.x} y={at.y} textAnchor={at.anchor} opacity={look.dim ? 0.45 : undefined} fontSize={12} fontWeight={look.weight} fill={look.colour} stroke={PAPER} strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">
+            {look.text}
+          </text>
+        )
+      })}
+    </g>
   )
 }
 
@@ -227,36 +284,64 @@ function beamAlongFloor(s: Extract<PlanSymbol, { kind: 'light' }>): boolean {
  * box's light as a half disc on the side it faces (180°), or a circle when it faces the floor; a bulb's as a circle all round (no angle).
  * The sun and moon shine from the sky everywhere: no beam. A gelled light's beam is filled with its gelled colour (as its helper shows it).
  */
-function LightBeam({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' }>; view: PlanView; local: (p: PlanPoint) => Local }) {
+type LightSymbolOf = Extract<PlanSymbol, { kind: 'light' }>
+
+/**
+ * A light aimed steeply down: the pool it lights, along its axis to the floor (or to the frame that diffuses it: review M7), on the screen,
+ * with the cone's radius there; a soft box lights a broad area.
+ */
+function floorPool(s: LightSymbolOf, view: PlanView, local: (p: PlanPoint) => Local) {
+  const cutAt = s.diffuser && s.diffuser.height < s.height ? s.diffuser : null
+  const t = (s.height - (cutAt?.height ?? 0)) / -s.aim.y
+  const centre = local({ x: s.at.x + s.aim.x * t, z: s.at.z + s.aim.z * t })
+  const r = s.lightType === 'spot' ? (t * Math.tan(((s.coneDeg / 2) * Math.PI) / 180)) / view.metresPerPixel : AREA_PX
+  return { centre, r, cutAt }
+}
+
+/** A beam along the floor: its heading, how long it is drawn (CSS px; diffused, up to the frame: M3 Task 5c-2), and whether a frame cuts it short. */
+function floorBeam(s: LightSymbolOf, view: PlanView) {
+  const h = directionOfYaw(s.yaw)
+  const cut = s.diffuser
+  const toFrame = cut ? Math.max(0, (cut.centre.x - s.at.x) * h.x + (cut.centre.z - s.at.z) * h.z) / view.metresPerPixel : null
+  const cutShort = toFrame !== null && toFrame > 0
+  const lengthPx = cutShort ? toFrame : s.lightType === 'spot' ? BEAM_PX : AREA_PX
+  return { h, cut, lengthPx, cutShort }
+}
+
+/** A light's spread (a spot's cone, a soft box's 180°) and where it is written: beside its floor pool, or past the end of its beam. */
+function beamAngle(s: LightSymbolOf, view: PlanView, local: (p: PlanPoint) => Local): { at: Local; deg: number; colour: string } | null {
+  if (s.inSky || s.lightType === 'point') return null
+  const deg = s.lightType === 'spot' ? s.coneDeg : 180
+  if (!beamAlongFloor(s)) {
+    const { centre, r } = floorPool(s, view, local)
+    return { at: { x: centre.x + r + 16, y: centre.y + 14 }, deg, colour: LIGHT }
+  }
+  const at = local(s.at)
+  const { h, lengthPx, cutShort } = floorBeam(s, view)
+  // Cut at a frame, the angle goes inside the beam (the frame's name is beyond it).
+  const labelPx = cutShort ? Math.max(24, lengthPx - 28) : lengthPx + 18
+  return { at: { x: at.x + h.x * labelPx, y: at.y + h.z * labelPx }, deg, colour: LIGHT }
+}
+
+/** A camera's horizontal field of view and where it is written: along its heading. */
+function fovAngle(s: Extract<PlanSymbol, { kind: 'camera' }>, local: (p: PlanPoint) => Local): { at: Local; deg: number; colour: string } {
+  const at = local(s.at)
+  const h = directionOfYaw(s.yaw)
+  return { at: { x: at.x + h.x * FOV_LABEL_PX, y: at.y + h.z * FOV_LABEL_PX }, deg: (s.fovRad * 180) / Math.PI, colour: s.active ? ACTIVE_CAMERA : CAMERA }
+}
+
+function LightBeam({ s, view, local }: { s: LightSymbolOf; view: PlanView; local: (p: PlanPoint) => Local }) {
   if (s.inSky) return null
   const mpp = view.metresPerPixel
   const at = local(s.at)
   const props = { fill: s.gelColour ?? LIGHT_FILL, fillOpacity: 0.22, stroke: LIGHT, strokeOpacity: 0.75, strokeWidth: 1.25 }
   if (s.lightType === 'point') return <circle data-testid={`beam-${s.id}`} cx={at.x} cy={at.y} r={BULB_PX} {...props} strokeDasharray="3 3" />
-  const steep = !beamAlongFloor(s)
-  const spread = s.lightType === 'spot' ? s.coneDeg : 180
-  if (steep) {
-    // Along the axis to the floor (or to the frame that diffuses it: review M7), then the cone's radius there; a soft box lights a broad area.
-    const cutAt = s.diffuser && s.diffuser.height < s.height ? s.diffuser : null
-    const t = (s.height - (cutAt?.height ?? 0)) / -s.aim.y
-    const centre = local({ x: s.at.x + s.aim.x * t, z: s.at.z + s.aim.z * t })
-    const r = s.lightType === 'spot' ? (t * Math.tan(((s.coneDeg / 2) * Math.PI) / 180)) / mpp : AREA_PX
-    return (
-      <g>
-        <circle data-testid={`beam-${s.id}`} data-cut={cutAt?.frameId} cx={centre.x} cy={centre.y} r={r} {...props} strokeDasharray="5 3" />
-        <AngleLabel testId={`beam-angle-${s.id}`} at={{ x: centre.x + r + 16, y: centre.y + 14 }} deg={spread} colour={LIGHT} />
-      </g>
-    )
+  if (!beamAlongFloor(s)) {
+    const { centre, r, cutAt } = floorPool(s, view, local)
+    return <circle data-testid={`beam-${s.id}`} data-cut={cutAt?.frameId} cx={centre.x} cy={centre.y} r={r} {...props} strokeDasharray="5 3" />
   }
-  const h = directionOfYaw(s.yaw)
-  // Diffused (M3 Task 5c-2): drawn up to the frame (its distance along the heading), the fan beyond it.
-  const cut = s.diffuser
-  const toFrame = cut ? Math.max(0, (cut.centre.x - s.at.x) * directionOfYaw(s.yaw).x + (cut.centre.z - s.at.z) * directionOfYaw(s.yaw).z) / mpp : null
-  const lengthPx = toFrame !== null && toFrame > 0 ? toFrame : s.lightType === 'spot' ? BEAM_PX : AREA_PX
+  const { h, cut, lengthPx } = floorBeam(s, view)
   const length = lengthPx * mpp
-  // Cut at a frame, the angle goes inside the beam (the frame's name is beyond it).
-  const labelPx = cut && toFrame !== null && toFrame > 0 ? Math.max(24, lengthPx - 28) : lengthPx + 18
-  const label = { x: at.x + h.x * labelPx, y: at.y + h.z * labelPx }
   if (s.lightType === 'spot') {
     const w = planWedge(s.at, s.yaw, (s.coneDeg * Math.PI) / 180, length)
     const l = local(w.left)
@@ -264,7 +349,6 @@ function LightBeam({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' 
     return (
       <g>
         <path data-testid={`beam-${s.id}`} data-cut={cut?.frameId} d={`M ${at.x} ${at.y} L ${l.x} ${l.y} A ${lengthPx} ${lengthPx} 0 0 1 ${r.x} ${r.y} Z`} {...props} />
-        <AngleLabel testId={`beam-angle-${s.id}`} at={label} deg={spread} colour={LIGHT} />
       </g>
     )
   }
@@ -276,12 +360,11 @@ function LightBeam({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' 
   return (
     <g>
       <path data-testid={`beam-${s.id}`} data-cut={cut?.frameId} d={`M ${at.x} ${at.y} L ${l.x} ${l.y} A ${lengthPx} ${lengthPx} 0 0 1 ${f.x} ${f.y} A ${lengthPx} ${lengthPx} 0 0 1 ${r.x} ${r.y} Z`} {...props} />
-      <AngleLabel testId={`beam-angle-${s.id}`} at={label} deg={spread} colour={LIGHT} />
     </g>
   )
 }
 
-function LightSymbol({ s, view, local, rightEdge }: { s: Extract<PlanSymbol, { kind: 'light' }>; view: PlanView; local: (p: PlanPoint) => Local; rightEdge: number }) {
+function LightSymbol({ s, view, local }: { s: LightSymbolOf; view: PlanView; local: (p: PlanPoint) => Local }) {
   const at = local(s.at)
   const rays = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4)
   return (
@@ -294,12 +377,11 @@ function LightSymbol({ s, view, local, rightEdge }: { s: Extract<PlanSymbol, { k
         ))}
         <circle r={7} fill={LIGHT_FILL} stroke={LIGHT} strokeWidth={2} />
       </g>
-      <Label at={at} text={s.name} colour={INK} facing={beamAlongFloor(s) ? directionOfYaw(s.yaw) : undefined} rightEdge={rightEdge} />
     </g>
   )
 }
 
-function CameraSymbol({ s, view, local, rightEdge }: { s: Extract<PlanSymbol, { kind: 'camera' }>; view: PlanView; local: (p: PlanPoint) => Local; rightEdge: number }) {
+function CameraSymbol({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'camera' }>; view: PlanView; local: (p: PlanPoint) => Local }) {
   const colour = s.active ? ACTIVE_CAMERA : CAMERA
   const at = local(s.at)
   const mpp = view.metresPerPixel
@@ -323,8 +405,6 @@ function CameraSymbol({ s, view, local, rightEdge }: { s: Extract<PlanSymbol, { 
         <rect x={-10} y={-7} width={14} height={14} rx={2} fill={colour} stroke={INK} strokeWidth={1} />
         <path d="M 4 -4 L 11 -7 L 11 7 L 4 4 Z" fill={colour} stroke={INK} strokeWidth={1} strokeLinejoin="round" />
       </g>
-      <AngleLabel testId={`fov-angle-${s.id}`} at={{ x: at.x + h.x * FOV_LABEL_PX, y: at.y + h.z * FOV_LABEL_PX }} deg={(s.fovRad * 180) / Math.PI} colour={colour} />
-      <Label at={at} text={s.name} colour={INK} facing={h} rightEdge={rightEdge} />
     </g>
   )
 }
@@ -337,7 +417,7 @@ const BOARD_OUTLINE_PX = 9
  * A bounce board (M3 Task 5c) seen from above: its panel edge-on, a thick line of its width turned to its heading, in its surface's colour
  * (a white or silver board over a dark outline, so it shows on the paper), with its name.
  */
-function BoardSymbol({ s, local, rightEdge }: { s: Extract<PlanSymbol, { kind: 'board' }>; local: (p: PlanPoint) => Local; rightEdge: number }) {
+function BoardSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'board' }>; local: (p: PlanPoint) => Local }) {
   const a = local(s.a)
   const b = local(s.b)
   const outlined = s.surface === 'white' || s.surface === 'silver'
@@ -347,7 +427,6 @@ function BoardSymbol({ s, local, rightEdge }: { s: Extract<PlanSymbol, { kind: '
       <PanelOutline id={s.id} outline={s.outline} local={local} dashed={false} />
       {outlined && <line data-testid={`board-outline-${s.id}`} {...line} stroke={INK} strokeWidth={BOARD_OUTLINE_PX} />}
       <line data-testid={`board-${s.id}`} {...line} stroke={s.colour} strokeWidth={BOARD_PX} />
-      <Label at={local(s.at)} text={s.name} colour={INK} facing={directionOfYaw(s.yaw)} rightEdge={rightEdge} />
     </g>
   )
 }
@@ -363,7 +442,7 @@ function PanelOutline({ id, outline, local, dashed }: { id: string; outline: Pla
  * A diffusion frame (M3 Task 5c-2) seen from above: its cloth edge-on, a white line of its width turned to its heading over a dashed dark
  * outline, with its name.
  */
-function FrameSymbol({ s, local, rightEdge }: { s: Extract<PlanSymbol, { kind: 'frame' }>; local: (p: PlanPoint) => Local; rightEdge: number }) {
+function FrameSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'frame' }>; local: (p: PlanPoint) => Local }) {
   const a = local(s.a)
   const b = local(s.b)
   const line = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, strokeLinecap: 'butt' as const }
@@ -372,7 +451,6 @@ function FrameSymbol({ s, local, rightEdge }: { s: Extract<PlanSymbol, { kind: '
       <PanelOutline id={s.id} outline={s.outline} local={local} dashed />
       <line data-testid={`frame-outline-${s.id}`} {...line} stroke={INK} strokeWidth={BOARD_OUTLINE_PX} strokeDasharray="4 3" />
       <line data-testid={`frame-${s.id}`} {...line} stroke="#ffffff" strokeWidth={BOARD_PX - 2} />
-      <Label at={local(s.at)} text={s.name} colour={INK} facing={directionOfYaw(s.yaw)} rightEdge={rightEdge} />
     </g>
   )
 }

@@ -158,6 +158,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Screenshots: `47-plan-snap-middrag.png`, `90-portrait-plan-led.png`.
 - Suggestion: avoid label collisions (nudge or hide labels for unselected objects when crowded) and show the angle only for the selection.
 - Confidence: high.
+- Status (2026-12-10): fixed, `docs/superpowers/specs/2026-12-10-plan-labels-design.md`: labels move to a free place or are left out when crowded (never the selection's), and angles read "30° beam" / "40° view" (owner kept angles on every object).
 
 **m10. Deleting and clamping happen silently**
 - Journey 7. Delete removed the bounce board with no notice (only "Unsaved changes"); Undo brought it back. Typing 999 into Position X

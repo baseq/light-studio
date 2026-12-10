@@ -7,6 +7,7 @@ import { addNode, setTarget, updateNode } from '../../core/scene/edit'
 import { createBoard, createCamera, createEmptyScene, createFrame, createLight, createProp, createWall } from '../../core/schema/factory'
 import { wallTransform } from '../../core/scene/walls'
 import { planToScreen } from '../../core/view/plan'
+import { labelBox } from '../../core/view/planLabels'
 import { registerObject } from '../../engine/objectRegistry'
 import { endTargetPreview, notePlanFrame, pickPlan, setPlanDragging } from '../../engine/plan/planScene'
 import { setLiveViews } from '../../engine/views/viewState'
@@ -117,7 +118,7 @@ describe('PlanOverlay', () => {
     expect((left!.x + end!.x) / 2).toBeGreaterThan(apex!.x + 40)
     expect(Math.abs((left!.y + end!.y) / 2 - apex!.y)).toBeLessThan(1e-6)
     const label = screen.getByTestId('beam-angle-l')
-    expect(label.textContent).toBe('30°')
+    expect(label.textContent).toBe('30° beam')
     expect(Number(label.getAttribute('x'))).toBeGreaterThan(at.x)
     // Its name goes to its left, clear of the beam and the angle.
     const name = screen.getByText('Fresnel 1')
@@ -137,7 +138,7 @@ describe('PlanOverlay', () => {
     expect(Number(pool.getAttribute('cx'))).toBeCloseTo(at.x, 6)
     expect(Number(pool.getAttribute('cy'))).toBeCloseTo(at.y, 6)
     expect(Number(pool.getAttribute('r'))).toBeCloseTo((2 * Math.tan((15 * Math.PI) / 180)) / VIEW.metresPerPixel, 6)
-    expect(screen.getByTestId('beam-angle-l').textContent).toBe('30°')
+    expect(screen.getByTestId('beam-angle-l').textContent).toBe('30° beam')
   })
 
   it('a soft box facing east shows a half disc opening east, labelled 180°; a bulb a circle all round, unlabelled', () => {
@@ -155,7 +156,7 @@ describe('PlanOverlay', () => {
     expect(pts[2]!.y).toBeCloseTo(at.y, 6)
     expect(pts[3]!.x).toBeCloseTo(at.x, 6)
     expect(pts[3]!.y).toBeGreaterThan(at.y)
-    expect(screen.getByTestId('beam-angle-s').textContent).toBe('180°')
+    expect(screen.getByTestId('beam-angle-s').textContent).toBe('180° beam')
     expect(screen.getByTestId('beam-p').tagName).toBe('circle')
     expect(screen.queryByTestId('beam-angle-p')).toBeNull()
   })
@@ -184,7 +185,7 @@ describe('PlanOverlay', () => {
     place('c', [1, 1.5, 2], -Math.PI / 2)
     render(<PlanOverlay />)
     const label = screen.getByTestId('fov-angle-c')
-    expect(label.textContent).toBe('40°')
+    expect(label.textContent).toBe('40° view')
     expect(Number(label.getAttribute('x'))).toBeGreaterThan(planToScreen(VIEW, RECT, { x: 1, z: 2 }).x)
   })
 
@@ -937,5 +938,58 @@ describe('the inset (M3 Task 6, review M5)', () => {
     expect(svg().style.clipPath).toContain('16px 404px')
     act(() => setLiveViews({ device: { editor: RECT, camera: null, gate: null, legend: null, arrangement: 'single' }, css: { editor: RECT, camera: null, gate: null, legend: null }, arrangement: 'single', pixelRatio: 1 }))
     expect(svg().style.clipPath).toBe('')
+  })
+})
+
+describe('PlanOverlay: labels never print over each other (plan-labels design, UX review m9)', () => {
+  /** Every label drawn (names and angles), as the boxes they cover. */
+  const drawnLabels = () =>
+    [...document.querySelectorAll('[data-testid="plan-overlay"] text[data-label]')].map((t) => ({
+      text: t.textContent!,
+      box: labelBox({ x: Number(t.getAttribute('x')), y: Number(t.getAttribute('y')), anchor: t.getAttribute('text-anchor') as 'start' | 'middle' | 'end' }, t.textContent!),
+    }))
+  const overlaps = (a: { x: number; y: number; width: number; height: number }, b: typeof a) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+  it('four cameras side by side: no two labels overlap, and the selected camera’s name is drawn', () => {
+    for (const i of [1, 2, 3, 4]) S().apply((d) => addNode(d, { ...createCamera(`Camera ${i}`), id: `c${i}` }))
+    for (const i of [1, 2, 3, 4]) place(`c${i}`, [0, 1.6, i * 0.12])
+    act(() => E().select('c3'))
+    render(<PlanOverlay />)
+    const labels = drawnLabels()
+    for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) expect(overlaps(labels[i]!.box, labels[j]!.box), `${labels[i]!.text} / ${labels[j]!.text}`).toBe(false)
+    expect(labels.map((l) => l.text)).toContain('Camera 3')
+  })
+
+  it('two lights on one spot: the selected one’s name keeps its usual side, the other’s moves', () => {
+    S().apply((d) => addNode(d, { ...createLight('point', 'Fresnel spot 1'), id: 'a' }))
+    S().apply((d) => addNode(d, { ...createLight('point', 'Large soft box 1'), id: 'b' }))
+    place('a', [0, 2, 0])
+    place('b', [0, 2, 0.05])
+    act(() => E().select('b'))
+    render(<PlanOverlay />)
+    expect(screen.getByText('Large soft box 1').getAttribute('text-anchor')).toBe('start')
+    const other = screen.queryByText('Fresnel spot 1')
+    if (other) expect(other.getAttribute('text-anchor')).not.toBe('start')
+  })
+
+  it('angles say what they are: a light’s beam, a camera’s view', () => {
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Spot'), id: 'l', coneDeg: 30 }))
+    S().apply((d) => addNode(d, { ...createCamera('Cam'), id: 'c', focalLength: 50 }))
+    place('l', [-2, 2, -2], -Math.PI / 2)
+    place('c', [2, 1.6, 2], -Math.PI / 2)
+    render(<PlanOverlay />)
+    expect(screen.getByTestId('beam-angle-l').textContent).toBe('30° beam')
+    expect(screen.getByTestId('fov-angle-c').textContent).toBe('40° view')
+  })
+
+  it('crowded angles: an unselected light’s is left out, the selected one’s is kept', () => {
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Key'), id: 'a' }))
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Fill'), id: 'b' }))
+    place('a', [0, 2, 0], -Math.PI / 2)
+    place('b', [0, 2, 0], -Math.PI / 2)
+    act(() => E().select('b'))
+    render(<PlanOverlay />)
+    expect(screen.getByTestId('beam-angle-b')).toBeInTheDocument()
+    expect(screen.queryByTestId('beam-angle-a')).toBeNull()
   })
 })
