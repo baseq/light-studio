@@ -662,9 +662,11 @@ describe('the Options menu (rings-add-only design, rule 2)', () => {
 
 describe('the Camera stage’s Add button (rings-add-only design, rule 3)', () => {
   const cameras = () => Object.values(S().doc.nodes).filter((n) => n.kind === 'camera')
-  it('adds a camera at once, with no ring', () => {
+  it('adds a camera at once, with no ring; it does not say it opens a menu', () => {
     useEditorStore.setState({ stage: 'camera' })
     shell()
+    expect(screen.getByRole('button', { name: 'Add' })).not.toHaveAttribute('aria-haspopup')
+    expect(screen.getByRole('button', { name: 'Add' })).not.toHaveAttribute('aria-expanded')
     const before = cameras().length
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect(screen.queryByRole('menu')).toBeNull()

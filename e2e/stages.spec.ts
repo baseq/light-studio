@@ -237,7 +237,9 @@ test('each stage’s rings: the add rings in the spec’s order (adding only), t
       await expect(ringItems(ring(page, 'Add'))).toHaveText(items)
       await closeRing(page)
     }
-    // The Camera stage opens with the editor inset at the bottom left (M3 Task 6): the hold goes there.
+    // The Camera stage opens with the editor inset at the bottom left (M3 Task 6): the hold goes there, once the layout has settled into it.
+    if (stage === 'Camera')
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __lightStudioE2E: { viewRects(): { inset?: string } } }).__lightStudioE2E.viewRects().inset)).toBe('editor')
     await holdAt(page, stage === 'Camera' ? await inEditor(page, 0.5, 0.7) : await at(page, 0.5, 0.72))
     await expect(ringItems(ring(page, 'Add'))).toHaveText(items)
     await closeRing(page)
@@ -392,6 +394,7 @@ for (const orientation of ['landscape', 'portrait'] as const) {
       ['scene pill', page.getByRole('group', { name: 'Scene', exact: true })],
       ['stage switch', page.getByRole('radiogroup', { name: 'Stage', exact: true })],
       ['view switch', page.getByRole('radiogroup', { name: 'View', exact: true })],
+      ['options', page.getByRole('button', { name: 'Options', exact: true })],
       ['objects', page.getByRole('button', { name: 'Objects', exact: true })],
       ['drawer', drawer(page)],
       ['drawer handle', page.getByRole('button', { name: 'Tuck settings away', exact: true })],

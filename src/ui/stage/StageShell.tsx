@@ -424,8 +424,9 @@ export function StageShell(props: ShellProps) {
         ref={addButton}
         type="button"
         aria-label="Add"
-        aria-haspopup="menu"
-        aria-expanded={addRingOpen}
+        // The Camera stage's Add button opens no menu: it adds a camera at once (rings-add-only design, rule 3).
+        aria-haspopup={stage === 'camera' ? undefined : 'menu'}
+        aria-expanded={stage === 'camera' ? undefined : addRingOpen}
         className="fixed z-20 flex size-14 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-lg ring-4 ring-black/20 transition-[right,bottom] duration-200 hover:bg-accent focus-visible:ring-ring focus-visible:outline-none"
         style={{ right: addRight, bottom: addBottom }}
         onClick={(e) => {
