@@ -143,11 +143,13 @@ describe('the drawer', () => {
     expect(within(drawer()!).getByRole('group', { name: 'Camera' })).toBeInTheDocument()
     expect(within(drawer()!).getByLabelText('Name')).toHaveValue('Camera 1')
   })
-  it('is a side drawer on a wide window and a bottom sheet on a portrait window narrower than 700 px', () => {
+  it('is a side drawer on a landscape window and a bottom sheet on any portrait one, an iPad in portrait included (UX review m8)', () => {
     shell()
     act(() => E().select('b'))
     expect(drawer()).toHaveAttribute('data-mode', 'side')
     act(() => setWindow(600, 900))
+    expect(drawer()).toHaveAttribute('data-mode', 'sheet')
+    act(() => setWindow(834, 1194))
     expect(drawer()).toHaveAttribute('data-mode', 'sheet')
     act(() => setWindow(900, 600))
     expect(drawer()).toHaveAttribute('data-mode', 'side')
@@ -416,7 +418,7 @@ describe('closing the camera view', () => {
 })
 
 describe('geometry', () => {
-  it('a side drawer on the right below the top bar; a bottom sheet in narrow portrait', () => {
+  it('a side drawer on the right below the top bar; a bottom sheet in portrait', () => {
     const wide = stageGeometry(1194, 834)
     expect(wide.mode).toBe('side')
     expect(wide.drawer).toEqual({ x: 1194 - 380, y: wide.bar, width: 380, height: 834 - wide.bar })
@@ -425,6 +427,20 @@ describe('geometry', () => {
     expect(narrow.drawer.x).toBe(0)
     expect(narrow.drawer.width).toBe(600)
     expect(narrow.drawer.y + narrow.drawer.height).toBe(900)
+  })
+  it('a bottom sheet over the lower half of any portrait window: an iPad (834 x 1194), a large window; landscape and square keep the side drawer', () => {
+    const ipad = stageGeometry(834, 1194)
+    expect(ipad.mode).toBe('sheet')
+    expect(ipad.drawer).toEqual({ x: 0, y: 597, width: 834, height: 1194 - 597 })
+    const large = stageGeometry(1100, 1400)
+    expect(large.mode).toBe('sheet')
+    expect(large.drawer.y).toBe(700)
+    expect(stageGeometry(600, 1000).drawer.y).toBe(500)
+    // At least 320 px of scene under the bar: a short portrait window's sheet starts lower than half way.
+    const short = stageGeometry(500, 600)
+    expect(short.drawer.y).toBe(short.bar + 320)
+    expect(stageGeometry(900, 900).mode).toBe('side')
+    expect(stageGeometry(1194, 834).mode).toBe('side')
   })
   it('the ring area: the editor rectangle below the bar, minus the open drawer', () => {
     const g = stageGeometry(1194, 834)

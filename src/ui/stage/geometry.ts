@@ -7,13 +7,13 @@ export const BAR_ONE_ROW_PX = 8 + GROUP_PX + 8
 export const BAR_TWO_ROWS_PX = 8 + GROUP_PX + 8 + GROUP_PX + 8
 /** Below this width the stage switch moves to a second row under the scene pill and the top-right controls. */
 export const TWO_ROWS_BELOW_PX = 960
-/** Below this width, in portrait, the drawer is a bottom sheet. */
-export const SHEET_BELOW_PX = 700
 /** The side drawer's width: 40% of the window, held between these. */
 const DRAWER_MIN_PX = 320
 const DRAWER_MAX_PX = 380
 /** A bottom sheet leaves at least this much of the scene above it under the bar (a ring fits: 2 x (120 + 32) px). */
 const SHEET_SCENE_MIN_PX = 320
+/** A bottom sheet's top, as a share of the window's height: it takes the lower half (portrait-sheet design, UX review m8). */
+const SHEET_TOP_SHARE = 0.5
 
 export type StageGeometry = {
   /** The top bar's height. */
@@ -30,8 +30,10 @@ export type StageGeometry = {
 export function stageGeometry(width: number, height: number): StageGeometry {
   const twoRows = width < TWO_ROWS_BELOW_PX
   const bar = twoRows ? BAR_TWO_ROWS_PX : BAR_ONE_ROW_PX
-  if (width < SHEET_BELOW_PX && height > width) {
-    const top = Math.min(height, Math.max(bar + SHEET_SCENE_MIN_PX, Math.round(height * 0.45)))
+  // Any portrait window, an iPad's included, has the drawer as a bottom sheet: a side column would cover 40% of a narrow scene at full
+  // height (UX review m8).
+  if (height > width) {
+    const top = Math.min(height, Math.max(bar + SHEET_SCENE_MIN_PX, Math.round(height * SHEET_TOP_SHARE)))
     return { bar, twoRows, mode: 'sheet', drawer: { x: 0, y: top, width, height: height - top } }
   }
   const w = Math.min(DRAWER_MAX_PX, Math.max(DRAWER_MIN_PX, Math.round(width * 0.4)))

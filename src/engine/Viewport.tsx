@@ -13,6 +13,7 @@ import { Environment } from './Environment'
 import { Exposure } from './Exposure'
 import { FrameRequester } from './FrameRequester'
 import { E2EHook } from './E2EHook'
+import { ClearOfSheet } from './ClearOfSheet'
 import { Gizmo } from './Gizmo'
 import { BounceLights } from './BounceLights'
 import { GroundPlane } from './GroundPlane'
@@ -215,6 +216,7 @@ export function Viewport() {
         </group>
         <SceneNodes />
         <Gizmo />
+        <ClearOfSheet />
         <TargetMarker />
         <E2EHook />
         <HoldPicker pickerRef={picker} />

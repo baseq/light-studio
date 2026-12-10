@@ -59,6 +59,13 @@ async function drawerAtRest(page: Page) {
   await drawer(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
 }
 
+/** The drawer, the Add button and the Transform bar at rest: over a bottom sheet the Add button and the bar slide up with it (200 ms). */
+async function bottomControlsAtRest(page: Page) {
+  await drawerAtRest(page)
+  await page.getByRole('button', { name: 'Add', exact: true }).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  await page.getByRole('group', { name: 'Transform', exact: true }).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+}
+
 async function canvasBox(page: Page) {
   return (await page.locator('canvas').boundingBox())!
 }
@@ -389,7 +396,7 @@ for (const orientation of ['landscape', 'portrait'] as const) {
     if (orientation === 'portrait') await page.setViewportSize({ width: Math.min(v.width, v.height), height: Math.max(v.width, v.height) })
     await freshNewLayout(page)
     await addFromAddButton(page, 'Box')
-    await drawerAtRest(page)
+    await bottomControlsAtRest(page)
     const parts: [string, Locator][] = [
       ['scene pill', page.getByRole('group', { name: 'Scene', exact: true })],
       ['stage switch', page.getByRole('radiogroup', { name: 'Stage', exact: true })],
