@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { parseFiniteNumber } from '../core/validate'
 import { cn } from './lib/utils'
 
@@ -31,8 +31,10 @@ export function NumberField(props: {
   const { label, value, parse, onCommit, unit, disabled, format = defaultFormat, limits } = props
   const [text, setText] = useState(format(value))
   const [seen, setSeen] = useState(value)
-  // What the field did with the last commit, when it did not take what was typed (UX review m10): gone after FIELD_NOTE_MS or on typing.
-  const [note, setNote] = useState<string | null>(null)
+  // What the field did with the last commit, when it did not take what was typed (UX review m10), and the value it speaks of: gone after
+  // FIELD_NOTE_MS, on typing, or when the value changes to another (Undo, a preset).
+  const [note, setNote] = useState<{ text: string; about: number } | null>(null)
+  const noteId = useId()
   useEffect(() => {
     if (note === null) return
     const timer = setTimeout(() => setNote(null), FIELD_NOTE_MS)
@@ -42,6 +44,7 @@ export function NumberField(props: {
   if (seen !== value) {
     setSeen(value)
     setText(format(value))
+    if (note !== null && note.about !== value) setNote(null)
   }
 
   const withUnit = (n: number) => `${format(n)}${unit ? ` ${unit}` : ''}`
@@ -66,7 +69,11 @@ export function NumberField(props: {
     const shown = format(value)
     const parsed = text === shown ? null : parse(text)
     if (parsed !== null && parsed !== value) onCommit(parsed)
-    setNote(text === shown ? null : noteFor(text, parsed))
+    // Leaving the field after Return (the iPad's keyboard closing) commits the shown text again: the note stays.
+    if (text !== shown) {
+      const said = noteFor(text, parsed)
+      setNote(said === null ? null : { text: said, about: parsed ?? value })
+    }
     setText(shown) // a committed value arrives through `value`; anything else reverts
   }
 
@@ -74,6 +81,7 @@ export function NumberField(props: {
     <label className="flex items-center gap-1">
       <input
         aria-label={label}
+        aria-describedby={note !== null ? noteId : undefined}
         inputMode="decimal"
         disabled={disabled}
         value={text}
@@ -95,8 +103,8 @@ export function NumberField(props: {
     <div className="flex min-w-0 flex-col gap-0.5">
       {field}
       {note !== null && (
-        <p role="status" aria-label="Field note" className="text-xs text-amber-700 dark:text-amber-400">
-          {note}
+        <p id={noteId} role="status" aria-label={`${label} note`} className="text-xs text-amber-700 dark:text-amber-400">
+          {note.text}
         </p>
       )}
     </div>

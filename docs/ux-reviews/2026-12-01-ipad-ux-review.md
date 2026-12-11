@@ -170,6 +170,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - Suggestion: a short toast with Undo after Delete ("Bounce board 1 deleted · Undo"), and a line under a clamped field ("Kept inside the
   set: 10 m").
 - Confidence: high.
+- Status (2026-12-11): fixed, `docs/superpowers/specs/2026-12-11-say-what-happened-design.md`: a delete shows "<name> deleted" with Undo; a number field says under itself when it held ("Kept inside the set: 10 m") or refused ("A size must be more than 0 m · kept 0.75 m") what was typed.
 
 ### Polish
 

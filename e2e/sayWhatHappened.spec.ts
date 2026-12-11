@@ -22,5 +22,5 @@ test('999 typed into Position X is kept inside the set, and the field says so', 
   await fill(page, 'Position X', '999')
   const x = page.getByLabel('Position X', { exact: true })
   await expect.poll(async () => Number(await x.inputValue())).toBeLessThan(999)
-  await expect(page.getByRole('status', { name: 'Field note' })).toHaveText(`Kept inside the set: ${await x.inputValue()} m`)
+  await expect(page.getByRole('status', { name: 'Position X note' })).toHaveText(`Kept inside the set: ${await x.inputValue()} m`)
 })

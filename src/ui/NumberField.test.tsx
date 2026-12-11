@@ -141,3 +141,43 @@ describe('a field says when it did not take what was typed (UX review m10)', () 
     vi.useRealTimers()
   })
 })
+
+describe('the field note stays with what it describes (m10 review fixes)', () => {
+  const held = (text: string) => {
+    const n = parseFiniteNumber(text)
+    return n === null ? null : Math.min(10, Math.max(-10, n))
+  }
+  const line = () => screen.queryByRole('status', { name: 'Field note' })
+
+  it('Return, then leaving the field (closing the iPad keyboard), keeps the note', async () => {
+    const { rerender } = render(<NumberField label="Field" value={1} parse={held} limits={{ min: -10, max: 10 }} onCommit={vi.fn()} />)
+    const input = screen.getByLabelText('Field') as HTMLInputElement
+    await userEvent.clear(input)
+    await userEvent.type(input, '999{Enter}')
+    rerender(<NumberField label="Field" value={10} parse={held} limits={{ min: -10, max: 10 }} onCommit={vi.fn()} />)
+    await userEvent.tab()
+    expect(line()).toHaveTextContent('Held at 10, the most it takes')
+  })
+
+  it('a value changed from outside (Undo, a preset) drops the note; the held value arriving keeps it', async () => {
+    const { rerender } = render(<NumberField label="Field" value={1} parse={held} limits={{ min: -10, max: 10 }} onCommit={vi.fn()} />)
+    const input = screen.getByLabelText('Field') as HTMLInputElement
+    await userEvent.clear(input)
+    await userEvent.type(input, '999')
+    await userEvent.tab()
+    rerender(<NumberField label="Field" value={10} parse={held} limits={{ min: -10, max: 10 }} onCommit={vi.fn()} />)
+    expect(line()).not.toBeNull()
+    rerender(<NumberField label="Field" value={3} parse={held} limits={{ min: -10, max: 10 }} onCommit={vi.fn()} />)
+    expect(line()).toBeNull()
+  })
+
+  it('is named after its field and describes it', async () => {
+    render(<NumberField label="Position X" value={1} parse={held} limits={{ min: -10, max: 10 }} onCommit={vi.fn()} />)
+    const input = screen.getByLabelText('Position X') as HTMLInputElement
+    await userEvent.clear(input)
+    await userEvent.type(input, 'abc')
+    await userEvent.tab()
+    const note = screen.getByRole('status', { name: 'Position X note' })
+    expect(input).toHaveAttribute('aria-describedby', note.id)
+  })
+})
