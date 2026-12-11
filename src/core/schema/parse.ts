@@ -43,12 +43,29 @@ export const V10_CONVERTED_BOX = Object.freeze({
   showBody: false,
 } as const);
 
+/** Stops the converted box's two diffusion layers lose at full strength (inner baffle ½, front 1), as version 10 shipped. */
+const V10_DIFFUSION_STOPS = 1.5;
+
 /**
- * The output factor of the default soft box when version 10 shipped (`softboxOutputFactor(V10_CONVERTED_BOX)`: the share of the lamp's
- * lumens leaving its front, about 0.318). Migration 9 -> 10 divides a converted light's lumens by it, so the light leaving the box is what
- * the old soft box gave. Written out for the same reason as `V10_CONVERTED_BOX`.
+ * The output factor of a converted box `widthCm` x `heightCm` as version 10 shipped it (src/core/light/modifiers/softbox.ts
+ * `softboxOutputFactor` of `V10_CONVERTED_BOX` at that size): the share of the lamp's lumens leaving the front, about 0.318 at 90 x 120 cm.
+ * Migration 9 -> 10 divides a converted light's lumens by its own box's factor, so the light leaving the box is what the old soft box gave.
+ * Written out (the closed form at the converted box's depth, lining and diffusion; no grid) for the same reason as `V10_CONVERTED_BOX`:
+ * - interior: the rectangle's opening of hydraulic radius r = 2·area / perimeter, at depth d, with the lining's efficiency ρ, keeps
+ *   direct + (1 − direct)·ρ·p / (1 − ρ·(1 − p)), with direct = r² / (r² + d²) and p = r / (r + 2d);
+ * - diffusion: the inner baffle and the front at full strength lose 1.5 stops.
  */
-export const V10_DEFAULT_BOX_FACTOR = 0.3176721483545665;
+export function v10BoxFactor(widthCm: number, heightCm: number): number {
+  const w = widthCm / 100;
+  const h = heightCm / 100;
+  const d = V10_CONVERTED_BOX.depthCm / 100;
+  const rho = V10_CONVERTED_BOX.reflectiveEfficiency;
+  const r = (2 * (w * h)) / (2 * (w + h));
+  const direct = (r * r) / (r * r + d * d);
+  const exit = r / (r + 2 * d);
+  const interior = Math.min(1, direct + (1 - direct) * ((rho * exit) / (1 - rho * (1 - exit))));
+  return interior * Math.pow(2, -V10_DIFFUSION_STOPS);
+}
 
 /** Which old soft boxes migration 9 -> 10 converts (metres): the larger side at least 0.6 m, both sides within the soft box's 0.2–2 m. */
 const V10_CONVERT_MIN_LARGER_SIDE_M = 0.6;
@@ -140,21 +157,20 @@ const MIGRATIONS: Migrations = {
   // 9 -> 10: light modifiers. The `softbox` light type is gone: an old soft box of a soft box's size (`convertsToBox`) becomes a monolight
   // with a soft box of its size fitted, its body hidden and its lumens divided by the box's output factor, so the light leaving the box is
   // what it was (its castShadow, false, is kept: the look does not change). Any other becomes a panel, unchanged. Shot overrides of a
-  // converted light follow: a width or height becomes a modifier override of that size, an intensity is divided likewise. Every other light
-  // gets no modifier.
+  // converted light follow: a width or height becomes a modifier override of that size, and the shot's lumens (its own, or the base light's
+  // when only the size is overridden) are divided by the shot's box's factor. Every other light gets no modifier.
   9: (old) => {
     const doc = old as Record<string, unknown>;
     if (!isRecord(doc.nodes)) return doc;
-    const converted = new Map<string, { width: number; height: number }>();
+    const converted = new Map<string, { width: number; height: number; intensity: unknown }>();
     const nodes = Object.fromEntries(
       Object.entries(doc.nodes).map(([key, n]) => {
         if (!isRecord(n) || n.kind !== 'light') return [key, n];
         if (n.lightType !== 'softbox') return [key, { ...n, modifier: null }];
         if (!convertsToBox(n.width, n.height)) return [key, { ...n, lightType: 'panel', modifier: null }];
-        const size = { width: n.width as number, height: n.height as number };
-        converted.set(key, size);
-        const intensity = typeof n.intensity === 'number' ? n.intensity / V10_DEFAULT_BOX_FACTOR : n.intensity;
-        return [key, { ...n, lightType: 'mono', intensity, modifier: convertedBox(size.width, size.height) }];
+        const box = convertedBox(n.width as number, n.height as number);
+        converted.set(key, { width: n.width as number, height: n.height as number, intensity: n.intensity });
+        return [key, { ...n, lightType: 'mono', intensity: throughBox(n.intensity, box), modifier: box }];
       }),
     );
     const shots = isRecord(doc.shots)
@@ -167,10 +183,13 @@ const MIGRATIONS: Migrations = {
                 if (!base || !isRecord(o)) return [id, o];
                 const { width, height, ...rest } = o;
                 const out: Record<string, unknown> = { ...rest };
-                if (typeof rest.intensity === 'number') out.intensity = rest.intensity / V10_DEFAULT_BOX_FACTOR;
-                if (width !== undefined || height !== undefined) {
-                  out.modifier = convertedBox(typeof width === 'number' ? width : base.width, typeof height === 'number' ? height : base.height);
-                }
+                const resized = width !== undefined || height !== undefined;
+                // The shot's box: its own size when it overrides one, else the base light's.
+                const box = convertedBox(typeof width === 'number' ? width : base.width, typeof height === 'number' ? height : base.height);
+                if (resized) out.modifier = box;
+                // The shot's lumens (its own, or the base light's when it resizes the box only) through the shot's box.
+                if (rest.intensity !== undefined) out.intensity = throughBox(rest.intensity, box);
+                else if (resized && typeof base.intensity === 'number') out.intensity = throughBox(base.intensity, box);
                 return [id, out];
               }),
             );
@@ -189,11 +208,16 @@ function convertsToBox(width: unknown, height: unknown): boolean {
   return inRange(width) && inRange(height) && Math.max(width, height) >= V10_CONVERT_MIN_LARGER_SIDE_M;
 }
 
+/** The lamp's lumens that send `lumens` out of `box` (a migration 9 -> 10 box): divided by the box's factor. Not a number: left as it is. */
+function throughBox(lumens: unknown, box: { widthCm: number; heightCm: number }): unknown {
+  return typeof lumens === 'number' ? lumens / v10BoxFactor(box.widthCm, box.heightCm) : lumens;
+}
+
 /**
  * The box fitted by migration 9 -> 10 to a light of this size (metres), in centimetres (rounded to a millionth, so 1.1 m is 110 cm, not
  * 110.00000000000001). A shot's override may give a side outside the box's range (the base light decided the conversion); it is clamped.
  */
-function convertedBox(width: number, height: number): Record<string, unknown> {
+function convertedBox(width: number, height: number): Record<string, unknown> & { widthCm: number; heightCm: number } {
   const cm = (m: number) => Math.round(Math.min(V10_BOX_SIDE_M.max, Math.max(V10_BOX_SIDE_M.min, m)) * 1e8) / 1e6;
   return { ...V10_CONVERTED_BOX, widthCm: cm(width), heightCm: cm(height) };
 }

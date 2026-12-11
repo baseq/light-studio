@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { createBoard, createCamera, createEmptyScene, createFrame, createLight, createModel, createProp, createWall, DEFAULT_ENVIRONMENT } from './factory';
 import { IDENTITY_TRANSFORM, SCENE_VERSION } from './types';
-import { parseScene, serializeScene, V10_DEFAULT_BOX_FACTOR, V4_EXPOSURE_RANGE, type Migrations } from './parse';
+import { parseScene, serializeScene, v10BoxFactor, V4_EXPOSURE_RANGE, type Migrations } from './parse';
 import { exposureScale } from '../optics/exposure';
 import { sunAnglesOfPosition, sunRotation } from '../light/sunAngles';
 import type { CameraNode, LightNode, PropNode, SceneDocument, SceneNode, PlacedNode } from './types';
 import { DEFAULT_BOUNDS } from '../scene/bounds';
 import type { Gel } from '../light/gels';
-import { SOFTBOX_DEFAULTS, softboxOutputFactor } from '../light/modifiers/softbox';
+import { SOFTBOX_DEFAULTS, softboxOutputFactor, type Softbox } from '../light/modifiers/softbox';
 
 const base = () => {
   const d = createEmptyScene('T', 1000);
@@ -1038,21 +1038,41 @@ describe('migration 9 to 10: panels, monolights and a soft box fitted to a lamp'
     }
   });
 
-  it('9 -> 10: a shot override of a converted box width/height becomes a modifier override; intensity is divided', () => {
+  /** Light out of a converted box as a share of what the old soft box gave: 1 means the same light out. */
+  const lightOutRatio = (intensity: number, modifier: unknown, old: number) => (intensity * softboxOutputFactor(modifier as Softbox)) / old;
+
+  it('9 -> 10: a box of another size keeps its own light out (its own factor, not the default box’s)', () => {
+    for (const [width, height] of [[0.6, 0.2], [0.6, 0.6], [0.2, 2], [1.5, 1.2], [2, 2], [1.1, 0.7]] as const) {
+      const n = opened(sceneV9With({ id: 'S', lightType: 'softbox', width, height, intensity: 9000 })).nodes.S as LightNode;
+      expect(n.lightType, `${width} x ${height}`).toBe('mono');
+      expect(lightOutRatio(n.intensity, n.modifier, 9000), `${width} x ${height}`).toBeCloseTo(1, 9);
+    }
+  });
+
+  it('9 -> 10: a shot override of a converted box width/height becomes a modifier override; intensity is divided by that box’s factor', () => {
     const v9 = sceneV9With({ id: 'S', lightType: 'softbox', width: 0.9, height: 1.2, intensity: 15000, castShadow: false }, { width: 1.5, intensity: 30000 });
     const doc = opened(v9);
     const o = doc.shots.shot!.overrides.S!;
     expect(o.width).toBeUndefined();
     expect(o.height).toBeUndefined();
     expect(o.modifier).toEqual({ ...SOFTBOX_DEFAULTS, widthCm: 150, heightCm: 120, showBody: false });
-    expect(o.intensity! * V10_DEFAULT_BOX_FACTOR).toBeCloseTo(30000, 6);
+    expect(lightOutRatio(o.intensity!, o.modifier, 30000)).toBeCloseTo(1, 9);
   });
 
-  it('9 -> 10: an override of a converted box keeps the base size it does not change, and a lone intensity is divided too', () => {
+  it('9 -> 10: an override that only resizes a converted box gets an intensity too, so the shot keeps the base light out', () => {
     const v9 = sceneV9With({ id: 'S', lightType: 'softbox', width: 0.9, height: 1.2, intensity: 15000 }, { height: 0.6, visible: false });
-    expect(opened(v9).shots.shot!.overrides.S).toEqual({ visible: false, modifier: { ...SOFTBOX_DEFAULTS, widthCm: 90, heightCm: 60, showBody: false } });
-    const lone = sceneV9With({ id: 'S', lightType: 'softbox', width: 0.9, height: 1.2, intensity: 15000 }, { intensity: 600 });
-    expect(opened(lone).shots.shot!.overrides.S!.intensity! * V10_DEFAULT_BOX_FACTOR).toBeCloseTo(600, 9);
+    const o = opened(v9).shots.shot!.overrides.S!;
+    expect(o).toMatchObject({ visible: false, modifier: { ...SOFTBOX_DEFAULTS, widthCm: 90, heightCm: 60, showBody: false } });
+    expect(o.height).toBeUndefined();
+    expect(lightOutRatio(o.intensity!, o.modifier, 15000)).toBeCloseTo(1, 9);
+  });
+
+  it('9 -> 10: a lone intensity override of a converted box is divided by the base box’s factor', () => {
+    const lone = sceneV9With({ id: 'S', lightType: 'softbox', width: 0.6, height: 0.6, intensity: 15000 }, { intensity: 600 });
+    const doc = opened(lone);
+    const o = doc.shots.shot!.overrides.S!;
+    expect(o.modifier).toBeUndefined();
+    expect(lightOutRatio(o.intensity!, (doc.nodes.S as LightNode).modifier, 600)).toBeCloseTo(1, 9);
   });
 
   it('9 -> 10: a converted size is whole centimetres (1.1 m is 110 cm), and an override outside the box’s range is clamped to it', () => {
@@ -1069,8 +1089,14 @@ describe('migration 9 to 10: panels, monolights and a soft box fitted to a lamp'
     expect(opened(spot).shots.shot!.overrides.L).toEqual({ intensity: 10, coneDeg: 20 });
   });
 
-  it('9 -> 10: the written-out default box factor is the default box’s output factor (at the time version 10 shipped)', () => {
-    expect(V10_DEFAULT_BOX_FACTOR).toBeCloseTo(softboxOutputFactor({ ...SOFTBOX_DEFAULTS, showBody: false }), 12);
+  it('9 -> 10: the written-out box factor is the converted box’s output factor at every size (as the model was when version 10 shipped)', () => {
+    // If the soft box model changes later, pin v10BoxFactor to literal values instead: the migration must not follow the live model.
+    for (let w = 20; w <= 200; w += 10) {
+      for (let h = 20; h <= 200; h += 10) {
+        expect(Math.abs(v10BoxFactor(w, h) - softboxOutputFactor({ ...SOFTBOX_DEFAULTS, widthCm: w, heightCm: h, showBody: false })), `${w} x ${h}`).toBeLessThan(1e-9);
+      }
+    }
+    expect(v10BoxFactor(90, 120)).toBeCloseTo(0.3176721483545665, 12);
   });
 
   it('a version 1 scene still opens through every migration, its lights with no modifier', () => {
