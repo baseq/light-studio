@@ -323,10 +323,13 @@ export function duplicateSelected(): void {
   if (copy) editor().select(copy)
 }
 
+/** Deletes the selected node and says so, with Undo (UX review m10: a delete was silent). Nothing without a selection or when read-only. */
 export function deleteSelected(): void {
   const id = editor().selectedId
-  if (id === null) return
+  if (id === null || doc().readOnly || !Object.hasOwn(doc().doc.nodes, id)) return
+  const name = doc().doc.nodes[id]!.name
   doc().apply((draft) => removeNode(draft, id))
+  editor().showNotice(`${name} deleted`, { undo: true })
 }
 
 /** Rests the selected node on the floor or the surface below it. `current` is its shown transform. */

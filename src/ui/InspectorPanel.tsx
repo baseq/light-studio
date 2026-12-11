@@ -141,6 +141,7 @@ function PositionFields({ node, position, disabled, onCommit }: { node: Exclude<
                 step={POSITION_STEP}
                 exactTyped
                 clampTyped
+                heldNote={(v) => `Kept inside the set: ${v} m`}
                 caption={false}
                 disabled={disabled}
                 onChange={(v) => onCommit(i, v)}
@@ -194,6 +195,7 @@ function WallInspector({ node }: { node: WallNode }) {
           exactTyped
           // Above the bounds' height it is held to it (as core holds it); below a wall's least height it is refused.
           clampTyped="max"
+          heldNote={boundsHeight <= WALL_HEIGHT_RANGE.max ? (v) => `Kept to the set's height: ${v} m` : undefined}
           caption={false}
           disabled={readOnly}
           onChange={(height) => set({ height })}
@@ -201,7 +203,7 @@ function WallInspector({ node }: { node: WallNode }) {
       </Row>
       <Row title="Thickness (m)">
         <div className="w-36">
-          <NumberField label="Thickness" value={node.thickness} parse={parseWallThickness} disabled={readOnly} onCommit={(thickness) => set({ thickness })} />
+          <NumberField label="Thickness" value={node.thickness} parse={parseWallThickness} limits={WALL_THICKNESS_RANGE} disabled={readOnly} onCommit={(thickness) => set({ thickness })} />
         </div>
       </Row>
       <div className="flex flex-wrap items-center gap-4">

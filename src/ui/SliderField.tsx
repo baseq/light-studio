@@ -69,6 +69,8 @@ export function SliderField(props: {
   gestures?: boolean
   /** False: `label` is not shown (the caller captions the field itself). Default true. */
   caption?: boolean
+  /** The note when a typed value is held at the range's edge (`clampTyped`), given it as shown (UX review m10). */
+  heldNote?: (shown: string) => string
   /** While a drag is open: a note on the change from the value it began at to the value now (named `<label> change`). */
   dragNote?: (from: number, now: number) => string
   onChange(value: number): void
@@ -120,7 +122,7 @@ export function SliderField(props: {
         className="h-11 min-w-0 flex-1 touch-none disabled:opacity-40"
       />
       <div className="w-28 shrink-0">
-        <NumberField label={props.fieldLabel ?? `${label} value`} value={value} parse={parse} unit={unit} disabled={disabled} format={props.format} onCommit={props.onChange} />
+        <NumberField label={props.fieldLabel ?? `${label} value`} value={value} parse={parse} unit={unit} disabled={disabled} format={props.format} limits={{ min, max }} heldNote={props.heldNote} onCommit={props.onChange} />
       </div>
     </div>
   )

@@ -115,7 +115,7 @@ function SeriesField(props: { label: string; value: number; series: readonly num
         -
       </Button>
       <div className="min-w-0 flex-1">
-        <NumberField label={label} value={value} parse={inRange(min, max)} format={props.format} disabled={disabled} onCommit={props.onChange} />
+        <NumberField label={label} value={value} parse={inRange(min, max)} limits={{ min, max }} format={props.format} disabled={disabled} onCommit={props.onChange} />
       </div>
       <Button aria-label={props.stepUp} disabled={disabled || value >= max} onClick={() => props.onChange(stepStop(series, value, 1))}>
         +
@@ -157,8 +157,8 @@ export function CameraSection({ node }: { node: CameraNode }) {
           ))}
         </select>
         <div className="grid grid-cols-2 gap-1">
-          <NumberField label="Sensor width" value={sensorWidth} parse={inRange(SENSOR_WIDTH.min, SENSOR_WIDTH.max)} disabled={readOnly} onCommit={(sensorWidth) => commit(id, { sensorWidth })} />
-          <NumberField label="Sensor height" value={sensorHeight} parse={inRange(SENSOR_HEIGHT.min, SENSOR_HEIGHT.max)} disabled={readOnly} onCommit={(sensorHeight) => commit(id, { sensorHeight })} />
+          <NumberField label="Sensor width" value={sensorWidth} parse={inRange(SENSOR_WIDTH.min, SENSOR_WIDTH.max)} limits={{ min: SENSOR_WIDTH.min, max: SENSOR_WIDTH.max }} disabled={readOnly} onCommit={(sensorWidth) => commit(id, { sensorWidth })} />
+          <NumberField label="Sensor height" value={sensorHeight} parse={inRange(SENSOR_HEIGHT.min, SENSOR_HEIGHT.max)} limits={{ min: SENSOR_HEIGHT.min, max: SENSOR_HEIGHT.max }} disabled={readOnly} onCommit={(sensorHeight) => commit(id, { sensorHeight })} />
         </div>
       </Field>
 
@@ -203,7 +203,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
         <Field title="Shutter angle (deg)">
           <div className="flex items-center gap-2">
             <div className="w-28 shrink-0">
-              <NumberField label="Shutter angle" unit="°" value={shutterAngle} parse={inRange(SHUTTER.min, SHUTTER.max)} disabled={readOnly} onCommit={(shutterAngle) => commit(id, { shutterAngle })} />
+              <NumberField label="Shutter angle" unit="°" value={shutterAngle} parse={inRange(SHUTTER.min, SHUTTER.max)} limits={{ min: SHUTTER.min, max: SHUTTER.max }} disabled={readOnly} onCommit={(shutterAngle) => commit(id, { shutterAngle })} />
             </div>
             <output aria-label="Shutter speed" className="text-sm tabular-nums">
               {formatShutterSpeed(seconds)}
@@ -220,7 +220,7 @@ export function CameraSection({ node }: { node: CameraNode }) {
 
         <Field title="Frame rate (fps)">
           <div className="w-28">
-            <NumberField label="Frame rate" unit="fps" value={frameRate} parse={inRange(FRAME_RATE.min, FRAME_RATE.max)} disabled={readOnly} onCommit={(frameRate) => commit(id, { frameRate })} />
+            <NumberField label="Frame rate" unit="fps" value={frameRate} parse={inRange(FRAME_RATE.min, FRAME_RATE.max)} limits={{ min: FRAME_RATE.min, max: FRAME_RATE.max }} disabled={readOnly} onCommit={(frameRate) => commit(id, { frameRate })} />
           </div>
           <div className="flex flex-wrap gap-1">
             {FRAME_RATE_PRESETS.map((r) => (

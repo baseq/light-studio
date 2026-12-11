@@ -15,6 +15,9 @@ const FIELDS: readonly { label: string; axis: Axis }[] = [
   { label: 'Height', axis: 'y' },
 ]
 
+/** Why a typed size was refused (UX review m10): none at all, or smaller than the least scale. */
+const sizeRefused = (typed: number | null, kept: string): string | null =>
+  typed === null ? null : typed <= 0 ? `A size must be more than 0 m · kept ${kept} m` : `Too small · kept ${kept} m`
 
 /**
  * A prop's or model's size in metres (size-in-metres design): its local box times its scale. A typed size sets the scale on that axis and
@@ -46,7 +49,7 @@ export function SizeFields({ node, shownScale, disabled }: { node: PropNode | Mo
               <span className="text-[11px] text-muted-foreground" aria-hidden="true">
                 {f.label}
               </span>
-              <NumberField label={f.label} value={size[f.axis]} parse={(text) => { const n = parseFiniteNumber(text); return n !== null && scaleForSize(box!, f.axis, n) !== null ? n : null }} format={metresShown} disabled={disabled} onCommit={(v) => commit(f.axis, v)} />
+              <NumberField label={f.label} value={size[f.axis]} parse={(text) => { const n = parseFiniteNumber(text); return n !== null && scaleForSize(box!, f.axis, n) !== null ? n : null }} format={metresShown} refusedNote={sizeRefused} disabled={disabled} onCommit={(v) => commit(f.axis, v)} />
             </div>
           ) : (
             <div key={f.axis} className="flex flex-col gap-0.5">

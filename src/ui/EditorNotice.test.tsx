@@ -5,7 +5,7 @@ import { addNode, setTarget } from '../core/scene/edit'
 import { createEmptyScene, createLight } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { releaseAim } from './actions'
+import { deleteSelected, releaseAim } from './actions'
 import { EditorNotice, NOTICE_MS } from './EditorNotice'
 
 const S = () => useDocumentStore.getState()
@@ -56,6 +56,30 @@ describe('EditorNotice (aim-lock design, rule 9)', () => {
     act(() => releaseAim('l'))
     expect(screen.getByRole('status', { name: 'Notice' })).toBeInTheDocument()
     act(() => S().apply((d) => addNode(d, { ...createLight('spot', 'Fill'), id: 'f' })))
+    expect(screen.queryByRole('status', { name: 'Notice' })).toBeNull()
+  })
+})
+
+describe('a delete says what it did (UX review m10)', () => {
+  it('"<name> deleted" with Undo, which brings it back', async () => {
+    render(<EditorNotice />)
+    act(() => E().select('l'))
+    act(() => deleteSelected())
+    expect(S().doc.nodes.l).toBeUndefined()
+    const notice = screen.getByRole('status', { name: 'Notice' })
+    expect(notice).toHaveTextContent('Fresnel spot 1 deleted')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo: Fresnel spot 1 deleted' }))
+    expect(S().doc.nodes.l).toBeDefined()
+  })
+
+  it('says nothing when nothing was deleted: no selection, or a read-only scene', () => {
+    render(<EditorNotice />)
+    act(() => deleteSelected())
+    expect(screen.queryByRole('status', { name: 'Notice' })).toBeNull()
+    act(() => E().select('l'))
+    act(() => S().setReadOnly(true))
+    act(() => deleteSelected())
+    expect(S().doc.nodes.l).toBeDefined()
     expect(screen.queryByRole('status', { name: 'Notice' })).toBeNull()
   })
 })

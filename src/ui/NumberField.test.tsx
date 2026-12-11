@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { parseFiniteNumber } from '../core/validate'
 import { NumberField } from './NumberField'
@@ -52,4 +52,92 @@ it('does not commit a typed value equal to the current one', async () => {
 it('shows up to 3 decimals', () => {
   const { input } = setup(0.123456)
   expect(input.value).toBe('0.123')
+})
+
+describe('a field says when it did not take what was typed (UX review m10)', () => {
+  const inRange = (text: string) => {
+    const n = parseFiniteNumber(text)
+    return n === null || n < 0.1 || n > 50 ? null : n
+  }
+  const held = (text: string) => {
+    const n = parseFiniteNumber(text)
+    return n === null ? null : Math.min(10, Math.max(-10, n))
+  }
+  const line = () => screen.queryByRole('status', { name: 'Field note' })
+  async function typeInto(input: HTMLInputElement, text: string) {
+    await userEvent.clear(input)
+    if (text) await userEvent.type(input, text)
+    await userEvent.tab()
+  }
+
+  it('a value held at a limit: "Held at 10, the most it takes" (and the least)', async () => {
+    const { rerender } = render(<NumberField label="Field" value={1} parse={held} limits={{ min: -10, max: 10 }} onCommit={vi.fn()} />)
+    const input = screen.getByLabelText('Field') as HTMLInputElement
+    await typeInto(input, '999')
+    expect(line()).toHaveTextContent('Held at 10, the most it takes')
+    rerender(<NumberField label="Field" value={10} parse={held} limits={{ min: -10, max: 10 }} onCommit={vi.fn()} />)
+    await typeInto(input, '-50')
+    expect(line()).toHaveTextContent('Held at -10, the least it takes')
+  })
+
+  it('the caller’s wording for a held value, with the unit', async () => {
+    render(<NumberField label="Field" value={1} parse={held} limits={{ min: -10, max: 10 }} heldNote={(v) => `Kept inside the set: ${v} m`} onCommit={vi.fn()} />)
+    await typeInto(screen.getByLabelText('Field') as HTMLInputElement, '999')
+    expect(line()).toHaveTextContent('Kept inside the set: 10 m')
+  })
+
+  it('a refused value: "Takes 0.1 to 50 · kept 8", with the unit', async () => {
+    render(<NumberField label="Field" value={8} unit="lx" parse={inRange} limits={{ min: 0.1, max: 50 }} onCommit={vi.fn()} />)
+    await typeInto(screen.getByLabelText('Field') as HTMLInputElement, '0')
+    expect(line()).toHaveTextContent('Takes 0.1 to 50 lx · kept 8 lx')
+  })
+
+  it('text that is no number: "Type a number · kept 8"', async () => {
+    render(<NumberField label="Field" value={8} parse={inRange} limits={{ min: 0.1, max: 50 }} onCommit={vi.fn()} />)
+    await typeInto(screen.getByLabelText('Field') as HTMLInputElement, 'abc')
+    expect(line()).toHaveTextContent('Type a number · kept 8')
+  })
+
+  it('a refused value without limits: the caller’s wording, else "<n> can’t be used here"', async () => {
+    const none = () => null
+    const { unmount } = render(<NumberField label="Field" value={0.75} parse={none} refusedNote={(n, kept) => (n !== null && n <= 0 ? `A size must be more than 0 m · kept ${kept} m` : null)} onCommit={vi.fn()} />)
+    await typeInto(screen.getByLabelText('Field') as HTMLInputElement, '0')
+    expect(line()).toHaveTextContent('A size must be more than 0 m · kept 0.75 m')
+    unmount()
+    render(<NumberField label="Field" value={0.75} parse={none} onCommit={vi.fn()} />)
+    await typeInto(screen.getByLabelText('Field') as HTMLInputElement, '3')
+    expect(line()).toHaveTextContent('3 can’t be used here · kept 0.75')
+  })
+
+  it('nothing for an empty field, an unchanged one, or a value only rounded to the step', async () => {
+    const step = (text: string) => {
+      const n = parseFiniteNumber(text)
+      return n === null ? null : Math.round(n * 100) / 100
+    }
+    render(<NumberField label="Field" value={1} parse={step} onCommit={vi.fn()} />)
+    const input = screen.getByLabelText('Field') as HTMLInputElement
+    await typeInto(input, '')
+    expect(line()).toBeNull()
+    await typeInto(input, '1')
+    expect(line()).toBeNull()
+    await typeInto(input, '1.234')
+    expect(line()).toBeNull()
+  })
+
+  it('the line goes when the field is typed in again, and after 5 s', async () => {
+    render(<NumberField label="Field" value={8} parse={inRange} limits={{ min: 0.1, max: 50 }} onCommit={vi.fn()} />)
+    const input = screen.getByLabelText('Field') as HTMLInputElement
+    await typeInto(input, '0')
+    expect(line()).not.toBeNull()
+    await userEvent.type(input, '9')
+    expect(line()).toBeNull()
+    await userEvent.clear(input)
+    await userEvent.type(input, '0')
+    vi.useFakeTimers()
+    act(() => input.blur())
+    expect(line()).not.toBeNull()
+    act(() => vi.advanceTimersByTime(5000))
+    expect(line()).toBeNull()
+    vi.useRealTimers()
+  })
 })

@@ -717,3 +717,32 @@ describe('an aimed light in the drawer (aim-lock design, rules 4, 5 and 10)', ()
     expect(S().doc.nodes.l).toMatchObject({ target: { x: 0, y: 0.75, z: 0 } })
   })
 })
+
+describe('the fields say when they did not take what was typed (UX review m10)', () => {
+  const note = () => screen.getByRole('status', { name: 'Field note' })
+  it('999 in Position X is kept inside the set, and says so', async () => {
+    useEditorStore.getState().select('p')
+    render(<SelectedSettings />)
+    await commit('Position X', '999')
+    const x = (screen.getByLabelText('Position X') as HTMLInputElement).value
+    expect(Number(x)).toBeLessThan(999)
+    expect(note()).toHaveTextContent(`Kept inside the set: ${x} m`)
+  })
+
+  it('0 in a size is refused, and says why', async () => {
+    useEditorStore.getState().select('p')
+    render(<SelectedSettings />)
+    const before = (screen.getByLabelText('Width') as HTMLInputElement).value
+    await commit('Width', '0')
+    expect(screen.getByLabelText('Width')).toHaveValue(before)
+    expect(note()).toHaveTextContent(`A size must be more than 0 m · kept ${before} m`)
+  })
+
+  it('a camera field out of its range names the range', async () => {
+    S().apply((d) => addNode(d, { ...createCamera('Camera 1'), id: 'c' }))
+    useEditorStore.getState().select('c')
+    render(<SelectedSettings />)
+    await commit('Sensor width', '0')
+    expect(note()).toHaveTextContent(/^Takes \S+ to \S+ · kept \S+/)
+  })
+})

@@ -1,5 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { parseFiniteNumber } from '../core/validate'
 import { cn } from './lib/utils'
+
+/** How long a field's note stays (ms): as long as the editor's notice. */
+export const FIELD_NOTE_MS = 5000
 
 const defaultFormat = (n: number): string => String(Math.round(n * 1000) / 1000 + 0) // up to 3 decimals, never "-0"
 
@@ -17,31 +21,66 @@ export function NumberField(props: {
   disabled?: boolean
   /** How the value is shown (up to 3 decimals by default). Leaving the shown text unchanged commits nothing, so a rounded value is kept. */
   format?: (n: number) => string
+  /** The values the field takes: a typed number outside them that `parse` holds at a limit, or refuses, is said so under the field. */
+  limits?: { min: number; max: number }
+  /** The note for a value held at a limit, given it as shown with its unit ("Kept inside the set: 10 m"). */
+  heldNote?: (shown: string) => string
+  /** The note for a refused value (`typed`: the number typed, or null), given the kept value as shown; null: the default note. */
+  refusedNote?: (typed: number | null, kept: string) => string | null
 }) {
-  const { label, value, parse, onCommit, unit, disabled, format = defaultFormat } = props
+  const { label, value, parse, onCommit, unit, disabled, format = defaultFormat, limits } = props
   const [text, setText] = useState(format(value))
   const [seen, setSeen] = useState(value)
+  // What the field did with the last commit, when it did not take what was typed (UX review m10): gone after FIELD_NOTE_MS or on typing.
+  const [note, setNote] = useState<string | null>(null)
+  useEffect(() => {
+    if (note === null) return
+    const timer = setTimeout(() => setNote(null), FIELD_NOTE_MS)
+    return () => clearTimeout(timer)
+  }, [note])
   // Follow the value when it changes from outside (undo, gizmo, another field).
   if (seen !== value) {
     setSeen(value)
     setText(format(value))
   }
 
+  const withUnit = (n: number) => `${format(n)}${unit ? ` ${unit}` : ''}`
+  /** Why the field did not take `typed` as typed (held at a limit, or refused), or null when it did, or nothing was typed. */
+  const noteFor = (typed: string, parsed: number | null): string | null => {
+    if (typed.trim() === '') return null
+    const n = parseFiniteNumber(typed)
+    if (parsed === null) {
+      const kept = format(value)
+      const own = props.refusedNote?.(n, kept)
+      if (own) return own
+      if (n === null) return `Type a number · kept ${withUnit(value)}`
+      if (limits) return `Takes ${format(limits.min)} to ${withUnit(limits.max)} · kept ${withUnit(value)}`
+      return `${format(n)} can’t be used here · kept ${withUnit(value)}`
+    }
+    if (n === null || !limits || (n <= limits.max && n >= limits.min)) return null
+    if (props.heldNote) return props.heldNote(format(parsed))
+    return `Held at ${withUnit(parsed)}, the ${n > limits.max ? 'most' : 'least'} it takes`
+  }
+
   const commit = () => {
     const shown = format(value)
     const parsed = text === shown ? null : parse(text)
     if (parsed !== null && parsed !== value) onCommit(parsed)
+    setNote(text === shown ? null : noteFor(text, parsed))
     setText(shown) // a committed value arrives through `value`; anything else reverts
   }
 
-  return (
+  const field = (
     <label className="flex items-center gap-1">
       <input
         aria-label={label}
         inputMode="decimal"
         disabled={disabled}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value)
+          setNote(null)
+        }}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') commit()
@@ -50,5 +89,16 @@ export function NumberField(props: {
       />
       {unit && <span className="w-4 text-xs text-muted-foreground">{unit}</span>}
     </label>
+  )
+  // Always the same wrapper: a note appearing must not replace the input (it would lose its focus and text).
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      {field}
+      {note !== null && (
+        <p role="status" aria-label="Field note" className="text-xs text-amber-700 dark:text-amber-400">
+          {note}
+        </p>
+      )}
+    </div>
   )
 }
