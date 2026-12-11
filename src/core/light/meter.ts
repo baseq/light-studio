@@ -1,7 +1,7 @@
 import type { Vec3 } from '../schema/types';
 import { illuminanceAt, type BounceLight } from './bounce';
 import { gelOutputFactor } from './gels';
-import { areaLuxOnAxis, emitterOf } from './emitter';
+import { areaIlluminanceAt, areaLuxOnAxis, emitterOf } from './emitter';
 
 // An incident light meter for one light (docs/superpowers/specs/2026-12-07-brightness-in-stops-design.md, rules 3 and 4): the lux a light
 // gives a point, the meter facing the light, and the f-stop a camera's ISO, shutter and ND need for it.
@@ -13,9 +13,10 @@ import { areaLuxOnAxis, emitterOf } from './emitter';
 export const METER_C = (12.5 * Math.PI) / 0.18;
 
 /**
- * Lux at `at` from this light alone, a meter facing it, after its gel: nothing in the way, no bounce. A sun gives its lux anywhere. An area
- * (a panel, a soft box's face) on its axis reads as a lit rectangle (`areaLuxOnAxis`); anywhere else, and any other light, as its intensity
- * toward the point over the distance squared (a soft box's through its profile: its grid's cut-off, a narrowed parabolic). Never NaN.
+ * Lux at `at` from this light alone, a meter facing it, after its gel: nothing in the way, no bounce. A sun gives its lux anywhere. A soft
+ * box's face, anywhere, is integrated over its cells, each through the box's profile (`areaIlluminanceAt`: a grid cuts each part of the
+ * face by its own angle to the meter). A panel on its axis reads as a lit rectangle (`areaLuxOnAxis`); anywhere else, and any other light,
+ * as its intensity toward the point over the distance squared. Never NaN.
  */
 export function meterLux(light: BounceLight, at: Vec3): number {
   const gel = gelOutputFactor(light.colorKelvin, light.gel);
@@ -25,6 +26,12 @@ export function meterLux(light: BounceLight, at: Vec3): number {
   const d = { x: light.position.x - at.x, y: light.position.y - at.y, z: light.position.z - at.z };
   const len = Math.hypot(d.x, d.y, d.z);
   if (!(len > 1e-6)) return 0;
+  // A soft box's face, on its axis and off it: integrated over its cells, each through the box's profile (a grid cuts each part of the
+  // face by its own angle to the meter).
+  if (e.kind === 'area' && e.box) {
+    const lux = areaIlluminanceAt(e, { position: light.position, direction: light.direction }, at) * gel;
+    return Number.isFinite(lux) && lux > 0 ? lux : 0;
+  }
   const along = e.kind === 'area' ? onAxisDistance(light.direction, d, len) : null;
   const lux = (e.kind === 'area' && along !== null ? areaLuxOnAxis(e, along) : illuminanceAt(light, at, { x: d.x / len, y: d.y / len, z: d.z / len }).lux) * gel;
   return Number.isFinite(lux) && lux > 0 ? lux : 0;

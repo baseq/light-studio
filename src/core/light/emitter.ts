@@ -1,4 +1,4 @@
-import type { LightNode } from '../schema/types';
+import type { LightNode, Vec3 } from '../schema/types';
 import { MODIFIER_LAMPS } from '../schema/types';
 import { softboxFace, softboxOnAxisNits, softboxProfile, type Softbox } from './modifiers/softbox';
 import { pointCandela, softboxNits, spotCandela } from './photometry';
@@ -87,4 +87,84 @@ export function areaLuxOnAxis(e: AreaEmitter, distanceM: number): number {
 export function areaIntensityToward(e: AreaEmitter, cosTheta: number): number {
   const onAxis = e.nits * e.widthM * e.heightM;
   return onAxis * (e.box ? softboxProfile(cosTheta, e.box) : cosTheta > 0 ? Math.min(1, cosTheta) : 0);
+}
+
+/** Where a face is and how it is turned: its centre, the unit direction it shines along, and (optional) the unit axis along its width before its roll. */
+export type FacePose = { position: Vec3; direction: Vec3; xAxis?: Vec3 };
+
+/**
+ * Cells along each side of the face when `areaIlluminanceAt` integrates it: 64 x 64 (4096). Converged for the meter's range: a bare
+ * 90 x 120 cm face 0.5 m away on its axis is within 0.1% of the closed form (`areaLuxOnAxis`), and a 20 degree grid's soft edge (8 degrees
+ * wide) spans several cells from 0.5 m. The midpoint rule's error falls as 1 / cells²; the cost is one profile per cell.
+ */
+export const FACE_CELLS = 64;
+
+const dot3 = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
+const cross3 = (a: Vec3, b: Vec3): Vec3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+function unit3(a: Vec3): Vec3 | null {
+  const l = Math.hypot(a.x, a.y, a.z);
+  return l > 1e-12 && Number.isFinite(l) ? { x: a.x / l, y: a.y / l, z: a.z / l } : null;
+}
+
+/**
+ * The face's two in-plane unit axes (along its width, along its height). Its width axis before the roll is `pose.xAxis` when given (made
+ * perpendicular to the direction), else level: direction x world up, as three.js's lookAt turns an aimed object (world X when it shines
+ * straight up or down). The roll turns both about the direction by `rollRad`.
+ */
+function faceAxes(n: Vec3, rollRad: number, xAxis?: Vec3): [Vec3, Vec3] {
+  const given = xAxis ? unit3({ x: xAxis.x - n.x * dot3(xAxis, n), y: xAxis.y - n.y * dot3(xAxis, n), z: xAxis.z - n.z * dot3(xAxis, n) }) : null;
+  const x0 = given ?? unit3(cross3(n, { x: 0, y: 1, z: 0 })) ?? unit3(cross3(n, { x: 0, y: 0, z: 1 }))!;
+  const y0 = cross3(n, x0);
+  const c = Math.cos(rollRad);
+  const s = Math.sin(rollRad);
+  return [
+    { x: x0.x * c + y0.x * s, y: x0.y * c + y0.y * s, z: x0.z * c + y0.z * s },
+    { x: y0.x * c - x0.x * s, y: y0.y * c - x0.y * s, z: y0.z * c - x0.z * s },
+  ];
+}
+
+/**
+ * The illuminance (lux, before any gel) an area's face gives a point with unit normal `normal` (default: facing the face's centre, as an
+ * incident meter faced at the light), the face integrated over FACE_CELLS x FACE_CELLS cells. Every boxed emitter is metered this way, on
+ * and off its axis: a grid cuts each part of the face by its own angle to the point, so a tight grid up close lights the point only from
+ * the part of the face inside its cut-off (a disc about the foot of the point), which a whole-face formula cannot see.
+ *
+ * Derivation. The face (area A, on-axis luminance L0) has intensity I(theta) = L0 A p(theta), where p is the relative intensity
+ * (`areaIntensityToward` / (L0 A): `softboxProfile` for a box, cos(theta) for a panel; p(0) = 1). p already holds the emitter-side cosine
+ * (a Lambertian element's projected area), so a cell dA sends dI = L0 p(theta_e) dA toward the point, theta_e the angle between the face's
+ * normal and the cell-to-point direction. Its illuminance there is dI cos(theta_r) / r^2, theta_r the angle at the receiver:
+ *   E = sum over cells of L0 p(theta_e) cos(theta_r) dA / r^2.
+ * No second emitter cosine: for a panel p = cos(theta_e) and this is the usual L cos(theta_e) cos(theta_r) dA / r^2. Cells whose light
+ * arrives from behind the receiver add nothing. Never NaN; 0 for a bad pose.
+ */
+export function areaIlluminanceAt(e: AreaEmitter, pose: FacePose, point: Vec3, normal?: Vec3): number {
+  const n = unit3(pose.direction);
+  if (!n || !(e.nits > 0)) return 0;
+  const toFace = unit3({ x: pose.position.x - point.x, y: pose.position.y - point.y, z: pose.position.z - point.z });
+  const receiver = normal ? unit3(normal) : toFace;
+  if (!receiver) return 0;
+  const [ax, ay] = faceAxes(n, e.rollRad, pose.xAxis);
+  const dA = (e.widthM * e.heightM) / (FACE_CELLS * FACE_CELLS);
+  let sum = 0;
+  for (let i = 0; i < FACE_CELLS; i++) {
+    const u = ((i + 0.5) / FACE_CELLS - 0.5) * e.widthM;
+    for (let j = 0; j < FACE_CELLS; j++) {
+      const v = ((j + 0.5) / FACE_CELLS - 0.5) * e.heightM;
+      // From the cell to the point.
+      const dx = point.x - (pose.position.x + ax.x * u + ay.x * v);
+      const dy = point.y - (pose.position.y + ax.y * u + ay.y * v);
+      const dz = point.z - (pose.position.z + ax.z * u + ay.z * v);
+      const r2 = dx * dx + dy * dy + dz * dz;
+      if (!(r2 > 1e-12)) continue;
+      const r = Math.sqrt(r2);
+      const cosE = (dx * n.x + dy * n.y + dz * n.z) / r;
+      if (!(cosE > 0)) continue;
+      const cosR = -(dx * receiver.x + dy * receiver.y + dz * receiver.z) / r;
+      if (!(cosR > 0)) continue;
+      const p = e.box ? softboxProfile(cosE, e.box) : Math.min(1, cosE);
+      sum += (p * cosR) / r2;
+    }
+  }
+  const lux = e.nits * dA * sum;
+  return Number.isFinite(lux) && lux > 0 ? lux : 0;
 }

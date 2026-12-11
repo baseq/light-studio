@@ -3,7 +3,7 @@ import { cameraEv100 } from '../optics/exposure';
 import type { BounceLight } from './bounce';
 import { gelOutputFactor } from './gels';
 import { softboxNits } from './photometry';
-import { areaLuxOnAxis, emitterOf, type AreaEmitter } from './emitter';
+import { areaIlluminanceAt, areaLuxOnAxis, emitterOf, type AreaEmitter } from './emitter';
 import { SOFTBOX_DEFAULTS, type Softbox } from './modifiers/softbox';
 import { V10_CONVERTED_BOX, v10BoxFactor } from '../schema/parse';
 import { fNumberFor, fStopLabel, METER_C, meterLux, stopsLabel } from './meter';
@@ -96,8 +96,11 @@ describe('a soft-boxed lamp (light modifiers: the meter reads the box through em
     light({ lightType: 'mono', intensity: 20000, coneDeg: 55, penumbra: 0.4, position: { x: 0, y: 1.5, z: 0 }, modifier: { ...SOFTBOX_DEFAULTS, ...box }, ...over });
   const NONE = gelOutputFactor(5600, { kind: 'none' });
 
-  it('a soft-boxed lamp meters its face on axis', () => {
-    expect(meterLux(boxed(), ORIGIN)).toBeCloseTo(areaLuxOnAxis(emitterOf(boxed()) as AreaEmitter, 1.5) * NONE, 6);
+  it('a soft-boxed lamp meters its face across its cells: on axis, a bare box reads the four-quarter closed form within 1%', () => {
+    for (const d of [0.5, 1.5, 5]) {
+      const l = boxed({}, { position: { x: 0, y: d, z: 0 } });
+      expect(Math.abs(meterLux(l, ORIGIN) / (areaLuxOnAxis(emitterOf(l) as AreaEmitter, d) * NONE) - 1)).toBeLessThan(0.01);
+    }
   });
   it('a turned-off box meters the bare lamp', () => {
     expect(meterLux(boxed({ enabled: false }), ORIGIN)).toBe(meterLux(boxed({}, { modifier: null }), ORIGIN));
@@ -108,21 +111,25 @@ describe('a soft-boxed lamp (light modifiers: the meter reads the box through em
       const v9 = light({ lightType: 'panel', intensity: lumens, width: wCm / 100, height: hCm / 100, position: { x: 0, y: at, z: 0 } });
       const v10 = light({ lightType: 'mono', intensity: lumens / v10BoxFactor(wCm, hCm), position: { x: 0, y: at, z: 0 }, modifier: { ...V10_CONVERTED_BOX, widthCm: wCm, heightCm: hCm } });
       expect(Math.abs(Math.log2(meterLux(v10, ORIGIN) / meterLux(v9, ORIGIN)))).toBeLessThan(0.1);
-      // Off its axis too.
+      // Off its axis, the same light as the v9 panel's face integrated the same way. (v9 metered a panel off its axis by the point
+      // formula, which reads a 1.5 x 2 m face 3 m away about 0.11 stop high at this point: an error of v9's, not of the conversion.)
       const off = { x: 1, y: 0, z: 0.5 };
-      expect(Math.abs(Math.log2(meterLux(v10, off) / meterLux(v9, off)))).toBeLessThan(0.1);
+      const v9Face = areaIlluminanceAt(emitterOf(v9) as AreaEmitter, v9, off) * NONE;
+      expect(Math.abs(Math.log2(meterLux(v10, off) / v9Face))).toBeLessThan(0.01);
     }
   });
   it("off the grid's cut-off a gridded box meters (1 - spill) of the spill", () => {
-    // 35 degrees off the axis of a 40 degree grid (cut-off 20 degrees, soft to 24).
-    const at = { x: 1.5 * Math.tan((35 * Math.PI) / 180), y: 0, z: 0 };
+    // 45 degrees off the axis of a 40 degree grid (cut-off 20 degrees, soft to 24): every part of the face sees the meter past 24 degrees.
+    const at = { x: 1.5, y: 0, z: 0 };
     expect(meterLux(boxed({ grid: true, gridDeg: 40, spillControl: 1 }), at)).toBe(0);
     const bare = meterLux(boxed(), at);
     expect(meterLux(boxed({ grid: true, gridDeg: 40, spillControl: 0.75 }), at) / bare).toBeCloseTo(0.25, 6);
   });
-  it('inside the cut-off a grid does not dim the box', () => {
-    const at = { x: 1.5 * Math.tan((10 * Math.PI) / 180), y: 0, z: 0 };
-    expect(meterLux(boxed({ grid: true, gridDeg: 40 }), at)).toBeCloseTo(meterLux(boxed(), at), 6);
-    expect(meterLux(boxed({ grid: true }), ORIGIN)).toBeCloseTo(meterLux(boxed(), ORIGIN), 6);
+  it('far away on its axis, where the whole face is inside the cut-off, a grid does not dim the box; up close a 20 degree grid reads less', () => {
+    for (const [gridDeg, d] of [[40, 5], [30, 8], [20, 10]] as const) {
+      const over = { position: { x: 0, y: d, z: 0 } };
+      expect(Math.abs(meterLux(boxed({ grid: true, gridDeg }, over), ORIGIN) / meterLux(boxed({}, over), ORIGIN) - 1), `${gridDeg} at ${d} m`).toBeLessThan(0.02);
+    }
+    expect(Math.log2(meterLux(boxed(), ORIGIN) / meterLux(boxed({ grid: true, gridDeg: 20 }), ORIGIN))).toBeGreaterThan(1);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createLight } from '../schema/factory';
 import type { LightNode } from '../schema/types';
-import { areaIntensityToward, areaLuxOnAxis, emitterOf, type AreaEmitter } from './emitter';
+import { areaIlluminanceAt, areaIntensityToward, areaLuxOnAxis, emitterOf, type AreaEmitter } from './emitter';
 import { softboxFace, softboxOnAxisNits, softboxOutputFactor, softboxProfile, SOFTBOX_DEFAULTS, type Softbox } from './modifiers/softbox';
 import { pointCandela, softboxNits, spotCandela } from './photometry';
 import { MONO_DEFAULTS } from './presets';
@@ -72,5 +72,45 @@ describe('areaLuxOnAxis and areaIntensityToward', () => {
     const c = Math.cos((30 * Math.PI) / 180);
     expect(areaIntensityToward(e, c)).toBeCloseTo(e.nits * e.widthM * e.heightM * softboxProfile(c, box), 9);
     expect(areaIntensityToward(e, 1)).toBeCloseTo(e.nits * e.widthM * e.heightM, 9);
+  });
+});
+
+describe('areaIlluminanceAt (the face in cells, each through the box\'s profile; fix round 1, ruling R7)', () => {
+  /** The face 1 unit above the origin's line, aimed straight down, `d` metres above the point. */
+  const pose = (d: number) => ({ position: { x: 0, y: d, z: 0 }, direction: { x: 0, y: -1, z: 0 } });
+  const ORIGIN = { x: 0, y: 0, z: 0 };
+  const stops = (a: number, b: number) => Math.log2(a / b);
+
+  it('a box with no grid and full diffusion reads the four-quarter closed form on its axis, within 1%, from 0.5 to 5 m', () => {
+    const e = emitterOf(boxed()) as AreaEmitter;
+    for (const d of [0.5, 0.75, 1, 1.5, 2, 3, 5]) expect(Math.abs(areaIlluminanceAt(e, pose(d), ORIGIN) / areaLuxOnAxis(e, d) - 1), `${d} m`).toBeLessThan(0.01);
+  });
+  it('a 20 degree grid over a 90 x 120 box, 1.5 m away on its axis, reads only the face inside its cut-off: more than a stop below the bare box', () => {
+    const bare = emitterOf(boxed()) as AreaEmitter;
+    const gridded = emitterOf(boxed({ grid: true, gridDeg: 20, spillControl: 1 })) as AreaEmitter;
+    const g = areaIlluminanceAt(gridded, pose(1.5), ORIGIN);
+    expect(stops(areaIlluminanceAt(bare, pose(1.5), ORIGIN), g)).toBeGreaterThan(1);
+    // About pi L0 sin^2 of the cut-off: between its inner (6 degrees) and outer (14 degrees) edge.
+    const disc = (deg: number) => Math.PI * gridded.nits * Math.sin((deg * Math.PI) / 180) ** 2;
+    expect(g).toBeGreaterThan(disc(6));
+    expect(g).toBeLessThan(disc(14));
+  });
+  it('far away the gridded face tends to the point formula (its on-axis intensity over the distance squared)', () => {
+    const e = emitterOf(boxed({ grid: true, gridDeg: 20, spillControl: 1 })) as AreaEmitter;
+    expect(areaIlluminanceAt(e, pose(10), ORIGIN) / ((e.nits * e.widthM * e.heightM) / 100)).toBeCloseTo(1, 2);
+  });
+  it('off its axis it follows the profile; behind the face, nothing', () => {
+    const e = emitterOf(boxed()) as AreaEmitter;
+    const at = { x: 6, y: 0, z: 0 };
+    const r2 = 36 + 100;
+    const c = 10 / Math.sqrt(r2);
+    // Far enough that the face is about a point: I(theta) cos(at the meter, which faces the light) / r^2.
+    expect(areaIlluminanceAt(e, pose(10), at) / ((e.nits * e.widthM * e.heightM * c) / r2)).toBeCloseTo(1, 2);
+    expect(areaIlluminanceAt(e, pose(-1), ORIGIN)).toBe(0);
+  });
+  it('a receiver normal turned away reads less; turned fully away, nothing', () => {
+    const e = emitterOf(boxed()) as AreaEmitter;
+    expect(areaIlluminanceAt(e, pose(1), ORIGIN, { x: 0, y: -1, z: 0 })).toBe(0);
+    expect(areaIlluminanceAt(e, pose(1), ORIGIN, { x: 0, y: 1, z: 0 })).toBeCloseTo(areaIlluminanceAt(e, pose(1), ORIGIN), 9);
   });
 });
