@@ -82,7 +82,7 @@ describe("LIGHT_PRESETS", () => {
   });
 });
 
-describe("beamType (until emitterOf, Task 3)", () => {
+describe("beamType (the bare lamp's emitter, until Tasks 4, 7 and 8 read emitterOf)", () => {
   it("a monolight shines as a spot; the rest as their own type", () => {
     expect(beamType({ lightType: "mono" })).toBe("spot");
     for (const t of ["spot", "panel", "point", "sun"] as const)

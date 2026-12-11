@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { blocked, computeBounce, floorIlluminance, floorPatch, frameCoverage, FRAME_SPOT_SHARE, withFrameShadows, illuminanceAt, type BounceInput, type BounceLight, type BounceSurface, type Diffuser, type Occluder } from './bounce';
+import { blocked, computeBounce, floorIlluminance, floorPatch, frameCoverage, FRAME_SPOT_SHARE, withFrameShadows, illuminanceAt, lumensOf, type BounceInput, type BounceLight, type BounceSurface, type Diffuser, type Occluder } from './bounce';
 import { spotCandela } from './photometry';
 import { DEFAULT_FLOOR, GROUND_ALBEDO } from './bounce';
 import { gelTransmission } from './gels';
+import { emitterOf, type AreaEmitter } from './emitter';
+import { SOFTBOX_DEFAULTS, softboxOutputFactor, type Softbox } from './modifiers/softbox';
 import type { Gel } from './gels';
 
 const Z = { x: 0, y: 0, z: 1 };
@@ -12,7 +14,7 @@ const WHITE = { r: 1, g: 1, b: 1 };
 
 /** A spot of `candela` on axis at (0, 1, 2), aimed straight along -Z (at a wall at z = 0, 2 m away). */
 function spot(candela: number, gel: Gel = { kind: 'none' }): BounceLight {
-  return { id: 'spot', lightType: 'spot', position: { x: 0, y: 1, z: 2 }, direction: { x: 0, y: 0, z: -1 }, intensity: candela / spotCandela(1, 40, 0.2), colorKelvin: 5600, gel, coneDeg: 40, penumbra: 0.2, width: 1, height: 1 };
+  return { id: 'spot', lightType: 'spot', position: { x: 0, y: 1, z: 2 }, direction: { x: 0, y: 0, z: -1 }, intensity: candela / spotCandela(1, 40, 0.2), colorKelvin: 5600, gel, coneDeg: 40, penumbra: 0.2, width: 1, height: 1, modifier: null };
 }
 
 /** A wall's face toward +Z at z = 0, 4 m wide and 2.5 m high, centred at (0, 1, 0), white, reflecting `reflectance`. */
@@ -296,5 +298,49 @@ describe('a frame’s shadow (review ruling B)', () => {
     expect(spots).toHaveLength(1)
     expect(sources.find((s) => s.kind === 'bounce')).toEqual(r.sources.find((s) => s.kind === 'bounce'))
     expect(withFrameShadows(r.sources, 0).spots).toEqual([])
+  })
+})
+
+describe('a soft-boxed lamp (light modifiers: the bounce pass reads the box through emitterOf)', () => {
+  /** A monolight of 20 000 lm in `box` at (0, 1, 2), aimed along -Z. */
+  const boxed = (box: Partial<Softbox> = {}): BounceLight => ({ ...spot(1000), id: 'box', lightType: 'mono', intensity: 20000, coneDeg: 55, penumbra: 0.4, modifier: { ...SOFTBOX_DEFAULTS, ...box } })
+  const frame = (centre: { x: number; y: number; z: number }, w: number, h: number): Diffuser => ({ id: 'f', nodeId: 'f', transmission: 0.5, centre, normal: Z, xAxis: X, width: w, height: h })
+
+  it('a soft-boxed lamp is a source of its light out', () => {
+    expect(lumensOf(boxed())).toBeCloseTo(20000 * softboxOutputFactor(SOFTBOX_DEFAULTS), 9)
+    expect(lumensOf(boxed({ grid: true }))).toBeCloseTo(20000 * softboxOutputFactor({ ...SOFTBOX_DEFAULTS, grid: true }), 9)
+    // A box turned off leaves the lamp bare: all its lumens.
+    expect(lumensOf(boxed({ enabled: false }))).toBe(20000)
+  })
+
+  it('lights a wall from its face: luminance x area x the cosine over the distance squared', () => {
+    const light = boxed()
+    const e = emitterOf(light) as AreaEmitter
+    const at = { x: 0, y: 1, z: 0 }
+    expect(illuminanceAt(light, at, Z).lux).toBeCloseTo((e.nits * e.widthM * e.heightM) / 4, 6)
+  })
+
+  it('frames cover a gridded box by its profile', () => {
+    // A small frame 1 m away, 40 degrees off the axis of a 20 degree grid (cut-off 10 degrees, soft to 14): no share.
+    const t = Math.tan((40 * Math.PI) / 180)
+    const off = frame({ x: t, y: 1, z: 1 }, 0.2, 0.2)
+    expect(frameCoverage(boxed({ grid: true, gridDeg: 20 }), off)).toBe(0)
+    // Without the grid the same frame takes a share of the box's Lambertian light.
+    expect(frameCoverage(boxed(), off)).toBeGreaterThan(0)
+    // A frame over the grid's whole beam takes all of it; the bare box spreads wider, so less of it.
+    const big = frame({ x: 0, y: 1, z: 1 }, 1, 1)
+    expect(frameCoverage(boxed({ grid: true, gridDeg: 20 }), big)).toBeCloseTo(1, 2)
+    expect(frameCoverage(boxed(), big)).toBeLessThan(0.5)
+  })
+
+  it('conserves energy through a frame: what it passes on is what the box loses, times the transmission', () => {
+    const big = frame({ x: 0, y: 1, z: 1 }, 2, 2)
+    for (const light of [boxed(), boxed({ grid: true, gridDeg: 30 })]) {
+      const { sources, keep } = computeBounce(input({ lights: [light], surfaces: [], occluders: [], frames: [big] }))
+      const s = sources.find((x) => x.kind === 'frame')!
+      const passed = Math.PI * s.luminance * 4
+      const lost = (1 - keep.box!) * lumensOf(light)
+      expect(Math.abs(passed / (0.5 * lost) - 1)).toBeLessThan(0.02)
+    }
   })
 })

@@ -215,6 +215,7 @@ function TargetReading({ node }: { node: LightNode }) {
       penumbra: node.penumbra,
       width: node.width,
       height: node.height,
+      modifier: node.modifier,
     },
     target,
   )

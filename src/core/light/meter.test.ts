@@ -3,11 +3,14 @@ import { cameraEv100 } from '../optics/exposure';
 import type { BounceLight } from './bounce';
 import { gelOutputFactor } from './gels';
 import { softboxNits } from './photometry';
+import { areaLuxOnAxis, emitterOf, type AreaEmitter } from './emitter';
+import { SOFTBOX_DEFAULTS, type Softbox } from './modifiers/softbox';
+import { V10_CONVERTED_BOX, v10BoxFactor } from '../schema/parse';
 import { fNumberFor, fStopLabel, METER_C, meterLux, stopsLabel } from './meter';
 
 const light = (over: Partial<BounceLight> = {}): BounceLight => ({
   id: 'l', lightType: 'point', position: { x: 0, y: 2, z: 0 }, direction: { x: 0, y: -1, z: 0 }, intensity: 1000, colorKelvin: 5600, gel: { kind: 'none' },
-  coneDeg: 40, penumbra: 0.2, width: 1, height: 1, ...over,
+  coneDeg: 40, penumbra: 0.2, width: 1, height: 1, modifier: null, ...over,
 });
 const ORIGIN = { x: 0, y: 0, z: 0 };
 
@@ -25,7 +28,7 @@ describe('meterLux (spec rule 3: this light alone, a meter facing it, after its 
   it('a sun gives its lux anywhere, after its gel', () => {
     expect(meterLux(light({ lightType: 'sun', intensity: 50000 }), { x: 9, y: 0, z: -3 })).toBeCloseTo(50000 * gelOutputFactor(5600, { kind: 'none' }), 6);
   });
-  it('a monolight meters as a spot of its reflector (until its modifier is modelled)', () => {
+  it('a bare monolight meters as a spot of its reflector', () => {
     const spot = meterLux(light({ lightType: 'spot', coneDeg: 55, penumbra: 0.4 }), ORIGIN);
     expect(spot).toBeGreaterThan(0);
     expect(meterLux(light({ lightType: 'mono', coneDeg: 55, penumbra: 0.4 }), ORIGIN)).toBe(spot);
@@ -84,5 +87,42 @@ describe('review fixes', () => {
   it('far away, a panel tends to the point formula', () => {
     const box = light({ lightType: 'panel', width: 0.5, height: 0.5, position: { x: 0, y: 50, z: 0 }, direction: { x: 0, y: -1, z: 0 } });
     expect(meterLux(box, ORIGIN) / ((softboxNits(1000, 0.5, 0.5) * 0.25) / 2500)).toBeCloseTo(1, 4);
+  });
+});
+
+describe('a soft-boxed lamp (light modifiers: the meter reads the box through emitterOf)', () => {
+  /** A monolight of 20 000 lm in `box`, 1.5 m above the origin, aimed straight down. */
+  const boxed = (box: Partial<Softbox> = {}, over: Partial<BounceLight> = {}) =>
+    light({ lightType: 'mono', intensity: 20000, coneDeg: 55, penumbra: 0.4, position: { x: 0, y: 1.5, z: 0 }, modifier: { ...SOFTBOX_DEFAULTS, ...box }, ...over });
+  const NONE = gelOutputFactor(5600, { kind: 'none' });
+
+  it('a soft-boxed lamp meters its face on axis', () => {
+    expect(meterLux(boxed(), ORIGIN)).toBeCloseTo(areaLuxOnAxis(emitterOf(boxed()) as AreaEmitter, 1.5) * NONE, 6);
+  });
+  it('a turned-off box meters the bare lamp', () => {
+    expect(meterLux(boxed({ enabled: false }), ORIGIN)).toBe(meterLux(boxed({}, { modifier: null }), ORIGIN));
+  });
+  it('a converted v9 soft box meters within 0.1 stop of v9', () => {
+    for (const [wCm, hCm, at] of [[90, 120, 1.5], [60, 60, 0.8], [150, 200, 3]] as const) {
+      const lumens = 5000;
+      const v9 = light({ lightType: 'panel', intensity: lumens, width: wCm / 100, height: hCm / 100, position: { x: 0, y: at, z: 0 } });
+      const v10 = light({ lightType: 'mono', intensity: lumens / v10BoxFactor(wCm, hCm), position: { x: 0, y: at, z: 0 }, modifier: { ...V10_CONVERTED_BOX, widthCm: wCm, heightCm: hCm } });
+      expect(Math.abs(Math.log2(meterLux(v10, ORIGIN) / meterLux(v9, ORIGIN)))).toBeLessThan(0.1);
+      // Off its axis too.
+      const off = { x: 1, y: 0, z: 0.5 };
+      expect(Math.abs(Math.log2(meterLux(v10, off) / meterLux(v9, off)))).toBeLessThan(0.1);
+    }
+  });
+  it("off the grid's cut-off a gridded box meters (1 - spill) of the spill", () => {
+    // 35 degrees off the axis of a 40 degree grid (cut-off 20 degrees, soft to 24).
+    const at = { x: 1.5 * Math.tan((35 * Math.PI) / 180), y: 0, z: 0 };
+    expect(meterLux(boxed({ grid: true, gridDeg: 40, spillControl: 1 }), at)).toBe(0);
+    const bare = meterLux(boxed(), at);
+    expect(meterLux(boxed({ grid: true, gridDeg: 40, spillControl: 0.75 }), at) / bare).toBeCloseTo(0.25, 6);
+  });
+  it('inside the cut-off a grid does not dim the box', () => {
+    const at = { x: 1.5 * Math.tan((10 * Math.PI) / 180), y: 0, z: 0 };
+    expect(meterLux(boxed({ grid: true, gridDeg: 40 }), at)).toBeCloseTo(meterLux(boxed(), at), 6);
+    expect(meterLux(boxed({ grid: true }), ORIGIN)).toBeCloseTo(meterLux(boxed(), ORIGIN), 6);
   });
 });

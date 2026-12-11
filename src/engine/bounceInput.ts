@@ -29,7 +29,7 @@ export function gatherBounceInput(budget: number, floor: boolean): BounceInput {
     const world = worldTransform(object)
     switch (node.kind) {
       case 'light':
-        if (node.enabled) lights.push({ id, lightType: node.lightType, position: world.position, direction: worldDirection(object), intensity: node.intensity, colorKelvin: node.colorKelvin, gel: node.gel, coneDeg: node.coneDeg, penumbra: node.penumbra, width: node.width, height: node.height })
+        if (node.enabled) lights.push({ id, lightType: node.lightType, position: world.position, direction: worldDirection(object), intensity: node.intensity, colorKelvin: node.colorKelvin, gel: node.gel, coneDeg: node.coneDeg, penumbra: node.penumbra, width: node.width, height: node.height, modifier: node.modifier })
         break
       case 'prop':
         surfaces.push(...propSurfaces(node, world))

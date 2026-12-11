@@ -353,7 +353,7 @@ function diffuserOf(node: LightNode, object: THREE.Object3D, frames: { id: strin
   let best: (typeof frames)[number] | null = null
   let bestF = MIN_PLAN_COVERAGE
   for (const fr of frames) {
-    const f = frameCoverage({ ...light, id: node.id, intensity: 1, colorKelvin: 5600, gel: { kind: 'none' }, width: node.width, height: node.height }, fr.rect)
+    const f = frameCoverage({ ...light, id: node.id, intensity: 1, colorKelvin: 5600, gel: { kind: 'none' }, width: node.width, height: node.height, modifier: node.modifier }, fr.rect)
     if (f > bestF) [best, bestF] = [fr, f]
   }
   if (!best) return null
