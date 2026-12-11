@@ -98,7 +98,9 @@ test('the read-only banner has Reload, which opens the scene for editing once th
   const b = await context.newPage()
   await b.goto('/')
   await expect(b.getByText('This scene is open in another tab. This tab is read-only.')).toBeVisible()
-  await press(b, 'Reload')
+  // Reload reloads the page: wait for the new page, or the check below passes on the old one and A closes while B is still reloading
+  // (B's new page then finds the scene free and never shows Reload; WebKit reloads slowly enough for this to happen).
+  await Promise.all([b.waitForEvent('load'), press(b, 'Reload')])
   await expect(b.getByText('This scene is open in another tab. This tab is read-only.')).toBeVisible() // still held
   await a.close()
   await expect(button(b, 'Reload')).toBeVisible()
