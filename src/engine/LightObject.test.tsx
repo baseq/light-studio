@@ -3,14 +3,20 @@ import ReactThreeTestRenderer from '@react-three/test-renderer'
 import * as THREE from 'three'
 import { gelledLightRgb, gelTint } from '../core/light/gels'
 import { kelvinToLightRgb, kelvinToLinearRgb } from '../core/light/kelvin'
-import { SOFTBOX_DEFAULTS } from '../core/light/modifiers/softbox'
+import { FRAME_SPOT_SHARE } from '../core/light/bounce'
+import { emitterOf, faceAxes } from '../core/light/emitter'
+import { SOFTBOX_DEFAULTS, type Softbox } from '../core/light/modifiers/softbox'
+import { softboxProxy } from '../core/light/modifiers/softboxProxy'
+import { MONO_DEFAULTS } from '../core/light/presets'
 import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
 import { addNode, addShot, setTransform, setVisible, updateNode } from '../core/scene/edit'
 import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
 import type { LightNode, LightType } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { EDITOR_ONLY } from './metering'
+import { PLAN_HIDDEN } from './editorOnly'
+import { EDITOR_ONLY, NOT_METERED } from './metering'
+import { LIT_LAYER } from './views/cineCamera'
 import { dropHeight } from './placement'
 import { getObject, SCENE_ROOT_ID } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
@@ -66,17 +72,15 @@ describe('mapping', () => {
     await r.unmount()
   })
 
-  it('maps a monolight as a spot of its reflector, with or without a soft box (until the box is rendered)', async () => {
-    for (const modifier of [null, { ...SOFTBOX_DEFAULTS }]) {
-      load('mono', { intensity: 20000, coneDeg: 55, penumbra: 0.4, modifier })
-      const r = await ReactThreeTestRenderer.create(<SceneNodes />)
-      const l = (await litLight()) as THREE.SpotLight
-      expect(l.type).toBe('SpotLight')
-      expect(l.intensity).toBeCloseTo(spotCandela(20000, 55, 0.4), 6)
-      expect(l.angle).toBeCloseTo((55 / 2) * (Math.PI / 180), 6)
-      expect(l.castShadow).toBe(true)
-      await r.unmount()
-    }
+  it('maps a bare monolight as a spot of its reflector', async () => {
+    load('mono', { ...MONO_DEFAULTS, modifier: null })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const l = (await litLight()) as THREE.SpotLight
+    expect(l.type).toBe('SpotLight')
+    expect(l.intensity).toBeCloseTo(spotCandela(20000, 55, 0.4), 6)
+    expect(l.angle).toBeCloseTo((55 / 2) * (Math.PI / 180), 6)
+    expect(l.castShadow).toBe(true)
+    await r.unmount()
   })
 
   it('maps a panel', async () => {
@@ -507,4 +511,186 @@ it('a box dropped over a light falls past its helper to the floor', async () => 
   const box = droppedBox()
   expect(dropHeight(box, getObject(SCENE_ROOT_ID)!)).toBeCloseTo(-2.5, 9)
   await r.unmount()
+})
+
+describe('a soft-boxed lamp', () => {
+  const boxed = (box: Partial<Softbox> = {}, patch: Partial<LightNode> = {}) => load('mono', { ...MONO_DEFAULTS, modifier: { ...SOFTBOX_DEFAULTS, ...box }, ...patch })
+  const node = () => S().doc.nodes.L as LightNode
+  const faceOf = () => {
+    const e = emitterOf(node())
+    if (e.kind !== 'area') throw new Error('not an area')
+    return e
+  }
+  const ofType = <T extends THREE.Light>(type: string) => lightsOf().filter((l) => l.type === type) as T[]
+  const named = (name: string) => {
+    let found: THREE.Object3D | undefined
+    getObject('L')!.traverse((o) => o.name === name && (found = o))
+    return found
+  }
+
+  it('a soft-boxed monolight renders a rect area light of the face, rolled by the box', async () => {
+    boxed({ shape: 'strip', widthCm: 30, heightCm: 120, rollDeg: 30 })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const [rect] = ofType<THREE.RectAreaLight>('RectAreaLight')
+    const e = faceOf()
+    expect(rect).toBeDefined()
+    expect(rect!.width).toBeCloseTo(e.widthM, 9)
+    expect(rect!.height).toBeCloseTo(e.heightM, 9)
+    // The lamp is unturned (it shines along -Z, level): the face is rolled by rollRad about the lamp's -Z (three.js turns about +Z).
+    getObject('L')!.updateMatrixWorld(true)
+    const turn = new THREE.Euler().setFromQuaternion(rect!.getWorldQuaternion(new THREE.Quaternion()))
+    expect(turn.x).toBeCloseTo(0, 9)
+    expect(turn.y).toBeCloseTo(0, 9)
+    expect(turn.z).toBeCloseTo(-e.rollRad, 9)
+    expect(rect!.intensity).toBeCloseTo(e.nits * (1 - FRAME_SPOT_SHARE), 6)
+    // No spot of the lamp's own cone: the only spot is the shadow proxy.
+    expect(ofType<THREE.SpotLight>('SpotLight').every((s) => s.intensity === softboxProxy(e).candela)).toBe(true)
+    await r.unmount()
+  })
+
+  it("its face's width axis is the meter's (direction x world up, rolled), whatever the node's own turn about its axis", async () => {
+    // Aimed down and across, and the node itself turned 0.7 rad about its axis (a free lamp rolled with the gizmo): the face follows the box's roll only.
+    const dir = new THREE.Vector3(1, -1, -2).normalize()
+    const aim = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), dir, new THREE.Vector3(0, 1, 0)))
+    const q = aim.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.7))
+    boxed({ rollDeg: 50 }, { transform: { position: { x: 1, y: 2, z: 3 }, rotation: { x: q.x, y: q.y, z: q.z, w: q.w }, scale: { x: 1, y: 1, z: 1 } } })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const [rect] = ofType<THREE.RectAreaLight>('RectAreaLight')
+    getObject('L')!.updateMatrixWorld(true)
+    const shines = new THREE.Vector3(0, 0, -1).transformDirection(rect!.matrixWorld)
+    const width = new THREE.Vector3(1, 0, 0).transformDirection(rect!.matrixWorld)
+    expect(shines.distanceTo(dir)).toBeLessThan(1e-9)
+    const [ax] = faceAxes({ x: dir.x, y: dir.y, z: dir.z }, faceOf().rollRad)
+    expect(Math.abs(width.dot(new THREE.Vector3(ax.x, ax.y, ax.z)))).toBeCloseTo(1, 9)
+    // Unrolled, the width axis is level.
+    await act(async () => S().apply((d) => updateNode(d, null, 'L', { modifier: { ...node().modifier!, rollDeg: 0 } })))
+    getObject('L')!.updateMatrixWorld(true)
+    expect(new THREE.Vector3(1, 0, 0).transformDirection(ofType<THREE.RectAreaLight>('RectAreaLight')[0]!.matrixWorld).y).toBeCloseTo(0, 9)
+    await r.unmount()
+  })
+
+  it('a casting soft-boxed lamp also has a hidden shadow spot behind the face', async () => {
+    boxed({}, { castShadow: true, shadowMapSize: 1024 })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const spots = ofType<THREE.SpotLight>('SpotLight')
+    expect(spots).toHaveLength(1)
+    const proxy = spots[0]!
+    const p = softboxProxy(faceOf())
+    expect(proxy.castShadow).toBe(true)
+    expect(proxy.shadow.mapSize.toArray()).toEqual([1024, 1024])
+    expect(proxy.position.z).toBeCloseTo(p.offsetBehindM, 9)
+    expect(proxy.position.z).toBeGreaterThan(0)
+    expect(proxy.intensity).toBeCloseTo(p.candela, 6)
+    expect(proxy.angle).toBeCloseTo((p.coneDeg / 2) * (Math.PI / 180), 9)
+    // It shines the way the face does.
+    getObject('L')!.updateMatrixWorld(true)
+    const from = proxy.getWorldPosition(new THREE.Vector3())
+    expect(proxy.target.getWorldPosition(new THREE.Vector3()).sub(from).normalize().z).toBeCloseTo(-1, 9)
+    await r.unmount()
+  })
+
+  it('a soft-boxed lamp that does not cast has no proxy and the area light carries all the flux', async () => {
+    boxed({}, { castShadow: false })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    expect(ofType('SpotLight')).toEqual([])
+    expect(ofType<THREE.RectAreaLight>('RectAreaLight')[0]!.intensity).toBeCloseTo(faceOf().nits, 6)
+    await r.unmount()
+  })
+
+  it('turning the box off renders the bare lamp as a spot of its cone', async () => {
+    boxed()
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    await act(async () => S().apply((d) => updateNode(d, null, 'L', { modifier: { ...node().modifier!, enabled: false } })))
+    expect(ofType('RectAreaLight')).toEqual([])
+    const [spot] = ofType<THREE.SpotLight>('SpotLight')
+    expect(spot!.angle).toBeCloseTo((55 / 2) * (Math.PI / 180), 9)
+    expect(spot!.intensity).toBeCloseTo(spotCandela(20000, 55, 0.4), 6)
+    expect(named('softbox-body')).toBeUndefined()
+    await r.unmount()
+  })
+
+  it('the body is drawn when showBody, and not otherwise', async () => {
+    boxed({ showBody: true })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const body = named('softbox-body')
+    expect(body).toBeDefined()
+    await act(async () => S().apply((d) => updateNode(d, null, 'L', { modifier: { ...node().modifier!, showBody: false } })))
+    expect(named('softbox-body')).toBeUndefined()
+    await r.unmount()
+  })
+
+  it('the body is seen by Lit views, casts no shadow, is not metered, and is picked as its lamp', async () => {
+    boxed({ showBody: true, depthCm: 45 })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const body = named('softbox-body')!
+    const meshes: THREE.Mesh[] = []
+    body.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh))
+    expect(meshes.length).toBeGreaterThan(0)
+    expect(body.userData[NOT_METERED]).toBe(true)
+    expect(body.userData[PLAN_HIDDEN]).toBe(true)
+    for (const m of meshes) {
+      expect(m.castShadow).toBe(false)
+      expect(m.receiveShadow).toBe(false)
+      // Drawn on the Lit layer only; the invisible pick copy (editor-only, never drawn) on the default layer rays see.
+      if (m.userData[EDITOR_ONLY] === true) expect((m.material as THREE.Material).visible).toBe(false)
+      else expect(m.layers.mask).toBe(1 << LIT_LAYER)
+    }
+    expect(meshes.filter((m) => m.userData[EDITOR_ONLY] !== true).map((m) => m.name).sort()).toEqual(['softbox-face', 'softbox-shell'])
+    // The body reaches depthCm behind the face (+Z, local), and no further forward than the face.
+    const box = new THREE.Box3()
+    getObject('L')!.updateMatrixWorld(true)
+    for (const m of meshes) box.expandByObject(m)
+    expect(box.max.z).toBeCloseTo(0.45, 6)
+    expect(box.min.z).toBeCloseTo(0, 6)
+    expect(box.max.x - box.min.x).toBeCloseTo(0.9, 6)
+    expect(box.max.y - box.min.y).toBeCloseTo(1.2, 6)
+    // A ray at the body (not the lamp's own pick sphere) picks the lamp.
+    const at = getObject('L')!.getWorldPosition(new THREE.Vector3())
+    const ray = new THREE.Raycaster(at.clone().add(new THREE.Vector3(0.4, 0.5, -5)), new THREE.Vector3(0, 0, 1))
+    const hit = ray.intersectObject(getObject('L')!, true)[0]
+    expect(hit).toBeDefined()
+    let o: THREE.Object3D | null = hit!.object
+    while (o && typeof o.userData.nodeId !== 'string') o = o.parent
+    expect(o?.userData.nodeId).toBe('L')
+    await r.unmount()
+  })
+
+  it('the front face glows at the face luminance, evenly with full diffusion and with a hot spot without', async () => {
+    boxed({ showBody: true })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const front = named('softbox-face') as THREE.Mesh
+    expect(front).toBeDefined()
+    const mat = front.material as THREE.MeshBasicMaterial
+    expect(mat.type).toBe('MeshBasicMaterial')
+    const colours = front.geometry.getAttribute('color')
+    const weights = Array.from({ length: colours.count }, (_, i) => colours.getX(i))
+    expect(Math.max(...weights) - Math.min(...weights)).toBeLessThan(1e-9)
+    // Luminance of the colour (luminance 1) x its weight: the face's nits.
+    expect(0.2126 * mat.color.r + 0.7152 * mat.color.g + 0.0722 * mat.color.b).toBeCloseTo(faceOf().nits, 3)
+    await act(async () => S().apply((d) => updateNode(d, null, 'L', { modifier: { ...node().modifier!, frontDiffusion: false, innerDiffusion: false } })))
+    const bare = named('softbox-face') as THREE.Mesh
+    const w = bare.geometry.getAttribute('color')
+    // Brightest at the centre (the first vertex), dimmest at the rim.
+    expect(w.getX(0)).toBeGreaterThan(w.getX(w.count - 1) * 2)
+    await r.unmount()
+  })
+
+  it('a casting soft-boxed lamp takes one of the four shadow maps', async () => {
+    boxed({}, { castShadow: true })
+    for (const id of ['b', 'c', 'd', 'e']) S().apply((d) => addNode(d, { ...createLight('spot', id), id }))
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    expect(ofType<THREE.SpotLight>('SpotLight')[0]!.castShadow).toBe(true)
+    expect(['b', 'c', 'd', 'e'].map((id) => (lightsOf(id)[0] as THREE.SpotLight).castShadow)).toEqual([true, true, true, false])
+    await r.unmount()
+  })
+
+  it('a panel still renders a rect area light and never casts', async () => {
+    load('panel', { intensity: 3000, width: 0.5, height: 2, castShadow: true })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const ls = lightsOf()
+    expect(ls.map((l) => l.type)).toEqual(['RectAreaLight'])
+    expect(ls[0]!.intensity).toBeCloseTo(softboxNits(3000, 0.5, 2), 6)
+    expect(named('softbox-body')).toBeUndefined()
+    await r.unmount()
+  })
 })

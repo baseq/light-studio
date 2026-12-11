@@ -1,6 +1,6 @@
 import type { LightNode, Vec3 } from '../schema/types';
 import { MODIFIER_LAMPS } from '../schema/types';
-import { softboxFace, softboxOnAxisNits, softboxProfile, type Softbox } from './modifiers/softbox';
+import { softboxFace, softboxOnAxisNits, softboxProfile, softboxRelativeFlux, type Softbox } from './modifiers/softbox';
 import { pointCandela, softboxNits, spotCandela } from './photometry';
 
 // What a light sends out, as every consumer sees it (design: docs/superpowers/specs/2026-12-11-light-modifiers-softbox-design.md,
@@ -89,6 +89,15 @@ export function areaIntensityToward(e: AreaEmitter, cosTheta: number): number {
   return onAxis * (e.box ? softboxProfile(cosTheta, e.box) : cosTheta > 0 ? Math.min(1, cosTheta) : 0);
 }
 
+/**
+ * An area's flux (lumens): its on-axis intensity (luminance x area) times its profile integrated over the front hemisphere. π·nits·A for a
+ * panel or a diffused box without a grid (Lambertian); for any box, the light leaving it (lumens x `softboxOutputFactor`), which a grid or a
+ * narrowed parabolic makes less than π·nits·A.
+ */
+export function areaFlux(e: AreaEmitter): number {
+  return e.nits * e.widthM * e.heightM * (e.box ? softboxRelativeFlux(e.box) : Math.PI);
+}
+
 /** Where a face is and how it is turned: its centre, the unit direction it shines along, and (optional) the unit axis along its width before its roll. */
 export type FacePose = { position: Vec3; direction: Vec3; xAxis?: Vec3 };
 
@@ -107,11 +116,12 @@ function unit3(a: Vec3): Vec3 | null {
 }
 
 /**
- * The face's two in-plane unit axes (along its width, along its height). Its width axis before the roll is `pose.xAxis` when given (made
+ * The face's two in-plane unit axes (along its width, along its height), for a face shining along the unit vector `n`. Its width axis before the roll is `pose.xAxis` when given (made
  * perpendicular to the direction), else level: direction x world up, as three.js's lookAt turns an aimed object (world X when it shines
- * straight up or down). The roll turns both about the direction by `rollRad`.
+ * straight up or down). The roll turns both about the direction by `rollRad`. The renderer turns a soft box's area light and body by
+ * these same axes (src/engine/faceFrame.ts), so the meter and the picture agree for a rolled, non-square face.
  */
-function faceAxes(n: Vec3, rollRad: number, xAxis?: Vec3): [Vec3, Vec3] {
+export function faceAxes(n: Vec3, rollRad: number, xAxis?: Vec3): [Vec3, Vec3] {
   const given = xAxis ? unit3({ x: xAxis.x - n.x * dot3(xAxis, n), y: xAxis.y - n.y * dot3(xAxis, n), z: xAxis.z - n.z * dot3(xAxis, n) }) : null;
   const x0 = given ?? unit3(cross3(n, { x: 0, y: 1, z: 0 })) ?? unit3(cross3(n, { x: 0, y: 0, z: 1 }))!;
   const y0 = cross3(n, x0);

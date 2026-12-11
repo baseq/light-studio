@@ -349,9 +349,15 @@ export function softboxOutputFactor(box: Softbox): number {
 export function softboxOnAxisNits(lumens: number, box: Softbox): number {
   if (!(Number.isFinite(lumens) && lumens > 0)) return 0
   const { widthM, heightM } = softboxFace(box)
-  const n = beamExponent(box)
-  const relativeFlux = (2 * Math.PI * softboxGridShare(box)) / (n + 1)
-  return (lumens * softboxOutputFactor(box)) / (widthM * heightM * relativeFlux)
+  return (lumens * softboxOutputFactor(box)) / (widthM * heightM * softboxRelativeFlux(box))
+}
+
+/**
+ * ∫ profile dω over the front hemisphere (steradians): the face's flux per unit of on-axis intensity (L₀·A), 2π·share / (n + 1). π for a
+ * diffused face without a grid (Lambertian); less with a grid; less again for a narrowed parabolic. See `softboxOnAxisNits`.
+ */
+export function softboxRelativeFlux(box: Softbox): number {
+  return (2 * Math.PI * softboxGridShare(box)) / (beamExponent(box) + 1)
 }
 
 /**
