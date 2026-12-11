@@ -8,6 +8,7 @@ import {
   softboxDefaultsFor,
   softboxFace,
   softboxGridShare,
+  softboxOnAxisNits,
   softboxOutputFactor,
   softboxProfile,
   softboxUniformity,
@@ -231,6 +232,49 @@ describe('angular profile and grid', () => {
     const share = softboxGridShare(p)
     expect(share).toBeGreaterThan(softboxGridShare({ ...p, frontDiffusion: true }))
     expect(share).toBeCloseTo(hemisphereIntegral(p) / hemisphereIntegral({ ...p, grid: false }), 3)
+  })
+})
+
+describe('on-axis luminance', () => {
+  const LUMENS = 10000
+
+  it('a grid does not change the on-axis luminance', () => {
+    const open = softboxOnAxisNits(LUMENS, SOFTBOX_DEFAULTS)
+    for (const gridDeg of GRID_DEGS)
+      for (const spillControl of [1, 0.5]) {
+        const g: Softbox = { ...SOFTBOX_DEFAULTS, grid: true, gridDeg, spillControl }
+        expect(softboxOnAxisNits(LUMENS, g) / open).toBeCloseTo(1, 9)
+      }
+  })
+
+  it('the face carries exactly the light that leaves the box', () => {
+    const boxes: Softbox[] = [
+      SOFTBOX_DEFAULTS,
+      { ...SOFTBOX_DEFAULTS, grid: true, gridDeg: 30 },
+      { ...softboxDefaultsFor('parabolic'), frontDiffusion: false },
+      { ...softboxDefaultsFor('parabolic'), frontDiffusion: false, grid: true, gridDeg: 40, spillControl: 0.5 },
+      { ...SOFTBOX_DEFAULTS, diffusionStrength: 0.3, interior: 'white' },
+    ]
+    for (const box of boxes) {
+      // The profile is the relative intensity (it already holds the face's projected area, cosθ), so flux = L₀·A·∫ profile dω.
+      const flux = softboxOnAxisNits(LUMENS, box) * area(softboxFace(box)) * hemisphereIntegral(box)
+      expect(Math.abs(flux / (LUMENS * softboxOutputFactor(box)) - 1)).toBeLessThan(1e-3)
+    }
+  })
+
+  it('the default box is a Lambertian face of 1.08 m²', () =>
+    expect(softboxOnAxisNits(LUMENS, SOFTBOX_DEFAULTS)).toBeCloseTo((LUMENS * softboxOutputFactor(SOFTBOX_DEFAULTS)) / (Math.PI * 1.08), 9))
+
+  it('a narrowed parabolic is brighter on-axis than the same box diffused, for the same light leaving', () => {
+    const p = { ...softboxDefaultsFor('parabolic'), frontDiffusion: false }
+    const perLumenOut = (b: Softbox) => softboxOnAxisNits(LUMENS, b) / softboxOutputFactor(b)
+    expect(perLumenOut(p)).toBeGreaterThan(perLumenOut({ ...p, frontDiffusion: true, diffusionStrength: 0 }))
+  })
+
+  it('bad lumens give 0', () => {
+    expect(softboxOnAxisNits(-5, SOFTBOX_DEFAULTS)).toBe(0)
+    expect(softboxOnAxisNits(Number.NaN, SOFTBOX_DEFAULTS)).toBe(0)
+    expect(softboxOnAxisNits(Infinity, SOFTBOX_DEFAULTS)).toBe(0)
   })
 })
 

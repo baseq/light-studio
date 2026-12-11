@@ -336,6 +336,25 @@ export function softboxOutputFactor(box: Softbox): number {
 }
 
 /**
+ * The face's on-axis luminance in nits for a lamp of `lumens` in the box: the one conversion from lumens to the face's brightness. Every
+ * consumer (renderer, meter, bounce pass, plan) uses this, never `lumens × softboxOutputFactor / (π·A)`: that is right only for a
+ * Lambertian face without a grid, and with a grid it would dim the axis by the grid's share as well as cutting the edges.
+ *
+ * The face (area A from `softboxFace`, so a less uniform box is smaller and brighter) has intensity I(θ) = L₀·A·profile(θ), where the
+ * profile is the relative intensity cosⁿθ·pass(θ) (`softboxProfile`; on-axis 1). Its flux, L₀·A·∫ profile dω = L₀·A·2π·share / (n + 1),
+ * must be the light leaving the box, lumens × `softboxOutputFactor` (which holds the grid's share), so
+ * L₀ = lumens × outputFactor·(n + 1) / (2π·A·share). The grid's share cancels: a grid only removes light, the axis is unchanged. A
+ * narrowed parabolic (n > 1) puts the same light into a narrower beam, so its axis is brighter. Bad lumens (negative, not finite) give 0.
+ */
+export function softboxOnAxisNits(lumens: number, box: Softbox): number {
+  if (!(Number.isFinite(lumens) && lumens > 0)) return 0
+  const { widthM, heightM } = softboxFace(box)
+  const n = beamExponent(box)
+  const relativeFlux = (2 * Math.PI * softboxGridShare(box)) / (n + 1)
+  return (lumens * softboxOutputFactor(box)) / (widthM * heightM * relativeFlux)
+}
+
+/**
  * The box's apparent size in degrees from `distanceM` away on its axis: 2·atan(max(faceW, faceH) / 2 / distance), using the effective
  * face. At distance 0 (or a bad distance) the face fills the view: 180°.
  */
