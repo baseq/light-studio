@@ -3,6 +3,7 @@ import { gelledLightRgb, type Gel } from './gels';
 import type { LinearRgb } from './kelvin';
 import { luminanceOf } from './luminance';
 import { pointCandela, softboxNits, spotCandela } from './photometry';
+import { beamType } from './presets';
 
 // One bounce of light, approximated (M3 Task 5c). The renderer has no global illumination: instead, this pass derives a small set of extra
 // area lights from the scene's lights and surfaces. For each direct light and each surface that bounces, the illuminance at the surface's
@@ -81,7 +82,7 @@ export const DEFAULT_FLOOR = Object.freeze({ reflectance: GROUND_ALBEDO, color: 
 export const SOURCE_OFFSET_M = 0.02;
 /** How far a ray toward the sun is followed (metres). */
 const SUN_RAY_M = 500;
-/** A soft box lights the floor as a spot of this half angle would (degrees): a broad pool. */
+/** A panel lights the floor as a spot of this half angle would (degrees): a broad pool. */
 const SOFTBOX_FLOOR_HALF_DEG = 60;
 /** The widest half angle a floor pool is sized with (degrees), so a pool aimed almost level stays finite. */
 const MAX_POOL_HALF_DEG = 80;
@@ -144,15 +145,15 @@ function spotProfile(cosTheta: number, coneDeg: number, penumbra: number): numbe
 
 /**
  * The light's luminous intensity (candela, before its gel) toward unit direction `toward` (from the light): a spot's on-axis candela times
- * its fall-off, a point light's candela, a soft box as a Lambertian rectangle (its luminance x area x the cosine off its axis, nothing behind).
+ * its fall-off (a monolight shines as one), a point light's candela, a panel as a Lambertian rectangle (its luminance x area x the cosine off its axis, nothing behind).
  */
 function candelaToward(light: BounceLight, toward: Vec3): number {
-  switch (light.lightType) {
+  switch (beamType(light)) {
     case 'spot':
       return spotCandela(light.intensity, light.coneDeg, light.penumbra) * spotProfile(dot(normalise(light.direction), toward), light.coneDeg, light.penumbra);
     case 'point':
       return pointCandela(light.intensity);
-    case 'softbox': {
+    case 'panel': {
       const w = Math.min(10, Math.max(0.05, light.width));
       const h = Math.min(10, Math.max(0.05, light.height));
       return softboxNits(light.intensity, w, h) * w * h * Math.max(0, dot(normalise(light.direction), toward));
@@ -289,7 +290,7 @@ export function floorPatch(light: BounceLight, floor: BounceFloor): Rect3 | null
     if (aimed) {
       const t = p.y / -d.y;
       const centre = add(p, scale(d, t));
-      const halfDeg = Math.min(MAX_POOL_HALF_DEG, light.lightType === 'spot' ? light.coneDeg / 2 : SOFTBOX_FLOOR_HALF_DEG);
+      const halfDeg = Math.min(MAX_POOL_HALF_DEG, beamType(light) === 'spot' ? light.coneDeg / 2 : SOFTBOX_FLOOR_HALF_DEG);
       const across = t * Math.tan((halfDeg * Math.PI) / 180);
       const along = across * Math.min(MAX_POOL_STRETCH, 1 / -d.y);
       // The pool, an ellipse along its slant, and the box around it.
@@ -373,9 +374,9 @@ export function frameCoverage(light: BounceLight, frame: Rect3): number {
   if (light.lightType === 'point') return Math.min(1, rectSolidAngle(light.position, frame) / (4 * Math.PI));
   const axis = normalise(light.direction);
   if (length(axis) === 0) return 0;
-  const weightOf = (cosT: number) => (light.lightType === 'spot' ? spotProfile(cosT, light.coneDeg, light.penumbra) : Math.max(0, cosT));
+  const weightOf = (cosT: number) => (beamType(light) === 'spot' ? spotProfile(cosT, light.coneDeg, light.penumbra) : Math.max(0, cosT));
   // The beam's weighted solid angle: a spot's as photometry.ts integrates it (lumens over on-axis candela), a Lambertian half space's pi.
-  const beam = light.lightType === 'spot' ? 1 / spotCandela(1, light.coneDeg, light.penumbra) : Math.PI;
+  const beam = beamType(light) === 'spot' ? 1 / spotCandela(1, light.coneDeg, light.penumbra) : Math.PI;
   if (rectSolidAngle(light.position, frame) < beam) {
     const y = rectYAxis(frame);
     const cell = area(frame) / (FRAME_CELLS * FRAME_CELLS);
@@ -393,7 +394,7 @@ export function frameCoverage(light: BounceLight, frame: Rect3): number {
     return Math.min(1, covered / beam);
   }
   const [u, v] = basisAround(axis);
-  const halfRad = light.lightType === 'spot' ? (Math.min(160, Math.max(2, light.coneDeg)) * Math.PI) / 360 : Math.PI / 2;
+  const halfRad = beamType(light) === 'spot' ? (Math.min(160, Math.max(2, light.coneDeg)) * Math.PI) / 360 : Math.PI / 2;
   const cosHalf = Math.cos(halfRad);
   let covered = 0;
   let total = 0;

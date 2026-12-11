@@ -1,5 +1,6 @@
 import { useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { angleTracker, dragScaler, formatDragReadout, type AngleTracker, type DragScaler } from '../../core/math/fineDrag'
+import { beamType } from '../../core/light/presets'
 import { degToRad } from '../../core/math/snap'
 import { distanceToTarget } from '../../core/scene/aim'
 import { clampFloorToBounds } from '../../core/scene/bounds'
@@ -298,7 +299,7 @@ function floorPool(s: LightSymbolOf, view: PlanView, local: (p: PlanPoint) => Lo
   const cutAt = s.diffuser && s.diffuser.height < s.height ? s.diffuser : null
   const t = (s.height - (cutAt?.height ?? 0)) / -s.aim.y
   const centre = local({ x: s.at.x + s.aim.x * t, z: s.at.z + s.aim.z * t })
-  const r = s.lightType === 'spot' ? (t * Math.tan(((s.coneDeg / 2) * Math.PI) / 180)) / view.metresPerPixel : AREA_PX
+  const r = beamType(s) === 'spot' ? (t * Math.tan(((s.coneDeg / 2) * Math.PI) / 180)) / view.metresPerPixel : AREA_PX
   return { centre, r, cutAt }
 }
 
@@ -308,14 +309,14 @@ function floorBeam(s: LightSymbolOf, view: PlanView) {
   const cut = s.diffuser
   const toFrame = cut ? Math.max(0, (cut.centre.x - s.at.x) * h.x + (cut.centre.z - s.at.z) * h.z) / view.metresPerPixel : null
   const cutShort = toFrame !== null && toFrame > 0
-  const lengthPx = cutShort ? toFrame : s.lightType === 'spot' ? BEAM_PX : AREA_PX
+  const lengthPx = cutShort ? toFrame : beamType(s) === 'spot' ? BEAM_PX : AREA_PX
   return { h, cut, lengthPx, cutShort }
 }
 
 /** A light's spread (a spot's cone, a soft box's 180°) and where it is written: beside its floor pool, or past the end of its beam. */
 function beamAngle(s: LightSymbolOf, view: PlanView, local: (p: PlanPoint) => Local): { at: Local; deg: number; colour: string } | null {
   if (s.inSky || s.lightType === 'point') return null
-  const deg = s.lightType === 'spot' ? s.coneDeg : 180
+  const deg = beamType(s) === 'spot' ? s.coneDeg : 180
   if (!beamAlongFloor(s)) {
     const { centre, r } = floorPool(s, view, local)
     return { at: { x: centre.x + r + 16, y: centre.y + 14 }, deg, colour: LIGHT }
@@ -352,7 +353,7 @@ function LightBeam({ s, view, local }: { s: LightSymbolOf; view: PlanView; local
   }
   const { h, cut, lengthPx } = floorBeam(s, view)
   const length = lengthPx * mpp
-  if (s.lightType === 'spot') {
+  if (beamType(s) === 'spot') {
     const w = planWedge(s.at, s.yaw, (s.coneDeg * Math.PI) / 180, length)
     const l = local(w.left)
     const r = local(w.right)

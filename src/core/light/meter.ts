@@ -20,14 +20,14 @@ export function meterLux(light: BounceLight, at: Vec3): number {
   const d = { x: light.position.x - at.x, y: light.position.y - at.y, z: light.position.z - at.z };
   const len = Math.hypot(d.x, d.y, d.z);
   if (!(len > 1e-6)) return 0;
-  const onAxis = light.lightType === 'softbox' ? softboxOnAxisLux(light, d, len) : null;
+  const onAxis = light.lightType === 'panel' ? softboxOnAxisLux(light, d, len) : null;
   if (onAxis !== null) return Number.isFinite(onAxis * gel) && onAxis > 0 ? onAxis * gel : 0;
   const lux = illuminanceAt(light, at, { x: d.x / len, y: d.y / len, z: d.z / len }).lux * gel;
   return Number.isFinite(lux) && lux > 0 ? lux : 0;
 }
 
 /**
- * A soft box's lux at a point on its axis, facing it: a Lambertian rectangle of luminance L, the sum of its four quarters from the foot of
+ * A panel's lux at a point on its axis, facing it: a Lambertian rectangle of luminance L, the sum of its four quarters from the foot of
  * the normal, each (L / 2)(x/√(1+x²) atan(y/√(1+x²)) + y/√(1+y²) atan(x/√(1+y²))) with x, y its sides over the distance. The point formula
  * over-reads a large box up close (2 x 2 m at 1 m: 4 L against 1.74 L). Null when the point is not on the axis (`d`: point to light).
  */

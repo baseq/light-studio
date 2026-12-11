@@ -108,7 +108,8 @@ export function createLight(lightType: LightType, name: string): LightNode {
     width: 1,
     height: 1,
     gel: { kind: 'none' },
-    castShadow: lightType !== 'softbox',
+    modifier: null,
+    castShadow: lightType !== 'panel',
     shadowMapSize: 1024,
     target: null,
   };

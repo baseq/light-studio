@@ -3,8 +3,9 @@ import * as THREE from 'three'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
 import { gelledLightRgb, gelTint, type Gel } from '../core/light/gels'
 import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
+import { beamType, type BeamType } from '../core/light/presets'
 import { degToRad } from '../core/math/snap'
-import type { LightNode, LightType } from '../core/schema/types'
+import type { LightNode } from '../core/schema/types'
 import { cappedShadowMapSize } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
 import { removeDirectLight, setDirectLight } from './diffusion'
@@ -126,7 +127,7 @@ function Point({ node, colour, casts }: { node: LightNode; colour: THREE.Color; 
   return <primitive object={light} color={colour} decay={2} distance={0} />
 }
 
-function Softbox({ node, colour }: { node: LightNode; colour: THREE.Color }) {
+function Panel({ node, colour }: { node: LightNode; colour: THREE.Color }) {
   initAreaLights()
   const light = useThreeLight(() => new THREE.RectAreaLight())
   useIntensity(node.id, light, softboxNits(node.intensity, node.width, node.height))
@@ -155,8 +156,8 @@ const axes = (d: number): [number, number][] => [[d, 0], [-d, 0], [0, d], [0, -d
 const seg = (...p: number[]) => new THREE.Vector3(p[0], p[1], p[2])
 
 /** Line-segment end points, in the light's local space, outlining its beam; the light points along -Z. */
-function outlinePoints(lightType: LightType, coneDeg: number, width: number, height: number): THREE.Vector3[] {
-  switch (lightType) {
+function outlinePoints(beam: BeamType, coneDeg: number, width: number, height: number): THREE.Vector3[] {
+  switch (beam) {
     case 'sun': {
       // An arrow along -Z with a four-sided head.
       const h = 0.12
@@ -169,7 +170,7 @@ function outlinePoints(lightType: LightType, coneDeg: number, width: number, hei
     }
     case 'point':
       return [...circle(0.5, 'x'), ...circle(0.5, 'y'), ...circle(0.5, 'z')]
-    case 'softbox': {
+    case 'panel': {
       const w = width / 2
       const h = height / 2
       return [seg(-w, -h, 0), seg(w, -h, 0), seg(w, -h, 0), seg(w, h, 0), seg(w, h, 0), seg(-w, h, 0), seg(-w, h, 0), seg(-w, -h, 0), seg(0, 0, 0), seg(0, 0, -0.3)]
@@ -207,7 +208,8 @@ const SUN_ARROW = { onBeforeRender: aimSunArrow, frustumCulled: false }
  */
 function LightHelper({ node, colour }: { node: LightNode; colour: THREE.Color }) {
   const { lightType, coneDeg, width, height } = node
-  const geometry = useMemo(() => new THREE.BufferGeometry().setFromPoints(outlinePoints(lightType, coneDeg, width, height)), [lightType, coneDeg, width, height])
+  const beam = beamType(node)
+  const geometry = useMemo(() => new THREE.BufferGeometry().setFromPoints(outlinePoints(beam, coneDeg, width, height)), [beam, coneDeg, width, height])
   useEffect(() => () => geometry.dispose(), [geometry])
   const opacity = node.enabled ? 1 : 0.3
   return (
@@ -240,9 +242,9 @@ export function LightObject({ node }: { node: LightNode }) {
   return (
     <>
       {contributes && node.lightType === 'sun' && <Sun node={node} colour={colour} casts={casts} />}
-      {contributes && node.lightType === 'spot' && <Spot node={node} colour={colour} casts={casts} />}
+      {contributes && beamType(node) === 'spot' && <Spot node={node} colour={colour} casts={casts} />}
       {contributes && node.lightType === 'point' && <Point node={node} colour={colour} casts={casts} />}
-      {contributes && node.lightType === 'softbox' && <Softbox node={node} colour={colour} />}
+      {contributes && node.lightType === 'panel' && <Panel node={node} colour={colour} />}
       <LightHelper node={node} colour={tint} />
     </>
   )

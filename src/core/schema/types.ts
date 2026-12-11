@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { GEL_IDS } from '../light/gels';
+import { ModifierSchema } from '../light/modifiers';
 import { MAX_EV, MIN_EV } from '../optics/exposure';
 import { BOUNDS_LIMITS } from '../scene/bounds';
 import { BOARD_SURFACE_IDS, FRAME_MATERIAL_IDS, PANEL_SIZE_IDS } from '../scene/modifiers';
 import { WALL_HEIGHT_RANGE, WALL_THICKNESS_RANGE } from '../scene/walls';
 
-export const SCENE_VERSION = 9;
+export const SCENE_VERSION = 10;
 
 const num = z.number().finite();
 const nonEmpty = z.string().refine((s) => s.trim().length > 0, 'must not be blank');
@@ -40,7 +41,12 @@ const nodeBase = {
 };
 
 export const SurfaceSchema = z.enum(['paint', 'chrome', 'grey18']);
-export const LightTypeSchema = z.enum(['sun', 'spot', 'point', 'softbox']);
+/**
+ * A light's type (scene version 10): a sun (or moon), a Fresnel spot, a bulb, a flat LED panel (an area source; the `softbox` type of
+ * version 9 renamed), or a monolight (a bare lamp with a standard reflector, shining as a spot, to which a modifier such as a soft box is
+ * fitted).
+ */
+export const LightTypeSchema = z.enum(['sun', 'spot', 'point', 'panel', 'mono']);
 export const ShadowMapSizeSchema = z.union([z.literal(512), z.literal(1024), z.literal(2048), z.literal(4096)]);
 
 /** An sRGB colour as `#rrggbb`. */
@@ -81,17 +87,31 @@ const lightFields = {
   width: num.min(0.05).max(10),
   height: num.min(0.05).max(10),
   gel: GelSchema,
+  /**
+   * The modifier fitted to the lamp (src/core/light/modifiers), or null. Only a lamp in `MODIFIER_LAMPS` may hold one; overridden per shot
+   * as a whole record.
+   */
+  modifier: ModifierSchema.nullable(),
 };
 
-const LightNodeSchema = z.object({
-  ...nodeBase,
-  kind: z.literal('light'),
-  lightType: LightTypeSchema,
-  ...lightFields,
-  castShadow: z.boolean(),
-  shadowMapSize: ShadowMapSizeSchema,
-  target: TargetSchema,
-});
+/** The lamps a modifier can be fitted to: a monolight and a Fresnel spot. A sun, a bulb and a panel hold none. */
+export const MODIFIER_LAMPS: readonly LightType[] = ['mono', 'spot'];
+
+const LightNodeSchema = z
+  .object({
+    ...nodeBase,
+    kind: z.literal('light'),
+    lightType: LightTypeSchema,
+    ...lightFields,
+    castShadow: z.boolean(),
+    shadowMapSize: ShadowMapSizeSchema,
+    target: TargetSchema,
+  })
+  .superRefine((light, ctx) => {
+    if (light.modifier !== null && !MODIFIER_LAMPS.includes(light.lightType)) {
+      ctx.addIssue({ code: 'custom', path: ['modifier'], message: `light ${light.id} is a ${light.lightType}, which cannot hold a modifier` });
+    }
+  });
 
 export const SensorPresetSchema = z.enum(['full-frame', 'super-35', 'micro-four-thirds', 'custom']);
 /** The delivery frame shown inside the sensor gate: the whole gate, or a centred frame of that aspect ratio. */
@@ -183,14 +203,14 @@ export const NODE_FIELD_SCHEMAS = {
 } as const;
 
 /** Override keys that only a light has. */
-export const LIGHT_ONLY_OVERRIDE_KEYS = ['enabled', 'colorKelvin', 'intensity', 'coneDeg', 'penumbra', 'width', 'height', 'gel'] as const;
+export const LIGHT_ONLY_OVERRIDE_KEYS = ['enabled', 'colorKelvin', 'intensity', 'coneDeg', 'penumbra', 'width', 'height', 'gel', 'modifier'] as const;
 
 /** Override keys that only a camera has: the lens and exposure settings a shot may change. The sensor and frame rate are the camera's own. */
 export const CAMERA_OVERRIDABLE_KEYS = ['focalLength', 'fNumber', 'focusDistance', 'iso', 'shutterAngle', 'ndStops', 'frameGuide'] as const;
 
 export const OVERRIDABLE_KEYS = [
   'transform', 'visible', 'enabled', 'colorKelvin', 'intensity',
-  'coneDeg', 'penumbra', 'width', 'height', 'gel', 'castShadow',
+  'coneDeg', 'penumbra', 'width', 'height', 'gel', 'modifier', 'castShadow',
   ...CAMERA_OVERRIDABLE_KEYS, 'target',
 ] as const;
 
@@ -205,6 +225,8 @@ const NodeOverrideSchema = z.object({
   width: lightFields.width.optional(),
   height: lightFields.height.optional(),
   gel: lightFields.gel.optional(),
+  /** The lamp's modifier in this shot, a whole record (null: none in this shot). Only for a lamp in `MODIFIER_LAMPS` (see parse.ts). */
+  modifier: lightFields.modifier.optional(),
   castShadow: z.boolean().optional(),
   focalLength: cameraFields.focalLength.optional(),
   fNumber: cameraFields.fNumber.optional(),

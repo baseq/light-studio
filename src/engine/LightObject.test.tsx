@@ -3,6 +3,7 @@ import ReactThreeTestRenderer from '@react-three/test-renderer'
 import * as THREE from 'three'
 import { gelledLightRgb, gelTint } from '../core/light/gels'
 import { kelvinToLightRgb, kelvinToLinearRgb } from '../core/light/kelvin'
+import { SOFTBOX_DEFAULTS } from '../core/light/modifiers/softbox'
 import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
 import { addNode, addShot, setTransform, setVisible, updateNode } from '../core/scene/edit'
 import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
@@ -65,8 +66,21 @@ describe('mapping', () => {
     await r.unmount()
   })
 
-  it('maps a soft box', async () => {
-    load('softbox', { intensity: 3000, width: 0.5, height: 2 })
+  it('maps a monolight as a spot of its reflector, with or without a soft box (until the box is rendered)', async () => {
+    for (const modifier of [null, { ...SOFTBOX_DEFAULTS }]) {
+      load('mono', { intensity: 20000, coneDeg: 55, penumbra: 0.4, modifier })
+      const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+      const l = (await litLight()) as THREE.SpotLight
+      expect(l.type).toBe('SpotLight')
+      expect(l.intensity).toBeCloseTo(spotCandela(20000, 55, 0.4), 6)
+      expect(l.angle).toBeCloseTo((55 / 2) * (Math.PI / 180), 6)
+      expect(l.castShadow).toBe(true)
+      await r.unmount()
+    }
+  })
+
+  it('maps a panel', async () => {
+    load('panel', { intensity: 3000, width: 0.5, height: 2 })
     const r = await ReactThreeTestRenderer.create(<SceneNodes />)
     const l = (await litLight()) as THREE.RectAreaLight
     expect(l.type).toBe('RectAreaLight')
@@ -192,7 +206,7 @@ describe('contributes nothing', () => {
   })
 })
 
-it.each(['sun', 'spot', 'point', 'softbox'] as const)('a %s sits on the node origin', async (type) => {
+it.each(['sun', 'spot', 'point', 'panel'] as const)('a %s sits on the node origin', async (type) => {
   load(type)
   const r = await ReactThreeTestRenderer.create(<SceneNodes />)
   expect((await litLight()).position.toArray()).toEqual([0, 0, 0])
@@ -304,7 +318,7 @@ it('a shot override changes the rendered intensity', async () => {
 })
 
 describe('helper', () => {
-  it.each(['sun', 'spot', 'point', 'softbox'] as const)('a %s helper is unlit, casts and receives no shadow, and is tinted', async (type) => {
+  it.each(['sun', 'spot', 'point', 'panel'] as const)('a %s helper is unlit, casts and receives no shadow, and is tinted', async (type) => {
     useEditorStore.setState({ viewMode: 'layout' })
     load(type, { colorKelvin: 3200 })
     const r = await ReactThreeTestRenderer.create(<SceneNodes />)
@@ -335,7 +349,7 @@ describe('helper', () => {
   })
 
   it('stays finite at the extremes of its size', async () => {
-    for (const patch of [{ lightType: 'spot', coneDeg: 160 }, { lightType: 'spot', coneDeg: 2 }, { lightType: 'softbox', width: 0.05, height: 0.05 }, { intensity: 0 }] as const) {
+    for (const patch of [{ lightType: 'spot', coneDeg: 160 }, { lightType: 'spot', coneDeg: 2 }, { lightType: 'panel', width: 0.05, height: 0.05 }, { intensity: 0 }] as const) {
       load((('lightType' in patch && patch.lightType) || 'point') as LightType, patch)
       const r = await ReactThreeTestRenderer.create(<SceneNodes />)
       getObject('L')!.traverse((o) => {
@@ -362,11 +376,11 @@ describe('shadows', () => {
   const addLight = (id: string, type: LightType, patch: Partial<LightNode> = {}) => S().apply((d) => addNode(d, { ...createLight(type, id), ...patch, id }))
   const threeLight = (id: string) => lightsOf(id)[0] as THREE.DirectionalLight | THREE.SpotLight
 
-  it('a sun, spot and point light cast with the node\'s map size, and a soft box casts nothing', async () => {
+  it('a sun, spot and point light cast with the node\'s map size, and a panel casts nothing', async () => {
     load('sun', { shadowMapSize: 2048 })
     addLight('S', 'spot', { shadowMapSize: 512 })
     addLight('P', 'point')
-    addLight('B', 'softbox')
+    addLight('B', 'panel')
     const r = await ReactThreeTestRenderer.create(<SceneNodes />)
     expect(threeLight('L').castShadow).toBe(true)
     expect(threeLight('L').shadow.mapSize.toArray()).toEqual([2048, 2048])

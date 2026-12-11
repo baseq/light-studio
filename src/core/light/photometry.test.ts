@@ -102,16 +102,16 @@ describe("photometry", () => {
     expect(pointCandela(NaN)).toBe(0);
     expect(softboxNits(Infinity, NaN, NaN)).toBe(0);
   });
-  it("limits shadow casters to four, skipping soft boxes, disabled and hidden lights", () => {
+  it("limits shadow casters to four, skipping panels, disabled and hidden lights (a monolight casts)", () => {
     const lights = [
       light("a", "sun"),
-      light("soft", "softbox"),
+      light("soft", "panel"),
       light("off", "spot", { enabled: false }),
       light("hidden", "point", { visible: false }),
       light("noshadow", "spot", { castShadow: false }),
       light("b", "spot"),
       light("c", "point"),
-      light("d", "spot"),
+      light("d", "mono"),
       light("e", "point"),
     ];
     expect(MAX_SHADOW_CASTERS).toBe(4);
@@ -121,7 +121,7 @@ describe("photometry", () => {
     expect(
       shadowCasterIds([
         light("a", "sun"),
-        light("s", "softbox", { castShadow: true }),
+        light("s", "panel", { castShadow: true }),
       ]),
     ).toEqual(["a"]);
     expect(shadowCasterIds([])).toEqual([]);

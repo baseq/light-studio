@@ -226,9 +226,9 @@ describe('diffusion frames (M3 Task 5c-2)', () => {
     expect(keep.spot).toBeGreaterThan(0.95)
   })
 
-  it('conserves energy: what a frame passes on is what its light loses, times the transmission (a bulb, a spot, a soft box)', () => {
+  it('conserves energy: what a frame passes on is what its light loses, times the transmission (a bulb, a spot, a panel)', () => {
     const big = frame({ x: 0, y: 1, z: 1 }, 2, 2, 0.65)
-    for (const light of [{ ...spot(1000), lightType: 'point' as const }, spot(1000), { ...spot(1000), lightType: 'softbox' as const }]) {
+    for (const light of [{ ...spot(1000), lightType: 'point' as const }, spot(1000), { ...spot(1000), lightType: 'panel' as const }]) {
       const { sources, keep } = computeBounce(input({ lights: [light], surfaces: [], occluders: [], frames: [big] }))
       const s = sources.find((x) => x.kind === 'frame')!
       // A white light (luminance 1): the frame gives out pi L A lumens.

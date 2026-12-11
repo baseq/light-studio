@@ -1,6 +1,7 @@
 import { gelOutputFactor, GELS, gelSwatchHex, gelTransmission, type Gel, type GelId } from '../core/light/gels'
 import { fNumberFor, fStopLabel, meterLux, stopsLabel } from '../core/light/meter'
 import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
+import { beamType } from '../core/light/presets'
 import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import { updateNode } from '../core/scene/edit'
 import { resolveNode } from '../core/scene/resolve'
@@ -280,8 +281,8 @@ export function LightSection({ node }: { node: LightNode }) {
       />
       <StopButtons node={node} min={sun ? 0.01 : 1} readOnly={readOnly} />
       <TargetReading node={node} />
-      {node.lightType !== 'softbox' && <ShadowControls node={node} readOnly={readOnly} />}
-      {node.lightType === 'spot' && (
+      {node.lightType !== 'panel' && <ShadowControls node={node} readOnly={readOnly} />}
+      {beamType(node) === 'spot' && (
         <>
           <SliderField label="Cone angle" value={node.coneDeg} min={2} max={160} step={1} unit="°" disabled={readOnly} onChange={(coneDeg) => commit(id, { coneDeg })} />
           <SliderField label="Edge softness" value={node.penumbra} min={0} max={1} step={0.01} disabled={readOnly} onChange={(penumbra) => commit(id, { penumbra })} />
@@ -293,11 +294,11 @@ export function LightSection({ node }: { node: LightNode }) {
           </div>
         </>
       )}
-      {node.lightType === 'softbox' && (
+      {node.lightType === 'panel' && (
         <>
           <SliderField label="Width" value={node.width} min={0.05} max={10} step={0.05} unit="m" disabled={readOnly} onChange={(width) => commit(id, { width })} />
           <SliderField label="Height" value={node.height} min={0.05} max={10} step={0.05} unit="m" disabled={readOnly} onChange={(height) => commit(id, { height })} />
-          <p className="text-xs text-muted-foreground">Soft boxes do not cast shadows in this version.</p>
+          <p className="text-xs text-muted-foreground">Panels do not cast shadows in this version.</p>
         </>
       )}
       {sun && (

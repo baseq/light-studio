@@ -25,6 +25,11 @@ describe('meterLux (spec rule 3: this light alone, a meter facing it, after its 
   it('a sun gives its lux anywhere, after its gel', () => {
     expect(meterLux(light({ lightType: 'sun', intensity: 50000 }), { x: 9, y: 0, z: -3 })).toBeCloseTo(50000 * gelOutputFactor(5600, { kind: 'none' }), 6);
   });
+  it('a monolight meters as a spot of its reflector (until its modifier is modelled)', () => {
+    const spot = meterLux(light({ lightType: 'spot', coneDeg: 55, penumbra: 0.4 }), ORIGIN);
+    expect(spot).toBeGreaterThan(0);
+    expect(meterLux(light({ lightType: 'mono', coneDeg: 55, penumbra: 0.4 }), ORIGIN)).toBe(spot);
+  });
   it('a spot behind its target, or a light at it, reads 0 and never NaN', () => {
     expect(meterLux(light({ lightType: 'spot', direction: { x: 0, y: 1, z: 0 } }), ORIGIN)).toBe(0);
     expect(meterLux(light({ position: ORIGIN }), ORIGIN)).toBe(0);
@@ -72,12 +77,12 @@ describe('review fixes', () => {
   it('a sun below the horizon reads 0 lux (the scene is dark)', () => {
     expect(meterLux(light({ lightType: 'sun', intensity: 100000, position: { x: 0, y: -50, z: 80 } }), ORIGIN)).toBe(0);
   });
-  it('a soft box on its axis reads as a lit rectangle, not a point: a 2 x 2 m box 1 m away gives 1.741 x its luminance', () => {
-    const box = light({ lightType: 'softbox', width: 2, height: 2, position: { x: 0, y: 1, z: 0 }, direction: { x: 0, y: -1, z: 0 } });
+  it('a panel on its axis reads as a lit rectangle, not a point: a 2 x 2 m panel 1 m away gives 1.741 x its luminance', () => {
+    const box = light({ lightType: 'panel', width: 2, height: 2, position: { x: 0, y: 1, z: 0 }, direction: { x: 0, y: -1, z: 0 } });
     expect(meterLux(box, ORIGIN) / (softboxNits(1000, 2, 2) * gelOutputFactor(5600, { kind: 'none' }))).toBeCloseTo(1.7409, 3);
   });
-  it('far away, a soft box tends to the point formula', () => {
-    const box = light({ lightType: 'softbox', width: 0.5, height: 0.5, position: { x: 0, y: 50, z: 0 }, direction: { x: 0, y: -1, z: 0 } });
+  it('far away, a panel tends to the point formula', () => {
+    const box = light({ lightType: 'panel', width: 0.5, height: 0.5, position: { x: 0, y: 50, z: 0 }, direction: { x: 0, y: -1, z: 0 } });
     expect(meterLux(box, ORIGIN) / ((softboxNits(1000, 0.5, 0.5) * 0.25) / 2500)).toBeCloseTo(1, 4);
   });
 });

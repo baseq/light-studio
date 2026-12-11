@@ -141,8 +141,8 @@ describe('PlanOverlay', () => {
     expect(screen.getByTestId('beam-angle-l').textContent).toBe('30° beam')
   })
 
-  it('a soft box facing east shows a half disc opening east, labelled 180°; a bulb a circle all round, unlabelled', () => {
-    S().apply((d) => addNode(d, { ...createLight('softbox', 'Soft box 1'), id: 's' }))
+  it('a panel facing east shows a half disc opening east, labelled 180°; a bulb a circle all round, unlabelled', () => {
+    S().apply((d) => addNode(d, { ...createLight('panel', 'Panel 1'), id: 's' }))
     S().apply((d) => addNode(d, { ...createLight('point', 'Practical bulb 1'), id: 'p' }))
     place('s', [1, 2, 2], -Math.PI / 2)
     place('p', [-1, 1, 0])
