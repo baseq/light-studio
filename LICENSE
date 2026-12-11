@@ -1,0 +1,16 @@
+Copyright (c) 2026 Ionut Jenescu. All rights reserved.
+
+Light Studio, including its source code, documentation, designs, images and other files in this repository (the "Software"), is
+proprietary and is the property of Ionut Jenescu.
+
+No licence or other right is granted to you by making the Software available to view. Without prior written permission from the
+copyright holder, you may not copy, modify, merge, publish, distribute, sublicense, sell, rent, lease, host or otherwise make the Software
+or any part of it available to others, or create works derived from it, in whole or in part, for any purpose, commercial or not.
+
+Third-party components included in or used by the Software (such as the libraries listed in package.json and the files under
+public/licenses) remain under their own licences, which this notice does not change.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+For permission requests, contact the copyright holder through the GitHub account baseq.
