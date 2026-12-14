@@ -10,9 +10,10 @@ export const NOTICE_MS = 5000
 /**
  * A short notice over the bottom of the scene (`notice`, set by an action such as Release aim, aim-lock design rule 9): its text, and an
  * Undo button when the action can be undone, which undoes it and closes the notice. It goes by itself after `NOTICE_MS`; a new notice
- * starts the time again.
+ * starts the time again. `bottom` is its distance from the window's bottom in CSS pixels: above the bottom sheet while one is open, so it
+ * never covers the sheet's fields (old minor D8).
  */
-export function EditorNotice() {
+export function EditorNotice({ bottom = 80 }: { bottom?: number }) {
   const notice = useEditorStore((s) => s.notice)
   useEffect(() => {
     if (!notice) return
@@ -31,7 +32,8 @@ export function EditorNotice() {
     <div
       role="status"
       aria-label="Notice"
-      className={`fixed bottom-20 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full bg-black/80 py-1 pl-4 pr-1 text-sm font-medium text-white shadow-md ${DARK_PILL_EDGE}`}
+      style={{ bottom }}
+      className={`fixed left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full bg-black/80 py-1 pl-4 pr-1 text-sm font-medium text-white shadow-md ${DARK_PILL_EDGE}`}
     >
       <span>{notice.text}</span>
       {notice.undo && (

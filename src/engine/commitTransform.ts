@@ -105,3 +105,12 @@ export function holdBottom(id: string, object: THREE.Object3D, start: Transform)
   object.position.set(p.x, p.y, p.z)
   object.updateMatrixWorld()
 }
+
+/**
+ * A Scale-handle drag as its release will store it: the lowest point kept (holdBottom), then the origin held inside the bounds as
+ * `setTransform` holds it, so a box grown up past the ceiling is previewed where it lands, not above it and then jumping (old minor D4).
+ */
+export function holdScaled(id: string, object: THREE.Object3D, start: Transform): void {
+  holdBottom(id, object, start)
+  holdInBounds(id, object)
+}

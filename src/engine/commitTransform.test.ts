@@ -3,7 +3,7 @@ import { addNode, setTransform } from '../core/scene/edit'
 import { createEmptyScene, createLight, createModel, createProp, createWall } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { commitTransform, holdBottom, holdInBounds, readTransform, restoreTransform } from './commitTransform'
+import { commitTransform, holdBottom, holdInBounds, holdScaled, readTransform, restoreTransform } from './commitTransform'
 import type { PlacedNode, WallNode } from '../core/schema/types'
 
 const S = () => useDocumentStore.getState()
@@ -151,6 +151,28 @@ describe('holdInBounds: a drag shows the object held inside the bounds, as the c
     o.position.set(10, 1.25, 0)
     holdInBounds(w.id, o)
     expect(o.position.toArray()).toEqual([2, 1.25, 0])
+  })
+})
+
+describe('holdScaled: a Scale-handle drag shows what its release will store, near the ceiling too (old minor D4)', () => {
+  it('a box grown far past the ceiling is previewed where the commit leaves it: no jump on release', () => {
+    const height = S().doc.bounds.height
+    const o = new THREE.Object3D()
+    o.position.set(0, 0.5, 0)
+    o.scale.set(1, height * 3, 1) // its middle would be 1.5 heights up: above the ceiling
+    holdScaled(p.id, o, p.transform)
+    const previewed = o.position.clone()
+    commitTransform(p.id, o)
+    const stored = (S().doc.nodes[p.id] as PlacedNode).transform.position
+    expect(stored.y).toBeCloseTo(previewed.y, 9)
+    expect(previewed.y).toBeLessThanOrEqual(height + 1e-9)
+  })
+  it('below the ceiling it is holdBottom: the lowest point stays', () => {
+    const o = new THREE.Object3D()
+    o.position.set(0, 0.5, 0)
+    o.scale.set(1, 2, 1)
+    holdScaled(p.id, o, p.transform)
+    expect(o.position.y).toBeCloseTo(1, 9)
   })
 })
 

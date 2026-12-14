@@ -226,11 +226,15 @@ export function planObjects(): { id: string; name: string; label: string; at: Pl
   return out
 }
 
-/** The floor boxes of the shown objects, a sun's or moon's left out: what the small inset plan frames (camera-placement design, rule 7). */
+/**
+ * The floor boxes of the shown objects, a sun's or moon's left out: what the small inset plan frames (camera-placement design, rule 7).
+ * Walls are left out too: they run along the set, so framing them is framing the set, which the small plan is there to avoid (old minor
+ * D7). Lights and cameras stay in: they are what the Camera stage works with.
+ */
 export function planFitBoxes(): FloorBox[] {
   const out: FloorBox[] = []
   for (const { node } of shownNodes()) {
-    if (inSky(node)) continue
+    if (inSky(node) || node.kind === 'wall') continue
     const f = footprintOf(node.id)
     if (f) out.push(f.box)
   }

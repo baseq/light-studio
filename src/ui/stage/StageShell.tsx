@@ -480,7 +480,8 @@ export function StageShell(props: ShellProps) {
         }}
       />
       {(importing || importMessage) && (
-        <div className="fixed bottom-4 left-4 z-20 flex max-w-[min(28rem,70vw)] items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-md">
+        // Above the bottom sheet while it is open, not over its fields (old minor D8).
+        <div style={{ bottom: 16 + coveredBottom }} className="fixed left-4 z-20 flex max-w-[min(28rem,70vw)] items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-md">
           {importing ? (
             <span role="status">Importing model…</span>
           ) : (
@@ -510,7 +511,7 @@ export function StageShell(props: ShellProps) {
         </Sheet>
       )}
       <DragReadout />
-      <EditorNotice />
+      <EditorNotice bottom={80 + coveredBottom} />
       <HoldHint top={g.bar + (props.banner ? 52 : 8)} />
       {props.dialog}
     </div>

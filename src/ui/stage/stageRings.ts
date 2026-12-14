@@ -13,6 +13,9 @@ import { addBoard, addCamera, addFrame, addLight, addProp, addReferenceSphere, a
 import { AIMED_ROTATE_REASON } from '../aimLock'
 import type { RingItem } from '../ring/ringLayout'
 
+/** Why the Camera stage's Add button adds nothing in a read-only scene (the banner says why the scene is read-only). */
+export const READ_ONLY_REASON = 'This scene is read-only'
+
 const doc = () => useDocumentStore.getState()
 const editor = () => useEditorStore.getState()
 
@@ -62,7 +65,10 @@ export function addRingItems(stage: Stage, { canImport = false }: { canImport?: 
       ...MODIFIERS.map(([, label]) => item(label, { disabled: readOnly })),
       item('Diffusion frame', { disabled: readOnly }),
     ]
-  return [item('Camera', canAddCamera(doc().doc) ? { disabled: readOnly } : { disabled: true, reason: CAMERA_LIMIT_REASON })]
+  // The Camera stage's Add button adds this one item at once and shows its reason when it cannot: a read-only scene says so too, rather
+  // than nothing happening (old minor D5).
+  if (readOnly) return [item('Camera', { disabled: true, reason: READ_ONLY_REASON })]
+  return [item('Camera', canAddCamera(doc().doc) ? { disabled: false } : { disabled: true, reason: CAMERA_LIMIT_REASON })]
 }
 
 /**

@@ -12,6 +12,7 @@ import { parentToWorld } from '../core/scene/world'
 import { transformOf } from '../core/scene/walls'
 import { canAddCamera, canDuplicate } from '../core/scene/cameraLimit'
 import type { Bounds, FloorPoint, PropShape, SceneDocument, Transform, Vec3 } from '../core/schema/types'
+import { showInSmallPlan } from '../engine/plan/PlanCamera'
 import { getCameraPose } from '../engine/cameraPose'
 import { getObstacleBoxes } from '../engine/obstacleBoxes'
 import { afterNextFrame, hasMeterProbe, meterAverageLuminance } from '../engine/metering'
@@ -251,7 +252,11 @@ export function addCamera(at?: Vec3, { aimed = false }: { aimed?: boolean } = {}
     if (draft.activeCameraId === null) setActiveCamera(draft, camera.id)
     created = camera.id
   })
-  if (created) editor().select(created)
+  if (!created) return
+  editor().select(created)
+  // Seen at once in the Camera stage's small plan, which frames the objects (old minor D7).
+  const seen = resolveNode(doc().doc, activeShot(), created)
+  showInSmallPlan(parentToWorld(doc().doc, activeShot(), seen.parentId, transformOf(seen).position))
 }
 
 /** Makes a camera the one the camera view looks through. One undo step. */

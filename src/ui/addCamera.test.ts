@@ -6,6 +6,8 @@ import { createCamera, createEmptyScene, createProp } from '../core/schema/facto
 import type { CameraNode, Transform } from '../core/schema/types'
 import type { CameraPose } from '../engine/cameraPose'
 import { registerObject } from '../engine/objectRegistry'
+import { notePlanFitted, planFitPending } from '../engine/plan/PlanCamera'
+import { setLiveViews } from '../engine/views/viewState'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { addCamera, deleteSelected, duplicateSelected, makeCameraActive, setCameraFromView } from './actions'
@@ -229,6 +231,29 @@ describe('active camera', () => {
     useEditorStore.getState().select(a!.id)
     deleteSelected()
     expect(S().doc.activeCameraId).toBeNull()
+  })
+})
+
+describe('the small plan shows a camera added outside it (old minor D7)', () => {
+  const rect = { x: 0, y: 0, width: 200, height: 200 }
+  const live = (inset: 'editor' | null) =>
+    setLiveViews({ device: { editor: rect, camera: null, arrangement: 'inset' } as never, css: { editor: rect, camera: null, gate: null, legend: null }, arrangement: 'inset', inset, pixelRatio: 1 })
+  afterEach(() => setLiveViews(null))
+  it('a camera added outside the small plan fits it again; one added inside leaves the view (and its pinch) alone', () => {
+    live('editor')
+    useEditorStore.setState({ planView: { centre: { x: 0, z: 0 }, metresPerPixel: 0.01 } }) // 2 m across
+    notePlanFitted()
+    addCamera({ x: 0.2, y: 1.6, z: 0.2 })
+    expect(planFitPending()).toBe(false)
+    addCamera({ x: 5, y: 1.6, z: 0 })
+    expect(planFitPending()).toBe(true)
+  })
+  it('the full-size plan, which frames the whole set, is left alone', () => {
+    live(null)
+    useEditorStore.setState({ planView: { centre: { x: 0, z: 0 }, metresPerPixel: 0.01 } })
+    notePlanFitted()
+    addCamera({ x: 5, y: 1.6, z: 0 })
+    expect(planFitPending()).toBe(false)
   })
 })
 

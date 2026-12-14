@@ -11,7 +11,7 @@ import { wallTransform } from '../../core/scene/walls'
 import { planToScreen } from '../../core/view/plan'
 import { labelBox } from '../../core/view/planLabels'
 import { registerObject } from '../../engine/objectRegistry'
-import { endTargetPreview, notePlanFrame, pickPlan, setPlanDragging } from '../../engine/plan/planScene'
+import { endTargetPreview, notePlanFrame, pickPlan, planFitBoxes, setPlanDragging } from '../../engine/plan/planScene'
 import { setLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
@@ -591,6 +591,16 @@ describe('PlanOverlay: walls (M3 Task 5)', () => {
     return groups
   }
   const wall = (id: string) => S().doc.nodes[id] as WallNode
+
+  it('the small plan frames the objects, not the walls: walls run along the set, and framing them is framing the set (old minor D7)', () => {
+    lWalls()
+    S().apply((d) => addNode(d, { ...createProp('box', 'Table'), id: 't' }))
+    place('t', [1, 0.5, 1], 0, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)))
+    const boxes = planFitBoxes()
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0]!.minX).toBeCloseTo(0.5, 6)
+    expect(boxes[0]!.maxZ).toBeCloseTo(1.5, 6)
+  })
 
   it('a selected wall shows a 44 px handle on each of its corners and no rotate handle', () => {
     lWalls()

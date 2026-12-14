@@ -645,6 +645,28 @@ describe('importing a model (the Set ring’s Import model opens this picker)', 
   })
 })
 
+describe('in portrait, notices stand above the bottom sheet, not over its fields (old minor D8)', () => {
+  /** How far up from the window's bottom the open sheet reaches. */
+  const sheetReach = () => window.innerHeight - parseFloat(drawer()!.style.top)
+  const bottomOf = (el: HTMLElement) => parseFloat(el.closest<HTMLElement>('[style*="bottom"]')!.style.bottom)
+  it('a notice, and the import message, clear the open sheet; with the sheet closed they sit low again', async () => {
+    setWindow(834, 1194)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    render(<StageShell viewport={<div data-testid="viewport" />} onImportModel={() => Promise.reject(new Error('x'))} />)
+    act(() => E().select('b'))
+    expect(drawer()).toHaveAttribute('data-mode', 'sheet')
+    act(() => E().showNotice('Hello'))
+    expect(bottomOf(screen.getByRole('status', { name: 'Notice' }))).toBeGreaterThanOrEqual(sheetReach())
+    fireEvent.change(screen.getByLabelText('Import model'), { target: { files: [new File(['x'], 'a.glb')] } })
+    const alert = await screen.findByRole('alert')
+    expect(bottomOf(alert)).toBeGreaterThanOrEqual(sheetReach())
+    act(() => E().select(null))
+    expect(drawer()).toBeNull()
+    expect(bottomOf(screen.getByRole('alert'))).toBeLessThan(100)
+    log.mockRestore()
+  })
+})
+
 describe('the Options menu (rings-add-only design, rule 2)', () => {
   it('in Light lists the stage’s settings, marks the one on, and a pick runs it and closes the menu', () => {
     useEditorStore.setState({ stage: 'light', viewMode: 'lit', clay: false })
@@ -695,5 +717,14 @@ describe('the Camera stage’s Add button (rings-add-only design, rule 3)', () =
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect(cameras().length).toBe(4)
     expect(E().notice?.text).toBe('At most 4 cameras')
+  })
+  it('in a read-only scene adds none and says why, not nothing (old minor D5)', () => {
+    useEditorStore.setState({ stage: 'camera' })
+    S().setReadOnly(true)
+    shell()
+    const before = cameras().length
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(cameras().length).toBe(before)
+    expect(E().notice?.text).toBe('This scene is read-only')
   })
 })

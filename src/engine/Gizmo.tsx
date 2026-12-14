@@ -10,7 +10,7 @@ import { useEditorStore } from '../store/editorStore'
 import { useActiveShot } from '../store/resolvedNode'
 import { shownGizmoMode } from '../store/shownGizmoMode'
 import { aimLive } from './aimLive'
-import { commitTransform, holdBottom, holdInBounds, readTransform, restoreTransform } from './commitTransform'
+import { commitTransform, holdInBounds, holdScaled, readTransform, restoreTransform } from './commitTransform'
 import type { Transform } from '../core/schema/types'
 import { debugNote } from './debugNote'
 import { fineDrag } from './fineGizmo'
@@ -211,8 +211,9 @@ export function Gizmo() {
           holdInBounds(selectedId, object)
           aimLive(selectedId, object)
         }
-        // A resize grows the object from where it stands: its lowest point stays (size-in-metres design, rule 3).
-        if (shown === 'scale' && scaleStart.current) holdBottom(selectedId, object, scaleStart.current)
+        // A resize grows the object from where it stands: its lowest point stays (size-in-metres design, rule 3); held inside the bounds as
+        // the release stores it, so it never jumps there (old minor D4).
+        if (shown === 'scale' && scaleStart.current) holdScaled(selectedId, object, scaleStart.current)
         // The readout shows the change the user gets: a move as the object now is, after the bounds held it (ruling R8).
         const shownChange = change?.kind === 'move' ? fine.movedSoFar(object) : change
         if (shownChange) {
