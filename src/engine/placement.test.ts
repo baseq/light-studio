@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { NOT_A_SURFACE } from './editorOnly'
 import { dropHeight } from './placement'
 
 function box(y: number, parent: THREE.Object3D): THREE.Mesh {
@@ -38,5 +39,15 @@ it('still rests on an ordinary mesh next to an editor helper', () => {
   root.add(helper)
   box(2, helper)
   box(0.5, root)
+  expect(dropHeight(box(3, root), root)).toBeCloseTo(-1.5)
+})
+
+it("passes through a soft box's body to what is below it (owner decision, 2026-12-14)", () => {
+  const root = new THREE.Group()
+  const body = new THREE.Group()
+  body.userData[NOT_A_SURFACE] = true
+  root.add(body)
+  box(2, body) // a lamp's box hanging at y 1.5..2.5: not a surface
+  box(0.5, root) // a table, top at y = 1
   expect(dropHeight(box(3, root), root)).toBeCloseTo(-1.5)
 })

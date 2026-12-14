@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { softboxUniformity, type Softbox } from '../core/light/modifiers/softbox'
-import { NOT_METERED, PLAN_HIDDEN } from './editorOnly'
+import { NOT_A_SURFACE, NOT_METERED, PLAN_HIDDEN } from './editorOnly'
 
 const clamp = THREE.MathUtils.clamp
 
@@ -119,7 +119,8 @@ const SHELL_COLOUR = new THREE.Color(0x050505)
  * black outside, and the front face glowing at the face's mean luminance (`nits` x its uniformity, so the drawn face sends out the face's
  * light) in the light's `colour`, with the hot spot of a box short of diffusion (`hotSpot`). Seen in both views and by the camera (a box in
  * frame is in the picture), on the default layer, so a tap on it picks its lamp (the node it is drawn in); casts and receives no shadow;
- * left out of metering (`NOT_METERED`) and of the plan's render (`PLAN_HIDDEN`: the plan draws a lamp's box as its own symbol).
+ * left out of metering (`NOT_METERED`) and of the plan's render (`PLAN_HIDDEN`: the plan draws a lamp's box as its own symbol), and no
+ * surface a dropped prop rests on (`NOT_A_SURFACE`).
  */
 export function SoftboxBody({ box, colour, nits }: { box: Softbox; colour: THREE.Color; nits: number }) {
   const outline = useMemo(() => softboxOutline(box), [box])
@@ -131,7 +132,7 @@ export function SoftboxBody({ box, colour, nits }: { box: Softbox; colour: THREE
   useEffect(() => () => shell.dispose(), [shell])
   const glow = useMemo(() => colour.clone().multiplyScalar(Math.max(0, nits) * uniformity), [colour, nits, uniformity])
   return (
-    <group name="softbox-body" userData={{ [NOT_METERED]: true, [PLAN_HIDDEN]: true }}>
+    <group name="softbox-body" userData={{ [NOT_METERED]: true, [PLAN_HIDDEN]: true, [NOT_A_SURFACE]: true }}>
       <mesh name="softbox-face" geometry={face} castShadow={false} receiveShadow={false}>
         <meshBasicMaterial color={glow} vertexColors side={THREE.DoubleSide} />
       </mesh>

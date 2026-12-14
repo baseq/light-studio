@@ -54,7 +54,7 @@ Minor findings from the task and final reviews, deferred (not fixed on this bran
 - Task 7: minor (deferred): lightLook allocates Matrix3/Vector3 per call (planScene.ts:91-92)
 - Task 7: minor (deferred): no planScene.test.ts case for box.faceM/rollRad/gridDeg
 - Task 8: minor (deferred, owner call): two checkboxes named "On" in a boxed lamp's panel (ModifierSection.tsx:881, LightSection.tsx:262) — suggest aria-label "Soft box on"; tests must scope by "Modifier" group
-- Task 8: minor (deferred, owner call): Reset turns a switched-off box back on (actions.ts:1330)
+- Task 8: done 2026-12-14 (owner call): Reset keeps a switched-off box off
 - Task 8: minor (deferred): read-outs ignore enabled — show bare values or "—" while box off (SoftboxSettings.tsx:1245-1248)
 - Task 8: minor (deferred): Replace lists current kind (ModifierSection.tsx:896-903)
 - Task 8: minor (deferred): Tilt on free lamp drops gizmo roll (lampPosition.ts:553)
@@ -73,5 +73,5 @@ Minor findings from the task and final reviews, deferred (not fixed on this bran
 - Accepted for now: a gridded tall strip shadows only the middle of a standing figure.
 - Accepted: aimed lamps stay without roll; the box's Rotation turns it.
 - Accepted: the 0.6 m line for converting old soft boxes stays.
-- To do: Reset to defaults keeps a switched-off box off (replaces the Task 8 owner-call line above).
-- To do: dropped props ignore the soft box body and land on what is below it.
+- Done: Reset to defaults keeps a switched-off box off.
+- Done: dropped props ignore the soft box body and land on what is below it.

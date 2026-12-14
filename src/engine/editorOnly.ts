@@ -26,6 +26,12 @@ export const PLAN_HIDDEN = 'planHidden'
  */
 export const NOT_METERED = 'notMetered'
 
+/**
+ * Objects with this `userData` flag (a soft box's body) are no surface to rest on: a dropped prop passes through them to what is below,
+ * as nothing is set on a soft box in a studio (owner decision, 2026-12-14). See `dropHeight` (src/engine/placement.ts).
+ */
+export const NOT_A_SURFACE = 'notASurface'
+
 /** Hides the visible subtrees under `root` flagged `flag`, recording them in `hidden` (see `hideEditorOnly`). */
 export function hideFlagged(root: THREE.Object3D, flag: string, hidden: THREE.Object3D[]): void {
   if (!root.visible) return

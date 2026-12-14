@@ -252,6 +252,14 @@ describe('the modifier actions on an added lamp (light modifiers, Task 8)', () =
     expect(lights()[0]!.modifier).toEqual(SOFTBOX_DEFAULTS)
   })
 
+  it('Reset keeps a switched-off box off (owner decision, 2026-12-14)', () => {
+    addLight('softbox')
+    const id = lights()[0]!.id
+    setModifier(id, { enabled: false, grid: true })
+    resetModifier(id)
+    expect(lights()[0]!.modifier).toMatchObject({ enabled: false, grid: SOFTBOX_DEFAULTS.grid })
+  })
+
   it('does nothing for a lamp that cannot hold one, a second Add, or a read-only scene', () => {
     addLight('led-panel')
     const panel = lights()[0]!.id

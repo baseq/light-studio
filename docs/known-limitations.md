@@ -5,7 +5,7 @@
 - **What:** on a dielectric surface (F0 0.04), the light of an area light (a panel, or the face of a soft box fitted to a lamp) lights a surface about 4% (0.06 stop) more than a sun, spot or point light of the same illuminance.
 - **How large:** measured with a panel on a white matte plane at 2 m: panel 330.1 nits against 316.8 for a point light (ratio 1.042). The offset is the same for panel sizes from 0.05 to 0.2 m and for different view angles. On a black plane (specular only) the two agree. A soft box that does not cast is all area light: about 4% too. A soft box that casts shines `FRAME_SPOT_SHARE` (60%) of its on-axis light through its hidden shadow spot, a punctual light that three.js does reduce, so on its axis only the area light's 40% is over: about 0.4 × 4%, under 2% (estimated, not measured); off its axis the split follows the area light's mask (src/engine/areaLightMask.ts).
 - **Why:** three.js applies a (1 - F0) energy-conservation factor to the diffuse term of its punctual lights and not to its area lights. `softboxNits` is the physically right conversion and is deliberately not adjusted: a correction would be wrong for any surface other than a dielectric with F0 0.04.
-- **Status:** accepted on 2026-11-12 (measured then on the soft box light type, an area light like today's panel). `e2e/lights.spec.ts` pins the panel's ratio between 1.00 and 1.06. The soft box share: awaiting owner.
+- **Status:** accepted on 2026-11-12 (measured then on the soft box light type, an area light like today's panel). `e2e/lights.spec.ts` pins the panel's ratio between 1.00 and 1.06. The soft box share: accepted by the owner on 2026-12-14.
 
 ## The Lit-view floor is an ideal matte grey card
 
@@ -301,7 +301,7 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
 - **Why it matters:** shadows are soft and harden at contact as under a real source, but their width is an estimate, not a trace over the
   face: in the browser tests (e2e/softbox.spec.ts) the 10–90% edge reads 0.7 to 1 times what a uniform source of the face's size gives,
   and its outermost part is grainy (the search's few samples miss some of the blockers that light it).
-- **Status:** awaiting owner (light modifiers, Task 6).
+- **Status:** accepted by the owner on 2026-12-14 (light modifiers, Task 6).
 
 ## A soft box casts its shadow only within 60° of its axis
 

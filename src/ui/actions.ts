@@ -507,12 +507,15 @@ export function replaceModifier(id: string, kind: ModifierKind): void {
   writeModifier(id, defaultModifier(kind))
 }
 
-/** Reset to defaults: the lamp's soft box back to its shape's defaults, keeping its shape and whether its body is shown. One undo step. */
+/**
+ * Reset to defaults: the lamp's soft box back to its shape's defaults, keeping its shape, whether its body is shown and whether it is on
+ * (a switched-off box stays off: owner decision, 2026-12-14). One undo step.
+ */
 export function resetModifier(id: string): void {
   const lamp = modifierLamp(id)
   const current = lamp?.modifier
   if (!current) return
-  writeModifier(id, { ...softboxDefaultsFor(current.shape), showBody: current.showBody })
+  writeModifier(id, { ...softboxDefaultsFor(current.shape), showBody: current.showBody, enabled: current.enabled })
 }
 
 /**
