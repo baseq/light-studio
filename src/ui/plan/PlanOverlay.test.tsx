@@ -1022,3 +1022,47 @@ describe('PlanOverlay: labels never print over each other (plan-labels design, U
     expect(screen.queryByTestId('beam-angle-a')).toBeNull()
   })
 })
+
+describe('objects in the plan can be found by name (UX review p4)', () => {
+  const boxMesh = () => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1))
+  const centreOf = (el: HTMLElement) => ({ x: parseFloat(el.style.left) + parseFloat(el.style.width) / 2, y: parseFloat(el.style.top) + parseFloat(el.style.height) / 2 })
+
+  it('a named button over each shown object, at the middle of its footprint; activating it selects it', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box 1'), id: 'p' }))
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Fresnel spot 1'), id: 'l' }))
+    const mesh = boxMesh()
+    mesh.position.set(0.5, 0, 0) // the footprint's middle is 0.5 m east of the object's origin
+    place('p', [1, 0, 2], 0, mesh)
+    place('l', [-1, 2, -1])
+    render(<PlanOverlay />)
+    const box = screen.getByRole('button', { name: 'Box 1' })
+    const light = screen.getByRole('button', { name: 'Fresnel spot 1' })
+    const at = planToScreen(VIEW, RECT, { x: 1.5, z: 2 })
+    expect(centreOf(box).x).toBeCloseTo(at.x, 3)
+    expect(centreOf(box).y).toBeCloseTo(at.y, 3)
+    const l = planToScreen(VIEW, RECT, { x: -1, z: -1 })
+    expect(centreOf(light).x).toBeCloseTo(l.x, 3)
+    expect(centreOf(light).y).toBeCloseTo(l.y, 3)
+    expect(box).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(box)
+    expect(E().selectedId).toBe('p')
+    expect(screen.getByRole('button', { name: 'Box 1' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('none for a hidden object, one outside the plan in view, or while drawing walls', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Hidden box'), id: 'h' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Far box'), id: 'f' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Near box'), id: 'n' }))
+    place('h', [0, 0, 0], 0, boxMesh()).visible = false
+    place('f', [0, 0, 2.5], 0, boxMesh()) // 250 px below the centre: under a drawer covering the lower half
+    place('n', [0, 0, 0], 0, boxMesh())
+    const { unmount } = render(<PlanOverlay visible={(r) => ({ ...r, height: r.height / 2 })} />)
+    expect(screen.queryByRole('button', { name: 'Hidden box' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Far box' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Near box' })).toBeInTheDocument()
+    unmount()
+    act(() => E().setWallMode(true))
+    render(<PlanOverlay />)
+    expect(screen.queryByRole('button', { name: 'Near box' })).toBeNull()
+  })
+})

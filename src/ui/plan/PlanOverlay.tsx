@@ -24,6 +24,7 @@ import {
   planEdgeOnSegments,
   planFrameCount,
   planCameraInset,
+  planObjects,
   planRect,
   planSymbols,
   planTargetDragging,
@@ -184,6 +185,7 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
       {symbols.map((s) => (s.target && s.id === selectedId && !readOnly && dragging === null ? <TargetHandle key={`target-${s.id}`} s={s} view={view} rect={rect} local={local} /> : null))}
       <ScaleBar place={scale} />
     </svg>
+    {!wallMode && <ObjectNames rect={rect} area={area} hole={over} local={local} selectedId={selectedId} />}
     {/* Frames the set's boundary again (plan-fit design, rule 3): the plan's view only, no undo step. */}
     <button
       type="button"
@@ -193,6 +195,39 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
     >
       Fit
     </button>
+    </>
+  )
+}
+
+/** Half the side of an object's named button: a 44 px target. */
+const NAME_TARGET_HALF_PX = 22
+
+/**
+ * Over each object the plan shows, an invisible button named after it, which selects it as a tap does (UX review p4): so VoiceOver can find
+ * the plan's objects by touch, and the keyboard can reach them. It takes no presses of its own (they reach the plan as before); keyboard focus
+ * shows it. None where it could not be seen or tapped: outside the plan in view (`area`) or inside the camera inset's hole.
+ */
+function ObjectNames({ rect, area, hole, local, selectedId }: { rect: Rect; area: Rect; hole: Rect | null; local: (p: PlanPoint) => Local; selectedId: string | null }) {
+  const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
+  return (
+    <>
+      {planObjects().map((o) => {
+        const p = local(o.at)
+        const x = p.x + rect.x
+        const y = p.y + rect.y
+        if (!inside(area, x, y) || (hole && inside(hole, x, y))) return null
+        return (
+          <button
+            key={o.id}
+            type="button"
+            aria-label={o.name}
+            aria-pressed={o.id === selectedId}
+            onClick={() => useEditorStore.getState().select(o.id)}
+            className="pointer-events-none absolute z-[6] rounded-md opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
+            style={{ left: x - NAME_TARGET_HALF_PX, top: y - NAME_TARGET_HALF_PX, width: 2 * NAME_TARGET_HALF_PX, height: 2 * NAME_TARGET_HALF_PX }}
+          />
+        )
+      })}
     </>
   )
 }

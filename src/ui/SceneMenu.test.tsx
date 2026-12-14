@@ -144,3 +144,10 @@ describe('the New scene dialog (M3 Task 5b)', () => {
     expect(useDocumentStore.getState().canUndo).toBe(false)
   })
 })
+
+it('the rename field is named exactly "Scene name" (UX review p4)', async () => {
+  setup()
+  await userEvent.click(screen.getByRole('button', { name: /^Scene menu/ }))
+  await userEvent.click(screen.getByRole('button', { name: /^Rename/ }))
+  expect(screen.getByRole('textbox', { name: 'Scene name' })).toHaveValue('Kitchen')
+})

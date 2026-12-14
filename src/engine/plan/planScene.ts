@@ -199,6 +199,19 @@ export function footprintOf(id: string): Footprint | null {
   return { hull: convexHull(points), box: boxOfPoints(points), centre: { x: p.x, z: p.z } }
 }
 
+/**
+ * The shown objects as the plan names them for assistive technology (UX review p4): each one's name and the middle of its footprint (a light
+ * or a camera: its position).
+ */
+export function planObjects(): { id: string; name: string; at: PlanPoint }[] {
+  const out: { id: string; name: string; at: PlanPoint }[] = []
+  for (const { node } of shownNodes()) {
+    const f = footprintOf(node.id)
+    if (f) out.push({ id: node.id, name: node.name, at: { x: (f.box.minX + f.box.maxX) / 2, z: (f.box.minZ + f.box.maxZ) / 2 } })
+  }
+  return out
+}
+
 /** The floor boxes of the shown objects, a sun's or moon's left out: what the small inset plan frames (camera-placement design, rule 7). */
 export function planFitBoxes(): FloorBox[] {
   const out: FloorBox[] = []
