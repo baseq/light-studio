@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { FRAME_SPOT_SHARE } from '../bounce'
-import { areaFlux, emitterOf, type AreaEmitter } from '../emitter'
+import { areaFlux, areaIntensityToward, emitterOf, type AreaEmitter } from '../emitter'
 import { MONO_DEFAULTS } from '../presets'
 import { createLight } from '../../schema/factory'
-import { SOFTBOX_DEFAULTS, softboxOutputFactor, type Softbox } from './softbox'
-import { SOFTBOX_PROXY_PENUMBRA, softboxProxy } from './softboxProxy'
+import { SOFTBOX_DEFAULTS, softboxGridCutoffRad, softboxOutputFactor, softboxProfile, type Softbox } from './softbox'
+import { softboxProxy } from './softboxProxy'
 
 const LUMENS = 20000
 const face = (box: Partial<Softbox> = {}): AreaEmitter => {
@@ -13,51 +13,99 @@ const face = (box: Partial<Softbox> = {}): AreaEmitter => {
   return e
 }
 
-/** The solid angle three.js's spot of this cone and edge fills at its on-axis candela (as spotCandela counts it: the edge at half). */
-function spotSolidAngle(coneDeg: number, penumbra: number): number {
-  const half = (coneDeg * Math.PI) / 360
-  const inner = half * (1 - penumbra)
-  return 2 * Math.PI * (1 - Math.cos(inner) + (Math.cos(inner) - Math.cos(half)) / 2)
+const smoothstep = (lo: number, hi: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo)))
+  return t * t * (3 - 2 * t)
 }
+
+/** three.js's spot falloff (getSpotAttenuation): smoothstep(cos(angle), cos(angle(1 − penumbra)), cosθ), angle the half-angle. */
+const spotFalloff = (cosT: number, coneDeg: number, penumbra: number) => {
+  const half = (coneDeg * Math.PI) / 360
+  return smoothstep(Math.cos(half), Math.cos(half * (1 - penumbra)), cosT)
+}
+
+/**
+ * What the renderer sends toward θ from the face's axis: the proxy spot, plus the area light at 1 − share of the luminance, taken (as the
+ * angular mask of Task 5 makes it) as that share of the on-axis intensity times the face's profile.
+ */
+function renderedToward(e: AreaEmitter, thetaDeg: number): number {
+  const c = Math.cos((thetaDeg * Math.PI) / 180)
+  const p = softboxProxy(e)
+  const area = (1 - p.share) * e.nits * e.widthM * e.heightM * (e.box ? softboxProfile(c, e.box) : c)
+  return p.candela * spotFalloff(c, p.coneDeg, p.penumbra) + area
+}
+
+const stops = (a: number, b: number) => Math.abs(Math.log2(a / b))
 
 const BOXES: [string, Partial<Softbox>][] = [
   ['a plain box', {}],
-  ['a gridded box', { grid: true, gridDeg: 20 }],
+  ['a 20° grid', { grid: true, gridDeg: 20 }],
+  ['a 40° grid', { grid: true, gridDeg: 40 }],
   ['a bare parabolic (narrowed beam)', { shape: 'parabolic', widthCm: 120, heightCm: 120, depthCm: 90, frontDiffusion: false }],
-  ['a rolled strip', { shape: 'strip', widthCm: 30, heightCm: 120, rollDeg: 30 }],
 ]
 
 describe('softboxProxy (the hidden shadow spot behind a soft box face)', () => {
-  it.each(BOXES)('the proxy cone covers the face from behind: %s', (_, box) => {
-    const e = face(box)
-    const p = softboxProxy(e)
+  it('takes the frame share of the light and stands just behind the face', () => {
+    const p = softboxProxy(face())
+    expect(p.share).toBe(FRAME_SPOT_SHARE)
     expect(p.offsetBehindM).toBeGreaterThan(0)
-    expect(Math.tan((p.coneDeg * Math.PI) / 360) * p.offsetBehindM).toBeGreaterThanOrEqual(Math.max(e.widthM, e.heightM) / 2 - 1e-12)
+    expect(p.offsetBehindM).toBeLessThanOrEqual(0.02)
   })
 
-  it('takes the frame share of the light', () => expect(softboxProxy(face()).share).toBe(FRAME_SPOT_SHARE))
+  it('a diffused box: a spot of the whole half space (half-angle 90°), fading over all of it', () => {
+    const p = softboxProxy(face())
+    expect(p.coneDeg).toBeCloseTo(180, 9)
+    expect(p.penumbra).toBe(1)
+  })
 
-  it.each(BOXES)('proxy + area light flux equals the face flux (lumens x output factor): %s', (_, box) => {
-    const e = face(box)
+  it("a gridded box: the spot ends at the grid's outer cut-off, with the grid's soft edge", () => {
+    for (const gridDeg of [20, 30, 40, 50] as const) {
+      const box = { ...SOFTBOX_DEFAULTS, grid: true, gridDeg }
+      const p = softboxProxy(face(box))
+      expect((p.coneDeg * Math.PI) / 360).toBeCloseTo(softboxGridCutoffRad(box), 9)
+      // Its full-strength core ends where the grid's edge starts.
+      expect((p.coneDeg / 2) * (1 - p.penumbra)).toBeCloseTo(gridDeg / 2 - 4, 9)
+    }
+  })
+
+  it('a bare parabolic: the spot ends where the narrowed profile is down to 1%', () => {
+    const e = face(BOXES[3]![1])
     const p = softboxProxy(e)
-    const faceFlux = LUMENS * softboxOutputFactor({ ...SOFTBOX_DEFAULTS, ...box })
-    // The emitter's own flux is the light leaving the box (π·nits·A only for a Lambertian face without a grid).
-    expect(areaFlux(e)).toBeCloseTo(faceFlux, 6)
-    const proxyFlux = p.candela * spotSolidAngle(p.coneDeg, SOFTBOX_PROXY_PENUMBRA)
-    expect(Math.abs(proxyFlux + (1 - p.share) * areaFlux(e) - faceFlux) / faceFlux).toBeLessThan(1e-6)
+    expect(p.coneDeg).toBeLessThan(180)
+    expect(softboxProfile(Math.cos((p.coneDeg * Math.PI) / 360), e.box!)).toBeCloseTo(0.01, 9)
   })
 
-  it('a plain box face is Lambertian: its flux is π·nits·A', () => {
+  it.each(BOXES)('on the axis the picture gives the face its intensity (within 0.05 stop): %s', (_, box) => {
+    const e = face(box)
+    expect(stops(renderedToward(e, 0), areaIntensityToward(e, 1))).toBeLessThan(0.05)
+    expect(softboxProxy(e).candela).toBeCloseTo(FRAME_SPOT_SHARE * e.nits * e.widthM * e.heightM, 6)
+  })
+
+  it.each([30, 60])('a plain box at %i° from its axis: within 0.3 stop of the face', (deg) => {
     const e = face()
-    expect(areaFlux(e)).toBeCloseTo(Math.PI * e.nits * e.widthM * e.heightM, 6)
+    expect(stops(renderedToward(e, deg), areaIntensityToward(e, Math.cos((deg * Math.PI) / 180)))).toBeLessThan(0.3)
   })
 
-  it('a gridded box sends out less than π·nits·A', () => {
-    const e = face({ grid: true, gridDeg: 20 })
-    expect(areaFlux(e)).toBeLessThan(0.5 * Math.PI * e.nits * e.widthM * e.heightM)
+  it("a plain box: the proxy and the area light together send out the face's light (within 2%)", () => {
+    // A gridded box's flux follows from agreeing on the axis and sharing the grid's edge; its spill beyond the cut-off is the area light's.
+    const e = face()
+    const p = softboxProxy(e)
+    // ∫ falloff dω over the half space, midpoint rule.
+    let solid = 0
+    const steps = 4000
+    for (let i = 0; i < steps; i++) {
+      const t = ((i + 0.5) / steps) * (Math.PI / 2)
+      solid += spotFalloff(Math.cos(t), p.coneDeg, p.penumbra) * Math.sin(t) * 2 * Math.PI * (Math.PI / 2 / steps)
+    }
+    const total = p.candela * solid + (1 - p.share) * Math.PI * e.nits * e.widthM * e.heightM
+    const faceFlux = LUMENS * softboxOutputFactor(SOFTBOX_DEFAULTS)
+    expect(areaFlux(e)).toBeCloseTo(faceFlux, 6)
+    expect(Math.abs(total / faceFlux - 1)).toBeLessThan(0.02)
   })
 
-  it('a panel (no box) is Lambertian', () => {
+  it('a gridded box sends out less than π·nits·A; a panel is Lambertian', () => {
+    const g = face({ grid: true, gridDeg: 20 })
+    expect(areaFlux(g)).toBeLessThan(0.5 * Math.PI * g.nits * g.widthM * g.heightM)
     const e = emitterOf({ ...createLight('panel', 'P'), intensity: 3000, width: 0.5, height: 2 })
     if (e.kind !== 'area') throw new Error('not an area')
     expect(areaFlux(e)).toBeCloseTo(3000, 6)
@@ -66,6 +114,6 @@ describe('softboxProxy (the hidden shadow spot behind a soft box face)', () => {
   it('a dark face gives a dark proxy, never NaN', () => {
     const p = softboxProxy({ ...face(), nits: 0 })
     expect(p.candela).toBe(0)
-    expect(Number.isFinite(p.offsetBehindM)).toBe(true)
+    expect(Number.isFinite(p.offsetBehindM) && Number.isFinite(p.coneDeg) && Number.isFinite(p.penumbra)).toBe(true)
   })
 })

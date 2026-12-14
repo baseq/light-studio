@@ -29,7 +29,7 @@ export function meterLux(light: BounceLight, at: Vec3): number {
   // A soft box's face, on its axis and off it: integrated over its cells, each through the box's profile (a grid cuts each part of the
   // face by its own angle to the meter).
   if (e.kind === 'area' && e.box) {
-    const lux = areaIlluminanceAt(e, { position: light.position, direction: light.direction }, at) * gel;
+    const lux = areaIlluminanceAt(e, { position: light.position, direction: light.direction, xAxis: light.xAxis }, at) * gel;
     return Number.isFinite(lux) && lux > 0 ? lux : 0;
   }
   const along = e.kind === 'area' ? onAxisDistance(light.direction, d, len) : null;

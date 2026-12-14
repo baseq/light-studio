@@ -5,7 +5,7 @@ import { luminanceOf } from './luminance';
 import { spotCandela } from './photometry';
 import { areaIntensityToward, emitterOf, type Emitter } from './emitter';
 import type { Modifier } from './modifiers';
-import { GRID_EDGE_DEG, softboxOutputFactor } from './modifiers/softbox';
+import { softboxGridCutoffRad, softboxOutputFactor } from './modifiers/softbox';
 
 // One bounce of light, approximated (M3 Task 5c). The renderer has no global illumination: instead, this pass derives a small set of extra
 // area lights from the scene's lights and surfaces. For each direct light and each surface that bounces, the illuminance at the surface's
@@ -27,6 +27,11 @@ export type BounceLight = {
   position: Vec3;
   /** The unit world direction it shines along (a spot's or soft box's -Z). A sun's is taken from its position (toward the origin). */
   direction: Vec3;
+  /**
+   * The unit world axis of the lamp's local +X (its width before a soft box's roll): a soft box's face turns with the lamp about its axis
+   * (emitter.ts `faceAxes`). Absent: level (direction x world up).
+   */
+  xAxis?: Vec3;
   /** Lumens; lux for a sun. */
   intensity: number;
   colorKelvin: number;
@@ -439,7 +444,7 @@ export function frameCoverage(light: BounceLight, frame: Rect3): number {
  */
 function beamHalfRad(e: Extract<Emitter, { kind: 'spot' | 'area' }>): number {
   if (e.kind === 'spot') return (Math.min(160, Math.max(2, e.coneDeg)) * Math.PI) / 360;
-  if (e.box?.grid && e.box.spillControl >= 1) return Math.min(Math.PI / 2, ((e.box.gridDeg / 2 + GRID_EDGE_DEG / 2) * Math.PI) / 180);
+  if (e.box?.grid && e.box.spillControl >= 1) return Math.min(Math.PI / 2, softboxGridCutoffRad(e.box));
   return Math.PI / 2;
 }
 

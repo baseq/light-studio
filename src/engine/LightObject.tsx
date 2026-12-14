@@ -5,13 +5,12 @@ import { gelledLightRgb, gelTint, type Gel } from '../core/light/gels'
 import { FRAME_SPOT_SHARE } from '../core/light/bounce'
 import { emitterOf, type AreaEmitter, type Emitter } from '../core/light/emitter'
 import type { Softbox } from '../core/light/modifiers/softbox'
-import { SOFTBOX_PROXY_PENUMBRA, softboxProxy } from '../core/light/modifiers/softboxProxy'
+import { softboxProxy } from '../core/light/modifiers/softboxProxy'
 import { degToRad } from '../core/math/snap'
 import type { LightNode } from '../core/schema/types'
 import { cappedShadowMapSize } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
 import { removeDirectLight, setDirectLight } from './diffusion'
-import { FaceFrame } from './faceFrame'
 import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
 import { useShadowCasterIds } from './shadowCasters'
@@ -146,7 +145,16 @@ function AreaEmitter({ id, e, colour, share }: { id: string; e: AreaEmitter; col
 }
 
 /**
- * A soft box's hidden shadow spot (`softboxProxy`): behind the face, shining with it over a wide soft cone, carrying its share of the face's
+ * The widest field (degrees) a proxy's shadow camera covers. three.js gives a spot's shadow camera a field of twice its half-angle times
+ * `shadow.focus`; a diffused box's proxy is a spot of the whole half space (180°), which no perspective camera can cover. 120° (the frame
+ * spot's) keeps the map's texels at the centre fine enough: shadows are cast within 60° of the box's axis, beyond it not (stated in
+ * docs/known-limitations.md).
+ */
+export const PROXY_SHADOW_FIELD_DEG = 120
+const proxyShadowFocus = (coneDeg: number) => Math.min(1, PROXY_SHADOW_FIELD_DEG / Math.max(1e-6, coneDeg))
+
+/**
+ * A soft box's hidden shadow spot (`softboxProxy`): just behind the face, shining with it in the face's beam, carrying its share of the face's
  * light and casting the lamp's shadow, with the lamp's shadow map size (plain PCF).
  */
 function ShadowProxy({ node, e, colour }: { node: LightNode; e: AreaEmitter; colour: THREE.Color }) {
@@ -155,20 +163,19 @@ function ShadowProxy({ node, e, colour }: { node: LightNode; e: AreaEmitter; col
   useShadow(light, true, useShadowMapSize(node.shadowMapSize))
   useIntensity(node.id, light, proxy.candela)
   return (
-    <primitive object={light} position={[0, 0, proxy.offsetBehindM]} color={colour} angle={degToRad(proxy.coneDeg / 2)} penumbra={SOFTBOX_PROXY_PENUMBRA} decay={2} distance={0}>
+    <primitive object={light} position={[0, 0, proxy.offsetBehindM]} color={colour} angle={degToRad(proxy.coneDeg / 2)} penumbra={proxy.penumbra} decay={2} distance={0} shadow-focus={proxyShadowFocus(proxy.coneDeg)}>
       <primitive object={light.target} position={AIM} />
     </primitive>
   )
 }
 
-/** The face's frame (faceFrame.ts), held for the life of the component and rolled with the box. */
+/**
+ * The face's frame: the lamp's own, rolled by the box's `rollRad` about the lamp's -Z (three.js turns about +Z, hence the minus). Its +X is
+ * the face's width axis as the meter takes it (emitter.ts `faceAxes` given the lamp's +X), so the face turns with the lamp (a box on a
+ * speed ring turns with the head) and the picture and the meter agree for a rolled, non-square face.
+ */
 function FaceFramed({ rollRad, children }: { rollRad: number; children: ReactNode }) {
-  const [frame] = useState(() => new FaceFrame())
-  return (
-    <primitive object={frame} rollRad={rollRad}>
-      {children}
-    </primitive>
-  )
+  return <group rotation={[0, 0, -rollRad]}>{children}</group>
 }
 
 /**

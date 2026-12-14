@@ -29,7 +29,7 @@ export function gatherBounceInput(budget: number, floor: boolean): BounceInput {
     const world = worldTransform(object)
     switch (node.kind) {
       case 'light':
-        if (node.enabled) lights.push({ id, lightType: node.lightType, position: world.position, direction: worldDirection(object), intensity: node.intensity, colorKelvin: node.colorKelvin, gel: node.gel, coneDeg: node.coneDeg, penumbra: node.penumbra, width: node.width, height: node.height, modifier: node.modifier })
+        if (node.enabled) lights.push({ id, lightType: node.lightType, position: world.position, direction: worldDirection(object), xAxis: worldXAxis(object), intensity: node.intensity, colorKelvin: node.colorKelvin, gel: node.gel, coneDeg: node.coneDeg, penumbra: node.penumbra, width: node.width, height: node.height, modifier: node.modifier })
         break
       case 'prop':
         surfaces.push(...propSurfaces(node, world))
@@ -90,6 +90,12 @@ function worldTransform(object: THREE.Object3D): Transform {
 }
 
 /** The world direction an object looks along (its local -Z), unit. */
+/** The unit world direction of the object's local +X (a lamp's width axis, before a soft box's roll). */
+function worldXAxis(object: THREE.Object3D): Vec3 {
+  d.set(1, 0, 0).transformDirection(object.matrixWorld)
+  return { x: d.x, y: d.y, z: d.z }
+}
+
 function worldDirection(object: THREE.Object3D): Vec3 {
   d.set(0, 0, -1).transformDirection(object.matrixWorld)
   return { x: d.x, y: d.y, z: d.z }

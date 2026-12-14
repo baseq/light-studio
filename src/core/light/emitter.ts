@@ -118,8 +118,9 @@ function unit3(a: Vec3): Vec3 | null {
 /**
  * The face's two in-plane unit axes (along its width, along its height), for a face shining along the unit vector `n`. Its width axis before the roll is `pose.xAxis` when given (made
  * perpendicular to the direction), else level: direction x world up, as three.js's lookAt turns an aimed object (world X when it shines
- * straight up or down). The roll turns both about the direction by `rollRad`. The renderer turns a soft box's area light and body by
- * these same axes (src/engine/faceFrame.ts), so the meter and the picture agree for a rolled, non-square face.
+ * straight up or down). The roll turns both about the direction by `rollRad`. The meter passes the lamp's own +X as `xAxis`, and the
+ * renderer rolls the face about the lamp's -Z from its +X (src/engine/LightObject.tsx, `FaceFramed`), so the two agree for a rolled,
+ * non-square face, and the face turns with the lamp.
  */
 export function faceAxes(n: Vec3, rollRad: number, xAxis?: Vec3): [Vec3, Vec3] {
   const given = xAxis ? unit3({ x: xAxis.x - n.x * dot3(xAxis, n), y: xAxis.y - n.y * dot3(xAxis, n), z: xAxis.z - n.z * dot3(xAxis, n) }) : null;

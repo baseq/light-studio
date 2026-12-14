@@ -1,8 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { softboxUniformity, type Softbox } from '../core/light/modifiers/softbox'
-import { EDITOR_ONLY, NOT_METERED, PLAN_HIDDEN } from './editorOnly'
-import { LIT_LAYER } from './views/cineCamera'
+import { NOT_METERED, PLAN_HIDDEN } from './editorOnly'
 
 const clamp = THREE.MathUtils.clamp
 
@@ -113,16 +112,14 @@ function shellGeometry(outline: THREE.Vector2[], depth: number): THREE.BufferGeo
   return g
 }
 
-const onLitLayer = (o: THREE.Object3D | null) => void o?.layers.set(LIT_LAYER)
 const SHELL_COLOUR = new THREE.Color(0x050505)
 
 /**
- * A soft box's body, in its face's frame (faceFrame.ts): the opening's outline extruded `depthCm` behind the face (+Z), black outside, and
- * the front face glowing at the face's mean luminance (`luminance` nits: the face's on-axis luminance x its uniformity, so the drawn face
- * sends out the face's light) in the light's `colour`, with the hot spot of a box short of diffusion (`hotSpot`). Seen by Lit views and the
- * camera view (a box in frame is in the picture); casts and receives no shadow; left out of metering (`NOT_METERED`) and of the plan's
- * render (`PLAN_HIDDEN`: the plan draws a lamp's box as its own symbol). Its meshes are on the
- * Lit layer only, which rays do not see, so an invisible copy of its shell on the default layer, editor-only, makes a tap on it pick the lamp.
+ * A soft box's body, in its face's frame (LightObject.tsx, `FaceFramed`): the opening's outline extruded `depthCm` behind the face (+Z),
+ * black outside, and the front face glowing at the face's mean luminance (`nits` x its uniformity, so the drawn face sends out the face's
+ * light) in the light's `colour`, with the hot spot of a box short of diffusion (`hotSpot`). Seen in both views and by the camera (a box in
+ * frame is in the picture), on the default layer, so a tap on it picks its lamp (the node it is drawn in); casts and receives no shadow;
+ * left out of metering (`NOT_METERED`) and of the plan's render (`PLAN_HIDDEN`: the plan draws a lamp's box as its own symbol).
  */
 export function SoftboxBody({ box, colour, nits }: { box: Softbox; colour: THREE.Color; nits: number }) {
   const outline = useMemo(() => softboxOutline(box), [box])
@@ -135,14 +132,11 @@ export function SoftboxBody({ box, colour, nits }: { box: Softbox; colour: THREE
   const glow = useMemo(() => colour.clone().multiplyScalar(Math.max(0, nits) * uniformity), [colour, nits, uniformity])
   return (
     <group name="softbox-body" userData={{ [NOT_METERED]: true, [PLAN_HIDDEN]: true }}>
-      <mesh name="softbox-face" ref={onLitLayer} geometry={face} castShadow={false} receiveShadow={false}>
+      <mesh name="softbox-face" geometry={face} castShadow={false} receiveShadow={false}>
         <meshBasicMaterial color={glow} vertexColors side={THREE.DoubleSide} />
       </mesh>
-      <mesh name="softbox-shell" ref={onLitLayer} geometry={shell} castShadow={false} receiveShadow={false}>
+      <mesh name="softbox-shell" geometry={shell} castShadow={false} receiveShadow={false}>
         <meshStandardMaterial color={SHELL_COLOUR} roughness={0.9} metalness={0} side={THREE.DoubleSide} />
-      </mesh>
-      <mesh name="softbox-pick" geometry={shell} castShadow={false} receiveShadow={false} userData={{ [EDITOR_ONLY]: true }}>
-        <meshBasicMaterial visible={false} side={THREE.DoubleSide} />
       </mesh>
     </group>
   )

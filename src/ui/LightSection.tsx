@@ -5,7 +5,8 @@ import { beamType } from '../core/light/presets'
 import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import { updateNode } from '../core/scene/edit'
 import { resolveNode } from '../core/scene/resolve'
-import { parentToWorld } from '../core/scene/world'
+import { rotateVector } from '../core/scene/aim'
+import { parentToWorld, parentVectorToWorld } from '../core/scene/world'
 import { shutterSeconds } from '../core/optics/exposure'
 import type { CameraNode, LightNode } from '../core/schema/types'
 import { viewCameraOf } from '../core/view/viewCamera'
@@ -208,6 +209,8 @@ function TargetReading({ node }: { node: LightNode }) {
       lightType: node.lightType,
       position,
       direction: { x: toward.x / len, y: toward.y / len, z: toward.z / len },
+      // The lamp's own +X: a soft box's face turns with the lamp about its axis.
+      xAxis: parentVectorToWorld(doc, shot, node.parentId, rotateVector(node.transform.rotation, { x: 1, y: 0, z: 0 })),
       intensity: node.intensity,
       colorKelvin: node.colorKelvin,
       gel: node.gel,

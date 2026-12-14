@@ -132,4 +132,19 @@ describe('a soft-boxed lamp (light modifiers: the meter reads the box through em
     }
     expect(Math.log2(meterLux(boxed(), ORIGIN) / meterLux(boxed({ grid: true, gridDeg: 20 }), ORIGIN))).toBeGreaterThan(1);
   });
+  it("off its axis, a non-square box's reading turns with the lamp (its +X is the face's width axis before the box's roll)", () => {
+    // A 30 x 120 cm strip 1 m above the origin, aimed down, metered 0.8 m off to the side along the world's X.
+    const strip = { shape: 'strip', widthCm: 30, heightCm: 120 } as const;
+    const at = { x: 0.8, y: 0, z: 0 };
+    const over = (xAxis: { x: number; y: number; z: number } | undefined, rollDeg = 0) => boxed({ ...strip, rollDeg }, { position: { x: 0, y: 1, z: 0 }, xAxis });
+    const narrowAcross = meterLux(over({ x: 1, y: 0, z: 0 }), at); // the 30 cm side along X
+    const longAcross = meterLux(over({ x: 0, y: 0, z: 1 }), at); // the lamp rolled a quarter: the 120 cm side along X
+    expect(Math.abs(Math.log2(longAcross / narrowAcross))).toBeGreaterThan(0.05);
+    // Rolling the lamp a quarter reads as rolling the box a quarter.
+    expect(longAcross / meterLux(over({ x: 1, y: 0, z: 0 }, 90), at)).toBeCloseTo(1, 9);
+    // The reading is the face integrated with the lamp's +X as the pose's width axis.
+    const l = over({ x: 0, y: 0, z: 1 });
+    const e = emitterOf(l) as AreaEmitter;
+    expect(longAcross).toBeCloseTo(areaIlluminanceAt(e, { position: l.position, direction: l.direction, xAxis: l.xAxis }, at) * gelOutputFactor(5600, { kind: 'none' }), 9);
+  });
 });

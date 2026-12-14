@@ -11,15 +11,16 @@ import { MONO_DEFAULTS } from '../core/light/presets'
 import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
 import { addNode, addShot, setTransform, setVisible, updateNode } from '../core/scene/edit'
 import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
+import { parseScene } from '../core/schema/parse'
 import type { LightNode, LightType } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { PLAN_HIDDEN } from './editorOnly'
 import { EDITOR_ONLY, NOT_METERED } from './metering'
-import { LIT_LAYER } from './views/cineCamera'
 import { dropHeight } from './placement'
 import { getObject, SCENE_ROOT_ID } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
+import { PROXY_SHADOW_FIELD_DEG } from './LightObject'
 import { fitDirectionalShadow, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
 
 const S = () => useDocumentStore.getState()
@@ -548,24 +549,54 @@ describe('a soft-boxed lamp', () => {
     await r.unmount()
   })
 
-  it("its face's width axis is the meter's (direction x world up, rolled), whatever the node's own turn about its axis", async () => {
-    // Aimed down and across, and the node itself turned 0.7 rad about its axis (a free lamp rolled with the gizmo): the face follows the box's roll only.
+  it("its face turns with the lamp: its width axis is the meter's (the lamp's +X, rolled by the box) for a gizmo-rolled lamp", async () => {
+    // Aimed down and across, and the node itself turned 0.7 rad about its axis (a lamp rolled with the gizmo): the face turns with it.
     const dir = new THREE.Vector3(1, -1, -2).normalize()
     const aim = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), dir, new THREE.Vector3(0, 1, 0)))
     const q = aim.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), 0.7))
-    boxed({ rollDeg: 50 }, { transform: { position: { x: 1, y: 2, z: 3 }, rotation: { x: q.x, y: q.y, z: q.z, w: q.w }, scale: { x: 1, y: 1, z: 1 } } })
+    boxed({ shape: 'strip', widthCm: 30, heightCm: 120, rollDeg: 50 }, { transform: { position: { x: 1, y: 2, z: 3 }, rotation: { x: q.x, y: q.y, z: q.z, w: q.w }, scale: { x: 1, y: 1, z: 1 } } })
     const r = await ReactThreeTestRenderer.create(<SceneNodes />)
-    const [rect] = ofType<THREE.RectAreaLight>('RectAreaLight')
-    getObject('L')!.updateMatrixWorld(true)
-    const shines = new THREE.Vector3(0, 0, -1).transformDirection(rect!.matrixWorld)
-    const width = new THREE.Vector3(1, 0, 0).transformDirection(rect!.matrixWorld)
+    const widthOf = () => {
+      getObject('L')!.updateMatrixWorld(true)
+      const m = ofType<THREE.RectAreaLight>('RectAreaLight')[0]!.matrixWorld
+      return { shines: new THREE.Vector3(0, 0, -1).transformDirection(m), width: new THREE.Vector3(1, 0, 0).transformDirection(m) }
+    }
+    const nodeX = new THREE.Vector3(1, 0, 0).applyQuaternion(q)
+    const { shines, width } = widthOf()
     expect(shines.distanceTo(dir)).toBeLessThan(1e-9)
-    const [ax] = faceAxes({ x: dir.x, y: dir.y, z: dir.z }, faceOf().rollRad)
+    // The meter's axis: what areaIlluminanceAt takes with the lamp's +X as the pose's xAxis (sign-insensitive).
+    const [ax] = faceAxes({ x: dir.x, y: dir.y, z: dir.z }, faceOf().rollRad, { x: nodeX.x, y: nodeX.y, z: nodeX.z })
     expect(Math.abs(width.dot(new THREE.Vector3(ax.x, ax.y, ax.z)))).toBeCloseTo(1, 9)
-    // Unrolled, the width axis is level.
+    // Unrolled, the width axis is the lamp's own +X: rolling the lamp with the gizmo turns the face.
     await act(async () => S().apply((d) => updateNode(d, null, 'L', { modifier: { ...node().modifier!, rollDeg: 0 } })))
+    expect(Math.abs(widthOf().width.dot(nodeX))).toBeCloseTo(1, 9)
+    // The same lamp not rolled: its face's width axis is level, 0.7 rad from the rolled lamp's.
+    await act(async () => S().apply((d) => setTransform(d, null, 'L', { position: { x: 1, y: 2, z: 3 }, rotation: { x: aim.x, y: aim.y, z: aim.z, w: aim.w }, scale: { x: 1, y: 1, z: 1 } })))
+    const level = widthOf().width
+    expect(level.y).toBeCloseTo(0, 9)
+    expect(Math.acos(Math.abs(level.dot(nodeX)))).toBeCloseTo(0.7, 9)
+    await r.unmount()
+  })
+
+  it('a version 9 soft box that was rolled with the gizmo keeps its width axis in the world', async () => {
+    // Laid landscape: turned a quarter about its axis (-Z), so its 1.2 m height runs along the world's X.
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2)
+    const d = createEmptyScene('T', 1) as unknown as Record<string, unknown> & { nodes: Record<string, unknown>; nodeOrder: string[] }
+    const { modifier, ...v9Light } = { ...createLight('spot', 'S'), id: 'L', lightType: 'softbox', width: 0.9, height: 1.2, intensity: 15000, castShadow: false, transform: { position: { x: 0, y: 2, z: 0 }, rotation: { x: turn.x, y: turn.y, z: turn.z, w: turn.w }, scale: { x: 1, y: 1, z: 1 } } } as unknown as LightNode & Record<string, unknown>
+    void modifier
+    d.nodes.L = v9Light
+    d.nodeOrder.push('L')
+    const opened = parseScene(JSON.stringify({ ...d, version: 9 }))
+    if (!opened.ok) throw new Error(opened.message)
+    S().load(opened.doc)
+    expect(node().lightType).toBe('mono')
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
     getObject('L')!.updateMatrixWorld(true)
-    expect(new THREE.Vector3(1, 0, 0).transformDirection(ofType<THREE.RectAreaLight>('RectAreaLight')[0]!.matrixWorld).y).toBeCloseTo(0, 9)
+    const rect = ofType<THREE.RectAreaLight>('RectAreaLight')[0]!
+    // Version 9 drew a 0.9 m wide rect light along the node's +X: the world's Y here. It still is.
+    const width = new THREE.Vector3(1, 0, 0).transformDirection(rect.matrixWorld)
+    expect(Math.abs(width.y)).toBeCloseTo(1, 9)
+    expect(rect.width).toBeLessThan(rect.height)
     await r.unmount()
   })
 
@@ -580,8 +611,12 @@ describe('a soft-boxed lamp', () => {
     expect(proxy.shadow.mapSize.toArray()).toEqual([1024, 1024])
     expect(proxy.position.z).toBeCloseTo(p.offsetBehindM, 9)
     expect(proxy.position.z).toBeGreaterThan(0)
+    expect(proxy.position.z).toBeLessThanOrEqual(0.02)
     expect(proxy.intensity).toBeCloseTo(p.candela, 6)
-    expect(proxy.angle).toBeCloseTo((p.coneDeg / 2) * (Math.PI / 180), 9)
+    // A diffused box: a spot of the whole half space, fading over all of it; its shadow camera covers 120° of it.
+    expect(proxy.angle).toBeCloseTo(Math.PI / 2, 9)
+    expect(proxy.penumbra).toBe(1)
+    expect(proxy.shadow.focus * 2 * proxy.angle * (180 / Math.PI)).toBeCloseTo(PROXY_SHADOW_FIELD_DEG, 9)
     // It shines the way the face does.
     getObject('L')!.updateMatrixWorld(true)
     const from = proxy.getWorldPosition(new THREE.Vector3())
@@ -614,12 +649,16 @@ describe('a soft-boxed lamp', () => {
     const r = await ReactThreeTestRenderer.create(<SceneNodes />)
     const body = named('softbox-body')
     expect(body).toBeDefined()
+    // Also in Layout view (the lamp then gives no light: its face is dark).
+    await act(async () => useEditorStore.setState({ viewMode: 'layout' }))
+    expect(named('softbox-body')).toBeDefined()
+    expect(lightsOf()).toEqual([])
     await act(async () => S().apply((d) => updateNode(d, null, 'L', { modifier: { ...node().modifier!, showBody: false } })))
     expect(named('softbox-body')).toBeUndefined()
     await r.unmount()
   })
 
-  it('the body is seen by Lit views, casts no shadow, is not metered, and is picked as its lamp', async () => {
+  it('the body is seen in both views, casts no shadow, is not metered, and is picked as its lamp', async () => {
     boxed({ showBody: true, depthCm: 45 })
     const r = await ReactThreeTestRenderer.create(<SceneNodes />)
     const body = named('softbox-body')!
@@ -631,11 +670,11 @@ describe('a soft-boxed lamp', () => {
     for (const m of meshes) {
       expect(m.castShadow).toBe(false)
       expect(m.receiveShadow).toBe(false)
-      // Drawn on the Lit layer only; the invisible pick copy (editor-only, never drawn) on the default layer rays see.
-      if (m.userData[EDITOR_ONLY] === true) expect((m.material as THREE.Material).visible).toBe(false)
-      else expect(m.layers.mask).toBe(1 << LIT_LAYER)
+      // On the default layer: seen in both views (the Layout view's camera does not see the Lit layer), and by rays.
+      expect(m.layers.mask).toBe(1)
+      expect(m.userData[EDITOR_ONLY]).toBeUndefined()
     }
-    expect(meshes.filter((m) => m.userData[EDITOR_ONLY] !== true).map((m) => m.name).sort()).toEqual(['softbox-face', 'softbox-shell'])
+    expect(meshes.map((m) => m.name).sort()).toEqual(['softbox-face', 'softbox-shell'])
     // The body reaches depthCm behind the face (+Z, local), and no further forward than the face.
     const box = new THREE.Box3()
     getObject('L')!.updateMatrixWorld(true)

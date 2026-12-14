@@ -268,13 +268,38 @@ function beamExponent(box: Softbox): number {
   return Math.max(1, Math.log(0.5) / Math.log(cosHalf))
 }
 
+/** The grid's rated half-angle in degrees (its `gridDeg` held to the rated angles' range, halved). */
+const gridHalfDeg = (box: Softbox) => limited(box.gridDeg, Math.min(...GRID_DEGS), Math.max(...GRID_DEGS)) / 2
+
+/**
+ * The grid's outer cut-off (radians from the axis): the outer end of its soft edge, past which only the spill (`1 − spillControl`) gets
+ * through. The one source of this angle: the profile, the bounce pass's beam and the renderer's shadow proxy all use it.
+ */
+export function softboxGridCutoffRad(box: Softbox): number {
+  return ((gridHalfDeg(box) + GRID_EDGE_DEG / 2) * Math.PI) / 180
+}
+
 /** Cosines of the outer and inner ends of the grid's soft edge. */
 function gridEdge(box: Softbox): { outer: number; inner: number } {
-  const half = limited(box.gridDeg, Math.min(...GRID_DEGS), Math.max(...GRID_DEGS)) / 2
   return {
-    outer: Math.cos(((half + GRID_EDGE_DEG / 2) * Math.PI) / 180),
-    inner: Math.cos(((half - GRID_EDGE_DEG / 2) * Math.PI) / 180),
+    outer: Math.cos(softboxGridCutoffRad(box)),
+    inner: Math.cos(((gridHalfDeg(box) - GRID_EDGE_DEG / 2) * Math.PI) / 180),
   }
+}
+
+/** Where a narrowed beam is taken to end: the angle at which its profile has fallen to this share of on-axis. */
+export const BEAM_END_SHARE = 0.01
+
+/**
+ * The half-angle (radians) of the box's beam, past which its profile gives no light, or (with a grid letting spill through) only the
+ * spill: the grid's outer cut-off with a grid; for a narrowed parabolic (cosⁿθ, n > 1) the angle where cosⁿθ falls to BEAM_END_SHARE
+ * (1%: what is left beyond it is under 1% of on-axis, and its share of the flux, cos^(n+1), smaller still); else the half space (π/2). With
+ * both, the narrower.
+ */
+export function softboxBeamHalfRad(box: Softbox): number {
+  const n = beamExponent(box)
+  const beam = n > 1 ? Math.acos(Math.pow(BEAM_END_SHARE, 1 / n)) : Math.PI / 2
+  return box.grid ? Math.min(beam, softboxGridCutoffRad(box)) : beam
 }
 
 function smoothstep(lo: number, hi: number, x: number): number {

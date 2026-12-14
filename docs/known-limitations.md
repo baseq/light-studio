@@ -277,3 +277,9 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
 - **Why it matters:** most likely the slow WebKit build under load, but not yet shown. If it were the app, a sun's shadow could fail to follow a held drag in Safari.
 - **Check on the iPad:** add a box and a sun, drag the sun's arrow and keep the finger down: the shadow should follow before you lift.
 - **Status:** open, found on 2026-11-30. The test is marked `fixme` on the WebKit project.
+
+## A soft box casts its shadow only within 60° of its axis
+
+- **What:** a soft-boxed lamp's shadow comes from a hidden spot just behind its face that lights the whole half space in front of it, as the face does. A shadow camera cannot cover 180°, so its shadow map covers 120° (`PROXY_SHADOW_FIELD_DEG`, src/engine/LightObject.tsx): something more than 60° off the box's axis is lit by the spot's share of the light without casting a shadow.
+- **Why it matters:** only for objects far to the side of a box and close to it; a box is aimed at its subject.
+- **Status:** accepted on 2026-12-11 (light modifiers, Task 4 fix round 1).

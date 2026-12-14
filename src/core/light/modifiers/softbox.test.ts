@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   apparentSizeDeg,
+  BEAM_END_SHARE,
   GRID_DEGS,
   resizeSoftbox,
   SOFTBOX_DEFAULTS,
   SOFTBOX_SHAPES,
   softboxDefaultsFor,
+  softboxBeamHalfRad,
   softboxFace,
+  softboxGridCutoffRad,
   softboxGridShare,
   softboxOnAxisNits,
   softboxOutputFactor,
@@ -30,6 +33,25 @@ function hemisphereIntegral(box: Softbox, steps = 2000): number {
   }
   return sum
 }
+
+describe('the beam ends (one source for the profile, the bounce pass and the shadow proxy)', () => {
+  it("the grid's outer cut-off is half its rated angle plus half its soft edge, held to the rated range", () => {
+    expect(softboxGridCutoffRad({ ...SOFTBOX_DEFAULTS, grid: true, gridDeg: 40 })).toBeCloseTo((24 * Math.PI) / 180, 12)
+    expect(softboxGridCutoffRad({ ...SOFTBOX_DEFAULTS, grid: true, gridDeg: 90 as never })).toBeCloseTo((29 * Math.PI) / 180, 12)
+    // The profile is the spill alone beyond it.
+    const box = { ...SOFTBOX_DEFAULTS, grid: true, gridDeg: 30 as const, spillControl: 1 }
+    expect(softboxProfile(Math.cos(softboxGridCutoffRad(box) + 1e-6), box)).toBe(0)
+  })
+  it('a diffused box shines over the half space; a grid ends at its cut-off; a bare parabolic where it is down to 1%', () => {
+    expect(softboxBeamHalfRad(SOFTBOX_DEFAULTS)).toBe(Math.PI / 2)
+    const gridded = { ...SOFTBOX_DEFAULTS, grid: true, gridDeg: 20 as const }
+    expect(softboxBeamHalfRad(gridded)).toBe(softboxGridCutoffRad(gridded))
+    const parabolic = { ...softboxDefaultsFor('parabolic'), frontDiffusion: false }
+    const half = softboxBeamHalfRad(parabolic)
+    expect(half).toBeLessThan(Math.PI / 2)
+    expect(softboxProfile(Math.cos(half), parabolic)).toBeCloseTo(BEAM_END_SHARE, 9)
+  })
+})
 
 describe('the soft box record', () => {
   it('defaults match the spec table', () =>
