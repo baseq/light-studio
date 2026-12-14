@@ -40,15 +40,16 @@ import type { Vec3 } from '../core/schema/types'
 // - exponent: the beam exponent n of the base profile cosⁿθ (1 unless a bare parabolic).
 //
 // The shadow proxy (ruling R14). A casting soft-boxed lamp also has a hidden spot (softboxProxy.ts) that carries `share` of the face's
-// light, a point at the face's centre (just behind it) with three.js's spot falloff, smoothstep(cosOuter, cosInner, cosθ). The area light
+// light, a point on the face's axis `behindM` behind it (just behind a diffused face; a narrowed beam's virtual apex, R16) with three.js's
+// spot falloff, smoothstep(cosOuter, cosInner, cosθ). The area light
 // carries the rest of the face's profile, what the proxy does not:
 //
 //   areaMask = (mask − share·proxy) / (1 − share),   proxy = A·falloff(cosθc)·cosRc / dc²  ÷  ∫ cosE·cosR / r² dA
 //
 // proxy is the spot's light at the point over the Lambertian face's (A the face's area; θc, Rc, dc measured from the spot), the
 // denominator the clipped form factor of the whole face (Lambert: ∫ cosE·cosR / r² dA = ½·|Σ θ·n̂·N|). So proxy + area light = the face's
-// profile wherever the spot does not out-shine it (the spot is a point: up close on the axis it over-reads a large face, and the area mask
-// is then held at 0). Beyond a grid's cut-off the narrowed spot gives nothing and the area mask exceeds 1: the area light carries the whole
+// profile wherever the spot does not out-shine it (a spot just behind a diffused face is a point: up close on the axis it over-reads a large
+// face, and the area mask is then held at 0; a narrowed beam's spot at its apex stays under the face's light: docs/known-limitations.md). Beyond a grid's cut-off the narrowed spot gives nothing and the area mask exceeds 1: the area light carries the whole
 // spill. Each light's proxy is a second vec4 uniform `rectAreaProxy[i] = (share, cosOuter, cosInner, behindM)`; (0, 0, 1, 0) without one.
 //
 // No mask is (-1, 1, 0, 1) with no proxy: the shader then skips everything and the factor is exactly 1. Lights not registered (the bounce

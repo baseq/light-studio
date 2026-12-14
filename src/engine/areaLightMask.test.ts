@@ -256,12 +256,37 @@ describe('the shadow proxy and the area light together (ruling R14): the area li
     }
   })
 
-  it('where the spot out-shines the face (a 20° grid 2 m above, on its axis) the area mask is held at 0: the picture is the spot alone', () => {
-    // The proxy is a point with the face's on-axis intensity; from 2 m a 20° grid lets only the middle of the face light the point, so
-    // the spot alone already over-reads the meter (Task 4's proxy: a known limit, docs in the report), and the area light adds nothing.
-    const e = face({ grid: true, gridDeg: 20 })
-    expect(maskAt(maskOf(e.box, softboxProxy(e)), rect(e), at(0), UP)).toBe(0)
-    expect(rendered(e, true, at(0))).toBeGreaterThan(meterAt(e, at(0)))
+  it.each([1, 0.5])('on the axis and 10° off it, 0.5 m to 6 m below 20°–50° grids at spill control %f: within 0.1 stop of the meter (the spot at the apex)', (spillControl) => {
+    for (const gridDeg of [20, 30, 40, 50] as const) {
+      const e = face({ grid: true, gridDeg, spillControl })
+      for (const distM of [0.5, 1, 1.5, 2, 3, 4, 6])
+        for (const deg of [0, 10]) {
+          const p = at(deg, 'x', distM)
+          expect(stops(rendered(e, true, p), meterAt(e, p)), `${gridDeg}° grid, ${distM} m, ${deg}°`).toBeLessThan(0.1)
+        }
+    }
+  })
+
+  it.each<[string, Partial<Softbox>]>([
+    ['a strip (30 × 120 cm) with a 30° grid', { ...softboxDefaultsFor('strip'), grid: true, gridDeg: 30 }],
+    ['a square (90 × 90 cm) with a 20° grid', { ...softboxDefaultsFor('square'), grid: true, gridDeg: 20 }],
+    ['a large octagon (120 cm) with a 40° grid at half spill', { ...softboxDefaultsFor('octagon'), grid: true, gridDeg: 40, spillControl: 0.5 }],
+  ])('%s, casting: within 0.1 stop of the meter on the axis and 10° off it, 0.5 m to 6 m', (_, box) => {
+    const e = face(box)
+    for (const distM of [0.5, 1, 1.5, 2, 3, 4, 6])
+      for (const [deg, dir] of [[0, 'x'], [10, 'x'], [10, 'z']] as const) {
+        const p = at(deg, dir, distM)
+        expect(stops(rendered(e, true, p), meterAt(e, p)), `${distM} m, ${deg}° along ${dir}`).toBeLessThan(0.1)
+      }
+  })
+
+  it('a bare parabolic (narrowed beam), casting, up close and further: within 0.1 stop of the meter on its axis and 10° off it', () => {
+    const e = face({ ...softboxDefaultsFor('parabolic'), frontDiffusion: false })
+    for (const distM of [0.5, 1, 1.5, 2, 3, 4, 6])
+      for (const deg of [0, 10]) {
+        const p = at(deg, 'x', distM)
+        expect(stops(rendered(e, true, p), meterAt(e, p)), `${distM} m, ${deg}°`).toBeLessThan(0.1)
+      }
   })
 })
 

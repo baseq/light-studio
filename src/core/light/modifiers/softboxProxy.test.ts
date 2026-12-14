@@ -3,8 +3,8 @@ import { FRAME_SPOT_SHARE } from '../bounce'
 import { areaFlux, areaIntensityToward, emitterOf, type AreaEmitter } from '../emitter'
 import { MONO_DEFAULTS } from '../presets'
 import { createLight } from '../../schema/factory'
-import { SOFTBOX_DEFAULTS, softboxGridCutoffRad, softboxOutputFactor, softboxProfile, type Softbox } from './softbox'
-import { softboxProxy } from './softboxProxy'
+import { SOFTBOX_DEFAULTS, softboxBeamHalfRad, softboxGridCutoffRad, softboxOutputFactor, softboxProfile, type Softbox } from './softbox'
+import { SOFTBOX_PROXY_BEHIND_M, SOFTBOX_PROXY_NEAR_MARGIN_M, softboxProxy, softboxProxyBehindM } from './softboxProxy'
 
 const LUMENS = 20000
 const face = (box: Partial<Softbox> = {}): AreaEmitter => {
@@ -54,19 +54,47 @@ describe('softboxProxy (the hidden shadow spot behind a soft box face)', () => {
     expect(p.offsetBehindM).toBeLessThanOrEqual(0.02)
   })
 
+  it("a narrowed beam's spot stands at the beam's virtual apex, √(A / π) / tan(half-angle) behind the face; a diffused box's 1 cm behind", () => {
+    expect(softboxProxy(face()).offsetBehindM).toBe(SOFTBOX_PROXY_BEHIND_M)
+    for (const box of [{ grid: true, gridDeg: 20 as const }, { grid: true, gridDeg: 50 as const, spillControl: 0.5 }, BOXES[3]![1]]) {
+      const e = face(box)
+      const half = softboxBeamHalfRad(e.box!)
+      expect(softboxProxyBehindM(e)).toBeCloseTo(Math.sqrt((e.widthM * e.heightM) / Math.PI) / Math.tan(half), 12)
+      expect(softboxProxy(e).offsetBehindM).toBe(softboxProxyBehindM(e))
+    }
+    // A 90 × 120 cm face under a 20° grid (cut-off 14°): the disc of its area (r 0.586 m) seen at 14° from 2.35 m behind it.
+    expect(softboxProxy(face({ grid: true, gridDeg: 20 })).offsetBehindM).toBeCloseTo(0.5863 / Math.tan((14 * Math.PI) / 180), 3)
+    // A grid at spill control 0 cuts nothing: the spot stays just behind the face.
+    expect(softboxProxy(face({ grid: true, gridDeg: 20, spillControl: 0 })).offsetBehindM).toBe(SOFTBOX_PROXY_BEHIND_M)
+  })
+
+  it("a set-back spot's shadow camera starts just short of the face (nothing behind the face casts); a spot at the face keeps the fitter's", () => {
+    const e = face({ grid: true, gridDeg: 30 })
+    const p = softboxProxy(e)
+    expect(p.shadowNearM).toBeCloseTo(p.offsetBehindM - SOFTBOX_PROXY_NEAR_MARGIN_M, 12)
+    expect(softboxProxy(face()).shadowNearM).toBe(0)
+  })
+
   it('a diffused box: a spot of the whole half space (half-angle 90°), fading over all of it', () => {
     const p = softboxProxy(face())
     expect(p.coneDeg).toBeCloseTo(180, 9)
     expect(p.penumbra).toBe(1)
   })
 
-  it("a gridded box: the spot ends at the grid's outer cut-off, with the grid's soft edge", () => {
+  it("a gridded box: from its apex the spot lights no further than the face's narrower side does through the grid, with the grid's soft edge", () => {
     for (const gridDeg of [20, 30, 40, 50] as const) {
       const box = { ...SOFTBOX_DEFAULTS, grid: true, gridDeg }
-      const p = softboxProxy(face(box))
-      expect((p.coneDeg * Math.PI) / 360).toBeCloseTo(softboxGridCutoffRad(box), 9)
-      // Its full-strength core ends where the grid's edge starts.
-      expect((p.coneDeg / 2) * (1 - p.penumbra)).toBeCloseTo(gridDeg / 2 - 4, 9)
+      const e = face(box)
+      const p = softboxProxy(e)
+      // The lit region at d from the face reaches min(w, h) / 2 + d·tan(cut-off) off the axis; from the apex (r / tan(cut-off) behind the
+      // face, r = √(A / π)) a cone of half-angle atan(min(w, h) / 2 / r · tan(cut-off)) reaches exactly that at the face and less beyond.
+      const k = Math.min(e.widthM, e.heightM) / 2 / Math.sqrt((e.widthM * e.heightM) / Math.PI)
+      const half = (p.coneDeg * Math.PI) / 360
+      expect(half).toBeCloseTo(Math.atan(k * Math.tan(softboxGridCutoffRad(box))), 9)
+      expect(half).toBeLessThanOrEqual(softboxGridCutoffRad(box))
+      for (const d of [0, 0.5, 2, 10]) expect((d + p.offsetBehindM) * Math.tan(half)).toBeLessThanOrEqual(Math.min(e.widthM, e.heightM) / 2 + d * Math.tan(softboxGridCutoffRad(box)) + 1e-9)
+      // Its full-strength core ends the grid's edge (8°) inside its end.
+      expect((p.coneDeg / 2) * (1 - p.penumbra)).toBeCloseTo((half * 180) / Math.PI - 8, 9)
     }
   })
 
@@ -74,11 +102,14 @@ describe('softboxProxy (the hidden shadow spot behind a soft box face)', () => {
     expect(softboxProxy(face({ grid: true, gridDeg: 20, spillControl: 0 }))).toEqual(softboxProxy(face()))
   })
 
-  it('a bare parabolic: the spot ends where the narrowed profile is down to 1%', () => {
+  it('a bare parabolic: the spot, from its apex, ends within where the narrowed profile is down to 1%', () => {
     const e = face(BOXES[3]![1])
     const p = softboxProxy(e)
+    const k = Math.min(e.widthM, e.heightM) / 2 / Math.sqrt((e.widthM * e.heightM) / Math.PI)
     expect(p.coneDeg).toBeLessThan(180)
-    expect(softboxProfile(Math.cos((p.coneDeg * Math.PI) / 360), e.box!)).toBeCloseTo(0.01, 9)
+    expect(p.penumbra).toBe(1)
+    expect((p.coneDeg * Math.PI) / 360).toBeCloseTo(Math.atan(k * Math.tan(softboxBeamHalfRad(e.box!))), 9)
+    expect(softboxProfile(Math.cos(softboxBeamHalfRad(e.box!)), e.box!)).toBeCloseTo(0.01, 9)
   })
 
   it.each(BOXES)('on the axis the picture gives the face its intensity (within 0.05 stop): %s', (_, box) => {

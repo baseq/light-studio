@@ -16,7 +16,7 @@ import { removeDirectLight, setDirectLight } from './diffusion'
 import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
 import { useShadowCasterIds } from './shadowCasters'
-import { pointShadowMapSize, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
+import { pointShadowMapSize, setShadowNearMin, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
 import { softboxOutline, SoftboxBody } from './SoftboxBody'
 import { SunLight } from './sunLight'
 import { LIT_LAYER } from './views/cineCamera'
@@ -167,14 +167,19 @@ export const PROXY_SHADOW_FIELD_DEG = 120
 const proxyShadowFocus = (coneDeg: number) => Math.min(1, PROXY_SHADOW_FIELD_DEG / Math.max(1e-6, coneDeg))
 
 /**
- * A soft box's hidden shadow spot (`softboxProxy`): just behind the face, shining with it in the face's beam, carrying its share of the face's
- * light and casting the lamp's shadow, with the lamp's shadow map size (plain PCF).
+ * A soft box's hidden shadow spot (`softboxProxy`): behind the face (just behind it, or at a narrowed beam's virtual apex), shining with it
+ * in the face's beam, carrying its share of the face's light and casting the lamp's shadow, with the lamp's shadow map size (plain PCF).
  */
 function ShadowProxy({ node, e, colour }: { node: LightNode; e: AreaEmitter; colour: THREE.Color }) {
   const light = useThreeLight(() => new THREE.SpotLight())
   const proxy = softboxProxy(e)
   useShadow(light, true, useShadowMapSize(node.shadowMapSize))
   useIntensity(node.id, light, proxy.candela)
+  // A spot set back at its beam's apex starts its shadow camera at the face (the shadow fitter keeps it there): see softboxProxy.ts.
+  useLayoutEffect(() => {
+    setShadowNearMin(light, proxy.shadowNearM)
+    invalidateShadows()
+  }, [light, proxy.shadowNearM])
   return (
     <primitive object={light} position={[0, 0, proxy.offsetBehindM]} color={colour} angle={degToRad(proxy.coneDeg / 2)} penumbra={proxy.penumbra} decay={2} distance={0} shadow-focus={proxyShadowFocus(proxy.coneDeg)}>
       <primitive object={light.target} position={AIM} />

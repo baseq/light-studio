@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { fitDirectionalShadow, fitSpotShadow, pointShadowMapSize, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
+import { fitDirectionalShadow, fitSpotShadow, pointShadowMapSize, SHADOW_BIAS, SHADOW_NEAR_MIN, SHADOW_NORMAL_BIAS } from './shadows'
 
 const box = new THREE.Box3(new THREE.Vector3(-2, 0, -3), new THREE.Vector3(2, 1, 3))
 
@@ -111,6 +111,22 @@ function expectSpotDepthContained(light: THREE.SpotLight, b: THREE.Box3) {
     expect(z, `depth of ${c.toArray()}`).toBeLessThanOrEqual(1)
   }
 }
+
+it("keeps a spot's least near plane (a soft box's proxy set back at its apex): what is nearer, behind the face, casts no shadow", () => {
+  const light = spot([0, 0, 0], [0, 0, -1])
+  // Something 0.5 m in front of the spot (between the apex and the face, 2 m away) and the subject beyond the face.
+  const bounds = new THREE.Box3(new THREE.Vector3(-1, -0.5, -5), new THREE.Vector3(1, 0.5, -0.5))
+  fitSpotShadow(light, bounds)
+  expect(light.shadow.camera.near).toBeLessThan(0.5)
+  light.userData[SHADOW_NEAR_MIN] = 1.99
+  fitSpotShadow(light, bounds)
+  expect(light.shadow.camera.near).toBe(1.99)
+  expect(light.shadow.camera.far).toBeGreaterThan(5)
+  // A least near plane short of the scene changes nothing.
+  light.userData[SHADOW_NEAR_MIN] = 0.01
+  fitSpotShadow(light, bounds)
+  expect(light.shadow.camera.near).toBeLessThan(0.5)
+})
 
 it('fits a spot near and far to the scene', () => {
   const light = spot([0, 0, 0], [0, 0, -1])
