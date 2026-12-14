@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BENCHMARK, type QualityTestResult } from '../core/view/quality'
 import { QUALITY_CHOICE_KEY, QUALITY_TEST_KEY, readQualitySettings as initQualitySettings, setQualityTestRunner } from '../engine/qualitySettings'
@@ -83,4 +83,35 @@ it('the reading names the median and the tier, or why the test could not decide 
   expect(testReading(tested('medium', null), false)).toBe('Tested: no measurement → Medium')
   expect(testReading({ ...tested('medium', 0.2), memoryCapped: true }, false)).toBe('Tested: 0.20 ms per test pass → Medium (the device reports 4 GB of memory or less)')
   expect(testReading({ ...tested('medium'), medianMs: null, reason: 'interrupted' }, false)).toBe('The test was interrupted → Medium until the next start')
+})
+
+it('one Tab stop (the chosen one); the arrow keys move and choose, wrapping, without closing the settings (deferred-minors B1)', async () => {
+  initQualitySettings()
+  const chosen = settings()
+  const radios = screen.getAllByRole('radio')
+  expect(radios.map((r) => r.tabIndex)).toEqual(radios.map((r) => (r.getAttribute('aria-checked') === 'true' ? 0 : -1)))
+  const first = radios.find((r) => r.tabIndex === 0)!
+  first.focus()
+  await userEvent.keyboard('{ArrowDown}')
+  const second = screen.getAllByRole('radio')[radios.indexOf(first) + 1]!
+  expect(second).toHaveAttribute('aria-checked', 'true')
+  expect(second).toHaveFocus()
+  await userEvent.keyboard('{ArrowUp}{ArrowUp}')
+  expect(screen.getAllByRole('radio').at(-1)).toHaveAttribute('aria-checked', 'true')
+  expect(chosen).not.toHaveBeenCalled()
+})
+
+it('an arrow with a modifier is the browser’s (Alt+Left: back), and a held key does not run through every tier (B1 review)', async () => {
+  initQualitySettings()
+  settings()
+  const first = screen.getAllByRole('radio').find((r) => r.tabIndex === 0)!
+  first.focus()
+  const before = useEditorStore.getState().qualityChoice
+  await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}{Control>}{ArrowDown}{/Control}')
+  expect(useEditorStore.getState().qualityChoice).toBe(before)
+  fireEvent.keyDown(first, { key: 'ArrowDown', repeat: true })
+  expect(useEditorStore.getState().qualityChoice).toBe(before)
+  fireEvent.keyDown(first, { key: 'ArrowDown' })
+  expect(useEditorStore.getState().qualityChoice).not.toBe(before)
+  expect(localStorage.getItem(QUALITY_CHOICE_KEY)).toBe(useEditorStore.getState().qualityChoice)
 })

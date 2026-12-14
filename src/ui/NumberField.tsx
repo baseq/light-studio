@@ -1,9 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { parseFiniteNumber } from '../core/validate'
+import { announce } from './announcer'
 import { cn } from './lib/utils'
-
-/** How long a field's note stays (ms): as long as the editor's notice. */
-export const FIELD_NOTE_MS = 5000
 
 const defaultFormat = (n: number): string => String(Math.round(n * 1000) / 1000 + 0) // up to 3 decimals, never "-0"
 
@@ -18,6 +16,8 @@ export function NumberField(props: {
   parse: (text: string) => number | null
   onCommit: (value: number) => void
   unit?: string
+  /** The unit its notes name when `unit` is not given (one only its row title shows: a wall's Thickness, in metres: old minor F2). */
+  noteUnit?: string
   disabled?: boolean
   /** How the value is shown (up to 3 decimals by default). Leaving the shown text unchanged commits nothing, so a rounded value is kept. */
   format?: (n: number) => string
@@ -27,18 +27,21 @@ export function NumberField(props: {
   heldNote?: (shown: string) => string
   /** The note for a refused value (`typed`: the number typed, or null), given the kept value as shown; null: the default note. */
   refusedNote?: (typed: number | null, kept: string) => string | null
+  /** The id of text that describes the field (a reason it is disabled, shown nearby: old minor E2), read with its note. */
+  describedBy?: string
 }) {
   const { label, value, parse, onCommit, unit, disabled, format = defaultFormat, limits } = props
   const [text, setText] = useState(format(value))
   const [seen, setSeen] = useState(value)
-  // What the field did with the last commit, when it did not take what was typed (UX review m10), and the value it speaks of: gone after
-  // FIELD_NOTE_MS, on typing, or when the value changes to another (Undo, a preset).
+  // What the field did with the last commit, when it did not take what was typed (UX review m10), and the value it speaks of: gone on
+  // typing, or when the value changes to another (Undo, a preset); never by itself, which would move the fields below it under a tap (old
+  // minor E8).
   const [note, setNote] = useState<{ text: string; about: number } | null>(null)
   const noteId = useId()
   useEffect(() => {
     if (note === null) return
-    const timer = setTimeout(() => setNote(null), FIELD_NOTE_MS)
-    return () => clearTimeout(timer)
+    // Read out through the page's live region (old minor E1): the note mounts with its text, which many screen readers would not read.
+    announce(note.text)
   }, [note])
   // Follow the value when it changes from outside (undo, gizmo, another field).
   if (seen !== value) {
@@ -47,7 +50,8 @@ export function NumberField(props: {
     if (note !== null && note.about !== value) setNote(null)
   }
 
-  const withUnit = (n: number) => `${format(n)}${unit ? ` ${unit}` : ''}`
+  const unitSaid = unit ?? props.noteUnit
+  const withUnit = (n: number) => `${format(n)}${unitSaid ? ` ${unitSaid}` : ''}`
   /** Why the field did not take `typed` as typed (held at a limit, or refused), or null when it did, or nothing was typed. */
   const noteFor = (typed: string, parsed: number | null): string | null => {
     if (typed.trim() === '') return null
@@ -81,7 +85,7 @@ export function NumberField(props: {
     <label className="flex items-center gap-1">
       <input
         aria-label={label}
-        aria-describedby={note !== null ? noteId : undefined}
+        aria-describedby={[props.describedBy, note !== null ? noteId : null].filter(Boolean).join(' ') || undefined}
         inputMode="decimal"
         disabled={disabled}
         value={text}
@@ -103,7 +107,7 @@ export function NumberField(props: {
     <div className="flex min-w-0 flex-col gap-0.5">
       {field}
       {note !== null && (
-        <p id={noteId} role="status" aria-label={`${label} note`} className="text-xs text-amber-700 dark:text-amber-400">
+        <p id={noteId} role="status" aria-label={`${label} note`} aria-live="off" className="text-xs text-amber-700 dark:text-amber-400">
           {note.text}
         </p>
       )}

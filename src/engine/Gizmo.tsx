@@ -7,10 +7,10 @@ import { degToRad, SCALE_STEP } from '../core/math/snap'
 import { resolveNode } from '../core/scene/resolve'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
-import { activeShot } from '../store/resolvedNode'
+import { useActiveShot } from '../store/resolvedNode'
 import { shownGizmoMode } from '../store/shownGizmoMode'
 import { aimLive } from './aimLive'
-import { commitTransform, holdBottom, holdInBounds, readTransform, restoreTransform } from './commitTransform'
+import { commitTransform, holdInBounds, holdScaled, readTransform, restoreTransform } from './commitTransform'
 import type { Transform } from '../core/schema/types'
 import { debugNote } from './debugNote'
 import { fineDrag } from './fineGizmo'
@@ -151,7 +151,9 @@ export function Gizmo() {
   // A light, camera, board or frame has no size to scale, and a sun is aimed by where it is: those show the move handles instead. A wall
   // (M3 Task 5) is shaped by its corners in the plan: the move handle only. An aimed light or camera is turned by its target (aim-lock
   // design, rule 4): in Rotate mode it shows the move handles too. The Transform bar presses the same mode (shownGizmoMode).
-  const shown = useDocumentStore((s) => (selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? shownGizmoMode(mode, resolveNode(s.doc, activeShot(), selectedId)) : mode))
+  // The shot as a hook: a shot switch shows the mode the node has there (old minor D2).
+  const shot = useActiveShot()
+  const shown = useDocumentStore((s) => (selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? shownGizmoMode(mode, resolveNode(s.doc, shot, selectedId)) : mode))
   // The plan moves and turns objects by direct drags and its rotate handle (PlanControls, PlanOverlay): no gizmo there.
   const plan = useEditorStore((s) => s.editorProjection === 'plan')
   useLayoutEffect(() => {
@@ -209,8 +211,9 @@ export function Gizmo() {
           holdInBounds(selectedId, object)
           aimLive(selectedId, object)
         }
-        // A resize grows the object from where it stands: its lowest point stays (size-in-metres design, rule 3).
-        if (shown === 'scale' && scaleStart.current) holdBottom(selectedId, object, scaleStart.current)
+        // A resize grows the object from where it stands: its lowest point stays (size-in-metres design, rule 3); held inside the bounds as
+        // the release stores it, so it never jumps there (old minor D4).
+        if (shown === 'scale' && scaleStart.current) holdScaled(selectedId, object, scaleStart.current)
         // The readout shows the change the user gets: a move as the object now is, after the bounds held it (ruling R8).
         const shownChange = change?.kind === 'move' ? fine.movedSoFar(object) : change
         if (shownChange) {

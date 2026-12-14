@@ -177,14 +177,18 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
 - **p1. Big invisible hit areas take holds.** A hold meant for the floor landed inside the soft box's frame and opened the soft box's ring
   instead of the Add ring (`28a-hold-on-softbox-frame.png`). The ring's title shows what was hit, which helps. Consider a smaller pick area
   for frames, or offering "Add here" on object rings.
+  - Status (2026-12-14): fixed, `docs/superpowers/specs/2026-12-14-hit-areas-design.md`: a light's tap area is 22 px on screen (between its body and 0.25 m); every object's hold ring ends with "Add here".
 - **p2. Camera wireframes clutter Set and Light.** Every camera's frustum is drawn in blue in 3D (`88-portrait-light-ring-hold.png`,
   `94-table-selected-landscape.png`). Show only the selected camera's, or fade the others.
+  - Status (2026-12-14): fixed, `docs/superpowers/specs/2026-12-14-camera-outlines-design.md`: in Set only the selected camera's outline, in Light also the active camera's (owner's choice), in the Camera stage all.
 - **p3. Wrong note on the LED panel.** The Small LED panel's drawer says "Soft boxes do not cast shadows in this version."
   (`90-portrait-plan-led.png`). Say "This light does not cast shadows…".
 - **p4. Names for assistive tech.** The rename field has no accessible name (its "Scene name" label is not linked); objects in the plan
   canvas cannot be reached by role (only the turn and target handles have names).
+  - Status (2026-12-14): fixed, `docs/superpowers/specs/2026-12-14-plan-object-names-design.md`: each object in the plan has a named button that selects it (VoiceOver touch exploration to confirm on the iPad, check K14); the rename field already had its name "Scene name" (pinned by a test).
 - **p5. One appearance only.** With the system in dark mode the app looks the same (`95-dark-scheme.png`): white drawer and plan beside a
   black 3D view, bright on a set at night. A dark drawer would help.
+  - Status (2026-12-14): fixed, `docs/superpowers/specs/2026-12-14-dark-appearance-design.md`: the app follows the device's dark mode, with Appearance (Automatic, Light, Dark) in the scene menu; the plan, its overlay and the side view have a dark palette; the 3D view and the camera picture are unchanged.
 - **p6. The colour field shows a cut-off hex code** ("#b8b8b", `03-box-added.png`). This may be how Playwright's WebKit draws a colour
   input; check on the iPad. Low confidence.
 

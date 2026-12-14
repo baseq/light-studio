@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { fitPlanAround, planFitTarget, planViewAbout } from '../../core/view/plan'
+import { fitPlanAround, planFitTarget, planViewAbout, planViewShows } from '../../core/view/plan'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { liveViews } from '../views/viewState'
@@ -33,6 +33,21 @@ export function notePlanFitted(): void {
 export function requestPlanFit(): void {
   fittedFor = null
   requestFrame()
+}
+
+/** How far in from the small plan's edge a new camera must stand to count as shown (its symbol is about this size), in CSS pixels. */
+const SHOWN_MARGIN_PX = 16
+
+/**
+ * Fits the small inset plan again when the floor point `p` (a camera just added) is outside it, so the new camera is not off-screen
+ * until Fit (old minor D7). One inside leaves the view, and the user's pinch and pan, as they are; the full-size plan frames the set's
+ * bounds, which hold every object.
+ */
+export function showInSmallPlan(p: { x: number; z: number }): void {
+  const live = liveViews()
+  const rect = live?.css.editor
+  if (live?.inset !== 'editor' || !rect) return
+  if (!planViewShows(useEditorStore.getState().planView, rect, p, SHOWN_MARGIN_PX)) requestPlanFit()
 }
 
 /**

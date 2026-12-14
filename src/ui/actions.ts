@@ -16,6 +16,7 @@ import type { Bounds, FloorPoint, LightNode, PropShape, SceneDocument, Transform
 import { defaultModifier, MODIFIER_LABELS, type Modifier, type ModifierKind } from '../core/light/modifiers'
 import { softboxDefaultsFor, type Softbox } from '../core/light/modifiers/softbox'
 import { moveToDistance, tiltAboutTarget } from '../core/scene/lampPosition'
+import { showInSmallPlan } from '../engine/plan/PlanCamera'
 import { getCameraPose } from '../engine/cameraPose'
 import { getObstacleBoxes } from '../engine/obstacleBoxes'
 import { afterNextFrame, hasMeterProbe, meterAverageLuminance } from '../engine/metering'
@@ -255,7 +256,11 @@ export function addCamera(at?: Vec3, { aimed = false }: { aimed?: boolean } = {}
     if (draft.activeCameraId === null) setActiveCamera(draft, camera.id)
     created = camera.id
   })
-  if (created) editor().select(created)
+  if (!created) return
+  editor().select(created)
+  // Seen at once in the Camera stage's small plan, which frames the objects (old minor D7).
+  const seen = resolveNode(doc().doc, activeShot(), created)
+  showInSmallPlan(parentToWorld(doc().doc, activeShot(), seen.parentId, transformOf(seen).position))
 }
 
 /** Makes a camera the one the camera view looks through. One undo step. */
@@ -311,7 +316,8 @@ export function setCameraFromView(id: string, current: Transform): void {
       const f = forwardOf(next.rotation)
       // At the distance it had, brought in where that leaves the bounds, so it looks where the view looked (final review I2).
       const d = reachInBounds(next.position, f, Math.hypot(target.x - was.x, target.y - was.y, target.z - was.z), boundsInParent(draft, shot, seen!.parentId))
-      setTarget(draft, shot, id, { x: next.position.x + f.x * d, y: next.position.y + f.y * d, z: next.position.z + f.z * d })
+      // Looking (nearly) straight down or up the aim keeps a yaw of its own: the view's (the top of its picture), not the camera's old one.
+      setTarget(draft, shot, id, { x: next.position.x + f.x * d, y: next.position.y + f.y * d, z: next.position.z + f.z * d }, yawOfRotation(next.rotation))
     }
   })
 }

@@ -6,7 +6,7 @@ import { resolveNode } from '../core/scene/resolve'
 import { parentToWorld } from '../core/scene/world'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
-import { activeShot } from '../store/resolvedNode'
+import { useActiveShot } from '../store/resolvedNode'
 import { EDITOR_ONLY } from './metering'
 import { getObject } from './objectRegistry'
 
@@ -22,9 +22,9 @@ const DOT_RADIUS_M = 0.05
  */
 export function TargetMarker() {
   const selectedId = useEditorStore((s) => s.selectedId)
+  const shot = useActiveShot()
   const target = useDocumentStore((s) => {
     if (selectedId === null || !Object.hasOwn(s.doc.nodes, selectedId)) return null
-    const shot = activeShot()
     const n = resolveNode(s.doc, shot, selectedId)
     if (!hasTarget(n) || n.target === null) return null
     const w = parentToWorld(s.doc, shot, n.parentId, n.target)

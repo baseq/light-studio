@@ -15,12 +15,14 @@ import { attachAreaLightMasks, installAreaLightMask, maskOf, setAreaLightMask, s
 import { removeDirectLight, setDirectLight } from './diffusion'
 import { EDITOR_ONLY } from './metering'
 import { setShadowSource } from './pcss'
+import { cappedPickRaycast, LIGHT_PICK_MAX_M } from './pickRadius'
 import { invalidateShadows } from './ShadowFitter'
 import { useShadowCasterIds } from './shadowCasters'
 import { pointShadowMapSize, setShadowNearMin, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
 import { softboxOutline, SoftboxBody } from './SoftboxBody'
 import { SunLight } from './sunLight'
 import { LIT_LAYER } from './views/cineCamera'
+import { liveViews } from './views/viewState'
 import { useLitSomewhere } from './views/litSomewhere'
 
 let areaLightsReady = false
@@ -229,7 +231,11 @@ function BoxedLamp({ node, e, colour, casts, lights }: { node: LightNode; e: Are
 }
 
 const BODY_RADIUS = 0.075
-const PICK_RADIUS = 0.25
+/**
+ * The tap sphere is found as a finger-sized target: 22 px on screen at the light's distance, between the body and 0.25 m (hit-areas design,
+ * rule 1), in the editor view (the plan is drawn in it too).
+ */
+const lightPickRaycast = cappedPickRaycast(() => liveViews()?.css.editor?.height ?? null)
 const BEAM_LENGTH = 1
 
 function circle(radius: number, axis: 'x' | 'y' | 'z', z = 0, segments = 48): THREE.Vector3[] {
@@ -323,8 +329,8 @@ function LightHelper({ node, e, colour }: { node: LightNode; e: Emitter; colour:
         <meshBasicMaterial color={colour} transparent={!node.enabled} opacity={opacity} toneMapped={false} />
       </mesh>
       {e.kind === 'area' && e.box ? <FaceFramed rollRad={e.rollRad}>{outline}</FaceFramed> : outline}
-      <mesh castShadow={false} receiveShadow={false}>
-        <sphereGeometry args={[PICK_RADIUS, 8, 6]} />
+      <mesh castShadow={false} receiveShadow={false} raycast={lightPickRaycast}>
+        <sphereGeometry args={[LIGHT_PICK_MAX_M, 8, 6]} />
         <meshBasicMaterial visible={false} />
       </mesh>
     </group>

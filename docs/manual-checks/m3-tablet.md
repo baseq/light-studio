@@ -214,6 +214,13 @@ The next four steps check the soft box fitted to a lamp (light modifiers design)
 17. **A grid cuts the light.** Turn on **Honeycomb grid** at 20°, with Spill control 100%. Then try 40°, and Spill control 50%.
    - Pass: at 20° the light falls into a clearly smaller pool on the floor with darker surroundings than without the grid; at 40° the pool is wider; at Spill control 50% some light comes back outside the pool. The box's shadow is still there.
 
+The last two steps use VoiceOver, in any stage.
+
+18. **The plan's objects by VoiceOver (plan-object-names design).** Add a box and a light, tap **Plan**. Turn on VoiceOver (Settings → Accessibility → VoiceOver, or triple-click the top button if set up). Slide one finger slowly over the plan: on the box VoiceOver should say "Box 1, button"; on the light its name. Double-tap while it says "Box 1": the box is selected (its drawer opens) and VoiceOver stays on "Box 1". Swipe right through the plan: each object is read by name. Turn VoiceOver off; drag and pinch in the plan as usual: nothing changed.
+   - Pass: touch exploration finds each object by name, a double-tap selects the one read, and plan drags work as before. If sliding the finger never finds the names (only swiping does), note it: the buttons then need another way to be found by touch.
+19. **VoiceOver says what happened (old minors E1).** With VoiceOver on: delete a box from its ring (VoiceOver reads the "deleted · Undo" notice); type 999 in Position X (it reads the note under the field, once); open New scene from the scene menu and type a size past its limit (the note there is read too); select an aimed light and drag its Output slider, then let go (the reading at its target is read once, about a second later).
+   - Pass: each is read once, as it happens, and nothing is read twice or long after.
+
 ## Results
 
 | | iPad | Android tablet (if any) |
@@ -257,6 +264,8 @@ The next four steps check the soft box fitted to a lamp (light modifiers design)
 | K15, 4 boxed casting lamps, High / Medium / Low: smooth / behind / jerky | | |
 | K16, penumbra: bigger or closer softer; strip narrow across; contact sharp | | |
 | K17, a grid visibly cuts the light; spill control brings some back | | |
+| K18, the plan's objects by VoiceOver: found by touch and by swipe, a double-tap selects | | |
+| K19, VoiceOver says what happened: a delete notice, a held value's note (in the drawer and in New scene), the reading at the target once after a drag; nothing read twice | | |
 
 **Pass / Fail**
 
@@ -324,6 +333,8 @@ The next four steps check the soft box fitted to a lamp (light modifiers design)
 | K15 | | | |
 | K16 | | | |
 | K17 | | | |
+| K18 | | | |
+| K19 | | | |
 
 Anything else odd: ______________
 

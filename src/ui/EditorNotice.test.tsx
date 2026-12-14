@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { DARK_PILL_EDGE } from './darkPillEdge'
 import userEvent from '@testing-library/user-event'
 import { addNode, setTarget } from '../core/scene/edit'
 import { createEmptyScene, createLight } from '../core/schema/factory'
@@ -7,6 +8,7 @@ import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { deleteSelected, releaseAim } from './actions'
 import { EditorNotice, NOTICE_MS } from './EditorNotice'
+import { LiveAnnouncer, resetAnnouncer } from './announcer'
 
 const S = () => useDocumentStore.getState()
 const E = () => useEditorStore.getState()
@@ -21,6 +23,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.useRealTimers()
+  resetAnnouncer()
 })
 
 describe('EditorNotice (aim-lock design, rule 9)', () => {
@@ -37,6 +40,11 @@ describe('EditorNotice (aim-lock design, rule 9)', () => {
     expect(S().doc.nodes.l).toMatchObject({ target: { x: 1, y: 1, z: 1 } })
     expect(screen.queryByRole('status', { name: 'Notice' })).toBeNull()
     expect(E().notice).toBeNull()
+  })
+  it('has a faint light edge in dark mode, so it shows over the dark plan (deferred-minors A2)', () => {
+    render(<EditorNotice />)
+    act(() => releaseAim('l'))
+    expect(screen.getByRole('status', { name: 'Notice' }).className).toContain(DARK_PILL_EDGE)
   })
   it(`goes by itself after ${NOTICE_MS} ms`, () => {
     vi.useFakeTimers()
@@ -81,5 +89,19 @@ describe('a delete says what it did (UX review m10)', () => {
     act(() => deleteSelected())
     expect(S().doc.nodes.l).toBeDefined()
     expect(screen.queryByRole('status', { name: 'Notice' })).toBeNull()
+  })
+})
+
+describe('the notice is read out (old minor E1)', () => {
+  it('its words go to the page’s live region, which was there before it; the pill itself does not announce (no double reading)', async () => {
+    render(
+      <>
+        <LiveAnnouncer />
+        <EditorNotice />
+      </>,
+    )
+    act(() => releaseAim('l'))
+    await waitFor(() => expect(screen.getByTestId('live-announcer')).toHaveTextContent('Fresnel spot 1 is no longer aimed'))
+    expect(screen.getByRole('status', { name: 'Notice' })).toHaveAttribute('aria-live', 'off')
   })
 })

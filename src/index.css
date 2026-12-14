@@ -88,9 +88,35 @@
     --sidebar-accent-foreground: oklch(0.205 0 0);
     --sidebar-border: oklch(0.922 0 0);
     --sidebar-ring: oklch(0.708 0 0);
+    /* The plan overlay's inks (src/ui/plan/planInk.ts): on the cream paper. */
+    --plan-ink: #1f2328;
+    --plan-paper: #f4f2ec;
+    --plan-light: #b45309;
+    --plan-light-fill: #fcd34d;
+    --plan-camera: #0369a1;
+    --plan-active-camera: #c2410c;
+    --plan-selection: #2563eb;
+    --plan-edge-on: #262626;
+    --plan-floor: #6b6b6b;
+    --plan-bounds: #a8a08e;
+    --plan-outside-opacity: 0.04;
+    --plan-panel-edge: rgb(0 0 0 / 0.2);
 }
 
 .dark {
+    /* On the dark paper (dark-appearance design, rule 4): lighter tints of the same hues. */
+    --plan-ink: #e6e8eb;
+    --plan-paper: #15171b;
+    --plan-light: #fbbf24;
+    --plan-light-fill: #fcd34d;
+    --plan-camera: #38bdf8;
+    --plan-active-camera: #fb923c;
+    --plan-selection: #60a5fa;
+    --plan-edge-on: #e8e8e8;
+    --plan-floor: #8a8f98;
+    --plan-bounds: #7a828e;
+    --plan-outside-opacity: 0.35;
+    --plan-panel-edge: rgb(255 255 255 / 0.22);
     --background: oklch(0.145 0 0);
     --foreground: oklch(0.985 0 0);
     --card: oklch(0.205 0 0);

@@ -2,6 +2,7 @@ import { LIGHT_PRESETS } from '../../core/light/presets'
 import { viewCameraOf } from '../../core/view/viewCamera'
 import { resolveNode } from '../../core/scene/resolve'
 import { transformOf } from '../../core/scene/walls'
+import { parentToWorld } from '../../core/scene/world'
 import { CAMERA_LIMIT_REASON, canAddCamera, canDuplicate } from '../../core/scene/cameraLimit'
 import { hasTarget, isAimable, setVisible } from '../../core/scene/edit'
 import type { PropShape, SceneNode, Vec3 } from '../../core/schema/types'
@@ -11,6 +12,12 @@ import { activeShot } from '../../store/resolvedNode'
 import { addBoard, addCamera, addFrame, addLight, addProp, addReferenceSphere, aimAhead, deleteSelected, dropSelectedToFloor, duplicateSelected, lookThrough, REFERENCE_LABELS, releaseAim, SHAPE_LABELS } from '../actions'
 import { AIMED_ROTATE_REASON } from '../aimLock'
 import type { RingItem } from '../ring/ringLayout'
+
+/** Why the Camera stage's Add button adds nothing in a read-only scene (the banner says why the scene is read-only). */
+export const READ_ONLY_REASON = 'This scene is read-only'
+
+/** Why a sun has no Rotate tool (old minor E4): it shines from where it is toward the set. */
+export const SUN_ROTATE_REASON = 'A sun always faces the set: move it to change its angle'
 
 const doc = () => useDocumentStore.getState()
 const editor = () => useEditorStore.getState()
@@ -61,7 +68,10 @@ export function addRingItems(stage: Stage, { canImport = false }: { canImport?: 
       ...MODIFIERS.map(([, label]) => item(label, { disabled: readOnly })),
       item('Diffusion frame', { disabled: readOnly }),
     ]
-  return [item('Camera', canAddCamera(doc().doc) ? { disabled: readOnly } : { disabled: true, reason: CAMERA_LIMIT_REASON })]
+  // The Camera stage's Add button adds this one item at once and shows its reason when it cannot: a read-only scene says so too, rather
+  // than nothing happening (old minor D5).
+  if (readOnly) return [item('Camera', { disabled: true, reason: READ_ONLY_REASON })]
+  return [item('Camera', canAddCamera(doc().doc) ? { disabled: false } : { disabled: true, reason: CAMERA_LIMIT_REASON })]
 }
 
 /**
@@ -102,9 +112,13 @@ export { AIMED_ROTATE_REASON }
  * sun (disabled while aimed already), Drop to floor for props and models only, and Look through for cameras (marked on the active camera).
  * Editing items are disabled in a read-only scene. `node` is the node as seen in the active shot. A wall (M3 Task 5) is shaped by its corners
  * and stands on the floor: Move, Duplicate, Delete, Hide and Settings only.
+ *
+ * Given `hold` (the ring a hold opened), it ends with "Add here", which opens the stage's add ring at the same place (hit-areas design, rule
+ * 2): disabled only in a read-only scene (it adds near the object held, `addHerePoint`).
  */
-export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingItem[] {
+export function objectRingItems(node: SceneNode, isActiveCamera: boolean, hold?: { floorPoint: Vec3 | null }): RingItem[] {
   const readOnly = doc().readOnly
+  const addHere = hold ? [item('Add here', { disabled: readOnly })] : []
   if (node.kind === 'wall')
     return [
       item('Move'),
@@ -112,6 +126,7 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingI
       item('Delete', { disabled: readOnly }),
       item('Hide', { disabled: readOnly || !node.visible }),
       item('Settings'),
+      ...addHere,
     ]
   // A board or frame (M3 Task 5c) has a standard size, not a scale; it is aimed like a light.
   const sized = node.kind === 'prop' || node.kind === 'model'
@@ -120,7 +135,7 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingI
   const aimed = hasTarget(node) && node.target !== null
   return [
     item('Move'),
-    item('Rotate', aimed ? { disabled: true, reason: AIMED_ROTATE_REASON } : { disabled: sun }),
+    item('Rotate', aimed ? { disabled: true, reason: AIMED_ROTATE_REASON } : sun ? { disabled: true, reason: SUN_ROTATE_REASON } : { disabled: false }),
     ...(aimable ? [aimed ? item('Release aim', { disabled: readOnly }) : item('Aim', { disabled: readOnly })] : []),
     ...(sized ? [item('Scale')] : []),
     item('Duplicate', canDuplicate(doc().doc, node.id) ? { disabled: readOnly } : { disabled: true, reason: CAMERA_LIMIT_REASON }),
@@ -129,7 +144,38 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingI
     item('Hide', { disabled: readOnly || !node.visible }),
     item('Settings'),
     ...(node.kind === 'camera' ? [item('Look through', { on: isActiveCamera })] : []),
+    ...addHere,
   ]
+}
+
+/** How far from the floor under the object held "Add here" may add, in metres on the floor (deferred-minors A1). */
+export const ADD_HERE_REACH_M = 2
+
+/** The held object's span on the floor (world): a wall's run from end to end, else the point under its origin (both ends the same). */
+function heldFloorSpan(node: SceneNode): { a: { x: number; z: number }; b: { x: number; z: number } } {
+  if (node.kind === 'wall') return { a: node.start, b: node.end }
+  const p = parentToWorld(doc().doc, activeShot(), node.parentId, transformOf(node).position)
+  return { a: { x: p.x, z: p.z }, b: { x: p.x, z: p.z } }
+}
+
+/**
+ * Where "Add here" adds in 3D: the floor point held when within `ADD_HERE_REACH_M` of the held object's span on the floor (its nearest
+ * point: a wall's run, else the point under it), else the point that far from it towards the point held; with no floor point, the span's
+ * middle.
+ */
+export function addHerePoint(span: { a: { x: number; z: number }; b: { x: number; z: number } }, floorPoint: Vec3 | null): Vec3 {
+  const { a, b } = span
+  if (!floorPoint) return { x: (a.x + b.x) / 2, y: 0, z: (a.z + b.z) / 2 }
+  const ux = b.x - a.x
+  const uz = b.z - a.z
+  const len2 = ux * ux + uz * uz
+  const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((floorPoint.x - a.x) * ux + (floorPoint.z - a.z) * uz) / len2))
+  const under = { x: a.x + t * ux, z: a.z + t * uz }
+  const dx = floorPoint.x - under.x
+  const dz = floorPoint.z - under.z
+  const d = Math.hypot(dx, dz)
+  if (d <= ADD_HERE_REACH_M) return floorPoint
+  return { x: under.x + (dx / d) * ADD_HERE_REACH_M, y: floorPoint.y, z: under.z + (dz / d) * ADD_HERE_REACH_M }
 }
 
 /** What a ring item acts on, and the screen's part of the actions that need it (a file picker, a settings sheet). */
@@ -138,6 +184,8 @@ export type RingContext = {
   floorPoint: Vec3 | null
   /** The node an object ring was opened on. */
   nodeId: string | null
+  /** The page point the ring was opened at ("Add here" opens the add ring there). */
+  at?: { x: number; y: number }
   /** Opens the model file picker; the model goes to the floor point when there is one. */
   importModel?: (at: Vec3 | null) => void
   /** Shows the rendering quality settings. */
@@ -155,6 +203,15 @@ const selectOnly = (id: string) => useEditorStore.setState({ selectedId: id })
  * Move, Rotate and Scale choose the gizmo's mode in 3D; in the plan Move and Rotate only select (see above).
  */
 export function runRingItem(id: string, ctx: RingContext): void {
+  if (id === 'Add here') {
+    if (!ctx.nodeId || !ctx.at || !Object.hasOwn(doc().doc.nodes, ctx.nodeId)) return
+    const held = resolveNode(doc().doc, activeShot(), ctx.nodeId)
+    // In the plan the floor point is under the finger: kept. In 3D it is where the ray met the floor beyond the object: drawn in.
+    const inPlan = editor().editorProjection === 'plan'
+    const floorPoint = inPlan && ctx.floorPoint ? ctx.floorPoint : addHerePoint(heldFloorSpan(held), ctx.floorPoint)
+    editor().openRing({ kind: 'add', at: ctx.at, nodeId: null, floorPoint, pointerId: null })
+    return
+  }
   const at = ctx.floorPoint ?? undefined
   const shape = SHAPES.find(([, label]) => label === id)
   if (shape) return addProp(shape[0], at)

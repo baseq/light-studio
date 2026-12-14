@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { addNode, setTarget } from '../core/scene/edit'
+import { addNode, addShot, setTarget } from '../core/scene/edit'
 import { createEmptyScene, createLight, createProp } from '../core/schema/factory'
 import { setLiveViews } from '../engine/views/viewState'
 import { useDocumentStore } from '../store/documentStore'
@@ -172,10 +172,35 @@ describe('the Transform bar’s mode buttons (findable-tools design, rules 1-3)'
     bar()
     act(() => E().select('l'))
     expect(names()).toEqual(['Move', 'Rotate', 'Fine', 'Snap'])
-    expect(mode('Rotate')).toBeDisabled()
+    expect(mode('Rotate')).toHaveAttribute('aria-disabled', 'true')
     expect(mode('Rotate')).toHaveAccessibleDescription(AIMED_ROTATE_REASON)
     fireEvent.click(mode('Rotate'))
     expect(E().gizmoMode).toBe('translate')
+  })
+  it('a tap on a mode disabled with a reason says the reason (a touch screen shows no tooltip: old minor E3)', () => {
+    S().apply((d) => {
+      addNode(d, { ...createLight('spot', 'Key'), id: 'l' })
+      setTarget(d, null, 'l', { x: 0, y: 1, z: 0 })
+    })
+    bar()
+    act(() => E().select('l'))
+    fireEvent.click(mode('Rotate'))
+    expect(E().gizmoMode).toBe('translate')
+    expect(E().notice?.text).toBe(AIMED_ROTATE_REASON)
+  })
+  it('follows a shot switch: a light aimed only in a shot has Rotate disabled there, and enabled again back in the base (old minor D2)', () => {
+    S().apply((d) => {
+      addNode(d, { ...createLight('spot', 'Key'), id: 'l' })
+      addShot(d, { id: 'sh', name: 'Shot', notes: '', cameraId: null, overrides: {} }, null)
+      setTarget(d, 'sh', 'l', { x: 0, y: 1, z: 0 })
+    })
+    bar()
+    act(() => E().select('l'))
+    expect(mode('Rotate')).not.toHaveAttribute('aria-disabled')
+    act(() => useEditorStore.setState({ activeShotId: 'sh' }))
+    expect(mode('Rotate')).toHaveAttribute('aria-disabled', 'true')
+    act(() => useEditorStore.setState({ activeShotId: null }))
+    expect(mode('Rotate')).not.toHaveAttribute('aria-disabled')
   })
   it('in the plan, and while drawing walls, only Fine and Snap', () => {
     bar()
@@ -291,6 +316,16 @@ describe('"Aimed: move only" (aim-lock design, rules 4 and 10)', () => {
       E().setGizmoMode('rotate')
     })
     expect(label()).not.toBeNull()
+  })
+  it('does not show in the plan, which has no gizmo (old minor F4)', () => {
+    bar()
+    act(() => {
+      E().setEditorProjection('plan')
+      E().select('l')
+      E().setGizmoMode('rotate')
+    })
+    expect(group()).not.toBeNull()
+    expect(label()).toBeNull()
   })
   it('does not show in Move mode, or for a free light, or for a prop', () => {
     bar()

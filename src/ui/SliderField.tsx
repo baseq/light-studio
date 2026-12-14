@@ -108,8 +108,9 @@ export function SliderField(props: {
     return scale === 'log' || exactTyped ? n : normalise(n, range)
   }
 
+  // Top-aligned: a note under the number grows the row, and must not move the slider (old minor E8).
   const field = (
-    <div className="flex items-center gap-2">
+    <div className="flex items-start gap-2">
       <input
         ref={ref}
         type="range"

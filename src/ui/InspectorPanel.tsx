@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import * as THREE from 'three'
 import { hasTarget, isAimable, updateNode, setTransform, setVisible } from '../core/scene/edit'
@@ -12,7 +12,7 @@ import { SizeFields } from './SizeFields'
 import { useLiveTransform } from './useLiveTransform'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
-import { activeShot, useResolvedNode } from '../store/resolvedNode'
+import { activeShot, useActiveShot, useResolvedNode } from '../store/resolvedNode'
 import { deleteSelected, dropSelectedToFloor, duplicateSelected } from './actions'
 import { Button } from './components/ui/button'
 import { BoardSection } from './BoardSection'
@@ -92,12 +92,12 @@ function Row({ title, children }: { title: string; children: React.ReactNode }) 
   )
 }
 
-function Vec3Row(props: { title: string; unit: string; prefix: string; values: [number, number, number]; parse: (t: string) => number | null; disabled: boolean; onCommit: (axis: number, v: number) => void; format?: (n: number) => string }) {
+function Vec3Row(props: { title: string; unit: string; prefix: string; values: [number, number, number]; parse: (t: string) => number | null; disabled: boolean; onCommit: (axis: number, v: number) => void; format?: (n: number) => string; describedBy?: string }) {
   return (
     <Row title={`${props.title} (${props.unit})`}>
       <div className="grid grid-cols-3 gap-1">
         {AXES.map((a, i) => (
-          <NumberField key={a} label={`${props.prefix} ${a.toUpperCase()}`} value={props.values[i] ?? 0} parse={props.parse} disabled={props.disabled} format={props.format} onCommit={(v) => props.onCommit(i, v)} />
+          <NumberField key={a} label={`${props.prefix} ${a.toUpperCase()}`} value={props.values[i] ?? 0} parse={props.parse} disabled={props.disabled} format={props.format} describedBy={props.describedBy} onCommit={(v) => props.onCommit(i, v)} />
         ))}
       </div>
     </Row>
@@ -113,10 +113,12 @@ const POSITION_STEP = 0.01
  * slider drag is one undo step; a typed value outside the range is held to it. The number fields keep the names "Position X", "Y", "Z".
  */
 function PositionFields({ node, position, disabled, onCommit }: { node: Exclude<SceneNode, WallNode>; position: Vec3; disabled: boolean; onCommit: (axis: number, v: number) => void }) {
-  // Only the range is subscribed to (the bounds, and the parents' transforms for a child), not the whole document (review M7).
+  // Only the range is subscribed to (the bounds, and the parents' transforms for a child), not the whole document (review M7); the shot as a
+  // hook, so a shot switch renders it again (old minor D2).
+  const shot = useActiveShot()
   const [x0, y0, z0, x1, y1, z1] = useDocumentStore(
     useShallow((s) => {
-      const r = boundsInParent(s.doc, activeShot(), node.parentId)
+      const r = boundsInParent(s.doc, shot, node.parentId)
       return [r.min.x, r.min.y, r.min.z, r.max.x, r.max.y, r.max.z]
     }),
   )
@@ -203,7 +205,7 @@ function WallInspector({ node }: { node: WallNode }) {
       </Row>
       <Row title="Thickness (m)">
         <div className="w-36">
-          <NumberField label="Thickness" value={node.thickness} parse={parseWallThickness} limits={WALL_THICKNESS_RANGE} disabled={readOnly} onCommit={(thickness) => set({ thickness })} />
+          <NumberField label="Thickness" value={node.thickness} parse={parseWallThickness} limits={WALL_THICKNESS_RANGE} noteUnit="m" disabled={readOnly} onCommit={(thickness) => set({ thickness })} />
         </div>
       </Row>
       <div className="flex flex-wrap items-center gap-4">
@@ -235,6 +237,7 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
   const shown = useLiveTransform(id, t)
   const shownDeg = useShownRotation(id, shown.rotation)
   const aimed = hasTarget(node) && node.target !== null
+  const aimedReasonId = useId()
   // A copy may not take the scene past the camera limit.
   const duplicable = useDocumentStore((s) => canDuplicate(s.doc, id))
 
@@ -262,9 +265,14 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
         <PositionFields node={node} position={shown.position} disabled={readOnly} onCommit={setPosition} />
       )}
       {/* A sun is aimed by where it is (its Elevation and Azimuth), not by its rotation. */}
-      {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly || aimed} onCommit={setRotation} format={degreesShown} />}
+      {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly || aimed} onCommit={setRotation} format={degreesShown} describedBy={aimed ? aimedReasonId : undefined} />}
       {/* An aimed light or camera is turned by its target (aim-lock design, rule 4): its rotation is shown, not edited. */}
-      {aimed && <p className="-mt-2 text-xs text-muted-foreground">{AIMED_ROTATE_REASON}</p>}
+      {aimed && (
+        // Tied to the disabled Rotation fields, so a screen reader says why with them (old minor E2).
+        <p id={aimedReasonId} className="-mt-2 text-xs text-muted-foreground">
+          {AIMED_ROTATE_REASON}
+        </p>
+      )}
       {/* Where a light (not the sun) or a camera is aimed, beside its rotation (final review M3); a board's or frame's is in its own section. */}
       {(node.kind === 'light' || node.kind === 'camera') && isAimable(node) && <TargetFields node={node} disabled={readOnly} />}
       {/* A prop's or model's size in metres (size-in-metres design); lights and cameras have none, a board or frame a standard one. */}
@@ -322,5 +330,7 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
  */
 export function NodeSettings({ id, kindFirst = false }: { id: string; kindFirst?: boolean }) {
   const node = useResolvedNode(id)
-  return node ? <NodeInspector node={node} kindFirst={kindFirst} /> : null
+  const shot = useActiveShot()
+  // Fresh for each node and shot: a field's note speaks of what was typed into this one (old minor E8 review), never another's.
+  return node ? <NodeInspector key={`${id}:${shot ?? ''}`} node={node} kindFirst={kindFirst} /> : null
 }

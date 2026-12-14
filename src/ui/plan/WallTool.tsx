@@ -8,6 +8,7 @@ import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { addWall } from '../actions'
 import { Button } from '../components/ui/button'
+import { PLAN_INK } from './planInk'
 
 /** Two taps within this long (ms) and `DOUBLE_TAP_PX` of each other are a double-tap: it ends wall mode. */
 export const DOUBLE_TAP_MS = 400
@@ -18,8 +19,8 @@ export const DOUBLE_TAP_PX = 30
  */
 const ANGLE_STEP_DEG = 15
 
-const SELECTION = '#2563eb'
-const PAPER = '#f4f2ec'
+const SELECTION = PLAN_INK.selection
+const PAPER = PLAN_INK.paper
 
 /** What the wall tool keeps between presses. */
 type ToolState = {

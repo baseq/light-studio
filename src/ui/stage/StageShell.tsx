@@ -14,6 +14,7 @@ import { useResolvedNode } from '../../store/resolvedNode'
 import { CameraViewOverlay } from '../CameraViewOverlay'
 import { DragReadout } from '../DragReadout'
 import { EditorNotice } from '../EditorNotice'
+import { LiveAnnouncer } from '../announcer'
 import { HoldHint } from '../HoldHint'
 import { Button } from '../components/ui/button'
 import { EnvironmentPanel, type BundledHdri } from '../EnvironmentPanel'
@@ -98,7 +99,7 @@ function StageRing({ area, canImport, importModel, showQuality, showSnap, addBut
   const activeCameraId = useDocumentStore((s) => s.doc.activeCameraId)
   if (!ring) return null
   if (ring.kind === 'object' && !node) return null
-  const items = node ? objectRingItems(node, node.id === activeCameraId) : addRingItems(stage, { canImport })
+  const items = node ? objectRingItems(node, node.id === activeCameraId, { floorPoint: ring.floorPoint }) : addRingItems(stage, { canImport })
   const close = () => useEditorStore.getState().closeRing()
   return (
     <Ring
@@ -109,7 +110,7 @@ function StageRing({ area, canImport, importModel, showQuality, showSnap, addBut
       area={area(ring.fromButton === true)}
       onPick={(id) => {
         close()
-        runRingItem(id, { floorPoint: ring.floorPoint, nodeId: ring.nodeId, importModel, showQuality, showSnap })
+        runRingItem(id, { floorPoint: ring.floorPoint, nodeId: ring.nodeId, at: ring.at, importModel, showQuality, showSnap })
       }}
       onClose={() => {
         close()
@@ -480,7 +481,8 @@ export function StageShell(props: ShellProps) {
         }}
       />
       {(importing || importMessage) && (
-        <div className="fixed bottom-4 left-4 z-20 flex max-w-[min(28rem,70vw)] items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-md">
+        // Above the bottom sheet while it is open, not over its fields (old minor D8).
+        <div style={{ bottom: 16 + coveredBottom }} className="fixed left-4 z-20 flex max-w-[min(28rem,70vw)] items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-md">
           {importing ? (
             <span role="status">Importing model…</span>
           ) : (
@@ -510,7 +512,8 @@ export function StageShell(props: ShellProps) {
         </Sheet>
       )}
       <DragReadout />
-      <EditorNotice />
+      <EditorNotice bottom={80 + coveredBottom} />
+      <LiveAnnouncer />
       <HoldHint top={g.bar + (props.banner ? 52 : 8)} />
       {props.dialog}
     </div>

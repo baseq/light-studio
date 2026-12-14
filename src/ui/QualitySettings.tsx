@@ -1,4 +1,5 @@
 import type { QualityChoice, QualityTestResult, QualityTier } from '../core/view/quality'
+import { radioKeyDown } from './radioKeys'
 import { chooseQuality, runQualityTest } from '../engine/qualitySettings'
 import { useEditorStore } from '../store/editorStore'
 import { Button } from './components/ui/button'
@@ -44,7 +45,8 @@ export function QualitySettings({ onChosen }: { onChosen(): void }) {
   return (
     <div role="dialog" aria-label="Quality settings" className="flex flex-col gap-1 p-2">
       <h2 className="px-1 pb-1 text-sm font-semibold">{qualityInUse(tier, choice, testing)}</h2>
-      <div role="radiogroup" aria-label="Quality" className="flex flex-col gap-1">
+      {/* The arrow keys choose without closing (a click chooses and closes): deferred-minors B1. A held key does not run through every tier. */}
+      <div role="radiogroup" aria-label="Quality" className="flex flex-col gap-1" onKeyDown={(e) => !e.repeat && radioKeyDown(e, CHOICES, choice, chooseQuality)}>
         {CHOICES.map((c) => {
           const on = choice === c
           return (
@@ -52,6 +54,8 @@ export function QualitySettings({ onChosen }: { onChosen(): void }) {
               key={c}
               role="radio"
               aria-checked={on}
+              data-value={c}
+              tabIndex={on ? 0 : -1}
               variant={on ? 'active' : 'default'}
               className="justify-start"
               onClick={() => {

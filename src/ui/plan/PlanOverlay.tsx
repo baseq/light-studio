@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { angleTracker, dragScaler, formatDragReadout, type AngleTracker, type DragScaler } from '../../core/math/fineDrag'
 import { degToRad } from '../../core/math/snap'
 import { distanceToTarget } from '../../core/scene/aim'
@@ -7,10 +7,9 @@ import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
 import type { FloorPoint, Vec3, WallNode } from '../../core/schema/types'
 import { subjectHeightAt } from '../aimLock'
 import { boxGap, diffusionFan, directionOfYaw, FAN_SPREAD_DEG, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, screenToPlan, turnedOnPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
-import { labelBox, placeLabels, type LabelRequest, type LabelSpot, type SymbolBox } from '../../core/view/planLabels'
+import { labelBox, nameSpots, placeLabels, type LabelRequest, type LabelSpot, type SymbolBox } from '../../core/view/planLabels'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
-import { PLAN_COLOURS } from '../../engine/plan/planLook'
 import { dragKeys, useReadoutClearedOnUnmount } from './planDrag'
 import {
   commitPlanEdit,
@@ -24,6 +23,7 @@ import {
   planEdgeOnSegments,
   planFrameCount,
   planCameraInset,
+  planObjects,
   planRect,
   planSymbols,
   planTargetDragging,
@@ -41,21 +41,23 @@ import { requestPlanFit } from '../../engine/plan/PlanCamera'
 import { liveViews, subscribeLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
+import { useAppearanceStore } from '../../store/appearanceStore'
+import { PLAN_INK } from './planInk'
 
-/** The overlay's colours, on the plan's paper (they do not follow the app's theme: the paper does not). */
-const INK = '#1f2328'
-const PAPER = '#f4f2ec'
-const LIGHT = '#b45309'
-const LIGHT_FILL = '#fcd34d'
-const CAMERA = '#0369a1'
-const ACTIVE_CAMERA = '#c2410c'
-const SELECTION = '#2563eb'
-/** The bounds' outline: the plan grid's axis colour (as `#rrggbb`). */
-const BOUNDS_LINE = `#${PLAN_COLOURS.axis.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`
-/** How much darker the paper outside the bounds is drawn (black at this opacity: about 4% darker than the paper). */
-const OUTSIDE_TINT = 0.04
+/** The overlay's colours, on the plan's paper: theme variables that follow the appearance with the paper (planInk.ts). */
+const INK = PLAN_INK.ink
+const PAPER = PLAN_INK.paper
+const LIGHT = PLAN_INK.light
+const LIGHT_FILL = PLAN_INK.lightFill
+const CAMERA = PLAN_INK.camera
+const ACTIVE_CAMERA = PLAN_INK.activeCamera
+const SELECTION = PLAN_INK.selection
+/** The bounds' outline (planInk.ts). */
+const BOUNDS_LINE = PLAN_INK.bounds
+/** How much darker the paper outside the bounds is drawn (black at this opacity). */
+const OUTSIDE_TINT = PLAN_INK.outsideOpacity
 /** An object seen edge-on (a standing plane): drawn as a line in the plan's outline colour. */
-const EDGE_ON = '#262626'
+const EDGE_ON = PLAN_INK.edgeOn
 
 /** How far the rotate handle sits outside the selected object's bounds, along its heading (CSS px). */
 export const ROTATE_HANDLE_GAP_PX = 40
@@ -174,6 +176,7 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
         inView={{ x: area.x - rect.x, y: area.y - rect.y, width: area.width, height: area.height }}
         hole={over ? { x: over.x - rect.x, y: over.y - rect.y, width: over.width, height: over.height } : null}
         keep={[selectedId, dragging, targetDragging]}
+        dragging={dragging !== null || targetDragging !== null}
       />
       {dragging !== null && !small && <DragDistance id={dragging} local={local} />}
       {!small && symbols.map((s) => ((s.id === dragging || s.id === targetDragging) && s.target ? <TargetDistance key={`distance-${s.id}`} s={s} local={local} /> : null))}
@@ -184,11 +187,15 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
       {symbols.map((s) => (s.target && s.id === selectedId && !readOnly && dragging === null ? <TargetHandle key={`target-${s.id}`} s={s} view={view} rect={rect} local={local} /> : null))}
       <ScaleBar place={scale} />
     </svg>
+    {!wallMode && <ObjectNames rect={rect} area={area} hole={over} local={local} selectedId={selectedId} />}
     {/* Frames the set's boundary again (plan-fit design, rule 3): the plan's view only, no undo step. */}
     <button
       type="button"
       onClick={requestPlanFit}
-      className="absolute z-[6] flex h-11 min-w-11 items-center justify-center rounded-md border border-border bg-card/90 px-3 text-xs font-semibold shadow-sm"
+      // What it frames, said with its name (old minor E5): the small Camera-stage plan frames the objects (camera-placement design, rule 7).
+      aria-description={small ? 'Frames the objects' : 'Frames the whole set'}
+      title={small ? 'Frames the objects' : 'Frames the whole set'}
+      className="absolute z-[6] flex h-11 min-w-11 items-center justify-center rounded-md border border-border bg-card/90 px-3 text-xs font-semibold shadow-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       style={{ left: rect.x + scale.left + scale.bar.px + 16, top: rect.y + scale.bottom - 34 }}
     >
       Fit
@@ -197,27 +204,50 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
   )
 }
 
-/** How far from its symbol's centre a name is written: beside it (left or right), or above or below it. */
-const NAME_BESIDE_PX = 16
-const NAME_ABOVE_PX = 20
-const NAME_BELOW_PX = 28
+/** Half the side of an object's named button: a 44 px target. */
+const NAME_TARGET_HALF_PX = 22
+
+/**
+ * Over each object the plan shows, an invisible button named after it, which selects it as a tap does (UX review p4): so VoiceOver can find
+ * the plan's objects by touch, and the keyboard can reach them. It takes no presses of its own (they reach the plan as before); keyboard focus
+ * shows it. None where it could not be seen or tapped: outside the plan in view (`area`) or inside the camera inset's hole; except the
+ * selected object's and the focused one's, so that selecting (which opens the drawer over the object) or a pan never takes the focus away.
+ */
+function ObjectNames({ rect, area, hole, local, selectedId }: { rect: Rect; area: Rect; hole: Rect | null; local: (p: PlanPoint) => Local; selectedId: string | null }) {
+  const [focusedId, setFocusedId] = useState<string | null>(null)
+  const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
+  return (
+    <>
+      {planObjects().map((o) => {
+        const p = local(o.at)
+        const x = p.x + rect.x
+        const y = p.y + rect.y
+        const kept = o.id === selectedId || o.id === focusedId
+        if (!kept && (!inside(area, x, y) || (hole && inside(hole, x, y)))) return null
+        return (
+          <button
+            key={o.id}
+            type="button"
+            aria-label={o.label}
+            aria-pressed={o.id === selectedId}
+            onClick={() => useEditorStore.getState().select(o.id)}
+            onFocus={() => setFocusedId(o.id)}
+            onBlur={() => setFocusedId((f) => (f === o.id ? null : f))}
+            // Transparent (no opacity 0: one less reason for a screen reader to pass it by); keyboard focus shows its outline.
+            className="pointer-events-none absolute z-[6] rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            style={{ left: x - NAME_TARGET_HALF_PX, top: y - NAME_TARGET_HALF_PX, width: 2 * NAME_TARGET_HALF_PX, height: 2 * NAME_TARGET_HALF_PX }}
+          />
+        )
+      })}
+    </>
+  )
+}
+
 /** How far round a light's or camera's centre its symbol reaches, and a board's or frame's middle (CSS px): other labels keep clear of it. */
 const SYMBOL_HALF_PX = 15
 const PANEL_HALF_PX = 6
 /** How far an angle moves down or up from its usual place when that is taken (CSS px). */
 const ANGLE_SHIFT_PX = 16
-
-/**
- * Where an object's name may go, most preferred first (plan-labels design, rule 2): to the right of its symbol, or to its left when the
- * symbol faces right (`facing`, its heading on the screen, so the name never covers its beam or wedge and the angle written there); then the
- * other side, then above it, then below it.
- */
-function nameSpots(at: Local, facing: PlanPoint | undefined): LabelSpot[] {
-  const right: LabelSpot = { x: at.x + NAME_BESIDE_PX, y: at.y + 4, anchor: 'start' }
-  const left: LabelSpot = { x: at.x - NAME_BESIDE_PX, y: at.y + 4, anchor: 'end' }
-  const sides = facing !== undefined && facing.x > 0.3 ? [left, right] : [right, left]
-  return [...sides, { x: at.x, y: at.y - NAME_ABOVE_PX, anchor: 'middle' }, { x: at.x, y: at.y + NAME_BELOW_PX, anchor: 'middle' }]
-}
 
 /** The spots whose label lies wholly inside `area` (the plan in view); all of them when none does (an object under the drawer). */
 function spotsInView(spots: LabelSpot[], text: string, area: Rect): LabelSpot[] {
@@ -240,7 +270,9 @@ const labelRank = (r: LabelRequest) => (r.keep ? 0 : 2) + (r.key.startsWith('nam
  * out, as is one outside the plan in view (`inView`) or in the camera inset's `hole`. Drawn over every symbol, with a paper-coloured halo so they read over the grid and objects. An angle says what it is ("30° beam",
  * "40° view").
  */
-function PlanLabels({ symbols, view, local, inView, hole, keep }: { symbols: PlanSymbol[]; view: PlanView; local: (p: PlanPoint) => Local; inView: Rect; hole: Rect | null; keep: (string | null)[] }) {
+function PlanLabels({ symbols, view, local, inView, hole, keep, dragging }: { symbols: PlanSymbol[]; view: PlanView; local: (p: PlanPoint) => Local; inView: Rect; hole: Rect | null; keep: (string | null)[]; dragging: boolean }) {
+  // Each label's slot when last drawn: during a drag it goes back there while that is free, so labels do not hop as the object moves (old minor F1).
+  const [lastSlots] = useState(() => new Map<string, string>())
   const looks = new Map<string, LabelLook>()
   const requests: LabelRequest[] = []
   // The camera inset's hole shows none of the plan: a label there would not be seen (an owner no object has).
@@ -251,7 +283,9 @@ function PlanLabels({ symbols, view, local, inView, hole, keep }: { symbols: Pla
     boxes.push({ owner: s.id, box: { x: at.x - half, y: at.y - half, width: 2 * half, height: 2 * half } })
     const kept = keep.includes(s.id)
     const dim = s.kind === 'light' && !s.enabled
-    const facing = s.kind === 'light' && !beamAlongFloor(s) ? undefined : directionOfYaw(s.yaw)
+    // Its heading on the screen (the plan draws a floor point's z down the screen); none for a light aimed steeply down (a pool, no beam).
+    const heading = s.kind === 'light' && !beamAlongFloor(s) ? undefined : directionOfYaw(s.yaw)
+    const facing = heading && { x: heading.x, y: heading.z }
     looks.set(`name-${s.id}`, { text: s.name, colour: INK, weight: 600, dim })
     requests.push({ key: `name-${s.id}`, owner: s.id, text: s.name, spots: spotsInView(nameSpots(at, facing), s.name, inView), keep: kept })
     const angle = s.kind === 'light' ? beamAngle(s, view, local) : s.kind === 'camera' ? fovAngle(s, local) : null
@@ -260,12 +294,23 @@ function PlanLabels({ symbols, view, local, inView, hole, keep }: { symbols: Pla
     const key = `${s.kind === 'camera' ? 'fov' : 'beam'}-angle-${s.id}`
     looks.set(key, { text, colour: angle.colour, weight: 700, dim, testId: key })
     // Where it is usually written, else a line below or above it (a pool's angle would otherwise meet its own light's name).
-    const spots = [0, ANGLE_SHIFT_PX, -ANGLE_SHIFT_PX].map((dy): LabelSpot => ({ x: angle.at.x, y: angle.at.y + 4 + dy, anchor: 'middle' }))
+    const spots = (
+      [
+        ['usual', 0],
+        ['lower', ANGLE_SHIFT_PX],
+        ['upper', -ANGLE_SHIFT_PX],
+      ] as const
+    ).map(([slot, dy]): LabelSpot => ({ x: angle.at.x, y: angle.at.y + 4 + dy, anchor: 'middle', slot }))
     requests.push({ key, owner: s.id, text, spots: spotsInView(spots, text, inView), keep: kept })
   }
   // A stable sort: within each rank, the drawing order.
   const order = requests.sort((a, b) => labelRank(a) - labelRank(b))
-  const placed = placeLabels(order, boxes)
+  // Only while an object is dragged: after it, labels go back to their preferred places (round F review).
+  const placed = placeLabels(order, boxes, dragging ? lastSlots : undefined)
+  useEffect(() => {
+    lastSlots.clear()
+    for (const [key, at] of placed) if (at?.slot) lastSlots.set(key, at.slot)
+  })
   return (
     <g>
       {order.map((r) => {
@@ -341,11 +386,16 @@ function fovAngle(s: Extract<PlanSymbol, { kind: 'camera' }>, local: (p: PlanPoi
  * box's light as a half disc on the side it faces (180°), or a circle when it faces the floor; a bulb's as a circle all round (no angle).
  * The sun and moon shine from the sky everywhere: no beam. A gelled light's beam is filled with its gelled colour (as its helper shows it).
  */
+/** A beam's fill: stronger on the dark paper, where a deep gel at the light paper's strength nearly vanishes (deferred-minors A2). */
+const BEAM_OPACITY = 0.22
+const BEAM_OPACITY_DARK = 0.4
+
 function LightBeam({ s, view, local }: { s: LightSymbolOf; view: PlanView; local: (p: PlanPoint) => Local }) {
+  const dark = useAppearanceStore((st) => st.dark)
   if (s.inSky) return null
   const mpp = view.metresPerPixel
   const at = local(s.at)
-  const props = { fill: s.gelColour ?? LIGHT_FILL, fillOpacity: 0.22, stroke: LIGHT, strokeOpacity: 0.75, strokeWidth: 1.25 }
+  const props = { fill: s.gelColour ?? LIGHT_FILL, fillOpacity: dark ? BEAM_OPACITY_DARK : BEAM_OPACITY, stroke: LIGHT, strokeOpacity: 0.75, strokeWidth: 1.25 }
   if (s.lightType === 'point') return <circle data-testid={`beam-${s.id}`} cx={at.x} cy={at.y} r={BULB_PX} {...props} strokeDasharray="3 3" />
   if (!beamAlongFloor(s)) {
     const { centre, r, cutAt } = floorPool(s, view, local)
@@ -449,12 +499,14 @@ const BOARD_OUTLINE_PX = 9
 
 /**
  * A bounce board (M3 Task 5c) seen from above: its panel edge-on, a thick line of its width turned to its heading, in its surface's colour
- * (a white or silver board over a dark outline, so it shows on the paper), with its name.
+ * over an outline in the ink when it would not show on the paper (white and silver on the light paper, the black flag on the dark: p5 review
+ * I1), with its name.
  */
 function BoardSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'board' }>; local: (p: PlanPoint) => Local }) {
   const a = local(s.a)
   const b = local(s.b)
-  const outlined = s.surface === 'white' || s.surface === 'silver'
+  const dark = useAppearanceStore((st) => st.dark)
+  const outlined = dark ? s.surface === 'black' : s.surface === 'white' || s.surface === 'silver'
   const line = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, strokeLinecap: 'butt' as const }
   return (
     <g>
@@ -474,9 +526,10 @@ function PanelOutline({ id, outline, local, dashed }: { id: string; outline: Pla
 
 /**
  * A diffusion frame (M3 Task 5c-2) seen from above: its cloth edge-on, a white line of its width turned to its heading over a dashed dark
- * outline, with its name.
+ * outline, with its name; on the dark paper, where that outline is light, dashes of the paper over the cloth (deferred-minors A2).
  */
 function FrameSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'frame' }>; local: (p: PlanPoint) => Local }) {
+  const dark = useAppearanceStore((st) => st.dark)
   const a = local(s.a)
   const b = local(s.b)
   const line = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, strokeLinecap: 'butt' as const }
@@ -485,6 +538,7 @@ function FrameSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'frame' }>; 
       <PanelOutline id={s.id} outline={s.outline} local={local} dashed />
       <line data-testid={`frame-outline-${s.id}`} {...line} stroke={INK} strokeWidth={BOARD_OUTLINE_PX} strokeDasharray="4 3" />
       <line data-testid={`frame-${s.id}`} {...line} stroke="#ffffff" strokeWidth={BOARD_PX - 2} />
+      {dark && <line data-testid={`frame-dash-${s.id}`} {...line} stroke={PAPER} strokeWidth={BOARD_PX - 3} strokeDasharray="4 3" />}
     </g>
   )
 }
@@ -492,23 +546,26 @@ function FrameSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'frame' }>; 
 /** How far the fan beyond a diffusion frame is drawn: at least this many CSS px, and at least the frame's width; its fill is lighter than a beam's. */
 const FAN_PX = 90
 const FAN_OPACITY = 0.1
+const FAN_OPACITY_DARK = 0.2
 
 /**
  * Beyond a diffusion frame (M3 Task 5c-2) a diffused light spreads wider and softer: a lighter fan from the frame's edges, 60 degrees each
  * side of its normal (`diffusionFan`).
  */
 function DiffusionFan({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' }>; view: PlanView; local: (p: PlanPoint) => Local }) {
+  const dark = useAppearanceStore((st) => st.dark)
   const d = s.diffuser
   if (!d) return null
+  const fanOpacity = dark ? FAN_OPACITY_DARK : FAN_OPACITY
   const reach = Math.max(FAN_PX * view.metresPerPixel, Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z))
   if (Math.hypot(d.out.x, d.out.z) < 0.5) {
     // A frame lying flat spreads its light all round below it: a circle out to 60 degrees from straight down, at the floor.
     const c = local(d.centre)
     const r = (Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z) / 2 + d.height * Math.tan((FAN_SPREAD_DEG * Math.PI) / 180)) / view.metresPerPixel
-    return <circle data-testid={`fan-${s.id}`} cx={c.x} cy={c.y} r={r} fill={s.gelColour ?? LIGHT_FILL} fillOpacity={FAN_OPACITY} stroke={LIGHT} strokeOpacity={0.4} strokeWidth={1} strokeDasharray="2 3" />
+    return <circle data-testid={`fan-${s.id}`} cx={c.x} cy={c.y} r={r} fill={s.gelColour ?? LIGHT_FILL} fillOpacity={fanOpacity} stroke={LIGHT} strokeOpacity={0.4} strokeWidth={1} strokeDasharray="2 3" />
   }
   const points = diffusionFan(d.a, d.b, d.out, reach).map((p) => local(p))
-  return <polygon data-testid={`fan-${s.id}`} points={points.map((p) => `${p.x},${p.y}`).join(' ')} fill={s.gelColour ?? LIGHT_FILL} fillOpacity={FAN_OPACITY} stroke={LIGHT} strokeOpacity={0.4} strokeWidth={1} strokeDasharray="2 3" />
+  return <polygon data-testid={`fan-${s.id}`} points={points.map((p) => `${p.x},${p.y}`).join(' ')} fill={s.gelColour ?? LIGHT_FILL} fillOpacity={fanOpacity} stroke={LIGHT} strokeOpacity={0.4} strokeWidth={1} strokeDasharray="2 3" />
 }
 
 /** The colour a light's, camera's, board's or frame's aim is drawn in. */

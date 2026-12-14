@@ -1,9 +1,10 @@
 import { useMemo, useSyncExternalStore } from 'react'
+import { DARK_PILL_EDGE } from './darkPillEdge'
 import { liveViews, subscribeLiveViews } from '../engine/views/viewState'
 import { hasTarget } from '../core/scene/edit'
 import { resolveNode } from '../core/scene/resolve'
 import { useDocumentStore } from '../store/documentStore'
-import { activeShot } from '../store/resolvedNode'
+import { useActiveShot } from '../store/resolvedNode'
 import { useEditorStore, type GizmoMode } from '../store/editorStore'
 import { shownGizmoMode } from '../store/shownGizmoMode'
 import { objectRingItems } from './stage/stageRings'
@@ -53,20 +54,21 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
   // Rotate mode on an aimed light or camera: the gizmo shows move handles only, and this says why (aim-lock design, rules 4 and 10).
   const rotateMode = useEditorStore((s) => s.gizmoMode === 'rotate')
   const selectedId = useEditorStore((s) => s.selectedId)
+  const shot = useActiveShot()
   const aimed = useDocumentStore((s) => {
     if (selectedId === null || !Object.hasOwn(s.doc.nodes, selectedId)) return false
-    const n = resolveNode(s.doc, activeShot(), selectedId)
+    const n = resolveNode(s.doc, shot, selectedId)
     return hasTarget(n) && n.target !== null
   })
   const gizmoMode = useEditorStore((s) => s.gizmoMode)
   // The button pressed is the mode the gizmo shows (a light in Scale mode shows move handles: Move), not the mode last chosen.
-  const shownMode = useDocumentStore((s) => (selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? shownGizmoMode(gizmoMode, resolveNode(s.doc, activeShot(), selectedId)) : gizmoMode))
+  const shownMode = useDocumentStore((s) => (selectedId !== null && Object.hasOwn(s.doc.nodes, selectedId) ? shownGizmoMode(gizmoMode, resolveNode(s.doc, shot, selectedId)) : gizmoMode))
   const plan = useEditorStore((s) => s.editorProjection === 'plan')
   // Move, Rotate and Scale as the selection's ring offers them, with its disabled states and reasons (rule 1); none in the plan (rule 2).
   // Selected as text (a fresh list each time would never compare equal), read back below.
   const modesKey = useDocumentStore((s) => {
     if (plan || selectedId === null || !Object.hasOwn(s.doc.nodes, selectedId)) return '[]'
-    const items = objectRingItems(resolveNode(s.doc, activeShot(), selectedId), s.doc.activeCameraId === selectedId)
+    const items = objectRingItems(resolveNode(s.doc, shot, selectedId), s.doc.activeCameraId === selectedId)
     const offered: ModeButton[] = MODES.flatMap((m) => {
       const i = items.find((x) => x.id === m.label)
       return i ? [{ label: m.label, mode: m.mode, disabled: i.disabled === true, reason: i.reason ?? null }] : []
@@ -100,10 +102,12 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
           aria-pressed={shownMode === m.mode}
           aria-description={m.reason ?? undefined}
           title={m.reason ?? undefined}
-          disabled={m.disabled}
+          // A mode disabled with a reason stays tappable and says it (a touch screen shows no tooltip: old minor E3); one without is disabled.
+          disabled={m.disabled && !m.reason}
+          aria-disabled={m.disabled && m.reason ? true : undefined}
           variant={shownMode === m.mode ? 'active' : 'ghost'}
-          className={size}
-          onClick={() => editor().setGizmoMode(m.mode)}
+          className={m.disabled && m.reason ? `${size} opacity-40` : size}
+          onClick={() => (m.disabled ? m.reason && editor().showNotice(m.reason) : editor().setGizmoMode(m.mode))}
         >
           {m.label}
         </Button>
@@ -114,8 +118,9 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
       <Button aria-pressed={snap} variant={snap ? 'active' : 'ghost'} className={size} onClick={() => editor().setSnapEnabled(!snap)}>
         Snap
       </Button>
-      {rotateMode && aimed && (
-        <span className="pointer-events-none absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white">
+      {/* Not in the plan: it has no gizmo (old minor F4). */}
+      {rotateMode && aimed && !plan && (
+        <span className={`pointer-events-none absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white ${DARK_PILL_EDGE}`}>
           Aimed: move only
         </span>
       )}

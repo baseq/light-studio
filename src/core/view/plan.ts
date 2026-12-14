@@ -37,6 +37,12 @@ export function planToScreen(v: PlanView, rect: Rect, p: PlanPoint): { x: number
   }
 }
 
+/** Whether the plan drawn in `rect` shows the floor point `p` at least `marginPx` in from its edges. */
+export function planViewShows(v: PlanView, rect: Rect, p: PlanPoint, marginPx: number): boolean {
+  const s = planToScreen(v, rect, p)
+  return s.x >= rect.x + marginPx && s.x <= rect.x + rect.width - marginPx && s.y >= rect.y + marginPx && s.y <= rect.y + rect.height - marginPx
+}
+
 /** The floor point drawn at a point of `rect` (the inverse of `planToScreen`). */
 export function screenToPlan(v: PlanView, rect: Rect, s: { x: number; y: number }): PlanPoint {
   return {

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import { DARK_PILL_EDGE } from './darkPillEdge'
 import { useEditorStore } from '../store/editorStore'
 
 /** How far from the pointer the readout's near edge lies (CSS px): close to the finger, not under it. */
@@ -35,7 +36,7 @@ export function DragReadout() {
       ref={pill}
       role="status"
       data-testid="drag-readout"
-      className="pointer-events-none fixed z-30 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-sm font-medium text-white tabular-nums shadow-md"
+      className={`pointer-events-none fixed z-30 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-sm font-medium text-white tabular-nums shadow-md ${DARK_PILL_EDGE}`}
     >
       {readout.text}
     </div>

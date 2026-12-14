@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
+import { PLAN_INK } from './planInk'
+import { useAppearanceStore } from '../../store/appearanceStore'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import { gelTint, linearToSrgbHex } from '../../core/light/gels'
 import { SOFTBOX_DEFAULTS, type Softbox } from '../../core/light/modifiers/softbox'
 import { forwardOf } from '../../core/scene/aim'
-import { addNode, setTarget, updateNode } from '../../core/scene/edit'
+import { addNode, removeNode, setTarget, updateNode } from '../../core/scene/edit'
 import { createBoard, createCamera, createEmptyScene, createFrame, createLight, createProp, createWall } from '../../core/schema/factory'
 import { wallTransform } from '../../core/scene/walls'
 import { planToScreen } from '../../core/view/plan'
 import { labelBox } from '../../core/view/planLabels'
 import { registerObject } from '../../engine/objectRegistry'
-import { endTargetPreview, notePlanFrame, pickPlan, setPlanDragging } from '../../engine/plan/planScene'
+import { endTargetPreview, notePlanFrame, pickPlan, planFitBoxes, setPlanDragging } from '../../engine/plan/planScene'
 import { setLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
@@ -247,12 +249,12 @@ describe('PlanOverlay', () => {
     render(<PlanOverlay />)
     const gelled = screen.getByTestId('beam-g')
     expect(gelled.getAttribute('fill')).toBe(linearToSrgbHex(gelTint(3200, blue)))
-    expect(gelled.getAttribute('fill')).not.toBe('#fcd34d')
-    expect(gelled.getAttribute('stroke')).toBe('#b45309')
+    expect(gelled.getAttribute('fill')).not.toBe(PLAN_INK.lightFill)
+    expect(gelled.getAttribute('stroke')).toBe(PLAN_INK.light)
     expect(screen.getByTestId('beam-b').getAttribute('fill')).toBe('#ff0000')
-    expect(screen.getByTestId('beam-b').getAttribute('stroke')).toBe('#b45309')
-    expect(screen.getByTestId('beam-n').getAttribute('fill')).toBe('#fcd34d')
-    expect(screen.getByTestId('beam-n').getAttribute('stroke')).toBe('#b45309')
+    expect(screen.getByTestId('beam-b').getAttribute('stroke')).toBe(PLAN_INK.light)
+    expect(screen.getByTestId('beam-n').getAttribute('fill')).toBe(PLAN_INK.lightFill)
+    expect(screen.getByTestId('beam-n').getAttribute('stroke')).toBe(PLAN_INK.light)
   })
 
   it('a camera’s horizontal field of view is written beside it', () => {
@@ -299,6 +301,13 @@ describe('PlanOverlay', () => {
     expect(planFit.requested).toBe(1)
     expect(S().doc).toBe(doc)
     expect(S().canUndo).toBe(false)
+  })
+
+  it('Fit says what it frames, and shows a focus ring for the keyboard (old minor E5)', () => {
+    render(<PlanOverlay />)
+    const fit = screen.getByRole('button', { name: 'Fit' })
+    expect(fit).toHaveAccessibleDescription('Frames the whole set')
+    expect(fit.className).toContain('focus-visible:ring-2')
   })
 
   it('the Fit button stands just right of the scale bar, inside the visible plan (clear of a camera inset on the left, above a drawer below)', () => {
@@ -665,6 +674,16 @@ describe('PlanOverlay: walls (M3 Task 5)', () => {
   }
   const wall = (id: string) => S().doc.nodes[id] as WallNode
 
+  it('the small plan frames the objects, not the walls: walls run along the set, and framing them is framing the set (old minor D7)', () => {
+    lWalls()
+    S().apply((d) => addNode(d, { ...createProp('box', 'Table'), id: 't' }))
+    place('t', [1, 0.5, 1], 0, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)))
+    const boxes = planFitBoxes()
+    expect(boxes).toHaveLength(1)
+    expect(boxes[0]!.minX).toBeCloseTo(0.5, 6)
+    expect(boxes[0]!.maxZ).toBeCloseTo(1.5, 6)
+  })
+
   it('a selected wall shows a 44 px handle on each of its corners and no rotate handle', () => {
     lWalls()
     act(() => E().select('a'))
@@ -828,7 +847,7 @@ describe('PlanOverlay: the scene bounds (M3 Task 5b)', () => {
     expect(Number(outline.getAttribute('y'))).toBeCloseTo(nw.y, 9)
     expect(Number(outline.getAttribute('width'))).toBeCloseTo(se.x - nw.x, 9)
     expect(Number(outline.getAttribute('height'))).toBeCloseTo(se.y - nw.y, 9)
-    expect(outline).toHaveAttribute('stroke', '#a8a08e')
+    expect(outline).toHaveAttribute('stroke', PLAN_INK.bounds)
     expect(outline).toHaveAttribute('stroke-width', '1.5')
     expect(outline.getAttribute('stroke-dasharray')).toBeTruthy()
     expect(outline).toHaveAttribute('fill', 'none')
@@ -836,7 +855,7 @@ describe('PlanOverlay: the scene bounds (M3 Task 5b)', () => {
     const tint = screen.getByTestId('plan-bounds-tint')
     expect(tint).toHaveAttribute('fill-rule', 'evenodd')
     expect(tint).toHaveAttribute('fill', '#000000')
-    expect(tint).toHaveAttribute('fill-opacity', '0.04')
+    expect(tint).toHaveAttribute('fill-opacity', PLAN_INK.outsideOpacity)
     // Page corners for the e2e tests.
     const g = screen.getByTestId('plan-bounds')
     expect(Number(g.getAttribute('data-left'))).toBeCloseTo(nw.x, 9)
@@ -878,7 +897,7 @@ describe('PlanOverlay: bounce boards (M3 Task 5c)', () => {
     expect(line.getAttribute('stroke')).toBe('#ffffff')
     expect(Number(line.getAttribute('stroke-width'))).toBeGreaterThanOrEqual(5)
     // White and silver get a dark outline under them.
-    expect(screen.getByTestId('board-outline-b').getAttribute('stroke')).toBe('#1f2328')
+    expect(screen.getByTestId('board-outline-b').getAttribute('stroke')).toBe(PLAN_INK.ink)
     expect(screen.getByText('Bounce board 1')).toBeTruthy()
   })
 
@@ -891,6 +910,21 @@ describe('PlanOverlay: bounce boards (M3 Task 5c)', () => {
     S().apply((d) => updateNode(d, null, 'b', { surface: 'black' }))
     render(<PlanOverlay />)
     expect(screen.getByTestId('board-b').getAttribute('stroke')).toBe('#111111')
+  })
+
+  it('on dark paper the black flag is the one outlined (in the light ink), and white needs none: each board shows on its paper (p5 review I1)', () => {
+    useAppearanceStore.setState({ dark: true })
+    try {
+      board([0, 1.3, 0], { surface: 'black' })
+      const { unmount } = render(<PlanOverlay />)
+      expect(screen.getByTestId('board-outline-b').getAttribute('stroke')).toBe(PLAN_INK.ink)
+      unmount()
+      S().apply((d) => updateNode(d, null, 'b', { surface: 'white' }))
+      render(<PlanOverlay />)
+      expect(screen.queryByTestId('board-outline-b')).toBeNull()
+    } finally {
+      useAppearanceStore.setState({ dark: false })
+    }
   })
 
   it('an aimed board shows its target dot and the line to it; turned to face east, its line runs north-south', () => {
@@ -933,6 +967,30 @@ describe('PlanOverlay: diffusion frames (M3 Task 5c-2)', () => {
     expect(Math.abs(Number(line.getAttribute('x2')) - Number(line.getAttribute('x1')))).toBeCloseTo(122, 6)
     expect(screen.getByTestId('frame-outline-f').getAttribute('stroke-dasharray')).toBeTruthy()
     expect(screen.getByText('Diffusion frame 1')).toBeTruthy()
+  })
+
+  it('on dark paper a frame’s cloth carries dark dashes over it (never a white board), and beams and fans are filled stronger (deferred-minors A2)', () => {
+    rig()
+    const light = render(<PlanOverlay />)
+    expect(screen.queryByTestId('frame-dash-f')).toBeNull()
+    const beamLight = Number(screen.getByTestId('beam-l').getAttribute('fill-opacity'))
+    const fanLight = Number(screen.getByTestId('fan-l').getAttribute('fill-opacity'))
+    expect(beamLight).toBe(0.22)
+    light.unmount()
+    useAppearanceStore.setState({ dark: true })
+    try {
+      render(<PlanOverlay />)
+      const dash = screen.getByTestId('frame-dash-f')
+      expect(dash.getAttribute('stroke')).toBe(PLAN_INK.paper)
+      expect(dash.getAttribute('stroke-dasharray')).toBeTruthy()
+      const beamDark = Number(screen.getByTestId('beam-l').getAttribute('fill-opacity'))
+      const fanDark = Number(screen.getByTestId('fan-l').getAttribute('fill-opacity'))
+      expect(beamDark).toBeGreaterThanOrEqual(0.4)
+      expect(fanDark).toBeGreaterThan(fanLight)
+      expect(fanDark).toBeLessThan(beamDark)
+    } finally {
+      useAppearanceStore.setState({ dark: false })
+    }
   })
 
   it('cuts the light’s beam at the frame and draws a wider, lighter fan beyond it, from its edges at 60° each side', () => {
@@ -1059,14 +1117,16 @@ describe('PlanOverlay: labels never print over each other (plan-labels design, U
     expect(labelBox({ x: Number(name.getAttribute('x')), y: Number(name.getAttribute('y')), anchor: 'middle' }, 'Fresnel 2').x).toBeGreaterThanOrEqual(0)
   })
 
-  it('a name keeps out of the camera inset’s hole: a spot facing right beside it writes its name on its right', () => {
+  it('a name keeps out of the camera inset’s hole, and off its own beam: a spot facing right beside it writes its name above it', () => {
     const corner = { x: 16, y: 404, width: 240, height: 180 }
     setLiveViews({ device: { editor: RECT, camera: corner, gate: null, legend: null, arrangement: 'inset', inset: 'camera' }, css: { editor: RECT, camera: corner, gate: null, legend: null }, arrangement: 'inset', inset: 'camera', pixelRatio: 1 })
     S().apply((d) => addNode(d, { ...createLight('spot', 'Fresnel 1'), id: 'l' }))
-    // Drawn at (290, 420), facing east: its name would usually go left, into the hole.
+    // Drawn at (290, 420), facing east: its name would usually go left, into the hole; right is its beam (old minor F1).
     place('l', [-1.1, 2, 1.2], -Math.PI / 2)
     render(<PlanOverlay />)
-    expect(screen.getByText('Fresnel 1').getAttribute('text-anchor')).toBe('start')
+    const name = screen.getByText('Fresnel 1')
+    expect(name.getAttribute('text-anchor')).toBe('middle')
+    expect(Number(name.getAttribute('y'))).toBeLessThan(420)
   })
 
   it('an object wholly under the drawer: every place runs past the plan in view, so its name keeps its usual side (rule 2)', () => {
@@ -1074,6 +1134,29 @@ describe('PlanOverlay: labels never print over each other (plan-labels design, U
     place('l', [3, 2, 0])
     render(<PlanOverlay visible={(r) => ({ ...r, width: r.width - 300 })} />)
     expect(screen.getByText('Fresnel 1').getAttribute('text-anchor')).toBe('start')
+  })
+
+  it('during a drag a name stays on the side it took while that is free; after it, it goes back to its first free place (old minor F1)', () => {
+    S().apply((d) => addNode(d, { ...createLight('point', 'Key light'), id: 'a' }))
+    S().apply((d) => addNode(d, { ...createLight('point', 'Fill'), id: 'b' }))
+    place('a', [0, 2, 0])
+    const b = place('b', [0.5, 2, 0])
+    setPlanDragging('b')
+    try {
+      const { rerender } = render(<PlanOverlay />)
+      // Fill's symbol, half a metre to the right, takes Key light's right side: its name goes left.
+      expect(screen.getByText('Key light').getAttribute('text-anchor')).toBe('end')
+      b.position.set(0.5, 2, 3)
+      b.updateMatrixWorld(true)
+      rerender(<PlanOverlay />)
+      expect(screen.getByText('Key light').getAttribute('text-anchor')).toBe('end')
+      setPlanDragging(null)
+      rerender(<PlanOverlay />)
+      // Not left out of its preferred place for good (round F review).
+      expect(screen.getByText('Key light').getAttribute('text-anchor')).toBe('start')
+    } finally {
+      setPlanDragging(null)
+    }
   })
 
   it('angles say what they are: a light’s beam, a camera’s view', () => {
@@ -1095,5 +1178,102 @@ describe('PlanOverlay: labels never print over each other (plan-labels design, U
     render(<PlanOverlay />)
     expect(screen.getByTestId('beam-angle-b')).toBeInTheDocument()
     expect(screen.queryByTestId('beam-angle-a')).toBeNull()
+  })
+})
+
+describe('objects in the plan can be found by name (UX review p4)', () => {
+  const boxMesh = () => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1))
+  const centreOf = (el: HTMLElement) => ({ x: parseFloat(el.style.left) + parseFloat(el.style.width) / 2, y: parseFloat(el.style.top) + parseFloat(el.style.height) / 2 })
+
+  it('a named button over each shown object, at the middle of its footprint; activating it selects it', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box 1'), id: 'p' }))
+    S().apply((d) => addNode(d, { ...createLight('spot', 'Fresnel spot 1'), id: 'l' }))
+    const mesh = boxMesh()
+    mesh.position.set(0.5, 0, 0) // the footprint's middle is 0.5 m east of the object's origin
+    place('p', [1, 0, 2], 0, mesh)
+    place('l', [-1, 2, -1])
+    render(<PlanOverlay />)
+    const box = screen.getByRole('button', { name: 'Box 1' })
+    const light = screen.getByRole('button', { name: 'Fresnel spot 1' })
+    const at = planToScreen(VIEW, RECT, { x: 1.5, z: 2 })
+    expect(centreOf(box).x).toBeCloseTo(at.x, 3)
+    expect(centreOf(box).y).toBeCloseTo(at.y, 3)
+    const l = planToScreen(VIEW, RECT, { x: -1, z: -1 })
+    expect(centreOf(light).x).toBeCloseTo(l.x, 3)
+    expect(centreOf(light).y).toBeCloseTo(l.y, 3)
+    expect(box).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(box)
+    expect(E().selectedId).toBe('p')
+    expect(screen.getByRole('button', { name: 'Box 1' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('objects that share a name are told apart: "Box, 1 of 2" and "Box, 2 of 2" in scene order; a unique name stays as it is (deferred-minors B2)', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box'), id: 'a' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box'), id: 'b' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Table'), id: 't' }))
+    place('a', [-1, 0, 0], 0, boxMesh())
+    place('b', [1, 0, 0], 0, boxMesh())
+    place('t', [0, 0, 1], 0, boxMesh())
+    render(<PlanOverlay />)
+    fireEvent.click(screen.getByRole('button', { name: 'Box, 2 of 2' }))
+    expect(E().selectedId).toBe('b')
+    expect(screen.getByRole('button', { name: 'Box, 1 of 2' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Table' })).toBeInTheDocument()
+  })
+
+  it('numbers shared names in the scene’s order (the Objects list’s), which a delete and its undo keep (B2 review)', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box'), id: 'a' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box'), id: 'b' }))
+    S().apply((d) => removeNode(d, 'a'))
+    S().undo()
+    // The undo puts 'a' back at the end of the nodes' keys, but first in the scene's order.
+    expect(Object.keys(S().doc.nodes).indexOf('a')).toBeGreaterThan(Object.keys(S().doc.nodes).indexOf('b'))
+    place('a', [-1, 0, 0], 0, boxMesh())
+    place('b', [1, 0, 0], 0, boxMesh())
+    render(<PlanOverlay />)
+    fireEvent.click(screen.getByRole('button', { name: 'Box, 1 of 2' }))
+    expect(E().selectedId).toBe('a')
+  })
+
+  it('none for a hidden object, one outside the plan in view, or while drawing walls', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Hidden box'), id: 'h' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Far box'), id: 'f' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Near box'), id: 'n' }))
+    place('h', [0, 0, 0], 0, boxMesh()).visible = false
+    place('f', [0, 0, 2.5], 0, boxMesh()) // 250 px below the centre: under a drawer covering the lower half
+    place('n', [0, 0, 0], 0, boxMesh())
+    const { unmount } = render(<PlanOverlay visible={(r) => ({ ...r, height: r.height / 2 })} />)
+    expect(screen.queryByRole('button', { name: 'Hidden box' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Far box' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Near box' })).toBeInTheDocument()
+    unmount()
+    act(() => E().setWallMode(true))
+    render(<PlanOverlay />)
+    expect(screen.queryByRole('button', { name: 'Near box' })).toBeNull()
+  })
+})
+
+describe('a named button keeps its place for whoever is on it (p4 review fixes)', () => {
+  it('the selected object’s button stays when the drawer covers it, and a focused one stays when it leaves the plan in view', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box 1'), id: 'p' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box 2'), id: 'q' }))
+    place('p', [0, 0, 2.5], 0, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1))) // in the lower half
+    place('q', [0, 0, 2.6], 0, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)))
+    const half = (r: typeof RECT) => ({ ...r, height: r.height / 2 })
+    const { rerender } = render(<PlanOverlay />)
+    const one = screen.getByRole('button', { name: 'Box 1' })
+    one.focus()
+    fireEvent.click(one)
+    rerender(<PlanOverlay visible={half} />) // the drawer opens over the lower half
+    expect(screen.getByRole('button', { name: 'Box 1' })).toBe(document.activeElement)
+    // Box 2: focused (not selected) while in view, then the drawer and bars cover it: still there, still focused.
+    rerender(<PlanOverlay />)
+    const two = screen.getByRole('button', { name: 'Box 2' })
+    act(() => two.focus())
+    rerender(<PlanOverlay visible={(r) => ({ ...r, height: r.height / 4 })} />)
+    expect(screen.getByRole('button', { name: 'Box 2' })).toBe(document.activeElement)
+    act(() => two.blur())
+    rerender(<PlanOverlay visible={(r) => ({ ...r, height: r.height / 3 })} />)
+    expect(screen.queryByRole('button', { name: 'Box 2' })).toBeNull()
   })
 })

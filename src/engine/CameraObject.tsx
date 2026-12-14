@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import type { CameraNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
+import { useEditorStore } from '../store/editorStore'
 import { frustumPoints } from './cameraFrustum'
-import { BODY_CENTRE_Z, BODY_SIZE, LENS_LENGTH, LENS_RADIUS, PICK_CENTRE_Z, PICK_SIZE, registerCameraHelper } from './cameraHelpers'
+import { BODY_CENTRE_Z, BODY_SIZE, CAMERA_OUTLINE, cameraOutlineShown, LENS_LENGTH, LENS_RADIUS, PICK_CENTRE_Z, PICK_SIZE, registerCameraHelper } from './cameraHelpers'
+import { requestEditorFrame } from './frames'
 import { EDITOR_ONLY } from './metering'
 
 /** The helper colours, as sRGB hex: the active camera is drawn in a different colour from the others. */
@@ -18,6 +20,10 @@ const BODY_FILL = '#2c3038'
  */
 export function CameraObject({ node }: { node: CameraNode }) {
   const active = useDocumentStore((s) => s.doc.activeCameraId === node.id)
+  // The field-of-view outline only where it helps (camera-outlines design): every camera's in the Camera stage, the selected one's, and in
+  // the Light stage the active one's.
+  const outline = useEditorStore((s) => cameraOutlineShown(s.stage, s.selectedId === node.id, active))
+  useEffect(() => requestEditorFrame(), [outline])
   const { sensorWidth, sensorHeight, focalLength, focusDistance } = node
   const colour = active ? ACTIVE_CAMERA_COLOUR : CAMERA_COLOUR
   const frustum = useMemo(() => new THREE.BufferGeometry().setFromPoints(frustumPoints(sensorWidth, sensorHeight, focalLength, focusDistance).map((p) => new THREE.Vector3(...p))), [sensorWidth, sensorHeight, focalLength, focusDistance])
@@ -39,7 +45,7 @@ export function CameraObject({ node }: { node: CameraNode }) {
         <cylinderGeometry args={[LENS_RADIUS, LENS_RADIUS, LENS_LENGTH, 20]} />
         <meshBasicMaterial color={colour} toneMapped={false} />
       </mesh>
-      <lineSegments geometry={frustum} raycast={() => null} frustumCulled={false} castShadow={false} receiveShadow={false}>
+      <lineSegments name={CAMERA_OUTLINE} visible={outline} geometry={frustum} raycast={() => null} frustumCulled={false} castShadow={false} receiveShadow={false}>
         <lineBasicMaterial color={colour} toneMapped={false} />
       </lineSegments>
       <mesh position={[0, 0, PICK_CENTRE_Z]} castShadow={false} receiveShadow={false}>

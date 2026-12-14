@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { gelOutputFactor, GELS, gelSwatchHex, gelTransmission, type Gel, type GelId } from '../core/light/gels'
 import { fNumberFor, fStopLabel, meterLux, stopsLabel } from '../core/light/meter'
 import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
@@ -20,6 +20,7 @@ import { activeShot, liveShotId } from '../store/resolvedNode'
 import { ColourField } from './ColourField'
 import { ModifierSection } from './ModifierSection'
 import { Button } from './components/ui/button'
+import { announce } from './announcer'
 import { SliderField } from './SliderField'
 
 const KELVIN_PRESETS = [2700, 3200, 4300, 5600, 6500] as const
@@ -176,11 +177,16 @@ const STOP_STEPS = [
  */
 const outputRange = (intensity: number, min: number) => ({ lo: Math.min(min, intensity), hi: Math.max(MAX_OUTPUT, intensity) })
 
-/** Output up or down by stops (brightness-in-stops rule 1), held to the slider's range; nothing is committed when it would not change. */
+/**
+ * Output up or down by stops (brightness-in-stops rule 1), held to the slider's range, rounded to 3 significant figures (at most 0.007 of a stop; no long tails such as
+ * 999.9999999 lm); a step down never brightens (a light at 0 lm stays off: old minor D3). Nothing
+ * is committed when it would not change.
+ */
 function StopButtons({ node, min, readOnly }: { node: LightNode; min: number; readOnly: boolean }) {
   const step = (stops: number) => {
     const { lo, hi } = outputRange(node.intensity, min)
-    const next = Math.min(hi, Math.max(lo, node.intensity * 2 ** stops))
+    const raw = Math.min(hi, Math.max(lo, Number((node.intensity * 2 ** stops).toPrecision(3))))
+    const next = stops < 0 ? Math.min(node.intensity, raw) : raw
     if (next !== node.intensity) commit(node.id, { intensity: next })
   }
   return (
@@ -201,6 +207,29 @@ const ndText = (nd: number) => (nd > 0 ? `${Number(nd.toPrecision(3))} stops ND`
  * What an incident meter at the light's target reads from this light alone (brightness-in-stops rule 3): its lux, and the f-stop for the
  * camera the camera view shows, with that camera's settings named. Only for a light that is on and aimed, or a sun.
  */
+/** How long the reading must hold still before it is read out (ms): a drag is read once, at its end. */
+const READING_SETTLE_MS = 700
+
+/**
+ * The reading at the target, read out once it has held still for `READING_SETTLE_MS` (old minor E6): the output itself is not a live
+ * region, which would announce every step of a slider drag. A light newly selected is not read out (its reading did not change).
+ */
+function SpokenReading({ id, text }: { id: string; text: string }) {
+  const last = useRef({ id, text })
+  useEffect(() => {
+    const before = last.current
+    last.current = { id, text }
+    if (before.id !== id || before.text === text) return
+    const timer = setTimeout(() => announce(`At target: ${text}`), READING_SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [id, text])
+  return (
+    <output aria-label="At target" aria-live="off" className="tabular-nums">
+      {text}
+    </output>
+  )
+}
+
 function TargetReading({ node }: { node: LightNode }) {
   const shotId = useEditorStore((s) => s.activeShotId)
   const selectedId = useEditorStore((s) => s.selectedId)
@@ -235,14 +264,12 @@ function TargetReading({ node }: { node: LightNode }) {
   const camera = cameraId ? (resolveNode(doc, shot, cameraId) as CameraNode) : null
   const t = camera ? shutterSeconds(camera.shutterAngle, camera.frameRate) : 0
   const n = camera ? fNumberFor(lux, camera.iso, t, camera.ndStops) : null
-  const help = camera ? `For ${camera.name}: ISO ${camera.iso}, ${shutterText(t)}, ${ndText(camera.ndStops)}.` : 'Add a camera to read an f-stop.'
+  const help = camera ? `For ${camera.name}: ISO ${Math.round(camera.iso)}, ${shutterText(t)}, ${ndText(camera.ndStops)}.` : 'Add a camera to read an f-stop.'
   return (
     <div className="flex flex-col gap-0.5">
       <div className="flex items-center justify-between text-sm">
         <span className="text-xs font-medium text-muted-foreground">At target</span>
-        <output aria-label="At target" className="tabular-nums">
-          {Number(lux.toPrecision(3))} lux{n !== null ? ` · ${fStopLabel(n)}` : ''}
-        </output>
+        <SpokenReading id={node.id} text={`${Number(lux.toPrecision(3))} lux${n !== null ? ` · ${fStopLabel(n)}` : ''}`} />
       </div>
       <p className="text-xs text-muted-foreground">{help} This light alone, no bounce.</p>
     </div>

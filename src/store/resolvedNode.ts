@@ -15,6 +15,15 @@ export function activeShot(): string | null {
 }
 
 /**
+ * The active shot as a hook: a component that reads `activeShot()` inside a store selector does not render again when the shot changes
+ * (old minor D2); one that takes the shot from here does, and its selectors see the new shot.
+ */
+export function useActiveShot(): string | null {
+  const activeShotId = useEditorStore((s) => s.activeShotId)
+  return useDocumentStore((s) => liveShotId(s.doc, activeShotId))
+}
+
+/**
  * The node as seen in the active shot. The base node and its override are selected separately
  * (both keep their identity until edited) and merged in a memo, so the snapshot is stable.
  * An unknown active shot falls back to the base node.

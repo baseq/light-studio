@@ -46,7 +46,7 @@ export type HoldOptions = {
  *
  * On a hold it first calls `release(pointerId)` (the orbit and the gizmo drop the pointer, so the rest of its life moves and ends nothing),
  * then `pick` at the pointer's latest position and `onHold`. The click the held pointer's release may still produce is swallowed (at the
- * window, in the capture phase, before anything on the page sees it), up to the next press of any other pointer (anywhere, even with the
+ * window, in the capture phase, before anything on the page sees it), up to the next press of any pointer (anywhere, even with the
  * held one still down) or `CLICK_AFTER_HOLD_MS` after the release. Every context menu on `el` is prevented, a touch long-press's included (the hold has already happened, or will not). While
  * installed, `el` has the long-press callout and text selection turned off. Returns the function that uninstalls it all.
  */
@@ -122,10 +122,12 @@ export function createHoldDetector(el: HTMLElement, pick: HoldPick, onHold: (e: 
       swallowTimer = setTimeout(stopSwallowing, CLICK_AFTER_HOLD_MS)
     }
   }
-  // A press by any pointer but a held one (a tap on a ring item, say, with the holding finger still down or already lifted) comes after the
-  // hold's own click, if there was one: its click is its own.
+  // Any press (a tap on a ring item, say, with the holding finger still down or already lifted) comes after the hold's own click, if there
+  // was one: its click is its own. A held pointer cannot go down again while down, so a press with a held pointer's id is a new press whose
+  // release was lost (a mouse or pen reuses its id: let go outside the window); it is no longer held (deferred-minors A3).
   const onAnyDown = (e: PointerEvent) => {
-    if (!held.has(e.pointerId)) stopSwallowing()
+    held.delete(e.pointerId)
+    stopSwallowing()
   }
   const onClick = (e: MouseEvent) => {
     if (!swallowClick) return

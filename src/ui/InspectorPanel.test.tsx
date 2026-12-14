@@ -14,6 +14,7 @@ import { SelectedSettings } from './testing/SelectedSettings'
 import { registerObject } from '../engine/objectRegistry'
 import type { ObstacleBox } from '../engine/obstacleBoxes'
 import { setTarget } from '../core/scene/edit'
+import { AIMED_ROTATE_REASON } from './aimLock'
 
 const S = () => useDocumentStore.getState()
 const obstacles = vi.hoisted(() => ({ boxes: null as ObstacleBox[] | null }))
@@ -743,6 +744,46 @@ describe('the fields say when they did not take what was typed (UX review m10)',
     useEditorStore.getState().select('c')
     render(<SelectedSettings />)
     await commit('Sensor width', '0')
-    expect(note('Sensor width')).toHaveTextContent(/^Takes [\d.]+ to [\d.]+ · kept [\d.]+$/)
+    expect(note('Sensor width')).toHaveTextContent('Takes 4 to 70 mm · kept 36 mm')
+    await commit('Sensor height', '99')
+    expect(note('Sensor height')).toHaveTextContent(/^Takes 4 to 70 mm · kept [\d.]+ mm$/)
   })
+
+  it('a wall’s Thickness note names its unit, which only its row title shows (old minor F2)', async () => {
+    S().apply((d) => addNode(d, { ...createWall({ x: 0, z: 0 }, { x: 3, z: 4 }, 'Wall 1')!, id: 'w' }))
+    useEditorStore.getState().select('w')
+    render(<SelectedSettings />)
+    await commit('Thickness', '5')
+    expect(note('Thickness')).toHaveTextContent('Takes 0.02 to 1 m · kept 0.1 m')
+  })
+})
+
+it('an aimed light’s disabled Rotation fields are described by the reason shown under them (old minor E2)', () => {
+  S().apply((d) => {
+    addNode(d, { ...createLight('spot', 'Key'), id: 'l' })
+    setTarget(d, null, 'l', { x: 0, y: 0, z: 0 })
+  })
+  useEditorStore.setState({ selectedId: 'l' })
+  render(<SelectedSettings />)
+  for (const axis of ['X', 'Y', 'Z']) {
+    const field = screen.getByLabelText(`Rotation ${axis}`)
+    expect(field).toBeDisabled()
+    expect(field).toHaveAccessibleDescription(AIMED_ROTATE_REASON)
+  }
+})
+
+it('a field note stays with its object: selecting another with the same value shows none (old minors E8 review)', async () => {
+  S().apply((d) => {
+    addNode(d, { ...createProp('box', 'A'), id: 'a' })
+    addNode(d, { ...createProp('box', 'B'), id: 'b' })
+  })
+  useEditorStore.setState({ selectedId: 'a' })
+  render(<SelectedSettings />)
+  const field = screen.getByLabelText('Rotation X') as HTMLInputElement
+  await userEvent.clear(field)
+  await userEvent.type(field, 'abc')
+  await userEvent.tab()
+  expect(screen.getByRole('status', { name: 'Rotation X note' })).toBeInTheDocument()
+  act(() => useEditorStore.setState({ selectedId: 'b' }))
+  expect(screen.queryByRole('status', { name: 'Rotation X note' })).toBeNull()
 })

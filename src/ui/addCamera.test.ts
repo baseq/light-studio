@@ -6,6 +6,8 @@ import { createCamera, createEmptyScene, createProp } from '../core/schema/facto
 import type { CameraNode, Transform } from '../core/schema/types'
 import type { CameraPose } from '../engine/cameraPose'
 import { registerObject } from '../engine/objectRegistry'
+import { notePlanFitted, planFitPending } from '../engine/plan/PlanCamera'
+import { setLiveViews } from '../engine/views/viewState'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { addCamera, deleteSelected, duplicateSelected, makeCameraActive, setCameraFromView } from './actions'
@@ -232,6 +234,29 @@ describe('active camera', () => {
   })
 })
 
+describe('the small plan shows a camera added outside it (old minor D7)', () => {
+  const rect = { x: 0, y: 0, width: 200, height: 200 }
+  const live = (inset: 'editor' | null) =>
+    setLiveViews({ device: { editor: rect, camera: null, arrangement: 'inset' } as never, css: { editor: rect, camera: null, gate: null, legend: null }, arrangement: 'inset', inset, pixelRatio: 1 })
+  afterEach(() => setLiveViews(null))
+  it('a camera added outside the small plan fits it again; one added inside leaves the view (and its pinch) alone', () => {
+    live('editor')
+    useEditorStore.setState({ planView: { centre: { x: 0, z: 0 }, metresPerPixel: 0.01 } }) // 2 m across
+    notePlanFitted()
+    addCamera({ x: 0.2, y: 1.6, z: 0.2 })
+    expect(planFitPending()).toBe(false)
+    addCamera({ x: 5, y: 1.6, z: 0 })
+    expect(planFitPending()).toBe(true)
+  })
+  it('the full-size plan, which frames the whole set, is left alone', () => {
+    live(null)
+    useEditorStore.setState({ planView: { centre: { x: 0, z: 0 }, metresPerPixel: 0.01 } })
+    notePlanFitted()
+    addCamera({ x: 5, y: 1.6, z: 0 })
+    expect(planFitPending()).toBe(false)
+  })
+})
+
 describe('setCameraFromView', () => {
   const quat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.3, 0.8, 0.1, 'YXZ'))
   const pose = (): CameraPose => ({ position: { x: 1.5, y: 2.25, z: -3 }, direction: { x: 0, y: 0, z: -1 }, rotation: { x: quat.x, y: quat.y, z: quat.z, w: quat.w }, target: { x: 0, y: 0, z: 0 } })
@@ -248,6 +273,20 @@ describe('setCameraFromView', () => {
     expect(t.scale).toEqual(before.scale)
     S().undo()
     expect((S().doc.nodes[c.id] as CameraNode).transform).toEqual(before)
+  })
+  it('an aimed camera set from a view looking straight down keeps the view’s heading (the top of the picture), not another (old minor D1)', () => {
+    addCamera()
+    const c = cameras()[0]!
+    S().apply((d) => setTarget(d, null, c.id, { x: 0, y: 0, z: 0 }))
+    // Straight down, the top of the picture towards +X (yaw -90°).
+    const down = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, -Math.PI / 2, 0, 'YXZ'))
+    camera.pose = { position: { x: 1, y: 3, z: 1 }, direction: { x: 0, y: -1, z: 0 }, rotation: { x: down.x, y: down.y, z: down.z, w: down.w }, target: { x: 1, y: 0, z: 1 } }
+    setCameraFromView(c.id, (S().doc.nodes[c.id] as CameraNode).transform)
+    const r = (S().doc.nodes[c.id] as CameraNode).transform.rotation
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w))
+    // The picture's top still points to +X on the floor.
+    expect(up.x).toBeGreaterThan(0.9)
+    expect(Math.abs(up.z)).toBeLessThan(0.1)
   })
   it('does nothing without a canvas', () => {
     addCamera()

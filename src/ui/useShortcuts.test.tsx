@@ -169,3 +169,18 @@ describe('walls (M3 Task 5)', () => {
     expect(useEditorStore.getState().wallMode).toBe(false)
   })
 })
+
+it('1, 2 and 3 do not change the stage while a menu (Options, a ring) is open: its items belong to the stage it opened on (old minor D6)', async () => {
+  const { unmount } = render(
+    <>
+      <Harness modal={false} />
+      <div role="menu" aria-label="Options" />
+    </>,
+  )
+  await userEvent.keyboard('2')
+  expect(useEditorStore.getState().stage).toBe(EDITOR_DEFAULTS.stage)
+  unmount()
+  render(<Harness modal={false} />)
+  await userEvent.keyboard('3')
+  expect(useEditorStore.getState().stage).toBe('camera')
+})

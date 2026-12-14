@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createEmptyScene } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
+import { useAppearanceStore } from '../store/appearanceStore'
 import { SceneMenu } from './SceneMenu'
+
+afterEach(() => {
+  localStorage.clear()
+  useAppearanceStore.setState({ choice: 'automatic', deviceDark: false, dark: false })
+})
 
 beforeEach(() => {
   useDocumentStore.getState().setReadOnly(false)
@@ -62,6 +68,41 @@ it('offers no layout to switch to: the stage screen is the only one (M3)', async
   await userEvent.click(screen.getByRole('button', { name: /^Scene menu/ }))
   expect(screen.getByRole('button', { name: 'New scene' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /^Use the/ })).toBeNull()
+})
+
+it('offers Appearance: Automatic, Light or Dark, the choice marked; choosing keeps the menu open and edits no scene (dark-appearance design)', async () => {
+  localStorage.clear()
+  useAppearanceStore.setState({ choice: 'automatic', deviceDark: false, dark: false })
+  setup()
+  await userEvent.click(screen.getByRole('button', { name: /^Scene menu/ }))
+  const group = screen.getByRole('radiogroup', { name: 'Appearance' })
+  const radios = within(group).getAllByRole('radio')
+  expect(radios.map((r) => r.textContent)).toEqual(['Automatic', 'Light', 'Dark'])
+  expect(within(group).getByRole('radio', { name: 'Automatic' })).toHaveAttribute('aria-checked', 'true')
+  const doc = useDocumentStore.getState().doc
+  await userEvent.click(within(group).getByRole('radio', { name: 'Dark' }))
+  expect(useAppearanceStore.getState()).toMatchObject({ choice: 'dark', dark: true })
+  expect(within(group).getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true')
+  expect(within(group).getByRole('radio', { name: 'Automatic' })).toHaveAttribute('aria-checked', 'false')
+  expect(useDocumentStore.getState().doc).toBe(doc)
+})
+
+it('Appearance has one Tab stop; the arrow keys move and choose, wrapping (deferred-minors B1)', async () => {
+  localStorage.clear()
+  useAppearanceStore.setState({ choice: 'automatic', deviceDark: false, dark: false })
+  setup()
+  await userEvent.click(screen.getByRole('button', { name: /^Scene menu/ }))
+  const group = screen.getByRole('radiogroup', { name: 'Appearance' })
+  const radio = (name: string) => within(group).getByRole('radio', { name })
+  expect([radio('Automatic').tabIndex, radio('Light').tabIndex, radio('Dark').tabIndex]).toEqual([0, -1, -1])
+  radio('Automatic').focus()
+  await userEvent.keyboard('{ArrowRight}')
+  expect(useAppearanceStore.getState().choice).toBe('light')
+  expect(radio('Light')).toHaveFocus()
+  expect(radio('Light').tabIndex).toBe(0)
+  await userEvent.keyboard('{ArrowLeft}{ArrowLeft}')
+  expect(useAppearanceStore.getState().choice).toBe('dark')
+  expect(radio('Dark')).toHaveFocus()
 })
 
 describe('the New scene dialog (M3 Task 5b)', () => {
@@ -143,4 +184,11 @@ describe('the New scene dialog (M3 Task 5b)', () => {
     expect(field('Width value')).toHaveValue('30')
     expect(useDocumentStore.getState().canUndo).toBe(false)
   })
+})
+
+it('the rename field is named exactly "Scene name" (UX review p4)', async () => {
+  setup()
+  await userEvent.click(screen.getByRole('button', { name: /^Scene menu/ }))
+  await userEvent.click(screen.getByRole('button', { name: /^Rename/ }))
+  expect(screen.getByRole('textbox', { name: 'Scene name' })).toHaveValue('Kitchen')
 })

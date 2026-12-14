@@ -1,7 +1,11 @@
 import * as THREE from 'three'
 import { planToScreen, type PlanView } from '../../core/view/plan'
 import { EDITOR_ONLY, PLAN_HIDDEN } from '../editorOnly'
-import { createSavedPlanLook, drawPlan, enterPlanLook, leavePlanLook, PLAN_COLOURS, PLAN_EYE_Y, placePlanGrid, syncPlanCamera } from './planLook'
+import { createSavedPlanLook, drawPlan, enterPlanLook, leavePlanLook, PLAN_COLOURS, PLAN_COLOURS_DARK, PLAN_EYE_Y, placePlanGrid, syncPlanCamera } from './planLook'
+import { useAppearanceStore } from '../../store/appearanceStore'
+
+// A failed dark assertion must not leave later tests drawing the dark palette.
+afterEach(() => useAppearanceStore.setState({ dark: false }))
 
 describe('syncPlanCamera', () => {
   it('looks straight down with north (-Z) up: a world point lands where planToScreen puts it, at any height', () => {
@@ -131,5 +135,37 @@ describe('boards and frames in the plan (review I1)', () => {
     expect(prop.visible).toBe(true)
     leavePlanLook(s, saved)
     expect(panel.visible).toBe(true)
+  })
+
+  it('the dark plan reads as a plan on dark paper: paper darkest, tops lighter than sides, the outline lightest (dark-appearance design, rule 4)', () => {
+    const lum = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!
+    const d = PLAN_COLOURS_DARK
+    expect(lum(d.top)).toBeGreaterThan(lum(d.paper) + 0.15)
+    expect(lum(d.top)).toBeGreaterThan(lum(d.side))
+    expect(lum(d.side)).toBeGreaterThan(lum(d.paper) + 0.03)
+    expect(lum(d.outline)).toBeGreaterThan(lum(d.top) + 0.3)
+    expect(lum(d.major)).toBeGreaterThan(lum(d.paper))
+    expect(lum(d.axis)).toBeGreaterThan(lum(d.major))
+  })
+
+  it('drawPlan takes the dark set while the appearance is dark, and the light set again after', () => {
+    const s = new THREE.Scene()
+    s.add(new THREE.Mesh(new THREE.BoxGeometry()))
+    const clear = new THREE.Color()
+    const mats: THREE.ShaderMaterial[] = []
+    const gl = { setClearColor: (c: THREE.Color) => clear.copy(c), clear: () => {}, render: (sc: THREE.Scene) => sc.overrideMaterial && mats.push(sc.overrideMaterial as THREE.ShaderMaterial) }
+    const look = createSavedPlanLook()
+    const draw = () => drawPlan(gl as unknown as THREE.WebGLRenderer, s, new THREE.OrthographicCamera(), { centre: { x: 0, z: 0 }, metresPerPixel: 0.01 }, 800, 600, 2, look)
+    const srgb = (c: readonly number[]) => new THREE.Color().setRGB(c[0]!, c[1]!, c[2]!, THREE.SRGBColorSpace)
+    useAppearanceStore.setState({ dark: true })
+    draw()
+    expect(clear.equals(srgb(PLAN_COLOURS_DARK.paper))).toBe(true)
+    expect((mats[0]!.uniforms.uColour!.value as THREE.Vector3).toArray()).toEqual([...PLAN_COLOURS_DARK.outline])
+    expect((mats[1]!.uniforms.uTop!.value as THREE.Vector3).toArray()).toEqual([...PLAN_COLOURS_DARK.top])
+    useAppearanceStore.setState({ dark: false })
+    mats.length = 0
+    draw()
+    expect(clear.equals(srgb(PLAN_COLOURS.paper))).toBe(true)
+    expect((mats[1]!.uniforms.uTop!.value as THREE.Vector3).toArray()).toEqual([...PLAN_COLOURS.top])
   })
 })

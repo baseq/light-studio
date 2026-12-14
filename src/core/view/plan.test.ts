@@ -12,6 +12,7 @@ import {
   fitPlan,
   fitPlanAround,
   planFitTarget,
+  planViewShows,
   type FloorBox,
   MAX_PLAN_MPP,
   MIN_PLAN_MPP,
@@ -411,5 +412,17 @@ describe('planFitTarget: what a fit frames (plan-fit design; camera-placement de
     const maxZ = Math.max(...boxes.map((b) => b.maxZ))
     expect([minX, maxX, minZ, maxZ]).toEqual([-0.5, 3.5, -2.5, 1.5])
     expect(planFitTarget(true, [], bounds)).toEqual([boundsFloorBox(bounds)])
+  })
+})
+
+describe('planViewShows: whether a floor point is in the plan, clear of its edge (old minor D7)', () => {
+  const rect = { x: 100, y: 50, width: 200, height: 100 }
+  const view = { centre: { x: 1, z: 2 }, metresPerPixel: 0.05 } // 10 m by 5 m about (1, 2)
+  it('a point inside the margin is shown; one beyond it, or outside, is not', () => {
+    expect(planViewShows(view, rect, { x: 1, z: 2 }, 20)).toBe(true)
+    expect(planViewShows(view, rect, { x: 5, z: 2 }, 20)).toBe(true) // 80 px right of centre: 20 px in
+    expect(planViewShows(view, rect, { x: 5.5, z: 2 }, 20)).toBe(false) // 90 px: inside the 20 px margin
+    expect(planViewShows(view, rect, { x: 1, z: -1 }, 0)).toBe(false) // 60 px up of a 50 px half-height
+    expect(planViewShows(view, rect, { x: -3.9, z: 4.4 }, 0)).toBe(true)
   })
 })

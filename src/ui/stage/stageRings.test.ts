@@ -7,7 +7,7 @@ import { forwardOf } from '../../core/scene/aim'
 import { setTarget } from '../../core/scene/edit'
 import { useDocumentStore } from '../../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../../store/editorStore'
-import { addRingItems, AIMED_ROTATE_REASON, objectRingItems, optionItems, runRingItem, UNAVAILABLE_REASON } from './stageRings'
+import { ADD_HERE_REACH_M, addRingItems, AIMED_ROTATE_REASON, objectRingItems, optionItems, runRingItem, UNAVAILABLE_REASON } from './stageRings'
 import { releaseAim } from '../actions'
 
 const camera = vi.hoisted(() => ({ pose: null as CameraPose | null }))
@@ -148,6 +148,8 @@ describe('object rings', () => {
   })
   it('a sun has no Rotate tool (disabled, as in the toolbar)', () => {
     expect(item(objectRingItems(createLight('sun', 'S'), false), 'Rotate').disabled).toBe(true)
+    // Saying why, as an aimed light's does (old minor E4).
+    expect(item(objectRingItems(createLight('sun', 'S'), false), 'Rotate').reason).toBe('A sun always faces the set: move it to change its angle')
     expect(item(objectRingItems(createLight('spot', 'L'), false), 'Rotate').disabled).toBeFalsy()
   })
   it('in a read-only scene the editing items are disabled', () => {
@@ -575,5 +577,71 @@ describe('diffusion frames (M3 Task 5c-2)', () => {
   })
   it('a frame’s object ring is a board’s: no Scale, no Drop to floor, Aim', () => {
     expect(labels(objectRingItems(createFrame('F'), false))).toEqual(['Move', 'Rotate', 'Aim', 'Duplicate', 'Delete', 'Hide', 'Settings'])
+  })
+})
+
+describe('"Add here" on an object’s ring (hit-areas design, rule 2)', () => {
+  const at = { x: 1, y: 0, z: 2 }
+  it('ends a hold’s object ring; disabled only read-only; not offered elsewhere', () => {
+    const box = createProp('box', 'B')
+    expect(labels(objectRingItems(box, false, { floorPoint: at })).at(-1)).toBe('Add here')
+    expect(item(objectRingItems(box, false, { floorPoint: at }), 'Add here').disabled).toBeFalsy()
+    // With no floor point it adds under the object (A1), so only a read-only scene disables it.
+    expect(item(objectRingItems(box, false, { floorPoint: null }), 'Add here').disabled).toBeFalsy()
+    expect(item(objectRingItems(createWall({ x: 0, z: 0 }, { x: 3, z: 0 }, 'W')!, false, { floorPoint: at }), 'Add here')).toBeDefined()
+    expect(labels(objectRingItems(box, false))).not.toContain('Add here')
+    S().setReadOnly(true)
+    expect(item(objectRingItems(box, false, { floorPoint: at }), 'Add here').disabled).toBe(true)
+    S().setReadOnly(false)
+  })
+
+  it('opens the stage’s add ring at the same place, adding at the floor point held', () => {
+    const p = createProp('box', 'P')
+    S().apply((d) => addNode(d, { ...p, id: 'p', transform: { ...p.transform, position: { x: 0.5, y: 0.5, z: 1.5 } } }))
+    runRingItem('Add here', { floorPoint: at, nodeId: 'p', at: { x: 300, y: 200 } })
+    expect(E().ring).toMatchObject({ kind: 'add', at: { x: 300, y: 200 }, nodeId: null, floorPoint: at })
+    runRingItem('Box', { floorPoint: E().ring!.floorPoint, nodeId: null })
+    const added = nodes().find((n) => n.name === 'Box 1')!
+    expect(added.transform.position.x).toBeCloseTo(1, 6)
+    expect(added.transform.position.z).toBeCloseTo(2, 6)
+  })
+
+  it('adds within 2 m of the floor under the object held: a far floor point is drawn in along the line, none is under the object (A1)', () => {
+    const box = createProp('box', 'Held')
+    const id = 'held'
+    S().apply((d) => addNode(d, { ...box, id, transform: { ...box.transform, position: { x: 1, y: 2.4, z: 1 } } }))
+    // 10 m beyond along +z: drawn in to 2 m from (1, 0, 1).
+    runRingItem('Add here', { floorPoint: { x: 1, y: 0, z: 11 }, nodeId: id, at: { x: 10, y: 10 } })
+    expect(E().ring!.floorPoint!.x).toBeCloseTo(1, 6)
+    expect(E().ring!.floorPoint!.z).toBeCloseTo(3, 6)
+    expect(ADD_HERE_REACH_M).toBe(2)
+    // Within reach: kept.
+    runRingItem('Add here', { floorPoint: { x: 2, y: 0, z: 1.5 }, nodeId: id, at: { x: 10, y: 10 } })
+    expect(E().ring!.floorPoint).toEqual({ x: 2, y: 0, z: 1.5 })
+    // No floor met: under the object.
+    runRingItem('Add here', { floorPoint: null, nodeId: id, at: { x: 10, y: 10 } })
+    expect(E().ring!.floorPoint).toEqual({ x: 1, y: 0, z: 1 })
+  })
+
+  it('on a wall the reach is from the nearest point of the wall, not its middle; in the plan the point held is kept; a held object gone does nothing (A1 review)', () => {
+    const wall = createWall({ x: -5, z: 0 }, { x: 5, z: 0 }, 'W')!
+    S().apply((d) => addNode(d, wall))
+    // Held near the east end, the floor met 1.5 m beyond it: within reach of the wall's nearest point (4.8, 0), so kept.
+    runRingItem('Add here', { floorPoint: { x: 4.8, y: 0, z: 1.5 }, nodeId: wall.id, at: { x: 10, y: 10 } })
+    expect(E().ring!.floorPoint).toEqual({ x: 4.8, y: 0, z: 1.5 })
+    // 6 m beyond the wall: drawn in to 2 m from it, still opposite where it was held.
+    runRingItem('Add here', { floorPoint: { x: 4.8, y: 0, z: 6 }, nodeId: wall.id, at: { x: 10, y: 10 } })
+    expect(E().ring!.floorPoint!.x).toBeCloseTo(4.8, 6)
+    expect(E().ring!.floorPoint!.z).toBeCloseTo(2, 6)
+    // In the plan the floor point is under the finger: kept, however far from the object's middle.
+    const box = createProp('box', 'Far')
+    S().apply((d) => addNode(d, { ...box, id: 'far' }))
+    useEditorStore.setState({ editorProjection: 'plan' })
+    runRingItem('Add here', { floorPoint: { x: 0, y: 0, z: 9 }, nodeId: 'far', at: { x: 10, y: 10 } })
+    expect(E().ring!.floorPoint).toEqual({ x: 0, y: 0, z: 9 })
+    // The object held was deleted meanwhile: nothing happens, nothing throws.
+    E().closeRing()
+    expect(() => runRingItem('Add here', { floorPoint: { x: 0, y: 0, z: 1 }, nodeId: 'gone', at: { x: 10, y: 10 } })).not.toThrow()
+    expect(E().ring).toBeNull()
   })
 })

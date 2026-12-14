@@ -200,11 +200,42 @@ export function footprintOf(id: string): Footprint | null {
   return { hull: convexHull(points), box: boxOfPoints(points), centre: { x: p.x, z: p.z } }
 }
 
-/** The floor boxes of the shown objects, a sun's or moon's left out: what the small inset plan frames (camera-placement design, rule 7). */
+/**
+ * The shown objects as the plan names them for assistive technology (UX review p4): each one's name, its label (the name, or "Box, 1 of 2"
+ * when objects share it) and the middle of its footprint (a light or a camera: its position).
+ */
+export function planObjects(): { id: string; name: string; label: string; at: PlanPoint }[] {
+  const out: { id: string; name: string; label: string; at: PlanPoint }[] = []
+  for (const { node } of shownNodes()) {
+    const f = footprintOf(node.id)
+    if (f) out.push({ id: node.id, name: node.name, label: node.name, at: { x: (f.box.minX + f.box.maxX) / 2, z: (f.box.minZ + f.box.maxZ) / 2 } })
+  }
+  // Objects sharing a name are told apart by their place in the scene's order (`nodeOrder`, as the Objects list shows it; the nodes' keys
+  // are not it: an undone delete puts a node's key last): "Box, 1 of 2" (deferred-minors B2).
+  const order = new Map(useDocumentStore.getState().doc.nodeOrder.map((id, i) => [id, i]))
+  out.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity))
+  const count = new Map<string, number>()
+  for (const o of out) count.set(o.name, (count.get(o.name) ?? 0) + 1)
+  const seen = new Map<string, number>()
+  for (const o of out) {
+    const n = count.get(o.name)!
+    if (n < 2) continue
+    const k = (seen.get(o.name) ?? 0) + 1
+    seen.set(o.name, k)
+    o.label = `${o.name}, ${k} of ${n}`
+  }
+  return out
+}
+
+/**
+ * The floor boxes of the shown objects, a sun's or moon's left out: what the small inset plan frames (camera-placement design, rule 7).
+ * Walls are left out too: they run along the set, so framing them is framing the set, which the small plan is there to avoid (old minor
+ * D7). Lights and cameras stay in: they are what the Camera stage works with.
+ */
 export function planFitBoxes(): FloorBox[] {
   const out: FloorBox[] = []
   for (const { node } of shownNodes()) {
-    if (inSky(node)) continue
+    if (inSky(node) || node.kind === 'wall') continue
     const f = footprintOf(node.id)
     if (f) out.push(f.box)
   }

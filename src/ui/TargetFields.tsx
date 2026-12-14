@@ -2,7 +2,7 @@ import { setTarget, type TargetedNode } from '../core/scene/edit'
 import type { Vec3 } from '../core/schema/types'
 import { parseFiniteNumber } from '../core/validate'
 import { useDocumentStore } from '../store/documentStore'
-import { activeShot } from '../store/resolvedNode'
+import { activeShot, useActiveShot } from '../store/resolvedNode'
 import { aimAhead, releaseAim } from './actions'
 import { aimedAtName } from './aimLock'
 import { Button } from './components/ui/button'
@@ -19,7 +19,8 @@ export function TargetFields({ node, disabled }: { node: TargetedNode; disabled:
   const id = node.id
   const target = node.target
   // What it is aimed at (aim-lock design, rule 10): read again whenever the document changes.
-  const aimedAt = useDocumentStore((s) => (target ? aimedAtName(s.doc, activeShot(), id) : null))
+  const shot = useActiveShot()
+  const aimedAt = useDocumentStore((s) => (target ? aimedAtName(s.doc, shot, id) : null))
   const setAxis = (i: number, v: number) => {
     if (!target) return
     const next: Vec3 = { ...target, [AXES[i] as 'x']: v }

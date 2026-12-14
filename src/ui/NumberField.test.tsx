@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { parseFiniteNumber } from '../core/validate'
 import { NumberField } from './NumberField'
+import { LiveAnnouncer, resetAnnouncer } from './announcer'
 
 function setup(value = 1) {
   const onCommit = vi.fn()
@@ -92,6 +93,13 @@ describe('a field says when it did not take what was typed (UX review m10)', () 
     expect(line()).toHaveTextContent('Takes 0.1 to 50 lx · kept 8 lx')
   })
 
+  it('a unit for its notes only (one its row title shows): "Takes 0.1 to 50 m · kept 8 m" (old minor F2)', async () => {
+    render(<NumberField label="Field" value={8} noteUnit="m" parse={inRange} limits={{ min: 0.1, max: 50 }} onCommit={vi.fn()} />)
+    await typeInto(screen.getByLabelText('Field') as HTMLInputElement, '0')
+    expect(line()).toHaveTextContent('Takes 0.1 to 50 m · kept 8 m')
+    expect(screen.queryByText('m', { exact: true })).toBeNull()
+  })
+
   it('text that is no number: "Type a number · kept 8"', async () => {
     render(<NumberField label="Field" value={8} parse={inRange} limits={{ min: 0.1, max: 50 }} onCommit={vi.fn()} />)
     await typeInto(screen.getByLabelText('Field') as HTMLInputElement, 'abc')
@@ -124,7 +132,7 @@ describe('a field says when it did not take what was typed (UX review m10)', () 
     expect(line()).toBeNull()
   })
 
-  it('the line goes when the field is typed in again, and after 5 s', async () => {
+  it('the line goes when the field is typed in again, and not by itself: the fields below would jump under a tap (old minor E8)', async () => {
     render(<NumberField label="Field" value={8} parse={inRange} limits={{ min: 0.1, max: 50 }} onCommit={vi.fn()} />)
     const input = screen.getByLabelText('Field') as HTMLInputElement
     await typeInto(input, '0')
@@ -136,8 +144,8 @@ describe('a field says when it did not take what was typed (UX review m10)', () 
     vi.useFakeTimers()
     act(() => input.blur())
     expect(line()).not.toBeNull()
-    act(() => vi.advanceTimersByTime(5000))
-    expect(line()).toBeNull()
+    act(() => vi.advanceTimersByTime(60000))
+    expect(line()).not.toBeNull()
     vi.useRealTimers()
   })
 })
@@ -179,5 +187,28 @@ describe('the field note stays with what it describes (m10 review fixes)', () =>
     await userEvent.tab()
     const note = screen.getByRole('status', { name: 'Position X note' })
     expect(input).toHaveAttribute('aria-describedby', note.id)
+  })
+})
+
+describe('a field note is read out (old minor E1)', () => {
+  afterEach(() => resetAnnouncer())
+  const held = (text: string) => {
+    const n = parseFiniteNumber(text)
+    return n === null ? null : Math.min(10, Math.max(-10, n))
+  }
+  it('its words go to the page’s live region; the note itself does not announce (it mounts with its text)', async () => {
+    render(
+      <>
+        <LiveAnnouncer />
+        <NumberField label="Position X" value={1} parse={held} limits={{ min: -10, max: 10 }} onCommit={vi.fn()} />
+      </>,
+    )
+    const input = screen.getByLabelText('Position X') as HTMLInputElement
+    await userEvent.clear(input)
+    await userEvent.type(input, 'abc')
+    await userEvent.tab()
+    const note = screen.getByRole('status', { name: 'Position X note' })
+    expect(note).toHaveAttribute('aria-live', 'off')
+    await waitFor(() => expect(screen.getByTestId('live-announcer').textContent).toBe(note.textContent))
   })
 })

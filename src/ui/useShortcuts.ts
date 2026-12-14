@@ -20,7 +20,7 @@ const STAGE_KEYS: Record<string, Stage> = { '1': 'set', '2': 'light', '3': 'came
 
 /**
  * Keyboard shortcuts. Ignored while a text field has focus or a modal dialog is open. The keys 1, 2 and 3 choose the Set, Light and
- * Camera stages.
+ * Camera stages, except while a menu is open.
  */
 export function useShortcuts(): void {
   useEffect(() => {
@@ -60,7 +60,10 @@ export function useShortcuts(): void {
         if (editor.wallMode) editor.setWallMode(false)
         editor.select(null)
       }
-      else if (Object.hasOwn(STAGE_KEYS, key)) editor.setStage(STAGE_KEYS[key]!)
+      // Not while a menu (Options, a ring) is open: its items belong to the stage it opened on (old minor D6).
+      else if (Object.hasOwn(STAGE_KEYS, key)) {
+        if (document.querySelector('[role="menu"]') === null) editor.setStage(STAGE_KEYS[key]!)
+      }
       else return
       e.preventDefault()
     }

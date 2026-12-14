@@ -12,6 +12,7 @@ import { resolveNode } from '../core/scene/resolve'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { SelectedSettings } from './testing/SelectedSettings'
+import { LiveAnnouncer, resetAnnouncer } from './announcer'
 
 const S = () => useDocumentStore.getState()
 const light = () => S().doc.nodes.L as LightNode
@@ -515,18 +516,68 @@ describe('brightness in stops', () => {
   }
   const reading = () => screen.queryByRole('status', { name: 'At target' })
 
+  it('the reading does not announce every step of a drag: it is read once, after it holds still (old minor E6)', () => {
+    resetAnnouncer() // an earlier test's reading may have been said
+    vi.useFakeTimers()
+    try {
+      aimed(false)
+      render(
+        <>
+          <LiveAnnouncer />
+          <SelectedSettings />
+        </>,
+      )
+      const said = screen.getByTestId('live-announcer')
+      expect(reading()).toHaveAttribute('aria-live', 'off')
+      for (const intensity of [1200, 1500, 1800]) {
+        act(() => S().apply((d) => void updateNode(d, null, 'L', { intensity })))
+        act(() => vi.advanceTimersByTime(100))
+      }
+      expect(said.textContent).toBe('')
+      act(() => vi.advanceTimersByTime(1000))
+      expect(said.textContent).toBe(`At target: ${reading()!.textContent}`)
+    } finally {
+      vi.useRealTimers()
+      resetAnnouncer()
+    }
+  })
+
   it('+1 stop doubles the output, −⅓ stop takes a third off; one undo step each (rule 1)', async () => {
     aimed(false)
     render(<SelectedSettings />)
     await userEvent.click(screen.getByRole('button', { name: '+1 stop' }))
     expect(light().intensity).toBeCloseTo(2000, 9)
     await userEvent.click(screen.getByRole('button', { name: '−⅓ stop' }))
-    expect(light().intensity).toBeCloseTo(2000 * 2 ** (-1 / 3), 9)
+    // Rounded to 3 significant figures (old minor D3): 1587.4 lm is 1590.
+    expect(light().intensity).toBe(1590)
     await userEvent.click(screen.getByRole('button', { name: '+⅓ stop' }))
     await userEvent.click(screen.getByRole('button', { name: '−1 stop' }))
-    expect(light().intensity).toBeCloseTo(1000, 9)
+    expect(light().intensity).toBe(1000)
     expect(undoDepth()).toBe(4)
   })
+
+  it('steps leave no drift: +⅓ then −⅓ is back where it was (old minor D3)', async () => {
+    load('point')
+    S().apply((d) => void updateNode(d, null, 'L', { intensity: 1000 }))
+    S().load(S().doc)
+    render(<SelectedSettings />)
+    await userEvent.click(screen.getByRole('button', { name: '+⅓ stop' }))
+    expect(light().intensity).toBe(1260)
+    await userEvent.click(screen.getByRole('button', { name: '−⅓ stop' }))
+    expect(light().intensity).toBe(1000)
+  })
+
+  it('a step down never brightens a light at 0 lm (an older or imported scene: the slider starts at 1) (old minor D3)', async () => {
+    load('point')
+    S().apply((d) => void updateNode(d, null, 'L', { intensity: 0 }))
+    S().load(S().doc)
+    render(<SelectedSettings />)
+    await userEvent.click(screen.getByRole('button', { name: '−1 stop' }))
+    await userEvent.click(screen.getByRole('button', { name: '−⅓ stop' }))
+    expect(light().intensity).toBe(0)
+    expect(S().canUndo).toBe(false)
+  })
+
 
   it('a stop button is held to the range, and adds no step when nothing changes; read-only disables them', async () => {
     load('point')
@@ -593,6 +644,14 @@ describe('brightness in stops', () => {
     const n = fNumberFor(1000 / (4 * Math.PI) / 4, 3200, 1 / 48, 0)!
     expect(reading()).toHaveTextContent(fStopLabel(n))
     expect(screen.getByText(/ISO 3200/)).toBeInTheDocument()
+  })
+
+  it('the help line writes ISO as a whole number, as the ISO field shows it (old minor F5)', () => {
+    aimed(true)
+    S().apply((d) => addShot(d, { id: 's1', name: 'S', notes: '', cameraId: 'C', overrides: { C: { iso: 812.7 } } }, null))
+    useEditorStore.setState({ activeShotId: 's1' })
+    render(<SelectedSettings />)
+    expect(screen.getByText(/ISO 813,/)).toBeInTheDocument()
   })
 
   it('with no camera it reads lux only and says how to get an f-stop', () => {

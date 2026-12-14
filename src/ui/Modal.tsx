@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { LiveAnnouncer } from './announcer'
 import { createPortal } from 'react-dom'
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex]:not([tabindex="-1"])'
@@ -66,6 +67,8 @@ export function Modal({ title, children, onCancel }: { title: string; children: 
           {title}
         </h2>
         {children}
+        {/* Its own live region: VoiceOver does not read the page behind a modal dialog, so the page's would not be heard (E review). */}
+        <LiveAnnouncer />
       </div>
     </div>,
     document.body,

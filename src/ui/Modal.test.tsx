@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { Modal } from './Modal'
@@ -61,4 +61,13 @@ it('renders at page level: inside a transformed, backdrop-filtered ancestor it i
   const panel = screen.getByRole('dialog', { name: 'Test dialog' })
   expect(screen.getByTestId('pill')).not.toContainElement(panel)
   expect(panel.parentElement?.parentElement).toBe(document.body)
+})
+
+it('holds a live region of its own: VoiceOver does not read the page behind a modal dialog (old minors E review)', () => {
+  render(
+    <Modal title="New scene">
+      <button>OK</button>
+    </Modal>,
+  )
+  expect(within(screen.getByRole('dialog')).getByTestId('live-announcer')).toHaveAttribute('aria-live', 'polite')
 })
