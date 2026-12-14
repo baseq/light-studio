@@ -10,8 +10,9 @@ owner on 2026-12-14 ("yes, start round D"). Each was reproduced with a failing t
 - **D2, a shot switch.** The gizmo, the Transform bar, the target marker, the "Aimed at" line and the position fields' range read the
   active shot inside a store selector, which does not run again when the shot changes. They now take it from `useActiveShot()`, a hook
   that renders again on a switch.
-- **D3, brightness stops.** A step is rounded to 3 significant figures (at most 0.007 of a stop), so a third up and a third down come back
-  where they were (no 999.9999999 lm). A step down never brightens: a light at 0 lm (an older or imported scene; the slider starts at
+- **D3, brightness stops.** A step is rounded to 3 significant figures (at most 0.007 of a stop), so no long tails are stored (no
+  999.9999999 lm); a third up and down comes back to round values such as 1000, and otherwise to within one unit of the third figure
+  (795 up and down is 794), which never grows. A step down never brightens: a light at 0 lm (an older or imported scene; the slider starts at
   1) stays at 0, with no undo step.
 - **D4, Scale near the ceiling.** A Scale-handle drag is previewed as its release stores it: the lowest point kept, then the origin held
   inside the bounds (`holdScaled`), so it no longer jumps on release.
