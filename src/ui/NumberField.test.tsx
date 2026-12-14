@@ -125,7 +125,7 @@ describe('a field says when it did not take what was typed (UX review m10)', () 
     expect(line()).toBeNull()
   })
 
-  it('the line goes when the field is typed in again, and after 5 s', async () => {
+  it('the line goes when the field is typed in again, and not by itself: the fields below would jump under a tap (old minor E8)', async () => {
     render(<NumberField label="Field" value={8} parse={inRange} limits={{ min: 0.1, max: 50 }} onCommit={vi.fn()} />)
     const input = screen.getByLabelText('Field') as HTMLInputElement
     await typeInto(input, '0')
@@ -137,8 +137,8 @@ describe('a field says when it did not take what was typed (UX review m10)', () 
     vi.useFakeTimers()
     act(() => input.blur())
     expect(line()).not.toBeNull()
-    act(() => vi.advanceTimersByTime(5000))
-    expect(line()).toBeNull()
+    act(() => vi.advanceTimersByTime(60000))
+    expect(line()).not.toBeNull()
     vi.useRealTimers()
   })
 })

@@ -198,3 +198,10 @@ it('a caption-less slider with a drag note keeps working through a drag (review 
   expect(seen).toEqual([2, 4])
   expect(screen.getByRole('status', { name: 'Size change' })).toHaveTextContent('1 to 4')
 })
+
+it('the slider stays at the top of its row when a note under the number grows the row (old minor E8)', () => {
+  render(<SliderField label="Width" value={2} min={0.1} max={10} step={0.1} onChange={vi.fn()} />)
+  const row = screen.getByRole('slider', { name: 'Width' }).parentElement!
+  expect(row.className).toContain('items-start')
+  expect(row.className).not.toContain('items-center')
+})

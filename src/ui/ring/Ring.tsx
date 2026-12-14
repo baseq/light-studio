@@ -149,7 +149,8 @@ export function Ring({ label, items, at, area, onPick, onClose, activePointerId 
                 type="button"
                 role={item.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
                 aria-checked={item.on}
-                aria-describedby={item.reason ? `${reasonId}-${reasons.indexOf(item.reason)}` : undefined}
+                // Only a disabled item's reason is shown, so only it is described (old minor E9: no dangling id).
+                aria-describedby={item.disabled && item.reason ? `${reasonId}-${reasons.indexOf(item.reason)}` : undefined}
                 disabled={item.disabled}
                 data-active={active === i ? 'true' : undefined}
                 data-on={item.on ? 'true' : undefined}

@@ -65,7 +65,8 @@ export function OptionsMenu({ showQuality, showSnap }: { showQuality(): void; sh
                 key={item.id}
                 role={item.on === undefined ? 'menuitem' : 'menuitemcheckbox'}
                 aria-checked={item.on}
-                aria-describedby={item.reason ? `${reasonId}-${reasons.indexOf(item.reason)}` : undefined}
+                // Only a disabled item's reason is shown, so only it is described (old minor E9: no dangling id).
+                aria-describedby={item.disabled && item.reason ? `${reasonId}-${reasons.indexOf(item.reason)}` : undefined}
                 disabled={item.disabled}
                 variant={item.on ? 'active' : 'ghost'}
                 className="justify-start"

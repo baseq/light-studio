@@ -3,9 +3,6 @@ import { parseFiniteNumber } from '../core/validate'
 import { announce } from './announcer'
 import { cn } from './lib/utils'
 
-/** How long a field's note stays (ms): as long as the editor's notice. */
-export const FIELD_NOTE_MS = 5000
-
 const defaultFormat = (n: number): string => String(Math.round(n * 1000) / 1000 + 0) // up to 3 decimals, never "-0"
 
 /** Shown to at most `places` decimals (live-fields design, rule 2), never "-0": metres to 2 (1 cm), degrees to 1. */
@@ -34,16 +31,15 @@ export function NumberField(props: {
   const { label, value, parse, onCommit, unit, disabled, format = defaultFormat, limits } = props
   const [text, setText] = useState(format(value))
   const [seen, setSeen] = useState(value)
-  // What the field did with the last commit, when it did not take what was typed (UX review m10), and the value it speaks of: gone after
-  // FIELD_NOTE_MS, on typing, or when the value changes to another (Undo, a preset).
+  // What the field did with the last commit, when it did not take what was typed (UX review m10), and the value it speaks of: gone on
+  // typing, or when the value changes to another (Undo, a preset); never by itself, which would move the fields below it under a tap (old
+  // minor E8).
   const [note, setNote] = useState<{ text: string; about: number } | null>(null)
   const noteId = useId()
   useEffect(() => {
     if (note === null) return
     // Read out through the page's live region (old minor E1): the note mounts with its text, which many screen readers would not read.
     announce(note.text)
-    const timer = setTimeout(() => setNote(null), FIELD_NOTE_MS)
-    return () => clearTimeout(timer)
   }, [note])
   // Follow the value when it changes from outside (undo, gizmo, another field).
   if (seen !== value) {

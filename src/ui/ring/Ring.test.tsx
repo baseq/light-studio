@@ -185,3 +185,13 @@ it('shows the reason a disabled item is not offered, visibly, and ties it to the
   expect(item).toBeDisabled()
   expect(item).toHaveAccessibleDescription('At most 4 cameras')
 })
+
+it('an item that carries a reason but is not disabled points at no description (no dangling aria-describedby: old minor E9)', () => {
+  const mixed: RingItem[] = [
+    { id: 'a', label: 'Box', disabled: false, reason: 'Not shown' },
+    { id: 'b', label: 'Ball', disabled: true, reason: 'At the limit' },
+  ]
+  render(<Ring label="Add" items={mixed} at={at} area={area} onPick={() => {}} onClose={() => {}} />)
+  expect(screen.getByRole('menuitem', { name: 'Box' })).not.toHaveAttribute('aria-describedby')
+  expect(screen.getByRole('menuitem', { name: 'Ball' })).toHaveAccessibleDescription('At the limit')
+})
