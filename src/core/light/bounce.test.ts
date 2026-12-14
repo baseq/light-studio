@@ -287,10 +287,15 @@ describe('a frame’s shadow (review ruling B)', () => {
     expect(spot.coneDeg).toBe(120)
     expect(spot.penumbra).toBe(1)
     expect(spot.color).toEqual(s.color)
-    // A larger frame, a softer shadow (a larger blur), within the filter's range.
+    // Its shadow is soft by the frame's size (PCSS, src/engine/pcss.ts), measured from the cloth: the frame's larger side as the source,
+    // the cloth the spot's distance ahead of it. No cap: a larger frame, a softer shadow, however large.
+    expect(spot.sourceSizeM).toBe(2)
+    expect(spot.faceOffsetM).toBeCloseTo(1 / Math.tan(Math.PI / 3), 12)
     const small = withFrameShadows(computeBounce(input({ surfaces: [], occluders: [], frames: [frame(1)] })).sources, 1).spots[0]!
-    expect(spot.shadowRadius).toBeGreaterThan(small.shadowRadius)
-    expect(spot.shadowRadius).toBeLessThanOrEqual(8)
+    expect(small.sourceSizeM).toBe(1)
+    const large = withFrameShadows(computeBounce(input({ surfaces: [], occluders: [], frames: [frame(3.6)] })).sources, 1).spots[0]!
+    expect(large.sourceSizeM).toBe(3.6)
+    expect('shadowRadius' in spot).toBe(false)
   })
   it('gives spots to frame sources only, at most the tier’s number, the strongest first; bounce sources are left as they are', () => {
     const r = computeBounce(input({ frames: [frame()] }))

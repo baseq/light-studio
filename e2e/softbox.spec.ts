@@ -112,3 +112,150 @@ test("nothing behind a gridded box's face takes light from it, and the subject i
   // The subject in front of the face is lit as without the board (the board, behind the face, casts no shadow on it either).
   expect(Math.abs((floor as number) / alone.on - 1)).toBeLessThan(0.02)
 })
+
+// ---- Task 6: soft shadows sized by the source (PCSS, src/engine/pcss.ts) ----
+
+type V3 = { x: number; y: number; z: number }
+
+/** The rotation that turns a lamp's -Z (the way it shines) from `at` toward `target` (yaw about Y, then pitch), as e2e/bounce.spec.ts aims a spot. */
+function aimedFrom(at: V3, target: V3) {
+  const dx = target.x - at.x
+  const dy = target.y - at.y
+  const dz = target.z - at.z
+  const yaw = Math.atan2(-dx, -dz)
+  const pitch = Math.atan2(dy, Math.hypot(dx, dz))
+  const [sy, cy, sp, cp] = [Math.sin(yaw / 2), Math.cos(yaw / 2), Math.sin(pitch / 2), Math.cos(pitch / 2)]
+  return { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp }
+}
+
+/** The subject: a grey cylinder 1.8 m tall and 60 cm across, standing on the floor at the origin (`visible` false: the floor alone). */
+const cylinder = (visible = true) => ({
+  id: 'cyl', kind: 'prop', name: 'Cylinder 1', parentId: null, visible, shape: 'cylinder', color: '#b8b8b8', surface: 'paint', castShadow: true, receiveShadow: true,
+  transform: { position: { x: 0, y: 0.9, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 0.6, y: 1.8, z: 0.6 } },
+})
+
+const SUBJECT = { x: 0, y: 0.9, z: 0 }
+
+/** A soft-boxed monolight `distanceM` from the cylinder's axis on -X, its face 1.2 m up, aimed at the cylinder's middle, casting. */
+function boxAimedAtSubject(distanceM: number, box: Record<string, unknown>) {
+  const at = { x: -distanceM, y: 1.2, z: 0 }
+  return { ...boxedLamp(box), transform: { position: at, rotation: aimedFrom(at, SUBJECT), scale: ONE } }
+}
+
+/** A scene of `nodes` alone (no environment, no bounce), as `scene` above. */
+function sceneOf(title: string, nodes: Record<string, unknown>[]) {
+  return { ...scene(title, {}), nodes: Object.fromEntries(nodes.map((n) => [(n as { id: string }).id, n])), nodeOrder: nodes.map((n) => (n as { id: string }).id) }
+}
+
+/** Floor luminance at points (x, z) along a line, read in one go once the picture has settled. */
+async function floorAlong(page: import('@playwright/test').Page, points: { x: number; z: number }[]): Promise<number[]> {
+  await settled(page)
+  const first = await luminanceAtWorld(page, { x: points[0]!.x, y: 0.001, z: points[0]!.z })
+  requireFloatTargets(first === null)
+  return page.evaluate((pts) => {
+    const hook = (window as unknown as { __lightStudioE2E: { luminanceAtWorld(w: unknown): number | null } }).__lightStudioE2E
+    return pts.map((p) => hook.luminanceAtWorld({ x: p.x, y: 0.001, z: p.z }) ?? Number.NaN)
+  }, points)
+}
+
+/**
+ * The cylinder's shadow on the floor along `points`, as the share of the light the floor gets without the cylinder (so the floor's own
+ * fall-off across the line does not count): the scene of `nodes` (which must hold the cylinder) against the same scene without it.
+ */
+async function shadowAlong(page: import('@playwright/test').Page, title: string, nodes: Record<string, unknown>[], points: { x: number; z: number }[], subject = cylinder): Promise<number[]> {
+  const withNodes = (visible: boolean) => nodes.map((n) => ((n as { id: string }).id === 'cyl' ? subject(visible) : n))
+  await openSceneDocument(page, sceneOf(`${title}, no subject`, withNodes(false)))
+  const open = await floorAlong(page, points)
+  await openSceneDocument(page, sceneOf(title, withNodes(true)))
+  const shaded = await floorAlong(page, points)
+  return shaded.map((v, i) => v / open[i]!)
+}
+
+/** The edge's 10–90% width (metres): how far the readings between 10% and 90% of the way from the darkest to the brightest span. */
+function edgeWidth(v: number[], stepM: number): number {
+  const lo = Math.min(...v)
+  const hi = Math.max(...v)
+  return v.filter((x) => x > lo + 0.1 * (hi - lo) && x < lo + 0.9 * (hi - lo)).length * stepM
+}
+
+/** Points across the side edge of the cylinder's shadow, 62 cm behind its axis (32 cm behind its back), from its middle outward: every 2 cm. */
+const STEP = 0.02
+const ACROSS = Array.from({ length: 66 }, (_, i) => ({ x: 0.62, z: i * STEP }))
+/**
+ * Points across the same edge near the cylinder's foot, 5 cm behind its axis, from just outside its side outward: every 5 mm. (A penumbra
+ * grows from nothing at the points where the silhouette touches the floor, on the plane of the axis, as the distance behind that plane.)
+ */
+const FOOT_STEP = 0.005
+const AT_FOOT = Array.from({ length: 61 }, (_, i) => ({ x: 0.05, z: 0.297 + i * FOOT_STEP }))
+
+test('a bigger or closer soft box softens a shadow; less diffusion hardens it; contact stays sharp', async ({ page }) => {
+  test.setTimeout(360_000)
+  const width = async (title: string, distanceM: number, box: Record<string, unknown>, points = ACROSS, step = STEP) => {
+    const v = await shadowAlong(page, title, [boxAimedAtSubject(distanceM, box), cylinder()], points)
+    const w = edgeWidth(v, step)
+    console.log(`${title}: edge 10–90% ${w.toFixed(3)} m; shadow`, v.map((x) => x.toFixed(2)).join(' '))
+    return { w, v }
+  }
+  // Size: a 60 x 60 cm box against a 180 x 180 cm one, both 2 m away. The penumbra grows with the source (3 times as wide, physically).
+  const small = await width('60 x 60 at 2 m', 2, { widthCm: 60, heightCm: 60 })
+  const big = await width('180 x 180 at 2 m', 2, { widthCm: 180, heightCm: 180 })
+  expect(Math.min(...small.v)).toBeLessThan(0.8) // there is a shadow
+  expect(big.w).toBeGreaterThan(1.5 * small.w)
+
+  // Distance: the Large box (90 x 120) from 3 m and from 1.5 m. Closer, larger as seen from the subject: softer.
+  const far = await width('Large at 3 m', 3, {})
+  const near = await width('Large at 1.5 m', 1.5, {})
+  expect(near.w).toBeGreaterThan(far.w)
+
+  // Diffusion off (strength 0): the face shrinks to its hot spot (a quarter of its area for a silver box): harder.
+  const large = await width('Large at 2 m', 2, {})
+  const bare = await width('Large at 2 m, diffusion 0', 2, { diffusionStrength: 0 })
+  expect(bare.w).toBeLessThan(large.w)
+
+  // Contact: near the cylinder's foot (about 10 cm behind the plane of its silhouette, its tangent points 4.5 cm before its axis) the 60 x 60
+  // box's edge is sharp (physically 3 cm wide, 10–90% about 2 cm), where 57 cm further back it is several times wider.
+  const foot = await width('60 x 60 at 2 m, near the foot', 2, { widthCm: 60, heightCm: 60 }, AT_FOOT, FOOT_STEP)
+  expect(Math.min(...foot.v)).toBeLessThan(0.8) // the edge is on the line
+  expect(foot.w).toBeGreaterThan(0)
+  expect(foot.w).toBeLessThan(0.03)
+  expect(small.w).toBeGreaterThan(2.5 * foot.w)
+})
+
+/** A Fresnel 3.5 m from the cylinder on -X, 1.9 m up, aimed at it, with a narrow beam that a 4 x 4 ft frame 2 m in front of it takes whole. */
+const FRESNEL_AT = { x: -3.5, y: 1.9, z: 0 }
+const FRESNEL = {
+  id: 'key', kind: 'light', name: 'Fresnel spot 1', parentId: null, transform: { position: FRESNEL_AT, rotation: aimedFrom(FRESNEL_AT, { x: 0, y: 1.9, z: 0 }), scale: ONE }, visible: true,
+  lightType: 'spot', enabled: true, colorKelvin: 3200, intensity: 15000, coneDeg: 20, penumbra: 0.2, width: 1, height: 1, gel: { kind: 'none' }, castShadow: true, shadowMapSize: 1024, target: null, modifier: null,
+}
+/**
+ * The frame test's subject: a grey board 2 m wide, 10 cm thick and 1.8 m tall standing across the light at the origin, so its shadow keeps a
+ * core between its side edges' penumbrae even under a 12 x 12 ft frame (a cylinder's would be all penumbra).
+ */
+const wideBoard = (visible = true) => ({ ...cylinder(visible), shape: 'box', transform: { ...cylinder(visible).transform, scale: { x: 0.1, y: 1.8, z: 2 } } })
+/** Points across the side edge of the board's shadow, 62 cm behind it: every 2 cm. */
+const ACROSS_BOARD = Array.from({ length: 101 }, (_, i) => ({ x: 0.62, z: 0.6 + i * STEP }))
+
+/** A full-grid diffusion frame of `size` 1.5 m in front of the subject, facing the Fresnel, its centre 1.9 m up. */
+function frameOf(size: string) {
+  const at = { x: -1.5, y: 1.9, z: 0 }
+  return { id: 'f', kind: 'frame', name: 'Diffusion frame 1', parentId: null, transform: { position: at, rotation: aimedFrom(at, FRESNEL_AT), scale: ONE }, visible: true, size, material: 'full', target: FRESNEL_AT }
+}
+
+test("a diffusion frame's shadow softens with its size (no 4° cap)", async ({ page }) => {
+  test.setTimeout(240_000)
+  const width = async (size: string) => {
+    const v = await shadowAlong(page, `Frame ${size}`, [FRESNEL, frameOf(size), wideBoard()], ACROSS_BOARD, wideBoard)
+    const w = edgeWidth(v, STEP)
+    console.log(`frame ${size}: edge 10–90% ${w.toFixed(3)} m; shadow`, v.map((x) => x.toFixed(2)).join(' '))
+    return { w, v }
+  }
+  const small = await width('4x4')
+  const large = await width('12x12')
+  expect(Math.min(...small.v)).toBeLessThan(0.8)
+  // The frames' sides are 1.22 m and 3.66 m, the board 1.5 m from the cloth, the line 0.62 m behind it: physically penumbrae about 0.5 m
+  // and 1.5 m wide (10–90% of a disc that size: about 0.35 m and 1 m). The old fixed blur (at most 8 texels, about 4°) could not pass
+  // 0.25 m and 0.75 m; PCSS is not capped below the tier's filter (48 texels of the frame's 256 map at High, about 1.9 m here).
+  expect(small.w).toBeGreaterThan(0.25)
+  expect(large.w).toBeGreaterThan(0.75)
+  expect(large.w).toBeGreaterThan(2.2 * small.w)
+})

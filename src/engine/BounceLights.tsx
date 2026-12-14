@@ -7,6 +7,7 @@ import { cappedShadowMapSize, QUALITY_TIERS } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
 import { installAreaLightMask, setAreaLightMask } from './areaLightMask'
 import { gatherBounceInput } from './bounceInput'
+import { setShadowSource } from './pcss'
 import { applyDiffusion, applyFrameGlow } from './diffusion'
 import { invalidateShadows } from './ShadowFitter'
 import { SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
@@ -107,7 +108,8 @@ function placeSpot(light: THREE.SpotLight, s: FrameSpot): void {
   light.distance = 0
   light.intensity = s.candela
   light.color.setRGB(s.color.r, s.color.g, s.color.b, THREE.LinearSRGBColorSpace)
-  light.shadow.radius = s.shadowRadius
+  // Its shadow is as soft as the frame is large, measured from the cloth (PCSS: src/engine/pcss.ts).
+  setShadowSource(light, s.sourceSizeM, s.faceOffsetM)
   light.shadow.bias = SHADOW_BIAS
   light.shadow.normalBias = SHADOW_NORMAL_BIAS
   light.updateMatrixWorld()
@@ -187,6 +189,7 @@ export function BounceLights() {
     while (spots.children.length > frameSpots.length * 2) {
       const l = spots.children[spots.children.length - 2] as THREE.SpotLight
       spots.remove(l, l.target)
+      setShadowSource(l, null, 0)
       l.dispose()
     }
     while (spots.children.length < frameSpots.length * 2) {

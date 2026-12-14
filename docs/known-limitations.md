@@ -213,11 +213,12 @@ everywhere, not only beside the frame. A bulb's f is the frame's solid angle ove
 on). A **soft box counts as a point at its centre** when its coverage is measured: a large soft box close to a frame is approximated.
 
 - **A soft shadow, approximated.** The strongest frame sources (2 at High, 1 at Medium and Low) also shine through a wide soft spot light at
-  the frame (just behind it, where its cone meets the frame's edges) that casts a blurred shadow (blurrier for a larger frame) and takes 60% of the frame's light; the frame's area light, which casts
-  none, gives the rest. The shadow comes from one point at the frame, so its penumbra is a blur, not a true area light's. A partly covered
-  light also keeps a hard but weaker shadow of its own.
-- **A frame's shadow is one blurred spot.** Its blur is a uniform one rather than a true area light's penumbra (above), and it is blocked by
-  anything between that point and the frame (a wall right behind a large frame).
+  the frame (just behind it, where its cone meets the frame's edges) that casts the shadow and takes 60% of the frame's light; the frame's
+  area light, which casts none, gives the rest, so a frame's shadow keeps 40% of the frame's light even in its core. The shadow's penumbra
+  is the frame's (PCSS, below: the frame's side as the source, measured from the cloth), sharp where an object meets the floor and wider for a
+  larger frame. A partly covered light also keeps a hard but weaker shadow of its own.
+- **A frame's shadow comes from one point.** Its penumbra is estimated from that point's shadow map (PCSS, below) rather than traced over
+  the frame, and it is blocked by anything between that point and the frame (a wall right behind a large frame).
 - **A short hitch when a frame enters or leaves a beam.** The number of frame shadows changes then, and the renderer rebuilds its programs
   once (a fraction of a second on a desktop GPU, longer on a tablet); a drag that moves a frame across a beam's edge can stutter once there.
 - **The sun is not dimmed** by a frame (it would dim the whole scene); a frame under the sun still glows and lights what is below it.
@@ -277,6 +278,28 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
 - **Why it matters:** most likely the slow WebKit build under load, but not yet shown. If it were the app, a sun's shadow could fail to follow a held drag in Safari.
 - **Check on the iPad:** add a box and a sun, drag the sun's arrow and keep the finger down: the shadow should follow before you lift.
 - **Status:** open, found on 2026-11-30. The test is marked `fixme` on the WebKit project.
+
+## Soft shadows (soft boxes and diffusion frames) are estimated, and their penumbra is limited per quality tier
+
+- **What:** a soft box's or a diffusion frame's shadow is drawn by PCSS (src/engine/pcss.ts): from the hidden spot's shadow map, each pixel
+  finds the blockers that matter to it and their median distance, and filters its shadow over the penumbra a face of the source's size gives
+  at that distance (`sourceSize × (dReceiver − dBlocker) / dBlocker`, from the face's plane; src/core/light/penumbra.ts). The source size is
+  the effective face's larger side, one disc-shaped filter for both directions: a strip box's (or any long face's) shadow is as soft across
+  the strip as along it, softer than a real strip's. A gridded box (or a bare parabolic) lights a blocker only from the patch of its face
+  inside the beam (2 · distance · tan(cut-off) across), so its shadow hardens up close, as a real one's does.
+- **The penumbra is clamped to the tier's `maxPenumbraTexels`** (src/core/view/quality.ts: its radius at most 48 texels of the light's
+  shadow map at High, 32 at Medium, 20 at Low). A wider penumbra (a large box close to its subject, a blocker far from the floor, a large
+  shadow map) is drawn at that width: at High with a 1024 map, a 90 × 120 cm box 2 m from a blocker reaches it about 2.4 m behind the
+  blocker. Lower tiers
+  clamp sooner and take fewer samples (a grainier penumbra, at a lower cost per pixel).
+- **The shadow proxy carries `FRAME_SPOT_SHARE` (60%) of the face's on-axis intensity, and the area light the rest:** a soft box's shadow
+  keeps that rest of the light, as a frame's keeps 40% of the frame's (above). Where the spot alone gives more than the face would (a plain
+  box up close on its axis, see "A soft box's shadow comes from one spot" below), the area light adds nothing there and that shadow has no
+  fill from that lamp.
+- **Why it matters:** shadows are soft and harden at contact as under a real source, but their width is an estimate, not a trace over the
+  face: in the browser tests (e2e/softbox.spec.ts) the 10–90% edge reads 0.7 to 1 times what a uniform disc of the source's size gives,
+  and its outermost part is grainy (the search's few samples miss some of the blockers that light it).
+- **Status:** accepted on 2026-12-14 (light modifiers, Task 6).
 
 ## A soft box casts its shadow only within 60° of its axis
 

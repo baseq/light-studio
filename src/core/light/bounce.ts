@@ -546,19 +546,24 @@ export function computeBounce(input: BounceInput): BounceResult {
 
 /** The share of a frame source's light given to its shadow-casting spot; the area light keeps the rest. */
 export const FRAME_SPOT_SHARE = 0.6;
-/** The frame spot's cone: 120 degrees, fading over all of it (a soft, wide source), and its shadow map (small: its texels blur the edge). */
+/**
+ * The frame spot's cone: 120 degrees, fading over all of it (a soft, wide source), and its shadow map: small, since a frame's shadow is soft
+ * (its penumbra is the frame's, src/engine/pcss.ts) and a small map's texels cover more of it within the filter's reach.
+ */
 const FRAME_SPOT_CONE_DEG = 120;
 const FRAME_SPOT_PENUMBRA = 1;
 export const FRAME_SPOT_MAP_SIZE = 256;
-/** The shadow filter's radius (map texels): a base, more for a larger frame, at most the most the 5-tap filter smooths. */
-const FRAME_SHADOW_RADIUS = Object.freeze({ base: 2, perMetre: 1.5, max: 8 });
 
-/** A shadow-casting soft spot light at a frame: where it stands and shines, its on-axis candela, cone, colour and shadow blur. */
-export type FrameSpot = { id: string; lightId: string; position: Vec3; direction: Vec3; candela: number; coneDeg: number; penumbra: number; color: LinearRgb; shadowRadius: number; mapSize: number };
+/**
+ * A shadow-casting soft spot light at a frame: where it stands and shines, its on-axis candela, cone and colour, and its shadow's source:
+ * the frame's larger side (`sourceSizeM`) and how far ahead of the spot the cloth is (`faceOffsetM`), the plane its penumbra is measured
+ * from (src/engine/pcss.ts).
+ */
+export type FrameSpot = { id: string; lightId: string; position: Vec3; direction: Vec3; candela: number; coneDeg: number; penumbra: number; color: LinearRgb; sourceSizeM: number; faceOffsetM: number; mapSize: number };
 
 /**
  * A light behind a frame keeps a soft shadow: the strongest `count` frame sources (they come first in `sources`) each also become a spot light
- * behind the frame (where its cone just meets the frame's edges), shining the way the frame does over a wide soft cone, casting a blurred shadow (blurrier for a larger frame). The spot
+ * behind the frame (where its cone just meets the frame's edges), shining the way the frame does over a wide soft cone, casting a shadow as soft as the frame's size makes it. The spot
  * takes FRAME_SPOT_SHARE of the frame's flux (pi L A) and the frame's area light the rest, so the total is the frame's.
  */
 export function withFrameShadows(sources: readonly BounceSource[], count: number): { sources: BounceSource[]; spots: FrameSpot[] } {
@@ -567,18 +572,20 @@ export function withFrameShadows(sources: readonly BounceSource[], count: number
     if (s.kind !== 'frame' || spots.length >= Math.max(0, Math.floor(count))) return s;
     const flux = FRAME_SPOT_SHARE * Math.PI * s.luminance * s.width * s.height;
     const side = Math.max(s.width, s.height);
+    const behind = side / 2 / Math.tan((FRAME_SPOT_CONE_DEG * Math.PI) / 360);
     spots.push({
       id: s.id,
       lightId: s.lightId,
       // Behind the frame, on the light's side, as far as puts the frame's edges on its cone: its light, spread from there, comes through the
       // frame as the frame's does, and does not grow without limit close to the frame as a point at the cloth's centre would.
-      position: sub(s.centre, scale(s.normal, side / 2 / Math.tan((FRAME_SPOT_CONE_DEG * Math.PI) / 360))),
+      position: sub(s.centre, scale(s.normal, behind)),
       direction: { ...s.normal },
       candela: spotCandela(flux, FRAME_SPOT_CONE_DEG, FRAME_SPOT_PENUMBRA),
       coneDeg: FRAME_SPOT_CONE_DEG,
       penumbra: FRAME_SPOT_PENUMBRA,
       color: { ...s.color },
-      shadowRadius: Math.min(FRAME_SHADOW_RADIUS.max, FRAME_SHADOW_RADIUS.base + FRAME_SHADOW_RADIUS.perMetre * side),
+      sourceSizeM: side,
+      faceOffsetM: behind,
       mapSize: FRAME_SPOT_MAP_SIZE,
     });
     return { ...s, luminance: s.luminance * (1 - FRAME_SPOT_SHARE), flux: s.flux * (1 - FRAME_SPOT_SHARE) };

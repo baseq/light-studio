@@ -56,12 +56,22 @@ export type TierSettings = {
    * round 1), so a subject behind a frame keeps a soft shadow. Each adds a shadow-map pass whenever shadows are redrawn.
    */
   frameShadowLights: number
+  /**
+   * The soft shadows of lights with a source size (soft boxes, diffusion frames: src/engine/pcss.ts). Per pixel of such a light's shadow:
+   * a blocker search of `blockerSamples` shadow-map comparisons, repeated for each of its 4 refining steps when a blocker is found (so 5 ×
+   * `blockerSamples` in and near a shadow, `blockerSamples` on open floor), then `filterSamples` comparisons over the penumbra. The
+   * penumbra's radius is held to `maxPenumbraTexels` texels of the light's shadow map (what the filter's samples still cover smoothly):
+   * larger penumbrae are drawn at that size (docs/known-limitations.md).
+   */
+  pcss: PcssQuality
 }
 
+export type PcssQuality = { blockerSamples: number; filterSamples: number; maxPenumbraTexels: number }
+
 export const QUALITY_TIERS: Readonly<Record<QualityTier, Readonly<TierSettings>>> = {
-  high: { maxPixelRatio: 2, shadowMapCap: null, dof: { samples: 64, halfResolution: false, maxBlurFraction: 0.16 }, imageBudgetBytes: 192 * MIB, dofBudgetBytes: 128 * MIB, bounceSources: 12, frameShadowLights: 2 },
-  medium: { maxPixelRatio: 1.5, shadowMapCap: 2048, dof: { samples: 32, halfResolution: true, maxBlurFraction: 0.16 }, imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB, bounceSources: 8, frameShadowLights: 1 },
-  low: { maxPixelRatio: 1, shadowMapCap: 1024, dof: { samples: 16, halfResolution: true, maxBlurFraction: 0.12 }, imageBudgetBytes: 64 * MIB, dofBudgetBytes: 32 * MIB, bounceSources: 4, frameShadowLights: 1 },
+  high: { maxPixelRatio: 2, shadowMapCap: null, dof: { samples: 64, halfResolution: false, maxBlurFraction: 0.16 }, imageBudgetBytes: 192 * MIB, dofBudgetBytes: 128 * MIB, bounceSources: 12, frameShadowLights: 2, pcss: { blockerSamples: 16, filterSamples: 32, maxPenumbraTexels: 48 } },
+  medium: { maxPixelRatio: 1.5, shadowMapCap: 2048, dof: { samples: 32, halfResolution: true, maxBlurFraction: 0.16 }, imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB, bounceSources: 8, frameShadowLights: 1, pcss: { blockerSamples: 12, filterSamples: 24, maxPenumbraTexels: 32 } },
+  low: { maxPixelRatio: 1, shadowMapCap: 1024, dof: { samples: 16, halfResolution: true, maxBlurFraction: 0.12 }, imageBudgetBytes: 64 * MIB, dofBudgetBytes: 32 * MIB, bounceSources: 4, frameShadowLights: 1, pcss: { blockerSamples: 8, filterSamples: 16, maxPenumbraTexels: 20 } },
 }
 
 /** The canvas's pixel ratio at a tier on a device of `deviceRatio`: the device's, held to the tier's maximum and to at least 1. */

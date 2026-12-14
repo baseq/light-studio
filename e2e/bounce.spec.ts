@@ -285,12 +285,16 @@ test('a full-grid frame between a Fresnel and a box diffuses it: the lit side da
   expect(ratio).toBeLessThan(1)
   expect(ratio).toBeGreaterThan(0.5 - 0.15)
   expect(transitionWidth(edgeAfter)).toBeGreaterThanOrEqual(2 * Math.max(1, transitionWidth(edgeBefore)))
-  // The shadow is still there, softened, not gone (review ruling B): its core (the first readings, behind the box) at least 25% darker than the
-  // lit floor past its edge (the last readings).
-  const core = Math.min(...edgeAfter.slice(0, 5))
-  const lit = Math.max(...edgeAfter.slice(-5))
-  expect((lit - core) / lit, `shadow core ${core.toFixed(2)} against lit floor ${lit.toFixed(2)} nits`).toBeGreaterThan(0.25)
   expect(frameShadows(await page.evaluate(() => (window as unknown as { __lightStudioE2E: { shadowMaps(): { type: string }[] } }).__lightStudioE2E.shadowMaps()))).toBe(1)
+  // The shadow is still there, softened, not gone (review ruling B): its core (the first readings, behind the box) at least 25% darker than the
+  // same floor with the box hidden. (Not against the floor past the Fresnel's edge, as before soft shadows were sized by the source: under a
+  // 12 x 12 ft frame 1.5 m away that floor is in the box's wide soft shadow too, which the old fixed blur did not show.)
+  const core = edgeAfter.slice(0, 5).reduce((a, b) => a + b, 0) / 5
+  await selectNode(page, 'Box 1')
+  await activate(page, page.getByLabel('Visible', { exact: true }))
+  const open = (await acrossShadowEdge(page)).slice(0, 5).reduce((a, b) => a + b, 0) / 5
+  console.log(`shadow core ${core.toFixed(2)} nits, ${open.toFixed(2)} without the box`)
+  expect((open - core) / open, `shadow core ${core.toFixed(2)} against the floor without the box ${open.toFixed(2)} nits`).toBeGreaterThan(0.25)
 })
 
 /** How many shadow-casting spot lights there are in all (the key's and the frame's). */
