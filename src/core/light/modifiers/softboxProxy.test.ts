@@ -25,14 +25,16 @@ const spotFalloff = (cosT: number, coneDeg: number, penumbra: number) => {
 }
 
 /**
- * What the renderer sends toward θ from the face's axis: the proxy spot, plus the area light at 1 − share of the luminance, taken (as the
- * angular mask of Task 5 makes it) as that share of the on-axis intensity times the face's profile.
+ * What the renderer sends toward θ from the face's axis (far field): the proxy spot, plus the area light, whose angular mask (Task 5,
+ * ruling R14: src/engine/areaLightMask.ts) makes it carry the face's profile less what the spot sends, never below nothing. So the two
+ * together send the face's intensity wherever the spot does not out-shine it.
  */
 function renderedToward(e: AreaEmitter, thetaDeg: number): number {
   const c = Math.cos((thetaDeg * Math.PI) / 180)
   const p = softboxProxy(e)
-  const area = (1 - p.share) * e.nits * e.widthM * e.heightM * (e.box ? softboxProfile(c, e.box) : c)
-  return p.candela * spotFalloff(c, p.coneDeg, p.penumbra) + area
+  const spot = p.candela * spotFalloff(c, p.coneDeg, p.penumbra)
+  const area = Math.max(0, e.nits * e.widthM * e.heightM * (e.box ? softboxProfile(c, e.box) : c) - spot)
+  return spot + area
 }
 
 const stops = (a: number, b: number) => Math.abs(Math.log2(a / b))
@@ -90,18 +92,21 @@ describe('softboxProxy (the hidden shadow spot behind a soft box face)', () => {
     expect(stops(renderedToward(e, deg), areaIntensityToward(e, Math.cos((deg * Math.PI) / 180)))).toBeLessThan(0.3)
   })
 
+  it.each([0.01, 0.5, 0.99])("a 20° grid at spill control %f, beyond its cut-off: the area light carries the face's spill (the spot gives none)", (spillControl) => {
+    const e = face({ grid: true, gridDeg: 20, spillControl })
+    for (const deg of [20, 30, 60]) expect(stops(renderedToward(e, deg), areaIntensityToward(e, Math.cos((deg * Math.PI) / 180)))).toBeLessThan(1e-9)
+  })
+
   it("a plain box: the proxy and the area light together send out the face's light (within 2%)", () => {
     // A gridded box's flux follows from agreeing on the axis and sharing the grid's edge; its spill beyond the cut-off is the area light's.
     const e = face()
-    const p = softboxProxy(e)
-    // ∫ falloff dω over the half space, midpoint rule.
-    let solid = 0
+    // ∫ (spot + area light) dω over the half space, midpoint rule.
+    let total = 0
     const steps = 4000
     for (let i = 0; i < steps; i++) {
       const t = ((i + 0.5) / steps) * (Math.PI / 2)
-      solid += spotFalloff(Math.cos(t), p.coneDeg, p.penumbra) * Math.sin(t) * 2 * Math.PI * (Math.PI / 2 / steps)
+      total += renderedToward(e, (t * 180) / Math.PI) * Math.sin(t) * 2 * Math.PI * (Math.PI / 2 / steps)
     }
-    const total = p.candela * solid + (1 - p.share) * Math.PI * e.nits * e.widthM * e.heightM
     const faceFlux = LUMENS * softboxOutputFactor(SOFTBOX_DEFAULTS)
     expect(areaFlux(e)).toBeCloseTo(faceFlux, 6)
     expect(Math.abs(total / faceFlux - 1)).toBeLessThan(0.02)

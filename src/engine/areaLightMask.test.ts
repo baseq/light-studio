@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { areaIlluminanceAt, emitterOf, faceAxes, type AreaEmitter } from '../core/light/emitter'
 import { MONO_DEFAULTS } from '../core/light/presets'
 import { SOFTBOX_DEFAULTS, softboxDefaultsFor, type Softbox } from '../core/light/modifiers/softbox'
+import { softboxProxy } from '../core/light/modifiers/softboxProxy'
 import { createLight } from '../core/schema/factory'
 import type { Vec3 } from '../core/schema/types'
-import { installAreaLightMask, MASK_SAMPLES, maskAt, maskOf, NO_MASK, rectLightsInRenderOrder, setAreaLightMask, updateAreaLightMasks, areaLightMaskValues } from './areaLightMask'
+import { areaLightMaskValues, areaLightProxyValues, installAreaLightMask, MASK_SAMPLES, maskAt, maskOf, NO_MASK, rectLightsInRenderOrder, setAreaLightMask, updateAreaLightMasks } from './areaLightMask'
 
 const face = (box: Partial<Softbox>): AreaEmitter => {
   const e = emitterOf({ ...createLight('mono', 'M'), ...MONO_DEFAULTS, intensity: 20000, modifier: { ...SOFTBOX_DEFAULTS, ...box } })
@@ -47,6 +48,8 @@ describe('the patched shader', () => {
     expect(THREE.ShaderLib.standard.uniforms.rectAreaMask!.value).toBe(areaLightMaskValues())
     expect(THREE.ShaderLib.physical.uniforms.rectAreaMask!.value).toBe(areaLightMaskValues())
     expect(THREE.UniformsUtils.clone(THREE.ShaderLib.standard.uniforms).rectAreaMask!.value).toBe(areaLightMaskValues())
+    expect(THREE.ShaderChunk.lights_pars_begin).toContain('uniform vec4 rectAreaProxy[ NUM_RECT_AREA_LIGHTS ]')
+    expect(THREE.UniformsUtils.clone(THREE.ShaderLib.physical.uniforms).rectAreaProxy!.value).toBe(areaLightProxyValues())
   })
 })
 
@@ -125,9 +128,140 @@ describe(`maskAt (the shader's mask, ${MASK_SAMPLES}×${MASK_SAMPLES} samples of
     expect(Math.abs(maskAt(maskOf(e.box), rect(e), near, UP) / meterShare(e, near) - 1)).toBeLessThan(0.1)
   })
 
+  it.each<[string, Partial<Softbox>, Vec3, Vec3]>([
+    // The reviewer's cases: the vertical side of a subject close under the box, its horizon through the face.
+    ['50° grid, 0.3 m below, 0.3 m off, facing away from the axis', { grid: true, gridDeg: 50 }, { x: 0.3, y: 1.7, z: 0 }, { x: 1, y: 0, z: 0 }],
+    ['50° grid, 0.3 m below, 0.3 m off, facing the axis', { grid: true, gridDeg: 50 }, { x: 0.3, y: 1.7, z: 0 }, { x: -1, y: 0, z: 0 }],
+    ['50° grid, 0.4 m below, 0.3 m off, facing −x', { grid: true, gridDeg: 50 }, { x: 0.3, y: 1.6, z: 0 }, { x: -1, y: 0, z: 0 }],
+    ['30° grid, 0.3 m below, 0.3 m off, facing away from the axis', { grid: true, gridDeg: 30 }, { x: 0.3, y: 1.7, z: 0 }, { x: 1, y: 0, z: 0 }],
+    ['30° grid, 0.3 m below, 0.3 m off, facing the axis', { grid: true, gridDeg: 30 }, { x: 0.3, y: 1.7, z: 0 }, { x: -1, y: 0, z: 0 }],
+    // More vertical and tilted receivers.
+    ['50° grid, 0.3 m below, 0.3 m off along the height, facing +z', { grid: true, gridDeg: 50 }, { x: 0, y: 1.7, z: 0.3 }, { x: 0, y: 0, z: 1 }],
+    ['40° grid, 0.6 m below on the axis, facing +x', { grid: true, gridDeg: 40 }, { x: 0, y: 1.4, z: 0 }, { x: 1, y: 0, z: 0 }],
+    ['40° grid, 1 m below, 0.2 m off, facing the axis', { grid: true, gridDeg: 40 }, { x: 0.2, y: 1, z: 0 }, { x: -1, y: 0, z: 0 }],
+    ['20° grid, 0.5 m below, 0.1 m off, facing +x', { grid: true, gridDeg: 20 }, { x: 0.1, y: 1.5, z: 0 }, { x: 1, y: 0, z: 0 }],
+    ['50° grid at half spill, 0.5 m below, 0.6 m off, facing the axis', { grid: true, gridDeg: 50, spillControl: 0.5 }, { x: 0.6, y: 1.5, z: 0 }, { x: -1, y: 0, z: 0 }],
+    ['30° grid, 0.4 m below, tilted 60° from up toward +x', { grid: true, gridDeg: 30 }, { x: 0.2, y: 1.6, z: 0.1 }, { x: Math.sin(Math.PI / 3), y: 0.5, z: 0 }],
+    ['30° grid, 0.4 m below, tilted 75° from up toward +x', { grid: true, gridDeg: 30 }, { x: -0.1, y: 1.6, z: 0 }, { x: Math.sin((5 * Math.PI) / 12), y: Math.cos((5 * Math.PI) / 12), z: 0 }],
+    ['50° grid, 0.4 m below, tilted 100° from up (facing a little down) toward −x', { grid: true, gridDeg: 50 }, { x: 0.3, y: 1.6, z: 0 }, { x: -Math.sin((5 * Math.PI) / 9), y: Math.cos((5 * Math.PI) / 9), z: 0 }],
+    ['bare parabolic, 0.4 m below, 0.4 m off, facing the axis', { ...softboxDefaultsFor('parabolic'), frontDiffusion: false }, { x: 0.4, y: 1.6, z: 0 }, { x: -1, y: 0, z: 0 }],
+  ])('a receiver whose horizon cuts the face (%s): within 10% of the meter', (_, box, p, n) => {
+    const e = face(box)
+    const pose = { position: AT, direction: DOWN }
+    const floor = areaIlluminanceAt(e, pose, at(0), UP)
+    const meter = areaIlluminanceAt(e, pose, p, n)
+    const shader = maskAt(maskOf(e.box), rect(e), p, n) * areaIlluminanceAt({ ...e, box: null }, pose, p, n)
+    expect(meter, 'the case is lit: above 1% of the on-axis floor').toBeGreaterThan(0.01 * floor)
+    expect(Math.abs(shader / meter - 1), `shader ${shader}, meter ${meter}`).toBeLessThan(0.1)
+  })
+
   it('a 20° grid at full spill control, 30° off axis from 2 m: dark (the nearest edge of the face is past the cut-off)', () => {
     const e = face({ grid: true, gridDeg: 20 })
     expect(maskAt(maskOf(e.box), rect(e), at(30), UP)).toBe(0)
+  })
+})
+
+/**
+ * What the renderer lights a point with for a lamp fitted with the box `e` (lux): the area light at 1 − share of the face's luminance,
+ * shaded Lambertian (the meter's 64 × 64 integral of a plain face standing in for three.js's LTC) and scaled by its mask, plus, when the
+ * lamp casts, its shadow proxy spot as three.js lights it: candela × smoothstep(cos half, cos(half(1 − penumbra)), cosθ) × cosR / d², from
+ * just behind the face's centre.
+ */
+function rendered(e: AreaEmitter, casts: boolean, p: Vec3, n: Vec3 = UP): number {
+  const pose = { position: AT, direction: DOWN }
+  const proxy = casts ? softboxProxy(e) : null
+  const share = proxy ? proxy.share : 0
+  const area = (1 - share) * areaIlluminanceAt({ ...e, box: null }, pose, p, n) * maskAt(maskOf(e.box, proxy), rect(e), p, n)
+  if (!proxy) return area
+  const d = { x: p.x, y: p.y - (AT.y + proxy.offsetBehindM), z: p.z }
+  const dist = Math.hypot(d.x, d.y, d.z)
+  const half = (proxy.coneDeg * Math.PI) / 360
+  const lo = Math.cos(half)
+  const hi = Math.cos(half * (1 - proxy.penumbra))
+  const t = Math.min(1, Math.max(0, (-d.y / dist - lo) / (hi - lo)))
+  const falloff = -d.y > 0 ? t * t * (3 - 2 * t) : 0
+  const cosR = Math.max(0, -(d.x * n.x + d.y * n.y + d.z * n.z) / dist)
+  return area + (proxy.candela * falloff * cosR) / (dist * dist)
+}
+
+const stops = (a: number, b: number) => Math.abs(Math.log2(a / b))
+const meterAt = (e: AreaEmitter, p: Vec3, n: Vec3 = UP) => areaIlluminanceAt(e, { position: AT, direction: DOWN }, p, n)
+
+describe('the shadow proxy and the area light together (ruling R14): the area light carries what the proxy does not', () => {
+  it('a lamp that does not cast has no proxy: its mask is the profile alone', () => {
+    for (const box of [{}, { grid: true, gridDeg: 20 as const, spillControl: 0.5 }]) {
+      const e = face(box)
+      expect(maskOf(e.box, null)).toEqual(maskOf(e.box))
+      expect(maskOf(e.box, null).proxyShare).toBe(0)
+    }
+    expect(maskOf(SOFTBOX_DEFAULTS, null)).toEqual(NO_MASK)
+  })
+
+  it("a casting lamp's mask carries its proxy's share and cone", () => {
+    const e = face({ grid: true, gridDeg: 20, spillControl: 0.5 })
+    const proxy = softboxProxy(e)
+    const m = maskOf(e.box, proxy)
+    expect(m.proxyShare).toBe(proxy.share)
+    expect(m.proxyCosOuter).toBeCloseTo(Math.cos((proxy.coneDeg * Math.PI) / 360), 9)
+    expect(m.proxyCosInner).toBeCloseTo(Math.cos(((proxy.coneDeg * Math.PI) / 360) * (1 - proxy.penumbra)), 9)
+    expect(m.proxyBehindM).toBe(proxy.offsetBehindM)
+  })
+
+  it('a 20° grid at half spill, beyond its cut-off: proxy + area light within 0.3 stop of the meter (the area mask exceeds 1 there)', () => {
+    const e = face({ grid: true, gridDeg: 20, spillControl: 0.5 })
+    for (const p of [at(25), at(30), at(45), at(60), at(30, 'z'), at(45, 'z')]) {
+      expect(stops(rendered(e, true, p), meterAt(e, p)), JSON.stringify(p)).toBeLessThan(0.3)
+      expect(maskAt(maskOf(e.box, softboxProxy(e)), rect(e), p, UP)).toBeGreaterThan(1)
+    }
+  })
+
+  it.each<[string, Partial<Softbox>]>([
+    ['a plain box', {}],
+    ['a 20° grid at half spill', { grid: true, gridDeg: 20, spillControl: 0.5 }],
+    ['a 40° grid', { grid: true, gridDeg: 40 }],
+  ])('%s, casting, on the floor 2 m below from 0° to 60°: within 0.3 stop of the meter', (_, box) => {
+    const e = face(box)
+    const onAxis = meterAt(e, at(0))
+    for (const dir of ['x', 'z'] as const)
+      for (const deg of [0, 10, 20, 30, 45, 60]) {
+        const p = at(deg, dir)
+        if (meterAt(e, p) < 0.01 * onAxis) continue
+        expect(stops(rendered(e, true, p), meterAt(e, p)), `${deg}° along ${dir}`).toBeLessThan(0.3)
+      }
+  })
+
+  it('continuous as the spill control leaves 0 and reaches 1: the picture moves as the meter does, no jump over 0.1 stop', () => {
+    // Beyond the cut-off 1% of spill is a real change where little else gets through (the meter's own reading moves there), so the
+    // picture's change is measured against the meter's: log2(render ratio) − log2(meter ratio).
+    const grid = { grid: true, gridDeg: 20 as const }
+    const [s0, s001, s099, s1] = [0, 0.01, 0.99, 1].map((spillControl) => face({ ...grid, spillControl }))
+    const onAxis = meterAt(s1!, at(0))
+    const jump = (a: AreaEmitter, b: AreaEmitter, p: Vec3) => Math.abs(Math.log2(rendered(a, true, p) / rendered(b, true, p)) - Math.log2(meterAt(a, p) / meterAt(b, p)))
+    for (const dir of ['x', 'z'] as const)
+      for (const deg of [0, 5, 10, 15, 20, 25, 30, 45, 60]) {
+        const p = at(deg, dir)
+        expect(jump(s001!, s0!, p), `0 → 0.01 at ${deg}° along ${dir}`).toBeLessThan(0.1)
+        if (meterAt(s1!, p) < 0.01 * onAxis) continue
+        expect(jump(s099!, s1!, p), `0.99 → 1 at ${deg}° along ${dir}`).toBeLessThan(0.1)
+      }
+  })
+
+  it('on the axis the picture is unchanged by the proxy (casting against not, within 0.05 stop) wherever the spot stands for the face', () => {
+    // A plain box and a 40° grid from 2 m, a 20° grid from 6 m: the face's whole width is inside the grid's cut-off seen from the point.
+    for (const [box, distM] of [[{}, 2], [{ grid: true, gridDeg: 40 as const }, 2], [{ grid: true, gridDeg: 40 as const, spillControl: 0.5 }, 2], [{ grid: true, gridDeg: 20 as const }, 6]] as const) {
+      const e = face(box)
+      const p = { x: 0, y: 2 - distM, z: 0 }
+      expect(stops(rendered(e, true, p), rendered(e, false, p)), `${JSON.stringify(box)} at ${distM} m`).toBeLessThan(0.05)
+      expect(stops(rendered(e, true, p), meterAt(e, p)), `${JSON.stringify(box)} at ${distM} m`).toBeLessThan(0.05)
+    }
+  })
+
+  it('where the spot out-shines the face (a 20° grid 2 m above, on its axis) the area mask is held at 0: the picture is the spot alone', () => {
+    // The proxy is a point with the face's on-axis intensity; from 2 m a 20° grid lets only the middle of the face light the point, so
+    // the spot alone already over-reads the meter (Task 4's proxy: a known limit, docs in the report), and the area light adds nothing.
+    const e = face({ grid: true, gridDeg: 20 })
+    expect(maskAt(maskOf(e.box, softboxProxy(e)), rect(e), at(0), UP)).toBe(0)
+    expect(rendered(e, true, at(0))).toBeGreaterThan(meterAt(e, at(0)))
   })
 })
 

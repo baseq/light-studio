@@ -139,7 +139,8 @@ function Point({ node, candela, colour, casts }: { node: LightNode; candela: num
 /**
  * An area's rectangle light: the face `e` (width, height, luminance), keeping `1 - share` of its light (the shadow proxy takes `share`). It
  * shines along its parent's -Z; it casts no shadow (three.js's area lights cannot). A soft box's face is shaded with the box's angular
- * profile (its grid, a bare parabolic's narrowing: areaLightMask.ts), as the meter reads it; a panel's is Lambertian (no mask).
+ * profile (its grid, a bare parabolic's narrowing: areaLightMask.ts), less what its shadow proxy spot carries when it has one, so the two
+ * together light as the meter reads; a panel's is Lambertian (no mask).
  */
 function AreaEmitter({ id, e, colour, share }: { id: string; e: AreaEmitter; colour: THREE.Color; share: number }) {
   initAreaLights()
@@ -147,10 +148,12 @@ function AreaEmitter({ id, e, colour, share }: { id: string; e: AreaEmitter; col
   const scene = useThree((s) => s.scene)
   useIntensity(id, light, e.nits * (1 - share))
   useLayoutEffect(() => attachAreaLightMasks(scene), [scene])
+  // A casting box's proxy spot carries `share` of the face's light; the area light's mask then carries the rest of the profile (R14).
+  const mask = useMemo(() => maskOf(e.box, e.box && share > 0 ? softboxProxy(e) : null), [e, share])
   useLayoutEffect(() => {
-    setAreaLightMask(light, maskOf(e.box))
+    setAreaLightMask(light, mask)
     return () => setAreaLightMask(light, null)
-  }, [light, e.box])
+  }, [light, mask])
   return <primitive object={light} color={colour} width={e.widthM} height={e.heightM} />
 }
 

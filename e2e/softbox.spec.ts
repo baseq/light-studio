@@ -52,6 +52,7 @@ async function floorUnder(page: import('@playwright/test').Page, title: string, 
 }
 
 test('a 20° grid darkens the floor outside its cut-off by the spill setting', async ({ page }) => {
+  test.setTimeout(120_000)
   const plain = await floorUnder(page, 'No grid', {})
   console.log('soft box without a grid, 30° off / on axis:', plain.off / plain.on, plain)
   expect(plain.on).toBeGreaterThan(0)
@@ -64,6 +65,13 @@ test('a 20° grid darkens the floor outside its cut-off by the spill setting', a
   console.log('20° grid, spill control 100%, 30° off / on axis:', gridded.off / gridded.on, gridded)
   expect(gridded.on).toBeGreaterThan(0)
   expect(gridded.off).toBeLessThan(0.02 * gridded.on)
+
+  // At half spill the grid lets half of what is beyond its cut-off through: the whole face is beyond it from 30° off, so the meter reads
+  // half the plain box there. The proxy spot (narrowed to the cut-off) gives nothing there; the area light carries all of it (ruling R14).
+  const half = await floorUnder(page, 'Grid 20 spill 50', { grid: true, gridDeg: 20, spillControl: 0.5 })
+  console.log('20° grid, spill control 50%, 30° off: against no grid', half.off / plain.off, half)
+  expect(half.off / plain.off).toBeGreaterThan(0.4)
+  expect(half.off / plain.off).toBeLessThan(0.6)
 
   // At spill control 0 the grid lets everything through: the floor is lit as without a grid (within 5%).
   const open = await floorUnder(page, 'Grid 20 spill 0', { grid: true, gridDeg: 20, spillControl: 0 })
