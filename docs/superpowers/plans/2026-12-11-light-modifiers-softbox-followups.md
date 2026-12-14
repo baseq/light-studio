@@ -1,0 +1,67 @@
+# Light modifiers (soft box): follow-ups
+
+Minor findings from the task and final reviews, deferred (not fixed on this branch), and the parked items. Some are already resolved by later tasks; the final review's triage marked those. Rulings are listed in the branch summary.
+
+- Task 1: minor (deferred): GRID_EDGE_DEG comment gives a false reason / no derivation (softbox.ts:565-570)
+- Task 1: minor (deferred): parabolic comment misdescribes geometry (vertex vs focus) (softbox.ts:573-576)
+- Task 1: minor (deferred): cavity exit share omits back wall: A/(2A+P·d) vs A/(A+P·d); integrating-cavity is a diffuse-wall approximation (softbox.ts:503-516)
+- Task 1: minor (deferred, owner note): grid shape per spec is "full inside, short soft edge" — real egg-crates vignette gradually and cost a little on-axis
+- Task 1: minor (deferred): MODIFIER_KINDS completeness not type-checked (index.ts:30)
+- Task 1: minor (deferred): parabolic narrowing uses width only; docstring should say (softbox.ts:579)
+- Task 2: minor (deferred → Task 8): updateNode can put a modifier on a panel (edit.ts:215-222) — see R6
+- Task 2: minor (deferred): converted mono keeps v9 coneDeg 40 / penumbra 0.2, not MONO_DEFAULTS 55/0.4 (parse.ts:157) — harmless while boxed
+- Task 2: minor (deferred): converted lumens can exceed MAX_OUTPUT 200000 (old box > ~63 500 lm) — slider pinned
+- Task 2: minor (deferred): test title "whole centimetres" inaccurate (parse.test.ts:~1058); presets.test.ts:~674 comment "own copy" inaccurate (shared object)
+- Task 2: minor (deferred): leftover "soft box" wording for panel: SOFTBOX_FLOOR_HALF_DEG (bounce.ts:308), PlanOverlay comments
+- Task 3: minor (deferred): beamHalfRad re-derives grid outer edge (bounce.ts:419) without limited() clamp — export the cut-off from softbox.ts (second copy of physics; constraint)
+- Task 3: minor (deferred): frameCoverage ring sampling undersamples a grid core with spill<1 (bounce.ts:393-409)
+- Task 3: minor (deferred): gridded box floor pool keeps 60° spread (bounce.ts:297)
+- Task 3: minor (deferred): frame coverage / wall illuminance treat the box as a point at its centre (spec "where the code allows")
+- Task 3: minor (deferred): emitterOf recomputed many times per light per pass (perf, non-per-frame)
+- Task 3: minor (deferred): beamType builds a dummy light (presets.ts:35) — Tasks 4/7/8 delete it
+- Task 3: minor (deferred → Task 4): meter face axes from direction×world-up + roll; check renderer rect orientation matches (meter.ts:32)
+- Task 3: minor (deferred): bounce pass still point-at-centre for gridded box near-field (over-reads like old meter)
+- Task 4: minor (deferred): SoftboxBody keeps own copies of clamp ranges / octagon cut (SoftboxBody.tsx:886-895)
+- Task 4: minor (deferred): FaceFrame turns only in updateMatrixWorld — one frame stale for updateWorldMatrix callers (bounceInput.ts:106, ShadowFitter.tsx:40)
+- Task 4: minor (deferred): `{...e, box}` spread recomputes softboxProxy each render (LightObject.tsx:867)
+- Task 4: minor (deferred): flux test re-derives spotCandela solid angle (softboxProxy.test.ts:158-162)
+- Task 4: minor (deferred): known-limitations entry — add hard-edge-at-60° note; drop implementer-written "accepted on 2026-12-11"
+- Task 4: minor (deferred): swapped doc comments in bounceInput.ts:92-99 (interruption leftover)
+- Task 4: minor (deferred, owner question): props dropped under a soft box now rest on its body (placement.ts:7,37) — body no longer editor-only
+- Task 4: minor (deferred): BounceLight.xAxis unused by bounce pass; comment at bounce.ts:30-35 overstates
+- Task 4: minor (deferred, owner note): FRAME_SPOT_SHARE 0.6 caps soft box shadow contrast at 60% (area light casts none)
+- Task 5: minor (deferred): skip base sums when spill ≥ 1 (32→16 samples for gridded parabolic) (areaLightMask.ts:761-765)
+- Task 5: minor (deferred): per-fragment cost (~130 samples with 4 boxed lamps) unmeasured on iPad; `whole` recomputed in spill branch
+- Task 5: minor (deferred): updateAreaLightMasks walks the scene every render pass (cache by light-set version)
+- Task 5: minor (deferred): MASK_PARS compiled as dead code into Lambert/Phong/Toon programs
+- Task 5: minor (deferred): module-wide masked Set / filled counter — document; unattached scenes read last fill
+- Task 5: minor (deferred): e2e/softbox.spec.ts:74 `as number` without null check
+- Task 5: minor (deferred): softboxProxy.test.ts:97 tautological (renderedToward restates R14)
+- Task 5: minor (deferred → known-limitations): where mask clamps to 0, proxy shadow fully black (no area fill)
+- Task 5: minor (deferred): LTC clipped-sphere approx vs exact clipped integral — few % for horizon-cut receivers
+- Task 5: minor (deferred): fitSpotShadow JSDoc now dangles above SHADOW_NEAR_MIN (shadows.ts:102-119)
+- Task 5: minor (deferred → known-limitations/owner): strip box (30×120) proxy cone covers ~middle third of a full-length figure; head/feet unshadowed by that lamp
+- Task 5: minor (deferred): plain box over-reads ~0.5 stop at 0.5 m (mask held at 0) — pre-existing, documented
+- Task 5: minor (deferred): attachAreaLightMasks called once per lamp — confirm idempotent (LightObject.tsx ~173-190)
+- Task 6: minor (deferred): disposed frame spots never setShadowSource(null) → leak + scene walk every render (BounceLights.tsx:141-153, pcss.ts:1181)
+- Task 6: minor (deferred): ShadowProxy prop type loose; softboxBeamHalfRad(e.box!) (LightObject.tsx:740)
+- Task 6: minor (deferred): no pixel test for gridded hardening / Large-box contact; AT_FOOT points flush to cylinder
+- Task 6: minor (deferred): "either order" patch independence half-tested (pcss.test.ts:844)
+- Task 6: minor (deferred → owner iPad check): add K-item to docs/manual-checks/m3-tablet.md — casting soft box penumbra + frame rate + iOS Metal compile of textureLod on shadow sampler; frame-time gate met only in letter (smoke has no PCSS)
+- Task 6: minor (deferred): frame spot makeBasis assumes unit, perpendicular xAxis — not normalised (BounceLights.tsx ~407)
+- Task 7: minor (deferred, spec gap — final review to triage): steeply down-aimed (overhead) boxed lamp shows no box outline in plan; draw face footprint rectangle at the dot when !beamAlongFloor (PlanOverlay.tsx:374)
+- Task 7: minor (deferred): face line not in label-collision boxes (PlanOverlay.tsx:249-254)
+- Task 7: minor (deferred): lightLook allocates Matrix3/Vector3 per call (planScene.ts:91-92)
+- Task 7: minor (deferred): no planScene.test.ts case for box.faceM/rollRad/gridDeg
+- Task 8: minor (deferred, owner call): two checkboxes named "On" in a boxed lamp's panel (ModifierSection.tsx:881, LightSection.tsx:262) — suggest aria-label "Soft box on"; tests must scope by "Modifier" group
+- Task 8: minor (deferred, owner call): Reset turns a switched-off box back on (actions.ts:1330)
+- Task 8: minor (deferred): read-outs ignore enabled — show bare values or "—" while box off (SoftboxSettings.tsx:1245-1248)
+- Task 8: minor (deferred): Replace lists current kind (ModifierSection.tsx:896-903)
+- Task 8: minor (deferred): Tilt on free lamp drops gizmo roll (lampPosition.ts:553)
+- Task 8: minor (deferred): Remove notice in a shot lacks "in this shot" (actions.ts:1342)
+- Task 8: minor (deferred): Distance slider capped 30 m (SoftboxSettings.tsx:1113)
+- Task 9: minor (deferred): journey doesn't assert inspector "At target" output before/after reload (softbox.spec.ts ~L309-315); report's "Target reading not a label" claim inaccurate
+- Task 9: minor (deferred): console.log left in softbox.spec.ts ~L317, L388
+- Final: parked — meterLuxAt hook repeats meterLux's area line with a normal instead of calling it; doc overstates — Ruling: numbers agree; cleanup (optional normal on meterLux) can wait.
+- Final: parked — areaLightMask.test.ts install-order test may not reload three's ShaderChunk under vi.resetModules — Ruling: assertion passes either way; verify in a later cleanup.
+- Final: parked — softboxProfile allocates a closure per call — Ruling: negligible.
