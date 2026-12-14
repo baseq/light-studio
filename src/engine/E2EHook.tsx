@@ -6,6 +6,7 @@ import { requestFrame } from './frames'
 import { createMeter, EDITOR_ONLY, floatTargetsSupported, meterAverageLuminance, type Meter } from './metering'
 import { getCameraPose, type CameraPose } from './cameraPose'
 import { lastHold, type HoldEvent } from './hold'
+import { CAMERA_OUTLINE } from './cameraHelpers'
 import { getObject } from './objectRegistry'
 import { shadowFitCount } from './ShadowFitter'
 import { lastBounceSources } from './BounceLights'
@@ -430,6 +431,11 @@ export function E2EHook() {
         if (!object) return null
         const box = new THREE.Box3().setFromObject(object)
         return box.isEmpty() ? null : { min: { x: box.min.x, y: box.min.y, z: box.min.z }, max: { x: box.max.x, y: box.max.y, z: box.max.z } }
+      },
+      /** Whether a camera's field-of-view outline is drawn (camera-outlines design); null for a node with none. */
+      cameraOutlineShown(nodeId: string): boolean | null {
+        const outline = getObject(nodeId)?.getObjectByName(CAMERA_OUTLINE)
+        return outline ? outline.visible : null
       },
       /** A light's, camera's or board's stored target (the base node's; null when free, undefined for anything else). */
       nodeTarget(nodeId: string): { x: number; y: number; z: number } | null | undefined {

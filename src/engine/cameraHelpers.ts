@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { Stage } from '../store/editorStore'
 
 /**
  * A camera's editor helper (src/engine/CameraObject.tsx): its shape, and the rule that keeps it out of the editor view while the editor
@@ -16,6 +17,15 @@ const LENS_FRONT_Z = BODY_CENTRE_Z - BODY_SIZE[2] / 2 - LENS_LENGTH
 const BODY_BACK_Z = BODY_CENTRE_Z + BODY_SIZE[2] / 2
 export const PICK_SIZE: [number, number, number] = [BODY_SIZE[0] + 2 * PICK_MARGIN, BODY_SIZE[1] + 2 * PICK_MARGIN, BODY_BACK_Z - LENS_FRONT_Z + 2 * PICK_MARGIN]
 export const PICK_CENTRE_Z = (BODY_BACK_Z + LENS_FRONT_Z) / 2
+
+/** The name of a camera helper's field-of-view outline (its frustum and focus plane). */
+export const CAMERA_OUTLINE = 'camera-outline'
+
+/**
+ * Whether a camera's field-of-view outline is drawn (camera-outlines design, UX review p2): in the Camera stage every camera's, where shots
+ * are framed; in Set and Light only the selected camera's, so the outlines do not clutter the set. Its body and lens are always drawn.
+ */
+export const cameraOutlineShown = (stage: Stage, selected: boolean): boolean => stage === 'camera' || selected
 
 /** The pick volume as a centre on the local Z axis and half-sizes. */
 export const CAMERA_PICK_BOX = { centreZ: PICK_CENTRE_Z, halfSize: { x: PICK_SIZE[0] / 2, y: PICK_SIZE[1] / 2, z: PICK_SIZE[2] / 2 } } as const

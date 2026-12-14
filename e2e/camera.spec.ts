@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test'
 import { horizontalFovDeg, verticalFovDeg } from '../src/core/optics/lens.js'
-import { releaseSelectedAim, clearStorage, test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, colourPixelNear, deselect, displayFrames, fill, framesRenderedDuring, holdDrag, isOn, nodeIdOf, nodeNames, nodeTarget, objectRing, openObjects, pagePixels, press, readStoredScene, reddishNear, rendererMemory, runAtTier, screenPointAtWorld, screenPointOf, selectedName, selectNode, settled, tapAt, tapNode, tierTitle, tuckDrawer, turnToward, viewRects, type PageRect, type ViewRects } from './helpers.js'
+import { releaseSelectedAim, clearStorage, test, expect, activate, ALL_TIERS, cameraScreenPointAtWorld, chooseLayout, closeEnvironment, closeObjects, colourPixelNear, inStage, deselect, displayFrames, fill, framesRenderedDuring, holdDrag, isOn, nodeIdOf, nodeNames, nodeTarget, objectRing, openObjects, pagePixels, press, readStoredScene, reddishNear, rendererMemory, runAtTier, screenPointAtWorld, screenPointOf, selectedName, selectNode, settled, tapAt, tapNode, tierTitle, tuckDrawer, turnToward, viewRects, type PageRect, type ViewRects } from './helpers.js'
 
 const field = (page: Page, label: string) => page.getByLabel(label, { exact: true })
 
@@ -248,8 +248,11 @@ test('the frustum is drawn: the focus rectangle has its corner at the focus dist
   // 35 mm lens on 36 x 24 mm: the focus plane is 0.5 m ahead and its half extents are the sensor over twice the focal length, times the distance.
   const halfW = (0.5 * 36) / (2 * 35)
   const halfH = (0.5 * 24) / (2 * 35)
-  // Nothing selected, so the gizmo (drawn at the camera, close to the small rectangle) cannot cover the line.
+  // Nothing selected, so the gizmo (drawn at the camera, close to the small rectangle) cannot cover the line; in the Camera stage, where every
+  // camera's outline is drawn (in Set and Light only the selected camera's: camera-outlines design).
   await deselect(page)
+  await inStage(page, 'camera')
+  await chooseLayout(page, 'Editor view') // the editor view alone, as in the Set stage (the Camera stage opens with the camera view large)
   const corner = await screenPointAtWorld(page, toWorld(cam, { x: halfW, y: halfH, z: -0.5 }))
   await expect.poll(() => colourPixelNear(page, corner, ACTIVE_RGB, 4, LINE_TOLERANCE)).toBe(true)
   // The middles of the rectangle's sides lie on no edge: only the focus rectangle is drawn there (a side can be hidden by the box, so at least one must show),

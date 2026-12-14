@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { CAMERA_PICK_BOX, HELPER_HIDE_MARGIN_M, hideCameraHelpersAround, insideCameraHelper, registerCameraHelper } from './cameraHelpers'
+import { CAMERA_PICK_BOX, cameraOutlineShown, HELPER_HIDE_MARGIN_M, hideCameraHelpersAround, insideCameraHelper, registerCameraHelper } from './cameraHelpers'
 
 const ONE = { x: 1, y: 1, z: 1 }
 const { centreZ, halfSize } = CAMERA_PICK_BOX
@@ -91,5 +91,16 @@ describe('hideCameraHelpersAround: hides the helpers the editor camera is inside
     a.unregister()
     expect(hideCameraHelpersAround(new THREE.Vector3(0, 0, 0))).toBe(0)
     expect(a.helper.visible).toBe(true)
+  })
+})
+
+describe('cameraOutlineShown (camera-outlines design, UX review p2)', () => {
+  it('in the Camera stage every camera’s outline; in Set and Light only the selected camera’s', () => {
+    expect(cameraOutlineShown('camera', false)).toBe(true)
+    expect(cameraOutlineShown('camera', true)).toBe(true)
+    expect(cameraOutlineShown('set', false)).toBe(false)
+    expect(cameraOutlineShown('light', false)).toBe(false)
+    expect(cameraOutlineShown('set', true)).toBe(true)
+    expect(cameraOutlineShown('light', true)).toBe(true)
   })
 })
