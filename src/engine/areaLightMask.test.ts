@@ -41,6 +41,7 @@ describe('the patched shader', () => {
     installAreaLightMask() // once: a second call changes nothing
     expect(THREE.ShaderChunk.lights_fragment_begin).toContain('rectAreaMask')
     expect(THREE.ShaderChunk.lights_fragment_begin.match(/rectAreaMaskAt/g)).toHaveLength(1)
+    expect(THREE.ShaderChunk.lights_fragment_begin).toContain('rectAreaLight.color *= rectAreaMasks[ i ];')
     expect(THREE.ShaderChunk.lights_pars_begin).toContain('uniform vec4 rectAreaMask[ NUM_RECT_AREA_LIGHTS ]')
     // MeshStandardMaterial and MeshPhysicalMaterial share one array of masks, and clone it by reference.
     expect(THREE.ShaderLib.standard.uniforms.rectAreaMask!.value).toBe(areaLightMaskValues())

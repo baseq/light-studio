@@ -256,10 +256,22 @@ const MASK_PARS = /* glsl */ `
 #endif
 `
 
-/** three.js's call of the rect light's shading in `lights_fragment_begin`, and the same with the light's colour (its whole result) masked. */
+/**
+ * three.js's rect-light loop in `lights_fragment_begin`: its declaration, before which the masks are computed, and its call of the shading,
+ * whose light colour (so its whole result) is scaled by the light's mask. The masks are computed in a loop of their own that is not unrolled
+ * (three.js unrolls its light loops, `#pragma unroll_loop_start`): unrolled, the mask's code would be copied once per rect light, and with
+ * the bounce pass's pool of area lights that made the shader slow enough to compile to stall the page (seconds per program on Direct3D).
+ */
+const RECT_DECLARATION = '\tRectAreaLight rectAreaLight;'
+const MASKS = `\tfloat rectAreaMasks[ NUM_RECT_AREA_LIGHTS ];
+\tfor ( int m = 0; m < NUM_RECT_AREA_LIGHTS; m ++ ) {
+\t\trectAreaMasks[ m ] = rectAreaMaskAt( rectAreaMask[ m ], rectAreaLights[ m ], geometryPosition, geometryNormal );
+\t}
+
+${RECT_DECLARATION}`
 const RECT_CALL = 'rectAreaLight = rectAreaLights[ i ];'
 const MASKED_CALL = `${RECT_CALL}
-		rectAreaLight.color *= rectAreaMaskAt( rectAreaMask[ i ], rectAreaLight, geometryPosition, geometryNormal );`
+\t\trectAreaLight.color *= rectAreaMasks[ i ];`
 
 /** The most rect lights a scene can mask: the uniform array is this long, shared by every material (the shader reads its first ones). */
 export const MAX_MASKED_RECT_LIGHTS = 64
@@ -288,8 +300,9 @@ export function installAreaLightMask(): void {
   if (installed) return
   installed = true
   const chunks = THREE.ShaderChunk as unknown as Record<string, string>
-  if (!chunks.lights_fragment_begin!.includes(RECT_CALL)) throw new Error('three.js lights_fragment_begin changed: the area light mask cannot be applied')
-  chunks.lights_fragment_begin = chunks.lights_fragment_begin!.replace(RECT_CALL, MASKED_CALL)
+  const begin = chunks.lights_fragment_begin!
+  if (begin.split(RECT_CALL).length !== 2 || begin.split(RECT_DECLARATION).length !== 2) throw new Error('three.js lights_fragment_begin changed: the area light mask cannot be applied')
+  chunks.lights_fragment_begin = begin.replace(RECT_DECLARATION, MASKS).replace(RECT_CALL, MASKED_CALL)
   chunks.lights_pars_begin = chunks.lights_pars_begin + MASK_PARS
   for (const lib of [THREE.ShaderLib.standard, THREE.ShaderLib.physical]) lib.uniforms.rectAreaMask = { value: values }
 }
