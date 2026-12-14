@@ -362,6 +362,14 @@ const MASKS = `\tfloat rectAreaMasks[ NUM_RECT_AREA_LIGHTS ];
 
 ${RECT_DECLARATION}`
 const RECT_CALL = 'rectAreaLight = rectAreaLights[ i ];'
+const SPOT_CALL = 'getSpotLightInfo( spotLight, geometryPosition, directLight );'
+const CUT_SPOT_CALL = `${SPOT_CALL}
+\t\tdirectLight.color *= step( 0.0, dot( spotFacePlanes[ i ].xyz, geometryPosition ) + spotFacePlanes[ i ].w );`
+const SPOT_PARS = /* glsl */ `
+#if NUM_SPOT_LIGHTS > 0
+	uniform vec4 spotFacePlanes[ NUM_SPOT_LIGHTS ];
+#endif
+`
 const MASKED_CALL = `${RECT_CALL}
 \t\trectAreaLight.color *= rectAreaMasks[ i ];`
 
@@ -392,6 +400,25 @@ export function areaLightProxyValues(): Float32Array {
   return proxyValues
 }
 
+// A soft box's face plane (ruling R18). A soft box's proxy spot stands behind the face (at a narrowed beam's virtual apex, metres behind:
+// softboxProxy.ts), and its shadow camera starts at the face, so without a cut it would light, unshadowed, whatever faces it behind the
+// face: the box's own shell, a person behind the lamp. Nothing behind the face takes light from it: each spot's direct light is multiplied
+// by step(0, n·x + w), (n, w) its face plane in view space with n the way it shines (a hard cut: the face is the aperture). A spot without
+// a face (every other spot, the frames') has (0, 0, 0, 1): a factor of exactly 1. Filled per render in the renderer's order of spot
+// lights (`spotLightsInRenderOrder`), shared by every material like the masks.
+
+/** The most spot lights a scene can cut by a face plane: the uniform array is this long, shared by every material. */
+export const MAX_SPOT_FACE_PLANES = 64
+
+const PLANE_NONE = [0, 0, 0, 1]
+const planeValues = new Float32Array(MAX_SPOT_FACE_PLANES * 4)
+for (let i = 0; i < MAX_SPOT_FACE_PLANES; i++) planeValues.set(PLANE_NONE, i * 4)
+
+/** The spot lights' face planes (`spotFacePlanes`, view space), in the shader's order of spot lights, shared like `areaLightMaskValues`. */
+export function spotFacePlaneValues(): Float32Array {
+  return planeValues
+}
+
 let installed = false
 
 /**
@@ -404,12 +431,14 @@ export function installAreaLightMask(): void {
   installed = true
   const chunks = THREE.ShaderChunk as unknown as Record<string, string>
   const begin = chunks.lights_fragment_begin!
-  if (begin.split(RECT_CALL).length !== 2 || begin.split(RECT_DECLARATION).length !== 2) throw new Error('three.js lights_fragment_begin changed: the area light mask cannot be applied')
-  chunks.lights_fragment_begin = begin.replace(RECT_DECLARATION, MASKS).replace(RECT_CALL, MASKED_CALL)
-  chunks.lights_pars_begin = chunks.lights_pars_begin + MASK_PARS
+  if (begin.split(RECT_CALL).length !== 2 || begin.split(RECT_DECLARATION).length !== 2 || begin.split(SPOT_CALL).length !== 2)
+    throw new Error('three.js lights_fragment_begin changed: the area light mask cannot be applied')
+  chunks.lights_fragment_begin = begin.replace(RECT_DECLARATION, MASKS).replace(RECT_CALL, MASKED_CALL).replace(SPOT_CALL, CUT_SPOT_CALL)
+  chunks.lights_pars_begin = chunks.lights_pars_begin + MASK_PARS + SPOT_PARS
   for (const lib of [THREE.ShaderLib.standard, THREE.ShaderLib.physical]) {
     lib.uniforms.rectAreaMask = { value: values }
     lib.uniforms.rectAreaProxy = { value: proxyValues }
+    lib.uniforms.spotFacePlanes = { value: planeValues }
   }
 }
 
@@ -444,11 +473,77 @@ export function rectLightsInRenderOrder(scene: THREE.Object3D, camera: THREE.Cam
   return out
 }
 
+const facePlanes = new WeakMap<THREE.SpotLight, number>()
+/** Spots with a face plane now: while there are none, the array is not refilled. */
+const faced = new Set<THREE.SpotLight>()
+
+/**
+ * Sets the face plane of a spot: `aheadM` metres ahead of it along its axis (towards its target), across the axis; what is behind that
+ * plane takes no light from it (null: none, lit everywhere). Used from the next render on.
+ */
+export function setSpotFacePlane(light: THREE.SpotLight, aheadM: number | null): void {
+  if (aheadM === null || !Number.isFinite(aheadM)) {
+    facePlanes.delete(light)
+    faced.delete(light)
+  } else {
+    facePlanes.set(light, aheadM)
+    faced.add(light)
+  }
+}
+
+/**
+ * The spot lights a render of `scene` with `camera` shades, in the shader's order: collected as `rectLightsInRenderOrder` collects rect
+ * lights, then sorted as WebGLLights `setup` sorts all lights, shadow-casting ones first, then those with a map (`shadowCastingAndTexturing
+ * LightsFirst`, a stable sort: the spots keep their scene order within each kind). Sorting the spots alone gives their order among all lights.
+ */
+export function spotLightsInRenderOrder(scene: THREE.Object3D, camera: THREE.Camera): THREE.SpotLight[] {
+  const out: THREE.SpotLight[] = []
+  const walk = (o: THREE.Object3D) => {
+    if (!o.visible) return
+    if ((o as THREE.SpotLight).isSpotLight && o.layers.test(camera.layers)) out.push(o as THREE.SpotLight)
+    for (const child of o.children) walk(child)
+  }
+  walk(scene)
+  const rank = (l: THREE.SpotLight) => (l.castShadow ? 2 : 0) + (l.map ? 1 : 0)
+  return out.sort((a, b) => rank(b) - rank(a))
+}
+
+const origin = new THREE.Vector3()
+const aim = new THREE.Vector3()
+const normal = new THREE.Vector3()
+
+/** Fills the face planes for a render of `scene` with `camera`, in view space (three.js lights in view space too: WebGLLights `setupView`). */
+function updateSpotFacePlanes(scene: THREE.Object3D, camera: THREE.Camera): void {
+  for (let i = 0; i < planesFilled; i++) planeValues.set(PLANE_NONE, i * 4)
+  planesFilled = 0
+  if (faced.size === 0) return
+  const lights = spotLightsInRenderOrder(scene, camera)
+  const n = Math.min(lights.length, MAX_SPOT_FACE_PLANES)
+  for (let i = 0; i < n; i++) {
+    const light = lights[i]!
+    const ahead = facePlanes.get(light)
+    if (ahead === undefined) continue
+    // As WebGLLights: the spot shines from its world position towards its target's.
+    origin.setFromMatrixPosition(light.matrixWorld)
+    aim.setFromMatrixPosition(light.target.matrixWorld)
+    normal.subVectors(aim, origin)
+    if (normal.lengthSq() < 1e-12) continue
+    normal.normalize()
+    origin.addScaledVector(normal, ahead).applyMatrix4(camera.matrixWorldInverse)
+    normal.transformDirection(camera.matrixWorldInverse)
+    planeValues.set([normal.x, normal.y, normal.z, -normal.dot(origin)], i * 4)
+  }
+  planesFilled = n
+}
+
 /** How many entries the last fill wrote with a mask (the rest already pass everything). */
 let filled = 0
+/** How many face planes the last fill wrote (the rest are none). */
+let planesFilled = 0
 
-/** Fills the uniform array for a render of `scene` with `camera` (the scene's `onBeforeRender`). */
+/** Fills the uniform arrays (masks, proxies, spot face planes) for a render of `scene` with `camera` (the scene's `onBeforeRender`). */
 export function updateAreaLightMasks(scene: THREE.Object3D, camera: THREE.Camera): void {
+  updateSpotFacePlanes(scene, camera)
   for (let i = 0; i < filled; i++) {
     values.set(PROFILE_NONE, i * 4)
     proxyValues.set(PROXY_NONE, i * 4)

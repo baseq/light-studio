@@ -11,7 +11,7 @@ import { degToRad } from '../core/math/snap'
 import type { LightNode } from '../core/schema/types'
 import { cappedShadowMapSize } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
-import { attachAreaLightMasks, installAreaLightMask, maskOf, setAreaLightMask } from './areaLightMask'
+import { attachAreaLightMasks, installAreaLightMask, maskOf, setAreaLightMask, setSpotFacePlane } from './areaLightMask'
 import { removeDirectLight, setDirectLight } from './diffusion'
 import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
@@ -180,6 +180,13 @@ function ShadowProxy({ node, e, colour }: { node: LightNode; e: AreaEmitter; col
     setShadowNearMin(light, proxy.shadowNearM)
     invalidateShadows()
   }, [light, proxy.shadowNearM])
+  // Nothing behind the face takes its light (ruling R18): its face plane is `offsetBehindM` ahead of it.
+  const scene = useThree((s) => s.scene)
+  useLayoutEffect(() => attachAreaLightMasks(scene), [scene])
+  useLayoutEffect(() => {
+    setSpotFacePlane(light, proxy.offsetBehindM)
+    return () => setSpotFacePlane(light, null)
+  }, [light, proxy.offsetBehindM])
   return (
     <primitive object={light} position={[0, 0, proxy.offsetBehindM]} color={colour} angle={degToRad(proxy.coneDeg / 2)} penumbra={proxy.penumbra} decay={2} distance={0} shadow-focus={proxyShadowFocus(proxy.coneDeg)}>
       <primitive object={light.target} position={AIM} />

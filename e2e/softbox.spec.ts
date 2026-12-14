@@ -19,14 +19,15 @@ function boxedLamp(box: Record<string, unknown>) {
   }
 }
 
-/** The lamp alone over the grey floor: no environment light and no bounce, so the floor shows the box's direct light only. */
-function scene(title: string, box: Record<string, unknown>) {
+/** The lamp alone over the grey floor: no environment light and no bounce, so the floor shows the box's direct light only (and `extra`'s nodes). */
+function scene(title: string, box: Record<string, unknown>, extra: Record<string, unknown>[] = []) {
   const lamp = boxedLamp(box)
+  const nodes = [lamp, ...extra] as { id: string }[]
   return {
     version: 10,
     metadata: { title, author: '', created: 1, modified: 1 },
-    nodes: { [lamp.id]: lamp },
-    nodeOrder: [lamp.id],
+    nodes: Object.fromEntries(nodes.map((n) => [n.id, n])),
+    nodeOrder: nodes.map((n) => n.id),
     shots: {},
     shotOrder: [],
     assets: {},
@@ -78,4 +79,36 @@ test('a 20° grid darkens the floor outside its cut-off by the spill setting', a
   console.log('20° grid, spill control 0%, 30° off / on axis:', open.off / open.on, open)
   expect(Math.abs(open.on / plain.on - 1)).toBeLessThan(0.05)
   expect(Math.abs(open.off / plain.off - 1)).toBeLessThan(0.05)
+})
+
+/** A grey board 60 x 60 cm, 2 cm thick, lying flat with its top `aboveM` above the face (behind it, facing the proxy's apex up the axis). */
+const boardBehind = (aboveM: number) => ({
+  id: 'board', kind: 'prop', name: 'Board 1', parentId: null, visible: true, shape: 'box', color: '#b8b8b8', surface: 'paint', castShadow: true, receiveShadow: true,
+  transform: { position: { x: 0, y: 2 + aboveM - 0.01, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 0.6, y: 0.02, z: 0.6 } },
+})
+
+test("nothing behind a gridded box's face takes light from it, and the subject in front is lit as without it (ruling R18)", async ({ page }) => {
+  test.setTimeout(120_000)
+  // A 20° grid's proxy spot stands at its virtual apex, 2.35 m behind the face (above it here): a board 0.3 m behind the face, its top
+  // facing the apex, is inside the spot's cone. The face is the aperture: the board gets nothing from the lamp.
+  const GRID = { grid: true, gridDeg: 20, spillControl: 1 }
+  const TOP = { x: 0, y: 2.3, z: 0 }
+  await openSceneDocument(page, scene('Board behind the box', GRID, [boardBehind(0.3)]))
+  await settled(page)
+  const floor = await luminanceAtWorld(page, ON_AXIS)
+  requireFloatTargets(floor === null)
+  const board = (await luminanceAtWorld(page, TOP)) as number
+  const off = scene('Board, the lamp off', GRID, [boardBehind(0.3)])
+  const offNodes: Record<string, unknown> = off.nodes
+  offNodes.box = { ...boxedLamp(GRID), enabled: false }
+  await openSceneDocument(page, off)
+  await settled(page)
+  const dark = (await luminanceAtWorld(page, TOP)) as number
+  const alone = await floorUnder(page, 'No board', GRID)
+  console.log('board 0.3 m behind a 20° grid: board, board with the lamp off, floor with the board, floor without it', { board, dark, floor, alone: alone.on })
+  expect(floor as number).toBeGreaterThan(0)
+  // The board reads as with the lamp off (no environment: about 0), against the floor's light.
+  expect(Math.abs(board - dark)).toBeLessThan(0.002 * (floor as number))
+  // The subject in front of the face is lit as without the board (the board, behind the face, casts no shadow on it either).
+  expect(Math.abs((floor as number) / alone.on - 1)).toBeLessThan(0.02)
 })

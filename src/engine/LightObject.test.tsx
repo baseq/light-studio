@@ -21,7 +21,9 @@ import { dropHeight } from './placement'
 import { getObject, SCENE_ROOT_ID } from './objectRegistry'
 import { SceneNodes } from './SceneNodes'
 import { PROXY_SHADOW_FIELD_DEG } from './LightObject'
-import { fitDirectionalShadow, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
+import { LIT_LAYER } from './views/cineCamera'
+import { fitDirectionalShadow, SHADOW_BIAS, SHADOW_NEAR_MIN, SHADOW_NORMAL_BIAS } from './shadows'
+import { spotFacePlaneValues, updateAreaLightMasks } from './areaLightMask'
 
 const S = () => useDocumentStore.getState()
 
@@ -622,6 +624,35 @@ describe('a soft-boxed lamp', () => {
     const from = proxy.getWorldPosition(new THREE.Vector3())
     expect(proxy.target.getWorldPosition(new THREE.Vector3()).sub(from).normalize().z).toBeCloseTo(-1, 9)
     await r.unmount()
+  })
+
+  it("a gridded box's proxy stands at its apex, its shadow camera starts at the face, and nothing behind the face takes its light (R16, R18)", async () => {
+    boxed({ grid: true, gridDeg: 20 }, { castShadow: true })
+    const r = await ReactThreeTestRenderer.create(<SceneNodes />)
+    const [proxy] = ofType<THREE.SpotLight>('SpotLight')
+    const p = softboxProxy(faceOf())
+    expect(p.offsetBehindM).toBeGreaterThan(1)
+    expect(proxy!.position.z).toBeCloseTo(p.offsetBehindM, 9)
+    expect(proxy!.userData[SHADOW_NEAR_MIN]).toBeCloseTo(p.shadowNearM, 9)
+    // The face plane, filled for a render: in front of the face lit (positive), between the face and the apex not.
+    let scene: THREE.Object3D = getObject('L')!
+    while (scene.parent) scene = scene.parent
+    scene.updateMatrixWorld(true)
+    const camera = new THREE.PerspectiveCamera()
+    camera.layers.enable(LIT_LAYER)
+    camera.updateMatrixWorld()
+    updateAreaLightMasks(scene, camera)
+    const v = spotFacePlaneValues()
+    const lamp = getObject('L')!
+    const side = (local: [number, number, number]) => {
+      const w = lamp.localToWorld(new THREE.Vector3(...local))
+      return v[0]! * w.x + v[1]! * w.y + v[2]! * w.z + v[3]!
+    }
+    expect(side([0, 0, -1])).toBeCloseTo(1, 6)
+    expect(side([0, 0, 0.3])).toBeCloseTo(-0.3, 6)
+    await r.unmount()
+    updateAreaLightMasks(scene, camera)
+    expect([...v.slice(0, 4)]).toEqual([0, 0, 0, 1])
   })
 
   it('a soft-boxed lamp that does not cast has no proxy and the area light carries all the flux', async () => {

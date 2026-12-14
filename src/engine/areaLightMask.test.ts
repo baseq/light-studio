@@ -6,7 +6,7 @@ import { SOFTBOX_DEFAULTS, softboxDefaultsFor, type Softbox } from '../core/ligh
 import { softboxProxy } from '../core/light/modifiers/softboxProxy'
 import { createLight } from '../core/schema/factory'
 import type { Vec3 } from '../core/schema/types'
-import { areaLightMaskValues, areaLightProxyValues, installAreaLightMask, MASK_SAMPLES, maskAt, maskOf, NO_MASK, rectLightsInRenderOrder, setAreaLightMask, updateAreaLightMasks } from './areaLightMask'
+import { areaLightMaskValues, areaLightProxyValues, installAreaLightMask, MASK_SAMPLES, maskAt, maskOf, NO_MASK, rectLightsInRenderOrder, setAreaLightMask, setSpotFacePlane, spotFacePlaneValues, spotLightsInRenderOrder, updateAreaLightMasks } from './areaLightMask'
 
 const face = (box: Partial<Softbox>): AreaEmitter => {
   const e = emitterOf({ ...createLight('mono', 'M'), ...MONO_DEFAULTS, intensity: 20000, modifier: { ...SOFTBOX_DEFAULTS, ...box } })
@@ -50,6 +50,22 @@ describe('the patched shader', () => {
     expect(THREE.UniformsUtils.clone(THREE.ShaderLib.standard.uniforms).rectAreaMask!.value).toBe(areaLightMaskValues())
     expect(THREE.ShaderChunk.lights_pars_begin).toContain('uniform vec4 rectAreaProxy[ NUM_RECT_AREA_LIGHTS ]')
     expect(THREE.UniformsUtils.clone(THREE.ShaderLib.physical.uniforms).rectAreaProxy!.value).toBe(areaLightProxyValues())
+  })
+
+  it("each spot's direct light is cut by its face plane (ruling R18): nothing behind a soft box's face takes light from its proxy", () => {
+    installAreaLightMask()
+    expect(THREE.ShaderChunk.lights_fragment_begin).toContain(
+      'getSpotLightInfo( spotLight, geometryPosition, directLight );\n\t\tdirectLight.color *= step( 0.0, dot( spotFacePlanes[ i ].xyz, geometryPosition ) + spotFacePlanes[ i ].w );',
+    )
+    expect(THREE.ShaderChunk.lights_pars_begin).toContain('uniform vec4 spotFacePlanes[ NUM_SPOT_LIGHTS ]')
+    expect(THREE.UniformsUtils.clone(THREE.ShaderLib.standard.uniforms).spotFacePlanes!.value).toBe(spotFacePlaneValues())
+    expect(THREE.UniformsUtils.clone(THREE.ShaderLib.physical.uniforms).spotFacePlanes!.value).toBe(spotFacePlaneValues())
+  })
+
+  it('the plane uniform is declared only where there are spot lights (its loop is the spot loop)', () => {
+    installAreaLightMask()
+    // The GLSL itself is compiled by the browser (e2e/softbox.spec.ts).
+    expect(THREE.ShaderChunk.lights_pars_begin).toMatch(/#if NUM_SPOT_LIGHTS > 0\s+uniform vec4 spotFacePlanes/)
   })
 })
 
@@ -320,5 +336,77 @@ describe('updateAreaLightMasks (the uniform array, in the renderer’s order of 
     setAreaLightMask(gridded, null)
     updateAreaLightMasks(scene, camera)
     expect([...v.slice(4, 8)]).toEqual([-1, 1, 0, 1])
+  })
+})
+
+describe('spot face planes (ruling R18: the uniform array, in the renderer’s order of spot lights)', () => {
+  const NONE = [0, 0, 0, 1]
+  function spotAt(position: [number, number, number], aim: [number, number, number], casts = false): THREE.SpotLight {
+    const l = new THREE.SpotLight()
+    l.position.set(...position)
+    l.castShadow = casts
+    l.add(l.target)
+    l.target.position.set(...aim)
+    return l
+  }
+
+  it("orders spots as the renderer does: depth first in scene order, hidden ones and other layers out, then casting and mapped first (a stable sort)", () => {
+    const scene = new THREE.Scene()
+    const camera = new THREE.PerspectiveCamera()
+    const a = spotAt([0, 0, 0], [0, 0, -1])
+    const b = spotAt([1, 0, 0], [0, 0, -1], true)
+    const c = spotAt([2, 0, 0], [0, 0, -1])
+    const d = spotAt([3, 0, 0], [0, 0, -1], true)
+    const mapped = spotAt([4, 0, 0], [0, 0, -1])
+    mapped.map = new THREE.Texture()
+    const hidden = spotAt([5, 0, 0], [0, 0, -1], true)
+    const off = new THREE.Group()
+    off.visible = false
+    off.add(hidden)
+    const otherLayer = spotAt([6, 0, 0], [0, 0, -1], true)
+    otherLayer.layers.set(3)
+    scene.add(a, new THREE.Group().add(b, new THREE.PointLight(), c), off, otherLayer, mapped, d, new THREE.RectAreaLight())
+    expect(spotLightsInRenderOrder(scene, camera)).toEqual([b, d, mapped, a, c])
+  })
+
+  it('fills the plane of each registered spot at its index in view space; the others are (0, 0, 0, 1), a factor of exactly 1', () => {
+    const scene = new THREE.Scene()
+    const camera = new THREE.PerspectiveCamera()
+    camera.position.set(0, 1, 5)
+    camera.lookAt(0, 0, 0)
+    // Two proxies shining down from 2 m, their faces 0.5 m and 1 cm ahead of them; a plain spot and a hidden registered one.
+    const plain = spotAt([3, 2, 0], [0, -1, 0])
+    const near = spotAt([0, 2, 0], [0, -1, 0], true)
+    const far = spotAt([-2, 2, 0], [0, -1, 0])
+    const hidden = spotAt([5, 2, 0], [0, -1, 0], true)
+    hidden.visible = false
+    scene.add(plain, far, hidden, near)
+    setSpotFacePlane(near, 0.5)
+    setSpotFacePlane(far, 0.01)
+    setSpotFacePlane(hidden, 0.5)
+    scene.updateMatrixWorld()
+    camera.updateMatrixWorld()
+    // Render order: near (casting) first, then plain and far in scene order.
+    expect(spotLightsInRenderOrder(scene, camera)).toEqual([near, plain, far])
+    updateAreaLightMasks(scene, camera)
+    const v = spotFacePlaneValues()
+    const side = (i: number, world: [number, number, number]) => {
+      const p = new THREE.Vector3(...world).applyMatrix4(camera.matrixWorldInverse)
+      return v[i * 4]! * p.x + v[i * 4 + 1]! * p.y + v[i * 4 + 2]! * p.z + v[i * 4 + 3]!
+    }
+    // near's face is at y = 1.5: below it lit (positive, the distance in metres), above it (behind the face, toward the apex) not.
+    expect(side(0, [0, 0, 0])).toBeCloseTo(1.5, 5)
+    expect(side(0, [0.3, 1.6, 0.2])).toBeCloseTo(-0.1, 5)
+    expect(side(0, [0, 1.5, 0])).toBeCloseTo(0, 5)
+    expect([...v.slice(4, 8)]).toEqual(NONE)
+    expect(side(2, [-2, 1.98, 0])).toBeCloseTo(0.01, 5)
+    expect(side(2, [-2, 1.995, 0])).toBeLessThan(0)
+    expect([...v.slice(12, 16)]).toEqual(NONE)
+    // Taken off, a spot is lit everywhere again.
+    setSpotFacePlane(near, null)
+    setSpotFacePlane(far, null)
+    setSpotFacePlane(hidden, null)
+    updateAreaLightMasks(scene, camera)
+    expect([...v.slice(0, 12)]).toEqual([...NONE, ...NONE, ...NONE])
   })
 })
