@@ -224,7 +224,7 @@ function ObjectNames({ rect, area, hole, local, selectedId }: { rect: Rect; area
           <button
             key={o.id}
             type="button"
-            aria-label={o.name}
+            aria-label={o.label}
             aria-pressed={o.id === selectedId}
             onClick={() => useEditorStore.getState().select(o.id)}
             onFocus={() => setFocusedId(o.id)}

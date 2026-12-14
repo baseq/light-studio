@@ -4,6 +4,9 @@ import { EDITOR_ONLY, PLAN_HIDDEN } from '../editorOnly'
 import { createSavedPlanLook, drawPlan, enterPlanLook, leavePlanLook, PLAN_COLOURS, PLAN_COLOURS_DARK, PLAN_EYE_Y, placePlanGrid, syncPlanCamera } from './planLook'
 import { useAppearanceStore } from '../../store/appearanceStore'
 
+// A failed dark assertion must not leave later tests drawing the dark palette.
+afterEach(() => useAppearanceStore.setState({ dark: false }))
+
 describe('syncPlanCamera', () => {
   it('looks straight down with north (-Z) up: a world point lands where planToScreen puts it, at any height', () => {
     const camera = new THREE.OrthographicCamera()

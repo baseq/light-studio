@@ -84,3 +84,19 @@ it('the reading names the median and the tier, or why the test could not decide 
   expect(testReading({ ...tested('medium', 0.2), memoryCapped: true }, false)).toBe('Tested: 0.20 ms per test pass → Medium (the device reports 4 GB of memory or less)')
   expect(testReading({ ...tested('medium'), medianMs: null, reason: 'interrupted' }, false)).toBe('The test was interrupted → Medium until the next start')
 })
+
+it('one Tab stop (the chosen one); the arrow keys move and choose, wrapping, without closing the settings (deferred-minors B1)', async () => {
+  initQualitySettings()
+  const chosen = settings()
+  const radios = screen.getAllByRole('radio')
+  expect(radios.map((r) => r.tabIndex)).toEqual(radios.map((r) => (r.getAttribute('aria-checked') === 'true' ? 0 : -1)))
+  const first = radios.find((r) => r.tabIndex === 0)!
+  first.focus()
+  await userEvent.keyboard('{ArrowDown}')
+  const second = screen.getAllByRole('radio')[radios.indexOf(first) + 1]!
+  expect(second).toHaveAttribute('aria-checked', 'true')
+  expect(second).toHaveFocus()
+  await userEvent.keyboard('{ArrowUp}{ArrowUp}')
+  expect(screen.getAllByRole('radio').at(-1)).toHaveAttribute('aria-checked', 'true')
+  expect(chosen).not.toHaveBeenCalled()
+})

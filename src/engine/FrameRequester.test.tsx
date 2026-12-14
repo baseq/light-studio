@@ -52,8 +52,10 @@ it('asks for a frame when the appearance turns dark or light (the plan is drawn 
   const { useAppearanceStore } = await import('../store/appearanceStore')
   render(<FrameRequester />)
   three.invalidate.mockClear()
-  useAppearanceStore.setState({ dark: !useAppearanceStore.getState().dark })
+  const was = useAppearanceStore.getState().dark
+  useAppearanceStore.setState({ dark: !was })
   expect(three.invalidate).toHaveBeenCalled()
+  useAppearanceStore.setState({ dark: was })
 })
 
 it('asks for a frame on a document change', () => {

@@ -82,6 +82,24 @@ it('offers Appearance: Automatic, Light or Dark, the choice marked; choosing kee
   expect(useDocumentStore.getState().doc).toBe(doc)
 })
 
+it('Appearance has one Tab stop; the arrow keys move and choose, wrapping (deferred-minors B1)', async () => {
+  localStorage.clear()
+  useAppearanceStore.setState({ choice: 'automatic', deviceDark: false, dark: false })
+  setup()
+  await userEvent.click(screen.getByRole('button', { name: /^Scene menu/ }))
+  const group = screen.getByRole('radiogroup', { name: 'Appearance' })
+  const radio = (name: string) => within(group).getByRole('radio', { name })
+  expect([radio('Automatic').tabIndex, radio('Light').tabIndex, radio('Dark').tabIndex]).toEqual([0, -1, -1])
+  radio('Automatic').focus()
+  await userEvent.keyboard('{ArrowRight}')
+  expect(useAppearanceStore.getState().choice).toBe('light')
+  expect(radio('Light')).toHaveFocus()
+  expect(radio('Light').tabIndex).toBe(0)
+  await userEvent.keyboard('{ArrowLeft}{ArrowLeft}')
+  expect(useAppearanceStore.getState().choice).toBe('dark')
+  expect(radio('Dark')).toHaveFocus()
+})
+
 describe('the New scene dialog (M3 Task 5b)', () => {
   function open(onNew = vi.fn()) {
     render(<SceneMenu storage={storage} sceneId="a" onNew={onNew} onOpen={() => {}} onDelete={() => {}} />)

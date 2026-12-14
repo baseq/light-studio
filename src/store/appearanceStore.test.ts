@@ -27,9 +27,13 @@ beforeEach(() => {
   localStorage.clear()
   root().classList.remove('dark')
 })
+const realMatchMedia = window.matchMedia
 afterEach(() => {
   disconnect?.()
   disconnect = null
+  window.matchMedia = realMatchMedia
+  root().classList.remove('dark')
+  root().style.colorScheme = ''
 })
 
 describe('appearance (dark-appearance design, rule 1)', () => {

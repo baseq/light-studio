@@ -1090,6 +1090,20 @@ describe('objects in the plan can be found by name (UX review p4)', () => {
     expect(screen.getByRole('button', { name: 'Box 1' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('objects that share a name are told apart: "Box, 1 of 2" and "Box, 2 of 2" in scene order; a unique name stays as it is (deferred-minors B2)', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box'), id: 'a' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box'), id: 'b' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Table'), id: 't' }))
+    place('a', [-1, 0, 0], 0, boxMesh())
+    place('b', [1, 0, 0], 0, boxMesh())
+    place('t', [0, 0, 1], 0, boxMesh())
+    render(<PlanOverlay />)
+    fireEvent.click(screen.getByRole('button', { name: 'Box, 2 of 2' }))
+    expect(E().selectedId).toBe('b')
+    expect(screen.getByRole('button', { name: 'Box, 1 of 2' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Table' })).toBeInTheDocument()
+  })
+
   it('none for a hidden object, one outside the plan in view, or while drawing walls', () => {
     S().apply((d) => addNode(d, { ...createProp('box', 'Hidden box'), id: 'h' }))
     S().apply((d) => addNode(d, { ...createProp('box', 'Far box'), id: 'f' }))

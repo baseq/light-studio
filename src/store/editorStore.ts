@@ -308,7 +308,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
  * Editor state that only the DOM reads: changing it needs no new frame of the viewport. The frame-guide overlays, what the camera view
  * reports about itself for the controls' status ("Blur limited", depth of field pending), which it writes during a frame, a camera's
  * last Auto reading and note, the Quality control's choice and test (the tier they lead to, `qualityTier`, is not overlay-only), the open ring, and the
- * stage, drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only), Fine (read by the drag code
+ * stage (what it changes in the canvas, the cameras' outlines, asks for its own frame: CameraObject.tsx), drawer and remembered projections (the projection in use, `editorProjection`, is not overlay-only), Fine (read by the drag code
  * when the pointer moves), the drag readout, the notice and the hold hint.
  */
 export const OVERLAY_ONLY_KEYS = ['actionSafe', 'titleSafe', 'centreCross', 'blurLimited', 'dofPending', 'cameraReading', 'cameraNote', 'qualityChoice', 'qualityTest', 'qualityTesting', 'ring', 'stage', 'drawer', 'addPoint', 'wallMode', 'stageLayouts', 'fineEnabled', 'dragReadout', 'notice', 'holdHintDone'] as const satisfies readonly (keyof EditorState)[];

@@ -61,12 +61,12 @@ export function connectAppearance(): () => void {
   useAppearanceStore.setState({ choice, deviceDark, dark: resolve(choice, deviceDark) })
   applyToRoot(useAppearanceStore.getState().dark)
   const onDevice = (e: { matches: boolean }) => useAppearanceStore.setState((s) => ({ deviceDark: e.matches, dark: resolve(s.choice, e.matches) }))
-  query?.addEventListener('change', onDevice)
+  query?.addEventListener?.('change', onDevice)
   const unsubscribe = useAppearanceStore.subscribe((s, prev) => {
     if (s.dark !== prev.dark) applyToRoot(s.dark)
   })
   return () => {
-    query?.removeEventListener('change', onDevice)
+    query?.removeEventListener?.('change', onDevice)
     unsubscribe()
   }
 }

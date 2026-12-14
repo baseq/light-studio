@@ -200,14 +200,25 @@ export function footprintOf(id: string): Footprint | null {
 }
 
 /**
- * The shown objects as the plan names them for assistive technology (UX review p4): each one's name and the middle of its footprint (a light
- * or a camera: its position).
+ * The shown objects as the plan names them for assistive technology (UX review p4): each one's name, its label (the name, or "Box, 1 of 2"
+ * when objects share it) and the middle of its footprint (a light or a camera: its position).
  */
-export function planObjects(): { id: string; name: string; at: PlanPoint }[] {
-  const out: { id: string; name: string; at: PlanPoint }[] = []
+export function planObjects(): { id: string; name: string; label: string; at: PlanPoint }[] {
+  const out: { id: string; name: string; label: string; at: PlanPoint }[] = []
   for (const { node } of shownNodes()) {
     const f = footprintOf(node.id)
-    if (f) out.push({ id: node.id, name: node.name, at: { x: (f.box.minX + f.box.maxX) / 2, z: (f.box.minZ + f.box.maxZ) / 2 } })
+    if (f) out.push({ id: node.id, name: node.name, label: node.name, at: { x: (f.box.minX + f.box.maxX) / 2, z: (f.box.minZ + f.box.maxZ) / 2 } })
+  }
+  // Objects sharing a name are told apart by their place in the scene's order: "Box, 1 of 2" (deferred-minors B2).
+  const count = new Map<string, number>()
+  for (const o of out) count.set(o.name, (count.get(o.name) ?? 0) + 1)
+  const seen = new Map<string, number>()
+  for (const o of out) {
+    const n = count.get(o.name)!
+    if (n < 2) continue
+    const k = (seen.get(o.name) ?? 0) + 1
+    seen.set(o.name, k)
+    o.label = `${o.name}, ${k} of ${n}`
   }
   return out
 }

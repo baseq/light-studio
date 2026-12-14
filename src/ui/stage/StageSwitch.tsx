@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react'
+import { radioKeyDown } from '../radioKeys'
 import { useEditorStore, type Stage } from '../../store/editorStore'
 import { Button } from '../components/ui/button'
 
@@ -19,15 +20,7 @@ type Choice<T> = { value: T; label: string; disabled?: boolean; describedBy?: st
  */
 function RadioBar<T extends string>({ label, choices, value, onChange }: { label: string; choices: Choice<T>[]; value: T; onChange(v: T): void }) {
   const enabled = choices.filter((c) => !c.disabled)
-  const onKeyDown = (e: KeyboardEvent) => {
-    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
-    if (step === 0 || enabled.length === 0) return
-    e.preventDefault()
-    const i = enabled.findIndex((c) => c.value === value)
-    const next = enabled[(i + step + enabled.length) % enabled.length]!
-    onChange(next.value)
-    e.currentTarget.querySelector<HTMLElement>(`[data-value="${next.value}"]`)?.focus()
-  }
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => radioKeyDown(e, enabled.map((c) => c.value), value, onChange)
   return (
     <div role="radiogroup" aria-label={label} className={FLOATING} onKeyDown={onKeyDown}>
       {choices.map((c) => {

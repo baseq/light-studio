@@ -29,13 +29,13 @@ const browser =
         launchOptions: { args: [...gpuArgs, '--ignore-gpu-blocklist', '--enable-gpu'] },
       }
 
+// The preview server's port: another working copy (a git worktree) testing at the same time sets its own, so neither reuses the other's
+// server and tests the other's build.
+const port = Number(process.env.LIGHT_STUDIO_E2E_PORT) || 4173
 /**
  * At most half the logical cores, and at most 6: several browsers rendering at once otherwise make the whole desktop unresponsive.
  * LIGHT_STUDIO_WORKERS sets another number (more when the PC is not in use).
  */
-// The preview server's port: another working copy (a git worktree) testing at the same time sets its own, so neither reuses the other's
-// server and tests the other's build.
-const port = Number(process.env.LIGHT_STUDIO_E2E_PORT) || 4173
 const workers = Number(process.env.LIGHT_STUDIO_WORKERS) || Math.max(1, Math.min(6, Math.floor(os.cpus().length / 2)))
 const LAN_SPEC = '**/lan.spec.ts'
 const MEMORY_SPEC = '**/memory.spec.ts'
