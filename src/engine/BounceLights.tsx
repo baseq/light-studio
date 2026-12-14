@@ -96,6 +96,9 @@ export function bounceShadowLights(): readonly THREE.SpotLight[] {
 }
 
 const dir = new THREE.Vector3()
+const frameX = new THREE.Vector3()
+const frameY = new THREE.Vector3()
+const frameBasis = new THREE.Matrix4()
 
 /** Puts a frame's spot light where the pass says, aimed through its target (a child of the group, so it stays in the world's frame). */
 function placeSpot(light: THREE.SpotLight, s: FrameSpot): void {
@@ -108,8 +111,12 @@ function placeSpot(light: THREE.SpotLight, s: FrameSpot): void {
   light.distance = 0
   light.intensity = s.candela
   light.color.setRGB(s.color.r, s.color.g, s.color.b, THREE.LinearSRGBColorSpace)
-  // Its shadow is as soft as the frame is large, measured from the cloth (PCSS: src/engine/pcss.ts).
-  setShadowSource(light, s.sourceSizeM, s.faceOffsetM)
+  // Its shadow is as soft as the frame is large, each side along its own axis, measured from the cloth (PCSS: src/engine/pcss.ts): turned
+  // so its +X is the frame's width axis (three.js aims it by its target, so its own turn carries only that).
+  frameX.set(s.xAxis.x, s.xAxis.y, s.xAxis.z)
+  frameY.crossVectors(dir, frameX)
+  light.quaternion.setFromRotationMatrix(frameBasis.makeBasis(frameX, frameY, dir))
+  setShadowSource(light, { widthM: s.widthM, heightM: s.heightM, faceOffsetM: s.faceOffsetM })
   light.shadow.bias = SHADOW_BIAS
   light.shadow.normalBias = SHADOW_NORMAL_BIAS
   light.updateMatrixWorld()
@@ -189,7 +196,7 @@ export function BounceLights() {
     while (spots.children.length > frameSpots.length * 2) {
       const l = spots.children[spots.children.length - 2] as THREE.SpotLight
       spots.remove(l, l.target)
-      setShadowSource(l, null, 0)
+      setShadowSource(l, null)
       l.dispose()
     }
     while (spots.children.length < frameSpots.length * 2) {

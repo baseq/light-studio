@@ -556,10 +556,10 @@ export const FRAME_SPOT_MAP_SIZE = 256;
 
 /**
  * A shadow-casting soft spot light at a frame: where it stands and shines, its on-axis candela, cone and colour, and its shadow's source:
- * the frame's larger side (`sourceSizeM`) and how far ahead of the spot the cloth is (`faceOffsetM`), the plane its penumbra is measured
- * from (src/engine/pcss.ts).
+ * the frame's two sides (`widthM` along `xAxis`, `heightM`: each casts its own penumbra along its own axis) and how far ahead of the spot the
+ * cloth is (`faceOffsetM`), the plane its penumbra is measured from (src/engine/pcss.ts).
  */
-export type FrameSpot = { id: string; lightId: string; position: Vec3; direction: Vec3; candela: number; coneDeg: number; penumbra: number; color: LinearRgb; sourceSizeM: number; faceOffsetM: number; mapSize: number };
+export type FrameSpot = { id: string; lightId: string; position: Vec3; direction: Vec3; candela: number; coneDeg: number; penumbra: number; color: LinearRgb; widthM: number; heightM: number; xAxis: Vec3; faceOffsetM: number; mapSize: number };
 
 /**
  * A light behind a frame keeps a soft shadow: the strongest `count` frame sources (they come first in `sources`) each also become a spot light
@@ -584,7 +584,9 @@ export function withFrameShadows(sources: readonly BounceSource[], count: number
       coneDeg: FRAME_SPOT_CONE_DEG,
       penumbra: FRAME_SPOT_PENUMBRA,
       color: { ...s.color },
-      sourceSizeM: side,
+      widthM: s.width,
+      heightM: s.height,
+      xAxis: { ...s.xAxis },
       faceOffsetM: behind,
       mapSize: FRAME_SPOT_MAP_SIZE,
     });

@@ -287,15 +287,23 @@ describe('a frame’s shadow (review ruling B)', () => {
     expect(spot.coneDeg).toBe(120)
     expect(spot.penumbra).toBe(1)
     expect(spot.color).toEqual(s.color)
-    // Its shadow is soft by the frame's size (PCSS, src/engine/pcss.ts), measured from the cloth: the frame's larger side as the source,
-    // the cloth the spot's distance ahead of it. No cap: a larger frame, a softer shadow, however large.
-    expect(spot.sourceSizeM).toBe(2)
+    // Its shadow is soft by the frame's size (PCSS, src/engine/pcss.ts), measured from the cloth: the frame's two sides as the source, each
+    // along its own axis, the cloth the spot's distance ahead of it. No cap: a larger frame, a softer shadow, however large.
+    expect([spot.widthM, spot.heightM]).toEqual([2, 2])
+    expect(spot.xAxis).toEqual(X)
     expect(spot.faceOffsetM).toBeCloseTo(1 / Math.tan(Math.PI / 3), 12)
     const small = withFrameShadows(computeBounce(input({ surfaces: [], occluders: [], frames: [frame(1)] })).sources, 1).spots[0]!
-    expect(small.sourceSizeM).toBe(1)
+    expect([small.widthM, small.heightM]).toEqual([1, 1])
     const large = withFrameShadows(computeBounce(input({ surfaces: [], occluders: [], frames: [frame(3.6)] })).sources, 1).spots[0]!
-    expect(large.sourceSizeM).toBe(3.6)
+    expect([large.widthM, large.heightM]).toEqual([3.6, 3.6])
+    // A 12 x 4 ft frame is a strip: its shadow is soft along its width, three times less across it. Its spot stands where the larger side
+    // meets the cone.
+    const wide: Diffuser = { ...frame(), width: 3.66, height: 1.22 }
+    const strip = withFrameShadows(computeBounce(input({ surfaces: [], occluders: [], frames: [wide] })).sources, 1).spots[0]!
+    expect([strip.widthM, strip.heightM]).toEqual([3.66, 1.22])
+    expect(strip.faceOffsetM).toBeCloseTo(3.66 / 2 / Math.tan(Math.PI / 3), 12)
     expect('shadowRadius' in spot).toBe(false)
+    expect('sourceSizeM' in spot).toBe(false)
   })
   it('gives spots to frame sources only, at most the tier’s number, the strongest first; bounce sources are left as they are', () => {
     const r = computeBounce(input({ frames: [frame()] }))

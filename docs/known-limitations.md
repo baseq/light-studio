@@ -282,22 +282,24 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
 ## Soft shadows (soft boxes and diffusion frames) are estimated, and their penumbra is limited per quality tier
 
 - **What:** a soft box's or a diffusion frame's shadow is drawn by PCSS (src/engine/pcss.ts): from the hidden spot's shadow map, each pixel
-  finds the blockers that matter to it and their median distance, and filters its shadow over the penumbra a face of the source's size gives
-  at that distance (`sourceSize × (dReceiver − dBlocker) / dBlocker`, from the face's plane; src/core/light/penumbra.ts). The source size is
-  the effective face's larger side, one disc-shaped filter for both directions: a strip box's (or any long face's) shadow is as soft across
-  the strip as along it, softer than a real strip's. A gridded box (or a bare parabolic) lights a blocker only from the patch of its face
-  inside the beam (2 · distance · tan(cut-off) across), so its shadow hardens up close, as a real one's does.
-- **The penumbra is clamped to the tier's `maxPenumbraTexels`** (src/core/view/quality.ts: its radius at most 48 texels of the light's
-  shadow map at High, 32 at Medium, 20 at Low). A wider penumbra (a large box close to its subject, a blocker far from the floor, a large
-  shadow map) is drawn at that width: at High with a 1024 map, a 90 × 120 cm box 2 m from a blocker reaches it about 2.4 m behind the
-  blocker. Lower tiers
+  finds the blockers that matter to it and their median distance, and filters its shadow over the penumbra the face gives at that
+  distance, along each of the face's axes from that side (`side × (dReceiver − dBlocker) / dBlocker`, from the face's plane;
+  src/core/light/penumbra.ts): an ellipse turned with the face, so a strip box's or a 12 × 4 ft frame's shadow is as narrow across the
+  strip as its narrow side makes it. Between the axes the search tells which blockers matter by the ellipse of the two sides in that
+  direction. A gridded box (or a bare parabolic) lights a blocker only from the patch of its face inside the beam (2 · distance ·
+  tan(cut-off) across, each side at most that), so its shadow hardens up close, as a real one's does; between the axes the search holds the
+  ellipse to that patch as a disc, a little wider than holding each side would.
+- **The penumbra is clamped to the tier's `maxPenumbraTexels`** (src/core/view/quality.ts: its radius along each axis at most 48 texels of the
+  light's shadow map at High, 32 at Medium, 20 at Low). A wider penumbra (a large box close to its subject, a blocker far from the floor, a
+  large shadow map) is drawn at that width: at High with a 1024 map, a 90 × 120 cm box 2 m from a blocker reaches it along its 120 cm side
+  about 2.4 m behind the blocker. Each axis is clamped on its own, so past that a long face's ellipse is rounder than the face. Lower tiers
   clamp sooner and take fewer samples (a grainier penumbra, at a lower cost per pixel).
 - **The shadow proxy carries `FRAME_SPOT_SHARE` (60%) of the face's on-axis intensity, and the area light the rest:** a soft box's shadow
   keeps that rest of the light, as a frame's keeps 40% of the frame's (above). Where the spot alone gives more than the face would (a plain
   box up close on its axis, see "A soft box's shadow comes from one spot" below), the area light adds nothing there and that shadow has no
   fill from that lamp.
 - **Why it matters:** shadows are soft and harden at contact as under a real source, but their width is an estimate, not a trace over the
-  face: in the browser tests (e2e/softbox.spec.ts) the 10–90% edge reads 0.7 to 1 times what a uniform disc of the source's size gives,
+  face: in the browser tests (e2e/softbox.spec.ts) the 10–90% edge reads 0.7 to 1 times what a uniform source of the face's size gives,
   and its outermost part is grainy (the search's few samples miss some of the blockers that light it).
 - **Status:** accepted on 2026-12-14 (light modifiers, Task 6).
 

@@ -170,8 +170,8 @@ const proxyShadowFocus = (coneDeg: number) => Math.min(1, PROXY_SHADOW_FIELD_DEG
 /**
  * A soft box's hidden shadow spot (`softboxProxy`): behind the face (just behind it, or at a narrowed beam's virtual apex), shining with it
  * in the face's beam, carrying its share of the face's light and casting the lamp's shadow, with the lamp's shadow map size, as soft as the
- * face makes it (PCSS, src/engine/pcss.ts: the face's larger side as the source, measured from the face, narrowed by a grid or a bare
- * parabolic's beam).
+ * face makes it (PCSS, src/engine/pcss.ts: each of the face's sides along its own axis, measured from the face, narrowed by a grid or a
+ * bare parabolic's beam).
  */
 function ShadowProxy({ node, e, colour }: { node: LightNode; e: AreaEmitter; colour: THREE.Color }) {
   const light = useThreeLight(() => new THREE.SpotLight())
@@ -183,12 +183,13 @@ function ShadowProxy({ node, e, colour }: { node: LightNode; e: AreaEmitter; col
     setShadowNearMin(light, proxy.shadowNearM)
     invalidateShadows()
   }, [light, proxy.shadowNearM])
-  // Its penumbra is the face's: measured from the face, `offsetBehindM` ahead of it.
+  // Its penumbra is the face's: each side's along its own axis (the face's frame is its parent, so its +X is the width axis), measured from
+  // the face, `offsetBehindM` ahead of it.
   const beamHalfRad = softboxBeamHalfRad(e.box!)
   useLayoutEffect(() => {
-    setShadowSource(light, e.sourceSizeM, proxy.offsetBehindM, beamHalfRad)
-    return () => setShadowSource(light, null, 0)
-  }, [light, e.sourceSizeM, proxy.offsetBehindM, beamHalfRad])
+    setShadowSource(light, { widthM: e.widthM, heightM: e.heightM, faceOffsetM: proxy.offsetBehindM, beamHalfRad })
+    return () => setShadowSource(light, null)
+  }, [light, e.widthM, e.heightM, proxy.offsetBehindM, beamHalfRad])
   // Nothing behind the face takes its light (ruling R18): its face plane is `offsetBehindM` ahead of it.
   const scene = useThree((s) => s.scene)
   useLayoutEffect(() => attachAreaLightMasks(scene), [scene])

@@ -5,33 +5,37 @@ import { spotLightsInRenderOrder } from './areaLightMask'
 // Soft shadows sized by the source: PCSS, percentage-closer soft shadows (design: docs/superpowers/specs/2026-12-11-light-modifiers-softbox-
 // design.md, "Simulation" 5 and "Rendering"). A soft box's and a diffusion frame's shadow is cast by a hidden spot behind the face
 // (softboxProxy.ts, bounce.ts `withFrameShadows`), so three.js would draw it as a point light's, sharp, or blurred by a fixed filter. A spot
-// registered here with a source size (`setShadowSource`) gets the penumbra of its face instead:
+// registered here with a source (`setShadowSource`: its face's two sides) gets the penumbra of its face instead, along each of the face's axes:
 //
-//   penumbra = sourceSize × (dReceiver − dBlocker) / dBlocker          (src/core/light/penumbra.ts, `penumbraWidth`)
+//   penumbra = side × (dReceiver − dBlocker) / dBlocker                (src/core/light/penumbra.ts, `penumbraWidthsM`)
 //
 // both distances from the face's plane along the light's axis (the spot may stand metres behind the face, at a narrowed beam's virtual
-// apex: R16), and with a narrowed beam (a grid that cuts, a bare parabolic) the source is only the patch of the face whose light reaches the
-// blocker, min(face, 2 · dBlocker · tan(beam half-angle)) (`effectiveSourceSizeM`). Wide where the blocker is far from the receiver, sharp
-// where they touch, wider for a larger or closer face.
+// apex: R16), and with a narrowed beam (a grid that cuts, a bare parabolic) each side is only the part of it whose light reaches the
+// blocker, min(side, 2 · dBlocker · tan(beam half-angle)) (`effectiveSourceSizeM`). Wide where the blocker is far from the receiver, sharp
+// where they touch, wider for a larger or closer face, and as narrow across a strip as its narrow side makes it (R19).
 //
 // The shadow map is three.js's PCF one: a depth texture read only through comparisons (sampler2DShadow), so a blocker's depth cannot be read
 // back as classic PCSS reads it. The search asks comparisons instead, which suffice:
 //
-// - A blocker in the map at an offset δ from the receiver (in map units) matters to it only if its own penumbra reaches that far, that is
-//   if its penumbra's radius k(blocker) ≥ δ (k is half the penumbra's width in map units: k = penumbra / (4 · dR · tan(field / 2)), dR the
-//   receiver's distance from the spot: the map spans 2 · d · tan(field / 2) at distance d). The penumbra grows as the blocker nears the face,
-//   so "k(blocker) ≥ x" is "the blocker is nearer than the distance whose penumbra radius is x", `blockerDistanceForPenumbra` (penumbra.ts)
-//   at width 4 · dR · tan(field / 2) · x: one comparison against that depth. The search takes k ≥ δ / 2 (`PCSS_RELEVANCE`): with a few
-//   points, the strict test missed the thin crescent of blockers that light the outer part of a penumbra, which then turned abruptly lit;
-//   blockers at one distance (an edge) still give their own radius.
+// - A blocker dB from the face gives a penumbra side × q along each of the face's axes, q = (dR − dB) / dB (distances from the face here).
+//   In the map, the face's axes are a turn of u and v (the face stands across the spot's axis): the width axis at the angle the JS side
+//   computes from the spot's +X and the shadow camera (`widthAxisAngle`), the height axis a quarter turn on. A penumbra radius x along an
+//   axis (map units) is 4 · dR · tan(field / 2) · x wide at the receiver (the map spans 2 · d · tan(field / 2) at distance d).
+// - A blocker at a map offset δ from the receiver matters to it only if its penumbra reaches that far along δ's direction: the face's
+//   source size along that direction is the ellipse of its two sides there, held to a narrowed beam's patch (`sourceSizeAlongM`), and
+//   "its penumbra reaches δ" is "the blocker is nearer than `blockerDistanceForPenumbraAlong` of that width" (penumbra.ts): one comparison
+//   against that depth. The search takes a reach of δ / 2 (`PCSS_RELEVANCE`): with a few points, the strict test missed the thin crescent
+//   of blockers that light the outer part of a penumbra, which then turned abruptly lit; blockers at one distance (an edge) still give
+//   their own penumbra.
 // - The receiver's own surface must not count: the reference is never beyond the receiver's plane at that offset, from the screen-space
 //   slope of its distance (the receiver-plane bias), less a margin.
-// - `blockerSamples` points over a disc as wide as the widest penumbra a blocker can give there (one at the shadow camera's near plane:
-//   nothing nearer casts), at most the tier's `maxPenumbraTexels`, radius ∝ index² so a narrow penumbra still meets several, the receiver's
-//   own point first, are tested at x = 0 (every blocker that matters to the receiver: none, and it is lit), then the median radius is
-//   found by bisection: the radius x where half of those blockers have k ≥ x, 4 steps on t (x = max · t², finer near contact).
-// - The shadow is the share of `filterSamples` points over a disc of that radius (at least the light's `shadow.radius` texels) that see the
-//   spot past the receiver's plane, as three.js's PCF filters (its Vogel disc, rotated per pixel by its interleaved gradient noise).
+// - `blockerSamples` points over an ellipse, each axis as wide as the widest penumbra a blocker can give along it (one at the shadow
+//   camera's near plane: nothing nearer casts), at most the tier's `maxPenumbraTexels`, radius ∝ index² so a narrow penumbra still meets
+//   several, the receiver's own point first, are tested at q = 0 (every blocker that matters to the receiver: none, and it is lit), then the
+//   median q is found by bisection: the q where half of those blockers have at least it, 4 steps on t (q = max · t², finer near contact).
+// - The shadow is the share of `filterSamples` points over an ellipse whose radius along each axis is that axis's penumbra at the median
+//   blocker (at least the light's `shadow.radius` texels) that see the spot past the receiver's plane, as three.js's PCF filters (its Vogel
+//   disc, scaled per axis, rotated per pixel by its interleaved gradient noise).
 //
 // A spot without a source size (a bare Fresnel or monolight, a bulb's, the sun's: every other shadow) keeps three.js's PCF exactly.
 //
@@ -39,21 +43,22 @@ import { spotLightsInRenderOrder } from './areaLightMask'
 // is its spot index: three.js sorts shadow-casting spots first), which `shadowmap_pars_fragment` gets appended. Per-light uniforms are vec4
 // arrays in the shader's order of spot lights (`spotLightsInRenderOrder`), filled before each render like the area lights' masks
 // (areaLightMask.ts, which patches other lines of `lights_fragment_begin`: the two patches are independent):
-// - spotShadowSource[i] = (sourceSize, faceOffset, near, far): metres; 0 size: none (PCF); near and far the shadow camera's;
-// - spotShadowShape[i] = (tan(field / 2), tan(beam half-angle) or 0 for a beam that is not narrowed, 0, 0);
+// - spotShadowSource[i] = (width, faceOffset, near, far): metres; 0 width: none (PCF); near and far the shadow camera's;
+// - spotShadowShape[i] = (tan(field / 2), tan(beam half-angle) or 0 for a beam that is not narrowed, height (metres), the width axis's angle
+//   in the map (radians from u towards v));
 // - pcssQuality = (blockerSamples, filterSamples, maxPenumbraTexels, 0), the tier's (`setPcssQuality`).
 
-/** How many times the blocker search refines the median penumbra radius (after its first pass): 1/16 of the largest radius in t. */
+/** How many times the blocker search refines the median blocker's penumbra (after its first pass): 1/16 of the largest in t (q = max · t²). */
 export const PCSS_REFINE_STEPS = 4
 
-/** A blocker counts in the search when its penumbra's radius reaches this share of its offset from the receiver (see above). */
+/** A blocker counts in the search when its penumbra reaches this share of its offset from the receiver, along the offset (see above). */
 export const PCSS_RELEVANCE = 0.5
 
 /** The most spot shadows a scene can give a source: the uniform arrays are this long, shared by every material. */
 export const MAX_SHADOW_SOURCES = 16
 
 const SOURCE_NONE = [0, 0, 1, 2]
-const SHAPE_NONE = [1, 0, 0, 0]
+const SHAPE_NONE = [1, 0, 1, 0]
 const sourceValues = new Float32Array(MAX_SHADOW_SOURCES * 4)
 const shapeValues = new Float32Array(MAX_SHADOW_SOURCES * 4)
 for (let i = 0; i < MAX_SHADOW_SOURCES; i++) {
@@ -142,16 +147,23 @@ const PCSS_PARS = /* glsl */ `
 			// The receiver's distance from the face. At (or behind) the face, nothing can stand between: three.js's PCF.
 			float dRf = dR - faceOffset;
 			if ( dRf <= 1e-3 ) return getShadow( shadowMap, shadowMapSize, shadowIntensity, shadowBias, shadowRadius, shadowCoord );
-			float sourceSize = source.x;
+			// The face's two sides (its width, and its height), each casting its own penumbra along its own axis (penumbra.ts
+			// penumbraWidthsM), and its axes in the map: the width axis at angle shape.w from u, the height axis a quarter turn on.
+			float sizeW = source.x;
+			float sizeH = max( shape.z, 1e-4 );
 			float tanBeam = shape.y;
+			vec2 axisW = vec2( cos( shape.w ), sin( shape.w ) );
+			vec2 axisH = vec2( - axisW.y, axisW.x );
 			// A penumbra radius x (map units) is a penumbra 4 · dR · tan(field / 2) · x wide at the receiver.
 			float widthPerUnit = 4.0 * dR * shape.x;
-			// The search reaches as far as the widest penumbra a blocker can give here: one at the shadow camera's near plane (nothing nearer
-			// casts), held to the tier's limit.
+			// A blocker dB from the face gives a penumbra of source size × q along each axis, q = (dRf − dB) / dB: the search bisects on q.
+			// It reaches, along each axis, as far as the widest penumbra a blocker can give there: one at the shadow camera's near plane
+			// (nothing nearer casts), held to the tier's limit; and q as far as the larger of the two reaches.
 			float dBNear = max( near - faceOffset, 1e-3 );
-			float nearSize = tanBeam > 0.0 ? min( sourceSize, 2.0 * dBNear * tanBeam ) : sourceSize;
-			float kMax = min( pcssQuality.z / shadowMapSize.x, nearSize * max( dRf - dBNear, 0.0 ) / dBNear / widthPerUnit );
-			kMax = max( kMax, 1.0 / shadowMapSize.x );
+			float qNear = max( dRf - dBNear, 0.0 ) / dBNear;
+			vec2 sizesNear = tanBeam > 0.0 ? min( vec2( sizeW, sizeH ), vec2( 2.0 * dBNear * tanBeam ) ) : vec2( sizeW, sizeH );
+			vec2 kMaxAxes = max( min( vec2( pcssQuality.z / shadowMapSize.x ), sizesNear * qNear / widthPerUnit ), vec2( 1.0 / shadowMapSize.x ) );
+			float qMax = min( qNear, max( kMaxAxes.x / sizesNear.x, kMaxAxes.y / sizesNear.y ) * widthPerUnit );
 			float kMin = max( shadowRadius, 0.5 ) / shadowMapSize.x;
 			int blockers = int( pcssQuality.x );
 			int filters = int( pcssQuality.y );
@@ -159,28 +171,33 @@ const PCSS_PARS = /* glsl */ `
 			// The receiver's plane may move at most half its distance from the face over the search, and a margin keeps its own surface out.
 			float reach = 0.5 * dRf;
 			float margin = 0.002 * dR;
+			// A point at a map offset δ matters to the blockers whose penumbra reaches δ × PCSS_RELEVANCE along δ's direction.
+			float relevantPerUnit = widthPerUnit * ${PCSS_RELEVANCE.toFixed(3)};
 			const float goldenAngle = 2.399963229728653;
 
-			// Count the blockers that matter at penumbra radius x: at each search point, something nearer than both the distance whose penumbra
-			// radius is the larger of x and the point's offset × PCSS_RELEVANCE (penumbra.ts, blockerDistanceForPenumbra, from the face) and the
-			// receiver's plane.
+			// Count the blockers that matter with q at least the trial's: at each search point, something nearer than both the distance whose
+			// q is the trial's and the distance whose penumbra along the point's direction reaches it (penumbra.ts,
+			// blockerDistanceForPenumbraAlong: the face's ellipse in that direction, w / size = width · |(δw / sizeW, δh / sizeH)| / |δ|,
+			// held to a narrowed beam's patch), and the receiver's plane.
 			float total = 0.0;
 			float lo = 0.0;
 			float hi = 1.0;
 			for ( int pass = 0; pass <= ${PCSS_REFINE_STEPS}; pass ++ ) {
 				float t = pass == 0 ? 0.0 : 0.5 * ( lo + hi );
-				float x = kMax * t * t;
+				float q = qMax * t * t;
 				float count = 0.0;
 				for ( int k = 0; k < blockers; k ++ ) {
-					// The receiver's own point first, then outward, denser near it (radius ∝ index²): a penumbra a few texels wide must still meet
-					// several points, and contact decides there.
+					// The receiver's own point first, then outward over an ellipse, each axis as far as its own reach, denser near the receiver
+					// (radius ∝ index²): a penumbra a few texels wide must still meet several points, and contact decides there. axial: the
+					// offset along the face's width and height axes; offset: in the map.
 					float u = float( k ) / float( blockers );
-					float r = kMax * u * u;
+					float r = u * u;
 					float a = float( k ) * goldenAngle + phi;
-					vec2 offset = vec2( cos( a ), sin( a ) ) * r;
-					float w = widthPerUnit * max( x, ${PCSS_RELEVANCE.toFixed(3)} * r );
-					float dB = dRf / ( 1.0 + w / sourceSize );
-					if ( tanBeam > 0.0 ) dB = min( dB, dRf - w / ( 2.0 * tanBeam ) );
+					vec2 axial = vec2( cos( a ), sin( a ) ) * r * kMaxAxes;
+					vec2 offset = axial.x * axisW + axial.y * axisH;
+					float qAlong = relevantPerUnit * length( vec2( axial.x / sizeW, axial.y / sizeH ) );
+					float dB = dRf / ( 1.0 + max( q, qAlong ) );
+					if ( tanBeam > 0.0 ) dB = min( dB, dRf - relevantPerUnit * length( axial ) / ( 2.0 * tanBeam ) );
 					float plane = dRf + clamp( dot( slope, offset ), - reach, reach );
 					float d = min( dB, plane - margin - 0.1 * abs( plane - dRf ) );
 					if ( d > 0.0 ) count += 1.0 - pcssLit( shadowMap, c.xy + offset, d + faceOffset, near, far, shadowBias );
@@ -195,13 +212,19 @@ const PCSS_PARS = /* glsl */ `
 					hi = t;
 				}
 			}
+			// The median blocker: its penumbra along each axis is the filter's radius there (penumbra.ts penumbraWidthsM, each axis through
+			// effectiveSourceSizeM), at least the light's shadow radius, at most the search's reach.
 			float tk = 0.5 * ( lo + hi );
-			float radius = clamp( kMax * tk * tk, kMin, kMax );
+			float qMedian = qMax * tk * tk;
+			float dBMedian = dRf / ( 1.0 + qMedian );
+			vec2 sizes = tanBeam > 0.0 ? min( vec2( sizeW, sizeH ), vec2( 2.0 * dBMedian * tanBeam ) ) : vec2( sizeW, sizeH );
+			vec2 radii = min( max( sizes * qMedian / widthPerUnit, vec2( kMin ) ), kMaxAxes );
 
-			// Filter over the penumbra: the share of the disc's points that see the spot past the receiver's plane.
+			// Filter over the penumbra: the share of the ellipse's points that see the spot past the receiver's plane.
 			float lit = 0.0;
 			for ( int k = 0; k < filters; k ++ ) {
-				vec2 offset = vogelDiskSample( k, filters, phi ) * radius;
+				vec2 disc = vogelDiskSample( k, filters, phi ) * radii;
+				vec2 offset = disc.x * axisW + disc.y * axisH;
 				float plane = dRf + clamp( dot( slope, offset ), - reach, reach );
 				lit += pcssLit( shadowMap, c.xy + offset, plane - margin - 0.1 * abs( plane - dRf ) + faceOffset, near, far, shadowBias );
 			}
@@ -259,33 +282,64 @@ export function installPcss(): void {
   }
 }
 
-type Source = { sizeM: number; faceOffsetM: number; tanBeam: number }
+/**
+ * A spot's shadow source: its face, `widthM` by `heightM` (the effective face: each side casts its own penumbra along its own axis),
+ * `faceOffsetM` ahead of the spot along its axis (penumbrae are measured from there), with a beam of half-angle `beamHalfRad` (π/2, the
+ * default: not narrowed; less: a grid's cut-off or a bare parabolic's beam, which narrows the part of the face a blocker sees: penumbra.ts
+ * `effectiveSourceSizeM`, per axis). The face's width axis is the spot's own +X (its world matrix's first column; three.js aims a spot by
+ * its target, so its own turn is free to carry the face's): a soft box's proxy is a child of the face's frame, a frame's spot is turned to
+ * the frame's.
+ */
+export type ShadowSource = { widthM: number; heightM: number; faceOffsetM: number; beamHalfRad?: number }
+
+type Source = { widthM: number; heightM: number; faceOffsetM: number; tanBeam: number }
 const sources = new WeakMap<THREE.SpotLight, Source>()
 /** Spots with a source now (a weak map cannot be counted): while there are none, the arrays are not refilled. */
 const sourced = new Set<THREE.SpotLight>()
 
-/**
- * Gives a spot's shadow a source: a face `sourceSizeM` across (null: none, three.js's PCF), `faceOffsetM` ahead of the spot along its axis
- * (penumbrae are measured from there), with a beam of half-angle `beamHalfRad` (π/2: not narrowed; less: a grid's cut-off or a bare
- * parabolic's beam, which narrows the part of the face a blocker sees: penumbra.ts `effectiveSourceSizeM`). Used from the next render on.
- */
-export function setShadowSource(light: THREE.SpotLight, sourceSizeM: number | null, faceOffsetM: number, beamHalfRad = Math.PI / 2): void {
-  if (sourceSizeM === null || !(sourceSizeM > 0)) {
+/** Gives a spot's shadow a source (null, or a side that is not a positive number: none, three.js's PCF). Used from the next render on. */
+export function setShadowSource(light: THREE.SpotLight, source: ShadowSource | null): void {
+  if (source === null || !(source.widthM > 0) || !(source.heightM > 0)) {
     sources.delete(light)
     sourced.delete(light)
     return
   }
+  const beamHalfRad = source.beamHalfRad ?? Math.PI / 2
   const tanBeam = beamHalfRad < Math.PI / 2 ? Math.tan(Math.max(1e-3, beamHalfRad)) : 0
-  sources.set(light, { sizeM: sourceSizeM, faceOffsetM: Math.max(0, faceOffsetM) || 0, tanBeam })
+  sources.set(light, { widthM: source.widthM, heightM: source.heightM, faceOffsetM: Math.max(0, source.faceOffsetM) || 0, tanBeam })
   sourced.add(light)
 }
 
 /** How many entries the last fill wrote (the rest are none). */
 let filled = 0
 
+const eye = new THREE.Vector3()
+const aim = new THREE.Vector3()
+const widthAxis = new THREE.Vector3()
+const mapU = new THREE.Vector3()
+const mapV = new THREE.Vector3()
+const mapW = new THREE.Vector3()
+const look = new THREE.Matrix4()
+
 /**
- * Fills the per-light uniforms for a render of `scene` with `camera`: each shadow-casting spot, in the shader's order, with its source and
- * its shadow camera's near, far and field (as three.js sets the field when it draws the map: twice the spot's half-angle times `focus`).
+ * The angle (radians, from the map's u towards its v) of a spot's face width axis in its shadow map: its +X projected on the shadow camera's
+ * x and y as three.js orients that camera when it draws the map (at the spot, looking at its target, its `up` up: LightShadow
+ * `updateMatrices`). The face stands across the spot's axis, so the projection is a turn.
+ */
+function widthAxisAngle(light: THREE.SpotLight): number {
+  eye.setFromMatrixPosition(light.matrixWorld)
+  aim.setFromMatrixPosition(light.target.matrixWorld)
+  look.lookAt(eye, aim, light.shadow.camera.up)
+  look.extractBasis(mapU, mapV, mapW)
+  widthAxis.setFromMatrixColumn(light.matrixWorld, 0)
+  return Math.atan2(widthAxis.dot(mapV), widthAxis.dot(mapU))
+}
+
+/**
+ * Fills the per-light uniforms for a render of `scene` with `camera` (after three.js has brought the world matrices up to date, before it
+ * draws the shadow maps): each shadow-casting spot, in the shader's order, with its source, its shadow camera's near, far and field (as
+ * three.js sets the field when it draws the map: twice the spot's half-angle times `focus`) and its face's width axis in the map, so a
+ * lamp turned or rolled is followed at the next render.
  */
 export function updateShadowSources(scene: THREE.Object3D, camera: THREE.Camera): void {
   for (let i = 0; i < filled; i++) {
@@ -303,8 +357,8 @@ export function updateShadowSources(scene: THREE.Object3D, camera: THREE.Camera)
     const s = sources.get(light)
     if (!s) continue
     const cam = light.shadow.camera
-    sourceValues.set([s.sizeM, s.faceOffsetM, cam.near, cam.far], i * 4)
-    shapeValues.set([Math.tan(Math.min(light.angle * light.shadow.focus, Math.PI / 2 - 1e-3)), s.tanBeam, 0, 0], i * 4)
+    sourceValues.set([s.widthM, s.faceOffsetM, cam.near, cam.far], i * 4)
+    shapeValues.set([Math.tan(Math.min(light.angle * light.shadow.focus, Math.PI / 2 - 1e-3)), s.tanBeam, s.heightM, widthAxisAngle(light)], i * 4)
     filled = i + 1
   }
 }

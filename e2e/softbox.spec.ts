@@ -221,6 +221,27 @@ test('a bigger or closer soft box softens a shadow; less diffusion hardens it; c
   expect(small.w).toBeGreaterThan(2.5 * foot.w)
 })
 
+test("a strip's shadow is as soft as its narrow side across it, and as its long side along it (R19)", async ({ page }) => {
+  test.setTimeout(240_000)
+  const width = async (title: string, box: Record<string, unknown>) => {
+    const v = await shadowAlong(page, title, [boxAimedAtSubject(2, box), cylinder()], ACROSS)
+    const w = edgeWidth(v, STEP)
+    console.log(`${title}: edge 10–90% ${w.toFixed(3)} m; shadow`, v.map((x) => x.toFixed(2)).join(' '))
+    return { w, v }
+  }
+  // The cylinder's side edge on the floor runs away from the lamp; across it (along the line) the penumbra is the face's horizontal side's.
+  // A 30 x 120 cm strip standing upright (its 30 cm side horizontal) against a 120 x 120 cm square, both 2 m away: physically 4 times
+  // narrower; a single disc of the larger side made them the same.
+  const upright = await width('Strip 30 x 120 upright at 2 m', { shape: 'strip', widthCm: 30, heightCm: 120 })
+  const square = await width('Square 120 x 120 at 2 m', { shape: 'square', widthCm: 120, heightCm: 120 })
+  expect(Math.min(...upright.v)).toBeLessThan(0.8) // there is a shadow
+  expect(upright.w).toBeGreaterThan(0)
+  expect(upright.w).toBeLessThan(0.5 * square.w)
+  // The same strip rolled a quarter turn, lying flat (its 120 cm side horizontal): the edge is as wide as along the square's.
+  const lying = await width('Strip 30 x 120 rolled 90° at 2 m', { shape: 'strip', widthCm: 30, heightCm: 120, rollDeg: 90 })
+  expect(lying.w).toBeGreaterThan(2 * upright.w)
+})
+
 /** A Fresnel 3.5 m from the cylinder on -X, 1.9 m up, aimed at it, with a narrow beam that a 4 x 4 ft frame 2 m in front of it takes whole. */
 const FRESNEL_AT = { x: -3.5, y: 1.9, z: 0 }
 const FRESNEL = {

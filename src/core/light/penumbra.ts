@@ -3,9 +3,10 @@
  * filter of a soft box or a diffusion frame (src/engine/pcss.ts) is as wide as these say. Distances are measured from the source's face
  * (not from the hidden spot behind it that casts the shadow), along the light's axis. Pure.
  *
- * The source size is the face's larger side (`AreaEmitter.sourceSizeM`, the effective face: a less diffused box's is smaller): a soft
- * shadow is one disc-shaped filter, so a face's two sides cannot each be honoured; the larger side errs soft (a strip's shadow across it is
- * softer than a real strip's).
+ * A face has two sides (the effective face, `AreaEmitter.widthM` and `heightM`: a less diffused box's is smaller), and each casts its own
+ * penumbra along its own axis: a strip's shadow is sharper across the strip than along it. The shader filters an ellipse, each axis as wide
+ * as that axis's penumbra (`penumbraWidthsM`), and its blocker search asks, along each search point's direction, the source size of the
+ * face's ellipse in that direction (`sourceSizeAlongM`, `blockerDistanceForPenumbraAlong`).
  */
 
 /**
@@ -42,4 +43,42 @@ export function blockerDistanceForPenumbra(widthM: number, faceSizeM: number, be
   let b = dReceiverM / (1 + Math.max(0, widthM) / faceSizeM)
   if (beamHalfRad < Math.PI / 2) b = Math.min(b, dReceiverM - Math.max(0, widthM) / (2 * Math.tan(Math.max(1e-6, beamHalfRad))))
   return Math.max(0, b)
+}
+
+/** The source size along each of a face's axes for a blocker `dBlockerM` from it: each side through `effectiveSourceSizeM`. */
+export function faceSourceSizesM(widthM: number, heightM: number, beamHalfRad: number, dBlockerM: number): { widthM: number; heightM: number } {
+  return { widthM: effectiveSourceSizeM(widthM, beamHalfRad, dBlockerM), heightM: effectiveSourceSizeM(heightM, beamHalfRad, dBlockerM) }
+}
+
+/**
+ * The penumbra's width along each of a face's axes (metres at the receiver), each from that axis's source size (`faceSourceSizesM`): the
+ * axes of the ellipse the shader filters over.
+ */
+export function penumbraWidthsM(widthM: number, heightM: number, beamHalfRad: number, dBlockerM: number, dReceiverM: number): { widthM: number; heightM: number } {
+  const s = faceSourceSizesM(widthM, heightM, beamHalfRad, dBlockerM)
+  return { widthM: penumbraWidth(s.widthM, dBlockerM, dReceiverM), heightM: penumbraWidth(s.heightM, dBlockerM, dReceiverM) }
+}
+
+/** The radius of the ellipse of the face's two sides along a direction `angleRad` from its width axis: 1 / √((cos a / w)² + (sin a / h)²). */
+function faceSizeAlongM(widthM: number, heightM: number, angleRad: number): number {
+  return 1 / Math.hypot(Math.cos(angleRad) / widthM, Math.sin(angleRad) / heightM)
+}
+
+/**
+ * The source size along a direction `angleRad` from the face's width axis (in its plane) for a blocker `dBlockerM` from it: the face's
+ * ellipse of its two sides in that direction, held to a narrowed beam's patch (`effectiveSourceSizeM` of that size). On an axis, that axis's
+ * `faceSourceSizesM`; between the axes, a narrowed beam's patch clips the ellipse to a disc, slightly larger than clipping each axis would
+ * give (the search alone uses it, to tell which blockers matter: the filter's ellipse is per axis).
+ */
+export function sourceSizeAlongM(widthM: number, heightM: number, beamHalfRad: number, dBlockerM: number, angleRad: number): number {
+  return effectiveSourceSizeM(faceSizeAlongM(widthM, heightM, angleRad), beamHalfRad, dBlockerM)
+}
+
+/**
+ * The blocker distance from the face at which the face gives a penumbra `widthM` wide along a direction `angleRad` from its width axis:
+ * `penumbraWidth` of `sourceSizeAlongM`, inverted (`blockerDistanceForPenumbra` of the face's size along it). The shader transcribes it
+ * with w / size = width · √((cos a / w)² + (sin a / h)²) (src/engine/pcss.ts).
+ */
+export function blockerDistanceForPenumbraAlong(widthM: number, faceWidthM: number, faceHeightM: number, beamHalfRad: number, angleRad: number, dReceiverM: number): number {
+  return blockerDistanceForPenumbra(widthM, faceSizeAlongM(faceWidthM, faceHeightM, angleRad), beamHalfRad, dReceiverM)
 }
