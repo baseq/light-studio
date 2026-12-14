@@ -599,7 +599,7 @@ describe('"Add here" on an object’s ring (hit-areas design, rule 2)', () => {
     runRingItem('Add here', { floorPoint: at, nodeId: 'p', at: { x: 300, y: 200 } })
     expect(E().ring).toMatchObject({ kind: 'add', at: { x: 300, y: 200 }, nodeId: null, floorPoint: at })
     runRingItem('Box', { floorPoint: E().ring!.floorPoint, nodeId: null })
-    const added = nodes().find((n) => n.name === 'Box 1' || n.name === 'Box 2')!
+    const added = nodes().find((n) => n.name === 'Box 1')!
     expect(added.transform.position.x).toBeCloseTo(1, 6)
     expect(added.transform.position.z).toBeCloseTo(2, 6)
   })
@@ -619,5 +619,27 @@ describe('"Add here" on an object’s ring (hit-areas design, rule 2)', () => {
     // No floor met: under the object.
     runRingItem('Add here', { floorPoint: null, nodeId: id, at: { x: 10, y: 10 } })
     expect(E().ring!.floorPoint).toEqual({ x: 1, y: 0, z: 1 })
+  })
+
+  it('on a wall the reach is from the nearest point of the wall, not its middle; in the plan the point held is kept; a held object gone does nothing (A1 review)', () => {
+    const wall = createWall({ x: -5, z: 0 }, { x: 5, z: 0 }, 'W')!
+    S().apply((d) => addNode(d, wall))
+    // Held near the east end, the floor met 1.5 m beyond it: within reach of the wall's nearest point (4.8, 0), so kept.
+    runRingItem('Add here', { floorPoint: { x: 4.8, y: 0, z: 1.5 }, nodeId: wall.id, at: { x: 10, y: 10 } })
+    expect(E().ring!.floorPoint).toEqual({ x: 4.8, y: 0, z: 1.5 })
+    // 6 m beyond the wall: drawn in to 2 m from it, still opposite where it was held.
+    runRingItem('Add here', { floorPoint: { x: 4.8, y: 0, z: 6 }, nodeId: wall.id, at: { x: 10, y: 10 } })
+    expect(E().ring!.floorPoint!.x).toBeCloseTo(4.8, 6)
+    expect(E().ring!.floorPoint!.z).toBeCloseTo(2, 6)
+    // In the plan the floor point is under the finger: kept, however far from the object's middle.
+    const box = createProp('box', 'Far')
+    S().apply((d) => addNode(d, { ...box, id: 'far' }))
+    useEditorStore.setState({ editorProjection: 'plan' })
+    runRingItem('Add here', { floorPoint: { x: 0, y: 0, z: 9 }, nodeId: 'far', at: { x: 10, y: 10 } })
+    expect(E().ring!.floorPoint).toEqual({ x: 0, y: 0, z: 9 })
+    // The object held was deleted meanwhile: nothing happens, nothing throws.
+    E().closeRing()
+    expect(() => runRingItem('Add here', { floorPoint: { x: 0, y: 0, z: 1 }, nodeId: 'gone', at: { x: 10, y: 10 } })).not.toThrow()
+    expect(E().ring).toBeNull()
   })
 })

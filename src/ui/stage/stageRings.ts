@@ -142,13 +142,26 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean, hold?:
 /** How far from the floor under the object held "Add here" may add, in metres on the floor (deferred-minors A1). */
 export const ADD_HERE_REACH_M = 2
 
+/** The held object's span on the floor (world): a wall's run from end to end, else the point under its origin (both ends the same). */
+function heldFloorSpan(node: SceneNode): { a: { x: number; z: number }; b: { x: number; z: number } } {
+  if (node.kind === 'wall') return { a: node.start, b: node.end }
+  const p = parentToWorld(doc().doc, activeShot(), node.parentId, transformOf(node).position)
+  return { a: { x: p.x, z: p.z }, b: { x: p.x, z: p.z } }
+}
+
 /**
- * Where "Add here" adds: the floor point held when within `ADD_HERE_REACH_M` of the floor under the held object (at `held`, world), else the
- * point that far from it towards the point held; with no floor point, the floor under the object.
+ * Where "Add here" adds in 3D: the floor point held when within `ADD_HERE_REACH_M` of the held object's span on the floor (its nearest
+ * point: a wall's run, else the point under it), else the point that far from it towards the point held; with no floor point, the span's
+ * middle.
  */
-export function addHerePoint(held: Vec3, floorPoint: Vec3 | null): Vec3 {
-  const under = { x: held.x, y: 0, z: held.z }
-  if (!floorPoint) return under
+export function addHerePoint(span: { a: { x: number; z: number }; b: { x: number; z: number } }, floorPoint: Vec3 | null): Vec3 {
+  const { a, b } = span
+  if (!floorPoint) return { x: (a.x + b.x) / 2, y: 0, z: (a.z + b.z) / 2 }
+  const ux = b.x - a.x
+  const uz = b.z - a.z
+  const len2 = ux * ux + uz * uz
+  const t = len2 === 0 ? 0 : Math.min(1, Math.max(0, ((floorPoint.x - a.x) * ux + (floorPoint.z - a.z) * uz) / len2))
+  const under = { x: a.x + t * ux, z: a.z + t * uz }
   const dx = floorPoint.x - under.x
   const dz = floorPoint.z - under.z
   const d = Math.hypot(dx, dz)
@@ -182,10 +195,12 @@ const selectOnly = (id: string) => useEditorStore.setState({ selectedId: id })
  */
 export function runRingItem(id: string, ctx: RingContext): void {
   if (id === 'Add here') {
-    const held = ctx.nodeId ? resolveNode(doc().doc, activeShot(), ctx.nodeId) : null
-    if (!held || !ctx.at) return
-    const under = parentToWorld(doc().doc, activeShot(), held.parentId, transformOf(held).position)
-    editor().openRing({ kind: 'add', at: ctx.at, nodeId: null, floorPoint: addHerePoint(under, ctx.floorPoint), pointerId: null })
+    if (!ctx.nodeId || !ctx.at || !Object.hasOwn(doc().doc.nodes, ctx.nodeId)) return
+    const held = resolveNode(doc().doc, activeShot(), ctx.nodeId)
+    // In the plan the floor point is under the finger: kept. In 3D it is where the ray met the floor beyond the object: drawn in.
+    const inPlan = editor().editorProjection === 'plan'
+    const floorPoint = inPlan && ctx.floorPoint ? ctx.floorPoint : addHerePoint(heldFloorSpan(held), ctx.floorPoint)
+    editor().openRing({ kind: 'add', at: ctx.at, nodeId: null, floorPoint, pointerId: null })
     return
   }
   const at = ctx.floorPoint ?? undefined

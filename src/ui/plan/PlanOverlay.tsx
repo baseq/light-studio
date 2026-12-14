@@ -511,7 +511,7 @@ function FrameSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'frame' }>; 
       <PanelOutline id={s.id} outline={s.outline} local={local} dashed />
       <line data-testid={`frame-outline-${s.id}`} {...line} stroke={INK} strokeWidth={BOARD_OUTLINE_PX} strokeDasharray="4 3" />
       <line data-testid={`frame-${s.id}`} {...line} stroke="#ffffff" strokeWidth={BOARD_PX - 2} />
-      {dark && <line data-testid={`frame-dash-${s.id}`} {...line} stroke={PAPER} strokeWidth={BOARD_PX - 4} strokeDasharray="4 3" />}
+      {dark && <line data-testid={`frame-dash-${s.id}`} {...line} stroke={PAPER} strokeWidth={BOARD_PX - 3} strokeDasharray="4 3" />}
     </g>
   )
 }
