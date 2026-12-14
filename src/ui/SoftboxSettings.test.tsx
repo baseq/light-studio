@@ -81,13 +81,17 @@ it('picking White sets reflective efficiency to 80%', async () => {
   expect(box()).toMatchObject({ interior: 'silver', reflectiveEfficiency: 0.9 })
 })
 
-it('grid angles are disabled without a grid', async () => {
+it('grid angles and spill control are disabled without a grid', async () => {
   load()
   const control = within(screen.getByRole('group', { name: 'Light control' }))
   for (const name of ['20°', '30°', '40°', '50°']) expect(control.getByRole('button', { name })).toBeDisabled()
+  expect(control.getByLabelText('Spill control')).toBeDisabled()
+  expect(control.getByLabelText('Spill control value')).toBeDisabled()
   await userEvent.setup().click(control.getByLabelText('Honeycomb grid'))
   expect(box().grid).toBe(true)
   for (const name of ['20°', '30°', '40°', '50°']) expect(control.getByRole('button', { name })).toBeEnabled()
+  expect(control.getByLabelText('Spill control')).toBeEnabled()
+  expect(control.getByLabelText('Spill control value')).toBeEnabled()
   expect(control.getByRole('button', { name: '40°' })).toHaveAttribute('aria-pressed', 'true')
   await userEvent.setup().click(control.getByRole('button', { name: '20°' }))
   expect(box().gridDeg).toBe(20)
@@ -106,7 +110,7 @@ it('Keep aspect ratio at the edge clamps both sides', async () => {
 })
 
 it('diffusion toggles and strength, rotation and show box write the box', async () => {
-  load()
+  load({ grid: true })
   const user = userEvent.setup()
   await user.click(screen.getByLabelText('Front diffusion'))
   await user.click(screen.getByLabelText('Inner diffusion'))

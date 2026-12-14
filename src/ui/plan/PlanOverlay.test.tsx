@@ -197,6 +197,26 @@ describe('PlanOverlay', () => {
       expect(screen.getByTestId('box-b')).toBeInTheDocument()
     })
 
+    it('aimed straight down, draws the face as seen from above: its rectangle, to scale, centred on the lamp dot', () => {
+      boxed('b', { widthCm: 90, heightCm: 120 })
+      const g = place('b', [1, 2, 2])
+      g.rotation.x = -Math.PI / 2
+      g.updateMatrixWorld(true)
+      render(<PlanOverlay />)
+      const face = screen.getByTestId('box-b')
+      expect(face.tagName).toBe('polygon')
+      const pts = face.getAttribute('points')!.split(' ').map((p) => p.split(',').map(Number) as [number, number])
+      expect(pts).toHaveLength(4)
+      const at = planToScreen(VIEW, RECT, { x: 1, z: 2 })
+      const xs = pts.map((p) => p[0])
+      const ys = pts.map((p) => p[1])
+      expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo(at.x, 6)
+      expect((Math.min(...ys) + Math.max(...ys)) / 2).toBeCloseTo(at.y, 6)
+      // An unturned lamp pitched down: the face's width along x, its height along z, on the screen as on the floor.
+      expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(0.9 / VIEW.metresPerPixel, 6)
+      expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(1.2 / VIEW.metresPerPixel, 6)
+    })
+
     it('draws a box that is off as the bare lamp: a wedge of its cone, no face', () => {
       S().apply((d) => addNode(d, { ...createLight('mono', 'Boxed'), id: 'b', coneDeg: 55, modifier: { ...SOFTBOX_DEFAULTS, enabled: false } }))
       place('b', [1, 2, 2], -Math.PI / 2)

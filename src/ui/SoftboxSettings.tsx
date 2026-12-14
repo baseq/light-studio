@@ -134,7 +134,7 @@ export function SoftboxSettings({ node, box, readOnly }: { node: LightNode; box:
             </Button>
           ))}
         </div>
-        <SliderField label="Spill control" value={percent(box.spillControl)} min={0} max={100} step={1} unit="%" disabled={readOnly} onChange={(v) => set({ spillControl: v / 100 })} />
+        <SliderField label="Spill control" value={percent(box.spillControl)} min={0} max={100} step={1} unit="%" disabled={readOnly || !box.grid} onChange={(v) => set({ spillControl: v / 100 })} />
       </Group>
       <Group title="Position">
         <SliderField

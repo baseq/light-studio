@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { gelOutputFactor, GELS, gelSwatchHex, gelTransmission, type Gel, type GelId } from '../core/light/gels'
 import { fNumberFor, fStopLabel, meterLux, stopsLabel } from '../core/light/meter'
 import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
@@ -169,10 +170,17 @@ const STOP_STEPS = [
   { stops: 1, label: '+1' },
 ] as const
 
+/**
+ * The output range a light's slider and stop buttons hold it to: the usual range, widened to take in the light's own output (a lamp above it,
+ * from a preset or an older scene, is never lowered by a step up, nor raised by a step down).
+ */
+const outputRange = (intensity: number, min: number) => ({ lo: Math.min(min, intensity), hi: Math.max(MAX_OUTPUT, intensity) })
+
 /** Output up or down by stops (brightness-in-stops rule 1), held to the slider's range; nothing is committed when it would not change. */
 function StopButtons({ node, min, readOnly }: { node: LightNode; min: number; readOnly: boolean }) {
   const step = (stops: number) => {
-    const next = Math.min(MAX_OUTPUT, Math.max(min, node.intensity * 2 ** stops))
+    const { lo, hi } = outputRange(node.intensity, min)
+    const next = Math.min(hi, Math.max(lo, node.intensity * 2 ** stops))
     if (next !== node.intensity) commit(node.id, { intensity: next })
   }
   return (
@@ -246,6 +254,11 @@ export function LightSection({ node }: { node: LightNode }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
   const id = node.id
   const sun = node.lightType === 'sun'
+  // The Output slider's top: the usual range's, or the light's own output when above it (a lamp from a preset or an older scene), so the
+  // slider never lowers it. Held at the highest seen for this light while shown: a drag down from above does not move its top under the thumb.
+  const [top, setTop] = useState({ id, hi: Math.max(MAX_OUTPUT, node.intensity) })
+  if (top.id !== id || node.intensity > top.hi) setTop({ id, hi: Math.max(top.id === id ? top.hi : MAX_OUTPUT, node.intensity) })
+  const outputTop = top.id === id ? Math.max(top.hi, node.intensity) : Math.max(MAX_OUTPUT, node.intensity)
   // A sun shines from its position toward the origin: the angles are read from where it is, and written by moving it.
   const { position } = node.transform
   const { elevationDeg, azimuthDeg } = sunAnglesOfPosition(position)
@@ -277,7 +290,7 @@ export function LightSection({ node }: { node: LightNode }) {
         label={sun ? 'Illuminance (lux)' : 'Output (lumens)'}
         value={node.intensity}
         min={sun ? 0.01 : 1}
-        max={MAX_OUTPUT}
+        max={outputTop}
         step={1}
         scale="log"
         disabled={readOnly}

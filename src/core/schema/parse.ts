@@ -156,9 +156,10 @@ const MIGRATIONS: Migrations = {
   8: (old) => ({ ...(old as Record<string, unknown>), bounce: false }),
   // 9 -> 10: light modifiers. The `softbox` light type is gone: an old soft box of a soft box's size (`convertsToBox`) becomes a monolight
   // with a soft box of its size fitted, its body hidden and its lumens divided by the box's output factor, so the light leaving the box is
-  // what it was (its castShadow, false, is kept: the look does not change). Any other becomes a panel, unchanged. Shot overrides of a
-  // converted light follow: a width or height becomes a modifier override of that size, and the shot's lumens (its own, or the base light's
-  // when only the size is overridden) are divided by the shot's box's factor. Every other light gets no modifier.
+  // what it was. It does not cast (castShadow false, and any shot's castShadow override dropped): an old soft box never cast a shadow, so
+  // the look does not change. Any other becomes a panel, unchanged. Shot overrides of a converted light follow: a width or height becomes a
+  // modifier override of that size, and the shot's lumens (its own, or the base light's when only the size is overridden) are divided by
+  // the shot's box's factor. Every other light gets no modifier.
   9: (old) => {
     const doc = old as Record<string, unknown>;
     if (!isRecord(doc.nodes)) return doc;
@@ -170,7 +171,7 @@ const MIGRATIONS: Migrations = {
         if (!convertsToBox(n.width, n.height)) return [key, { ...n, lightType: 'panel', modifier: null }];
         const box = convertedBox(n.width as number, n.height as number);
         converted.set(key, { width: n.width as number, height: n.height as number, intensity: n.intensity });
-        return [key, { ...n, lightType: 'mono', intensity: throughBox(n.intensity, box), modifier: box }];
+        return [key, { ...n, lightType: 'mono', intensity: throughBox(n.intensity, box), castShadow: false, modifier: box }];
       }),
     );
     const shots = isRecord(doc.shots)
@@ -181,7 +182,8 @@ const MIGRATIONS: Migrations = {
               Object.entries(shot.overrides).map(([id, o]) => {
                 const base = converted.get(id);
                 if (!base || !isRecord(o)) return [id, o];
-                const { width, height, ...rest } = o;
+                const { width, height, castShadow, ...rest } = o;
+                void castShadow; // dropped: a converted box does not cast, in any shot
                 const out: Record<string, unknown> = { ...rest };
                 const resized = width !== undefined || height !== undefined;
                 // The shot's box: its own size when it overrides one, else the base light's.

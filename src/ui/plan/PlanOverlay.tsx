@@ -378,9 +378,16 @@ function LightBeam({ s, view, local }: { s: LightSymbolOf; view: PlanView; local
 /** How far in front of the lamp's dot its box's face is drawn (CSS px): clear of the dot's rays. */
 const BOX_FACE_GAP_PX = 20
 
-/** A soft box fitted to a lamp: its face as a thick line across the aim in front of the lamp, as long as the face reaches across the aim (to scale). */
+/**
+ * A soft box fitted to a lamp: its face as a thick line across the aim in front of the lamp, as long as the face reaches across the aim (to
+ * scale). Aimed steeply down, the face lies nearly flat: its outline seen from above (its corners projected on the floor), centred on the lamp.
+ */
 function BoxFace({ s, view, local }: { s: LightSymbolOf; view: PlanView; local: (p: PlanPoint) => Local }) {
-  if (!s.box || !beamAlongFloor(s)) return null
+  if (!s.box) return null
+  if (!beamAlongFloor(s)) {
+    const points = s.box.footprint.map((o) => local({ x: s.at.x + o.x, z: s.at.z + o.z }))
+    return <polygon data-testid={`box-${s.id}`} points={points.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={LIGHT} strokeWidth={3} strokeLinejoin="miter" />
+  }
   const at = local(s.at)
   const h = directionOfYaw(s.yaw)
   const half = s.box.faceM / view.metresPerPixel / 2

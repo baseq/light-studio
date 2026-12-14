@@ -279,9 +279,10 @@ export type PlanSymbol =
       /**
        * The soft box fitted to it and turned on, or null (a bare lamp, a panel, a box that is off): `faceM` the length of its face's projection
        * on the floor measured across the aim (the face's width for a level lamp and box, its height for a box rolled a quarter turn), `rollRad`
-       * its roll, `gridDeg` its grid's angle with a grid on, else null.
+       * its roll, `gridDeg` its grid's angle with a grid on, else null; `footprint` the face's four corners seen from above (projected on the
+       * floor), as offsets in metres from the lamp (a lamp aimed steeply down draws its box so: the face lies nearly flat).
        */
-      box: { faceM: number; rollRad: number; gridDeg: number | null } | null
+      box: { faceM: number; rollRad: number; gridDeg: number | null; footprint: [PlanPoint, PlanPoint, PlanPoint, PlanPoint] } | null
       /** With a gel, the gelled colour at full brightness as `#rrggbb` (as its helper shows it); null without one. */
       gelColour: string | null
       /** Whether it can be aimed (not a sun or moon), and where it is aimed in the world (null: free). */
@@ -395,7 +396,9 @@ function lightLook(node: LightNode, object: THREE.Object3D, aim: THREE.Vector3):
   const h = headingOf(object)
   const across = { x: -h.z, z: h.x }
   const faceM = e.widthM * Math.abs(ax.x * across.x + ax.z * across.z) + e.heightM * Math.abs(ay.x * across.x + ay.z * across.z)
-  return { beam, box: { faceM, rollRad: e.rollRad, gridDeg } }
+  const corner = (u: number, v: number): PlanPoint => ({ x: (ax.x * u * e.widthM + ay.x * v * e.heightM) / 2, z: (ax.z * u * e.widthM + ay.z * v * e.heightM) / 2 })
+  const footprint: [PlanPoint, PlanPoint, PlanPoint, PlanPoint] = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)]
+  return { beam, box: { faceM, rollRad: e.rollRad, gridDeg, footprint } }
 }
 
 /** The shown lights, cameras, bounce boards and diffusion frames. */

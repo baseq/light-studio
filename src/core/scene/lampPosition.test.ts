@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Transform, Vec3 } from '../schema/types'
-import { aimRotation, forwardOf, yawPitchRotation } from './aim'
+import { aimRotation, forwardOf, rotateVector, yawPitchRotation } from './aim'
 import { distanceToTarget, MIN_SUBJECT_DISTANCE_M, moveToDistance, tiltAboutTarget, tiltOf } from './lampPosition'
 
 const DEG = Math.PI / 180
@@ -79,5 +79,59 @@ describe('lampPosition (the soft box settings’ Position group)', () => {
     expect(Math.atan2(f.x, f.z)).toBeCloseTo(Math.atan2(was.x, was.z), 9)
     expect(tiltOf({ ...free, transform: t })).toBeCloseTo(25, 9)
     expect(tiltOf({ ...free, transform: tiltAboutTarget(free, 95) })).toBeCloseTo(90, 4)
+  })
+
+  describe('a lamp rolled with the gizmo keeps its roll about its axis (ruling R9: the box turns with the lamp)', () => {
+    /** `rotation` rolled by `roll` about its own local +Z. */
+    const rolled = (q: Transform['rotation'], roll: number) => {
+      const [s, c] = [Math.sin(roll / 2), Math.cos(roll / 2)]
+      return { x: q.x * c + q.y * s, y: q.y * c - q.x * s, z: q.z * c + q.w * s, w: q.w * c - q.z * s }
+    }
+    /** The lamp's roll: the angle about its forward from the level +X (the unrolled lamp looking the same way) to its own +X. */
+    const rollOf = (t: Transform) => {
+      const f = forwardOf(t.rotation)
+      const level = { x: -f.z, y: 0, z: f.x } // level, at right angles to the forward (a lamp not looking straight up or down)
+      const len = Math.hypot(level.x, level.z)
+      const x0 = { x: level.x / len, y: 0, z: level.z / len }
+      const x = rotateVector(t.rotation, { x: 1, y: 0, z: 0 })
+      const c = { x: x0.y * x.z - x0.z * x.y, y: x0.z * x.x - x0.x * x.z, z: x0.x * x.y - x0.y * x.x }
+      return Math.atan2(-(c.x * f.x + c.y * f.y + c.z * f.z), x0.x * x.x + x0.y * x.y + x0.z * x.z)
+    }
+    const ROLL = 0.7
+    const aimed = () => {
+      const l = lamp({ x: 3, y: 2.5, z: 1 }, SUBJECT)
+      return { ...l, transform: { ...l.transform, rotation: rolled(l.transform.rotation, ROLL) } }
+    }
+
+    it('the test lamp is rolled', () => expect(rollOf(aimed().transform)).toBeCloseTo(ROLL, 9))
+
+    it('moveToDistance', () => {
+      const t = moveToDistance(aimed(), 1.2)
+      expectAimed(t, SUBJECT)
+      expect(rollOf(t)).toBeCloseTo(ROLL, 9)
+    })
+
+    it('tiltAboutTarget, aimed', () => {
+      for (const deg of [-30, 0, 20, 60]) {
+        const t = tiltAboutTarget(aimed(), deg)
+        expectAimed(t, SUBJECT)
+        expect(rollOf(t), `${deg}°`).toBeCloseTo(ROLL, 9)
+      }
+    })
+
+    it('tiltAboutTarget, free', () => {
+      const l = lamp({ x: 2, y: 2, z: 2 }, null)
+      const free = { ...l, transform: { ...l.transform, rotation: rolled(l.transform.rotation, -ROLL) } }
+      const t = tiltAboutTarget(free, 25)
+      expect(forwardOf(t.rotation).y).toBeCloseTo(-Math.sin(25 * DEG), 9)
+      expect(rollOf(t)).toBeCloseTo(-ROLL, 9)
+    })
+
+    it('an unrolled lamp stays unrolled', () => {
+      expect(rollOf(moveToDistance(lamp({ x: 3, y: 2.5, z: 1 }, SUBJECT), 2))).toBeCloseTo(0, 9)
+      const q = tiltAboutTarget(lamp({ x: 2, y: 2, z: 2 }, null), 25).rotation
+      const want = yawPitchRotation(0.3, -25 * DEG)
+      for (const k of ['x', 'y', 'z', 'w'] as const) expect(q[k]).toBeCloseTo(want[k], 12)
+    })
   })
 })

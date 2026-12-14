@@ -545,6 +545,26 @@ describe('brightness in stops', () => {
     for (const name of ['−1 stop', '−⅓ stop', '+⅓ stop', '+1 stop']) expect(screen.getByRole('button', { name })).toBeDisabled()
   })
 
+  it('a lamp above the usual range is never lowered by a step up, and its slider holds its output', async () => {
+    load('point')
+    S().apply((d) => void updateNode(d, null, 'L', { intensity: 300000 }))
+    S().load(S().doc)
+    render(<SelectedSettings />)
+    await userEvent.click(screen.getByRole('button', { name: '+1 stop' }))
+    expect(light().intensity).toBe(300000)
+    expect(S().canUndo).toBe(false)
+    await userEvent.click(screen.getByRole('button', { name: '+⅓ stop' }))
+    expect(light().intensity).toBe(300000)
+    await userEvent.click(screen.getByRole('button', { name: '−1 stop' }))
+    expect(light().intensity).toBe(150000)
+    act(() => S().apply((d) => void updateNode(d, null, 'L', { intensity: 300000 })))
+    // Its slider's top is its own output: a drag near the top stays above the usual range's 200 000.
+    fireEvent.input(screen.getByLabelText('Output (lumens)'), { target: { value: '0.999' } })
+    fireEvent.change(screen.getByLabelText('Output (lumens)'), { target: { value: '0.999' } })
+    expect(light().intensity).toBeGreaterThan(290000)
+    expect(light().intensity).toBeLessThan(300000)
+  })
+
   it('dragging Output shows the change in stops since the drag began, gone on release (rule 2)', () => {
     aimed(false)
     render(<SelectedSettings />)

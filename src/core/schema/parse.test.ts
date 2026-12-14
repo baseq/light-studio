@@ -1012,6 +1012,20 @@ describe('migration 9 to 10: panels, monolights and a soft box fitted to a lamp'
     expect(parseScene(serializeScene(r.doc))).toEqual({ ok: true, doc: r.doc });
   });
 
+  it('9 -> 10: a converted box does not cast, whatever the old file said, in its base light or in any shot', () => {
+    const v9 = sceneV9With({ id: 'S', lightType: 'softbox', width: 0.9, height: 1.2, intensity: 15000, castShadow: true }, { castShadow: true, intensity: 7500 });
+    const doc = opened(v9);
+    const n = doc.nodes.S as LightNode;
+    expect(n.castShadow).toBe(false);
+    const o = doc.shots.shot!.overrides.S!;
+    expect(o).not.toHaveProperty('castShadow');
+    expect((o.intensity as number) * softboxOutputFactor(n.modifier!)).toBeCloseTo(7500, 6);
+    // A panel (not converted) keeps its own.
+    const panel = opened(sceneV9With({ id: 'P', lightType: 'softbox', width: 0.3, height: 0.3, castShadow: true }, { castShadow: true }));
+    expect((panel.nodes.P as LightNode).castShadow).toBe(true);
+    expect(panel.shots.shot!.overrides.P).toEqual({ castShadow: true });
+  });
+
   it('9 -> 10: a 0.3 m soft box becomes a panel, unchanged', () => {
     const v9 = sceneV9With({ id: 'P', lightType: 'softbox', width: 0.3, height: 0.3, intensity: 3000, castShadow: false });
     const n = opened(v9).nodes.P as LightNode;

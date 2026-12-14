@@ -52,7 +52,7 @@ export function ModifierSection({ node, readOnly }: { node: LightNode; readOnly:
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-semibold">{MODIFIER_LABELS[modifier.kind]}</span>
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" aria-label="On" disabled={readOnly} checked={modifier.enabled} className="size-11" onChange={(e) => setModifier(id, { enabled: e.target.checked })} />
+              <input type="checkbox" aria-label="Soft box on" disabled={readOnly} checked={modifier.enabled} className="size-11" onChange={(e) => setModifier(id, { enabled: e.target.checked })} />
               On
             </label>
           </div>
