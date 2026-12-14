@@ -16,6 +16,8 @@ export function NumberField(props: {
   parse: (text: string) => number | null
   onCommit: (value: number) => void
   unit?: string
+  /** The unit its notes name when `unit` is not given (one only its row title shows: a wall's Thickness, in metres: old minor F2). */
+  noteUnit?: string
   disabled?: boolean
   /** How the value is shown (up to 3 decimals by default). Leaving the shown text unchanged commits nothing, so a rounded value is kept. */
   format?: (n: number) => string
@@ -48,7 +50,8 @@ export function NumberField(props: {
     if (note !== null && note.about !== value) setNote(null)
   }
 
-  const withUnit = (n: number) => `${format(n)}${unit ? ` ${unit}` : ''}`
+  const unitSaid = unit ?? props.noteUnit
+  const withUnit = (n: number) => `${format(n)}${unitSaid ? ` ${unitSaid}` : ''}`
   /** Why the field did not take `typed` as typed (held at a limit, or refused), or null when it did, or nothing was typed. */
   const noteFor = (typed: string, parsed: number | null): string | null => {
     if (typed.trim() === '') return null

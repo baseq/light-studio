@@ -317,6 +317,16 @@ describe('"Aimed: move only" (aim-lock design, rules 4 and 10)', () => {
     })
     expect(label()).not.toBeNull()
   })
+  it('does not show in the plan, which has no gizmo (old minor F4)', () => {
+    bar()
+    act(() => {
+      E().setEditorProjection('plan')
+      E().select('l')
+      E().setGizmoMode('rotate')
+    })
+    expect(group()).not.toBeNull()
+    expect(label()).toBeNull()
+  })
   it('does not show in Move mode, or for a free light, or for a prop', () => {
     bar()
     act(() => E().select('l'))

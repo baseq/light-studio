@@ -69,3 +69,46 @@ export class PanOnce {
     this.handled = selectedId
   }
 }
+
+/** How long the pan clear of the sheet takes (ms): the sheet's own slide in (old minor F3: it was one frame's jump). */
+export const PAN_GLIDE_MS = 200
+
+/** Ease out (cubic): fast at first, settling at the end. */
+const easeOut = (t: number) => 1 - (1 - t) ** 3
+
+/**
+ * A pan spread over `durationMs` from `startMs`, easing out: each frame's `step(nowMs)` is the part of `move` to apply then (world units),
+ * null once it is done or stopped. A duration of 0 (reduced motion asked for) moves the whole way on the first step.
+ */
+export class PanGlide {
+  private applied = 0
+  private stopped = false
+  private readonly move: THREE.Vector3
+  private readonly startMs: number
+  private readonly durationMs: number
+
+  constructor(move: THREE.Vector3, startMs: number, durationMs = PAN_GLIDE_MS) {
+    this.move = move.clone()
+    this.startMs = startMs
+    this.durationMs = durationMs
+  }
+
+  /** Whether it has moved the whole way, or was stopped. */
+  get done(): boolean {
+    return this.stopped || this.applied >= 1
+  }
+
+  step(nowMs: number): THREE.Vector3 | null {
+    if (this.done) return null
+    const t = this.durationMs <= 0 ? 1 : Math.min(1, Math.max(0, (nowMs - this.startMs) / this.durationMs))
+    const share = Math.max(this.applied, t >= 1 ? 1 : easeOut(t))
+    const part = this.move.clone().multiplyScalar(share - this.applied)
+    this.applied = share
+    return part
+  }
+
+  /** Stops where it is (the person took the view, or the selection changed). */
+  stop(): void {
+    this.stopped = true
+  }
+}

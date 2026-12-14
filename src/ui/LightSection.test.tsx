@@ -616,6 +616,14 @@ describe('brightness in stops', () => {
     expect(screen.getByText(/ISO 3200/)).toBeInTheDocument()
   })
 
+  it('the help line writes ISO as a whole number, as the ISO field shows it (old minor F5)', () => {
+    aimed(true)
+    S().apply((d) => addShot(d, { id: 's1', name: 'S', notes: '', cameraId: 'C', overrides: { C: { iso: 812.7 } } }, null))
+    useEditorStore.setState({ activeShotId: 's1' })
+    render(<SelectedSettings />)
+    expect(screen.getByText(/ISO 813,/)).toBeInTheDocument()
+  })
+
   it('with no camera it reads lux only and says how to get an f-stop', () => {
     aimed(false)
     render(<SelectedSettings />)

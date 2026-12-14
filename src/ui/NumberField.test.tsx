@@ -93,6 +93,13 @@ describe('a field says when it did not take what was typed (UX review m10)', () 
     expect(line()).toHaveTextContent('Takes 0.1 to 50 lx · kept 8 lx')
   })
 
+  it('a unit for its notes only (one its row title shows): "Takes 0.1 to 50 m · kept 8 m" (old minor F2)', async () => {
+    render(<NumberField label="Field" value={8} noteUnit="m" parse={inRange} limits={{ min: 0.1, max: 50 }} onCommit={vi.fn()} />)
+    await typeInto(screen.getByLabelText('Field') as HTMLInputElement, '0')
+    expect(line()).toHaveTextContent('Takes 0.1 to 50 m · kept 8 m')
+    expect(screen.queryByText('m', { exact: true })).toBeNull()
+  })
+
   it('text that is no number: "Type a number · kept 8"', async () => {
     render(<NumberField label="Field" value={8} parse={inRange} limits={{ min: 0.1, max: 50 }} onCommit={vi.fn()} />)
     await typeInto(screen.getByLabelText('Field') as HTMLInputElement, 'abc')

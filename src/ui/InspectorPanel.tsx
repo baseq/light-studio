@@ -205,7 +205,7 @@ function WallInspector({ node }: { node: WallNode }) {
       </Row>
       <Row title="Thickness (m)">
         <div className="w-36">
-          <NumberField label="Thickness" value={node.thickness} parse={parseWallThickness} limits={WALL_THICKNESS_RANGE} disabled={readOnly} onCommit={(thickness) => set({ thickness })} />
+          <NumberField label="Thickness" value={node.thickness} parse={parseWallThickness} limits={WALL_THICKNESS_RANGE} noteUnit="m" disabled={readOnly} onCommit={(thickness) => set({ thickness })} />
         </div>
       </Row>
       <div className="flex flex-wrap items-center gap-4">

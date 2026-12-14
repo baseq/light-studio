@@ -157,8 +157,8 @@ export function CameraSection({ node }: { node: CameraNode }) {
           ))}
         </select>
         <div className="grid grid-cols-2 gap-1">
-          <NumberField label="Sensor width" value={sensorWidth} parse={inRange(SENSOR_WIDTH.min, SENSOR_WIDTH.max)} limits={{ min: SENSOR_WIDTH.min, max: SENSOR_WIDTH.max }} disabled={readOnly} onCommit={(sensorWidth) => commit(id, { sensorWidth })} />
-          <NumberField label="Sensor height" value={sensorHeight} parse={inRange(SENSOR_HEIGHT.min, SENSOR_HEIGHT.max)} limits={{ min: SENSOR_HEIGHT.min, max: SENSOR_HEIGHT.max }} disabled={readOnly} onCommit={(sensorHeight) => commit(id, { sensorHeight })} />
+          <NumberField label="Sensor width" value={sensorWidth} parse={inRange(SENSOR_WIDTH.min, SENSOR_WIDTH.max)} limits={{ min: SENSOR_WIDTH.min, max: SENSOR_WIDTH.max }} noteUnit="mm" disabled={readOnly} onCommit={(sensorWidth) => commit(id, { sensorWidth })} />
+          <NumberField label="Sensor height" value={sensorHeight} parse={inRange(SENSOR_HEIGHT.min, SENSOR_HEIGHT.max)} limits={{ min: SENSOR_HEIGHT.min, max: SENSOR_HEIGHT.max }} noteUnit="mm" disabled={readOnly} onCommit={(sensorHeight) => commit(id, { sensorHeight })} />
         </div>
       </Field>
 

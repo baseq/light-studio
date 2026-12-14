@@ -1,4 +1,4 @@
-import { useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { angleTracker, dragScaler, formatDragReadout, type AngleTracker, type DragScaler } from '../../core/math/fineDrag'
 import { degToRad } from '../../core/math/snap'
 import { distanceToTarget } from '../../core/scene/aim'
@@ -7,7 +7,7 @@ import { jointsAt, snapWallPoint, wallEnds } from '../../core/scene/walls'
 import type { FloorPoint, Vec3, WallNode } from '../../core/schema/types'
 import { subjectHeightAt } from '../aimLock'
 import { boxGap, diffusionFan, directionOfYaw, FAN_SPREAD_DEG, movedOnPlan, planBoundsRect, planToScreen, planWedge, scaleBarLength, screenToPlan, turnedOnPlan, yawFromHandle, type PlanPoint, type PlanView } from '../../core/view/plan'
-import { labelBox, placeLabels, type LabelRequest, type LabelSpot, type SymbolBox } from '../../core/view/planLabels'
+import { labelBox, nameSpots, placeLabels, type LabelRequest, type LabelSpot, type SymbolBox } from '../../core/view/planLabels'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
 import { dragKeys, useReadoutClearedOnUnmount } from './planDrag'
@@ -242,27 +242,11 @@ function ObjectNames({ rect, area, hole, local, selectedId }: { rect: Rect; area
   )
 }
 
-/** How far from its symbol's centre a name is written: beside it (left or right), or above or below it. */
-const NAME_BESIDE_PX = 16
-const NAME_ABOVE_PX = 20
-const NAME_BELOW_PX = 28
 /** How far round a light's or camera's centre its symbol reaches, and a board's or frame's middle (CSS px): other labels keep clear of it. */
 const SYMBOL_HALF_PX = 15
 const PANEL_HALF_PX = 6
 /** How far an angle moves down or up from its usual place when that is taken (CSS px). */
 const ANGLE_SHIFT_PX = 16
-
-/**
- * Where an object's name may go, most preferred first (plan-labels design, rule 2): to the right of its symbol, or to its left when the
- * symbol faces right (`facing`, its heading on the screen, so the name never covers its beam or wedge and the angle written there); then the
- * other side, then above it, then below it.
- */
-function nameSpots(at: Local, facing: PlanPoint | undefined): LabelSpot[] {
-  const right: LabelSpot = { x: at.x + NAME_BESIDE_PX, y: at.y + 4, anchor: 'start' }
-  const left: LabelSpot = { x: at.x - NAME_BESIDE_PX, y: at.y + 4, anchor: 'end' }
-  const sides = facing !== undefined && facing.x > 0.3 ? [left, right] : [right, left]
-  return [...sides, { x: at.x, y: at.y - NAME_ABOVE_PX, anchor: 'middle' }, { x: at.x, y: at.y + NAME_BELOW_PX, anchor: 'middle' }]
-}
 
 /** The spots whose label lies wholly inside `area` (the plan in view); all of them when none does (an object under the drawer). */
 function spotsInView(spots: LabelSpot[], text: string, area: Rect): LabelSpot[] {
@@ -286,6 +270,8 @@ const labelRank = (r: LabelRequest) => (r.keep ? 0 : 2) + (r.key.startsWith('nam
  * "40° view").
  */
 function PlanLabels({ symbols, view, local, inView, hole, keep }: { symbols: PlanSymbol[]; view: PlanView; local: (p: PlanPoint) => Local; inView: Rect; hole: Rect | null; keep: (string | null)[] }) {
+  // Each label's slot when last drawn: it goes back there while that is free, so labels do not hop as a dragged object moves (old minor F1).
+  const [lastSlots] = useState(() => new Map<string, string>())
   const looks = new Map<string, LabelLook>()
   const requests: LabelRequest[] = []
   // The camera inset's hole shows none of the plan: a label there would not be seen (an owner no object has).
@@ -296,7 +282,9 @@ function PlanLabels({ symbols, view, local, inView, hole, keep }: { symbols: Pla
     boxes.push({ owner: s.id, box: { x: at.x - half, y: at.y - half, width: 2 * half, height: 2 * half } })
     const kept = keep.includes(s.id)
     const dim = s.kind === 'light' && !s.enabled
-    const facing = s.kind === 'light' && !beamAlongFloor(s) ? undefined : directionOfYaw(s.yaw)
+    // Its heading on the screen (the plan draws a floor point's z down the screen); none for a light aimed steeply down (a pool, no beam).
+    const heading = s.kind === 'light' && !beamAlongFloor(s) ? undefined : directionOfYaw(s.yaw)
+    const facing = heading && { x: heading.x, y: heading.z }
     looks.set(`name-${s.id}`, { text: s.name, colour: INK, weight: 600, dim })
     requests.push({ key: `name-${s.id}`, owner: s.id, text: s.name, spots: spotsInView(nameSpots(at, facing), s.name, inView), keep: kept })
     const angle = s.kind === 'light' ? beamAngle(s, view, local) : s.kind === 'camera' ? fovAngle(s, local) : null
@@ -305,12 +293,22 @@ function PlanLabels({ symbols, view, local, inView, hole, keep }: { symbols: Pla
     const key = `${s.kind === 'camera' ? 'fov' : 'beam'}-angle-${s.id}`
     looks.set(key, { text, colour: angle.colour, weight: 700, dim, testId: key })
     // Where it is usually written, else a line below or above it (a pool's angle would otherwise meet its own light's name).
-    const spots = [0, ANGLE_SHIFT_PX, -ANGLE_SHIFT_PX].map((dy): LabelSpot => ({ x: angle.at.x, y: angle.at.y + 4 + dy, anchor: 'middle' }))
+    const spots = (
+      [
+        ['usual', 0],
+        ['lower', ANGLE_SHIFT_PX],
+        ['upper', -ANGLE_SHIFT_PX],
+      ] as const
+    ).map(([slot, dy]): LabelSpot => ({ x: angle.at.x, y: angle.at.y + 4 + dy, anchor: 'middle', slot }))
     requests.push({ key, owner: s.id, text, spots: spotsInView(spots, text, inView), keep: kept })
   }
   // A stable sort: within each rank, the drawing order.
   const order = requests.sort((a, b) => labelRank(a) - labelRank(b))
-  const placed = placeLabels(order, boxes)
+  const placed = placeLabels(order, boxes, lastSlots)
+  useEffect(() => {
+    lastSlots.clear()
+    for (const [key, at] of placed) if (at?.slot) lastSlots.set(key, at.slot)
+  })
   return (
     <g>
       {order.map((r) => {

@@ -251,7 +251,7 @@ function TargetReading({ node }: { node: LightNode }) {
   const camera = cameraId ? (resolveNode(doc, shot, cameraId) as CameraNode) : null
   const t = camera ? shutterSeconds(camera.shutterAngle, camera.frameRate) : 0
   const n = camera ? fNumberFor(lux, camera.iso, t, camera.ndStops) : null
-  const help = camera ? `For ${camera.name}: ISO ${camera.iso}, ${shutterText(t)}, ${ndText(camera.ndStops)}.` : 'Add a camera to read an f-stop.'
+  const help = camera ? `For ${camera.name}: ISO ${Math.round(camera.iso)}, ${shutterText(t)}, ${ndText(camera.ndStops)}.` : 'Add a camera to read an f-stop.'
   return (
     <div className="flex flex-col gap-0.5">
       <div className="flex items-center justify-between text-sm">

@@ -1042,14 +1042,16 @@ describe('PlanOverlay: labels never print over each other (plan-labels design, U
     expect(labelBox({ x: Number(name.getAttribute('x')), y: Number(name.getAttribute('y')), anchor: 'middle' }, 'Fresnel 2').x).toBeGreaterThanOrEqual(0)
   })
 
-  it('a name keeps out of the camera inset’s hole: a spot facing right beside it writes its name on its right', () => {
+  it('a name keeps out of the camera inset’s hole, and off its own beam: a spot facing right beside it writes its name above it', () => {
     const corner = { x: 16, y: 404, width: 240, height: 180 }
     setLiveViews({ device: { editor: RECT, camera: corner, gate: null, legend: null, arrangement: 'inset', inset: 'camera' }, css: { editor: RECT, camera: corner, gate: null, legend: null }, arrangement: 'inset', inset: 'camera', pixelRatio: 1 })
     S().apply((d) => addNode(d, { ...createLight('spot', 'Fresnel 1'), id: 'l' }))
-    // Drawn at (290, 420), facing east: its name would usually go left, into the hole.
+    // Drawn at (290, 420), facing east: its name would usually go left, into the hole; right is its beam (old minor F1).
     place('l', [-1.1, 2, 1.2], -Math.PI / 2)
     render(<PlanOverlay />)
-    expect(screen.getByText('Fresnel 1').getAttribute('text-anchor')).toBe('start')
+    const name = screen.getByText('Fresnel 1')
+    expect(name.getAttribute('text-anchor')).toBe('middle')
+    expect(Number(name.getAttribute('y'))).toBeLessThan(420)
   })
 
   it('an object wholly under the drawer: every place runs past the plan in view, so its name keeps its usual side (rule 2)', () => {
@@ -1057,6 +1059,20 @@ describe('PlanOverlay: labels never print over each other (plan-labels design, U
     place('l', [3, 2, 0])
     render(<PlanOverlay visible={(r) => ({ ...r, width: r.width - 300 })} />)
     expect(screen.getByText('Fresnel 1').getAttribute('text-anchor')).toBe('start')
+  })
+
+  it('a name stays on the side it took while that is free: it does not hop back when its first place frees up (old minor F1)', () => {
+    S().apply((d) => addNode(d, { ...createLight('point', 'Key light'), id: 'a' }))
+    S().apply((d) => addNode(d, { ...createLight('point', 'Fill'), id: 'b' }))
+    place('a', [0, 2, 0])
+    const b = place('b', [0.5, 2, 0])
+    const { rerender } = render(<PlanOverlay />)
+    // Fill's symbol, half a metre to the right, takes Key light's right side: its name goes left.
+    expect(screen.getByText('Key light').getAttribute('text-anchor')).toBe('end')
+    b.position.set(0.5, 2, 3)
+    b.updateMatrixWorld(true)
+    rerender(<PlanOverlay />)
+    expect(screen.getByText('Key light').getAttribute('text-anchor')).toBe('end')
   })
 
   it('angles say what they are: a light’s beam, a camera’s view', () => {

@@ -118,7 +118,8 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
       <Button aria-pressed={snap} variant={snap ? 'active' : 'ghost'} className={size} onClick={() => editor().setSnapEnabled(!snap)}>
         Snap
       </Button>
-      {rotateMode && aimed && (
+      {/* Not in the plan: it has no gizmo (old minor F4). */}
+      {rotateMode && aimed && !plan && (
         <span className={`pointer-events-none absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white ${DARK_PILL_EDGE}`}>
           Aimed: move only
         </span>

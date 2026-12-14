@@ -744,7 +744,17 @@ describe('the fields say when they did not take what was typed (UX review m10)',
     useEditorStore.getState().select('c')
     render(<SelectedSettings />)
     await commit('Sensor width', '0')
-    expect(note('Sensor width')).toHaveTextContent(/^Takes [\d.]+ to [\d.]+ · kept [\d.]+$/)
+    expect(note('Sensor width')).toHaveTextContent('Takes 4 to 70 mm · kept 36 mm')
+    await commit('Sensor height', '99')
+    expect(note('Sensor height')).toHaveTextContent(/^Takes 4 to 70 mm · kept [\d.]+ mm$/)
+  })
+
+  it('a wall’s Thickness note names its unit, which only its row title shows (old minor F2)', async () => {
+    S().apply((d) => addNode(d, { ...createWall({ x: 0, z: 0 }, { x: 3, z: 4 }, 'Wall 1')!, id: 'w' }))
+    useEditorStore.getState().select('w')
+    render(<SelectedSettings />)
+    await commit('Thickness', '5')
+    expect(note('Thickness')).toHaveTextContent('Takes 0.02 to 1 m · kept 0.1 m')
   })
 })
 

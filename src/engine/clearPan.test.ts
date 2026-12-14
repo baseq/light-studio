@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { CLEAR_MARGIN_PX, PanOnce, cameraShiftFor, clearShiftPx } from './clearPan'
+import { CLEAR_MARGIN_PX, PAN_GLIDE_MS, PanGlide, PanOnce, cameraShiftFor, clearShiftPx } from './clearPan'
 
 describe('clearShiftPx', () => {
   const free = { x: 0, y: 132, width: 834, height: 385 } // iPad portrait: below the two-row bar, above the controls row over the sheet
@@ -63,5 +63,40 @@ describe('PanOnce', () => {
     expect(once.due(null, true)).toBe(false)
     // Selected again after nothing: a new selection.
     expect(once.due('b', true)).toBe(true)
+  })
+})
+
+describe('PanGlide (old minor F3)', () => {
+  const total = new THREE.Vector3(2, -1, 4)
+  const sum = (steps: (THREE.Vector3 | null)[]) => steps.reduce<THREE.Vector3>((a, s) => (s ? a.add(s) : a), new THREE.Vector3())
+  it('takes the sheet’s slide time, 200 ms', () => {
+    expect(PAN_GLIDE_MS).toBe(200)
+  })
+  it('moves the whole way over its time, easing out: most of it in the first half', () => {
+    const g = new PanGlide(total, 1000)
+    const half = sum([g.step(1000 + PAN_GLIDE_MS / 2)])
+    expect(half.length() / total.length()).toBeCloseTo(0.875, 6) // 1 - (1 - 1/2)^3
+    expect(g.done).toBe(false)
+    const rest = sum([g.step(1000 + PAN_GLIDE_MS * 0.75), g.step(1000 + PAN_GLIDE_MS + 5)])
+    expect(half.add(rest).distanceTo(total)).toBeLessThan(1e-9)
+    expect(g.done).toBe(true)
+    expect(g.step(1000 + PAN_GLIDE_MS * 2)).toBeNull()
+  })
+  it('moves nothing on its first frame’s time, and never back', () => {
+    const g = new PanGlide(total, 1000)
+    expect(g.step(1000)!.length()).toBe(0)
+    expect(g.step(990)!.length()).toBe(0)
+  })
+  it('with no time (reduced motion asked for) moves the whole way on its first step', () => {
+    const g = new PanGlide(total, 1000, 0)
+    expect(g.step(1000)!.distanceTo(total)).toBeLessThan(1e-12)
+    expect(g.done).toBe(true)
+  })
+  it('stopped, moves no further', () => {
+    const g = new PanGlide(total, 1000)
+    g.step(1050)
+    g.stop()
+    expect(g.done).toBe(true)
+    expect(g.step(1100)).toBeNull()
   })
 })
