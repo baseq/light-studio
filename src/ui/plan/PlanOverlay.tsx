@@ -176,6 +176,7 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
         inView={{ x: area.x - rect.x, y: area.y - rect.y, width: area.width, height: area.height }}
         hole={over ? { x: over.x - rect.x, y: over.y - rect.y, width: over.width, height: over.height } : null}
         keep={[selectedId, dragging, targetDragging]}
+        dragging={dragging !== null || targetDragging !== null}
       />
       {dragging !== null && !small && <DragDistance id={dragging} local={local} />}
       {!small && symbols.map((s) => ((s.id === dragging || s.id === targetDragging) && s.target ? <TargetDistance key={`distance-${s.id}`} s={s} local={local} /> : null))}
@@ -269,8 +270,8 @@ const labelRank = (r: LabelRequest) => (r.keep ? 0 : 2) + (r.key.startsWith('nam
  * out, as is one outside the plan in view (`inView`) or in the camera inset's `hole`. Drawn over every symbol, with a paper-coloured halo so they read over the grid and objects. An angle says what it is ("30° beam",
  * "40° view").
  */
-function PlanLabels({ symbols, view, local, inView, hole, keep }: { symbols: PlanSymbol[]; view: PlanView; local: (p: PlanPoint) => Local; inView: Rect; hole: Rect | null; keep: (string | null)[] }) {
-  // Each label's slot when last drawn: it goes back there while that is free, so labels do not hop as a dragged object moves (old minor F1).
+function PlanLabels({ symbols, view, local, inView, hole, keep, dragging }: { symbols: PlanSymbol[]; view: PlanView; local: (p: PlanPoint) => Local; inView: Rect; hole: Rect | null; keep: (string | null)[]; dragging: boolean }) {
+  // Each label's slot when last drawn: during a drag it goes back there while that is free, so labels do not hop as the object moves (old minor F1).
   const [lastSlots] = useState(() => new Map<string, string>())
   const looks = new Map<string, LabelLook>()
   const requests: LabelRequest[] = []
@@ -304,7 +305,8 @@ function PlanLabels({ symbols, view, local, inView, hole, keep }: { symbols: Pla
   }
   // A stable sort: within each rank, the drawing order.
   const order = requests.sort((a, b) => labelRank(a) - labelRank(b))
-  const placed = placeLabels(order, boxes, lastSlots)
+  // Only while an object is dragged: after it, labels go back to their preferred places (round F review).
+  const placed = placeLabels(order, boxes, dragging ? lastSlots : undefined)
   useEffect(() => {
     lastSlots.clear()
     for (const [key, at] of placed) if (at?.slot) lastSlots.set(key, at.slot)

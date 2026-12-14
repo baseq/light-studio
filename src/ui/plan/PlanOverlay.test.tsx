@@ -1061,18 +1061,27 @@ describe('PlanOverlay: labels never print over each other (plan-labels design, U
     expect(screen.getByText('Fresnel 1').getAttribute('text-anchor')).toBe('start')
   })
 
-  it('a name stays on the side it took while that is free: it does not hop back when its first place frees up (old minor F1)', () => {
+  it('during a drag a name stays on the side it took while that is free; after it, it goes back to its first free place (old minor F1)', () => {
     S().apply((d) => addNode(d, { ...createLight('point', 'Key light'), id: 'a' }))
     S().apply((d) => addNode(d, { ...createLight('point', 'Fill'), id: 'b' }))
     place('a', [0, 2, 0])
     const b = place('b', [0.5, 2, 0])
-    const { rerender } = render(<PlanOverlay />)
-    // Fill's symbol, half a metre to the right, takes Key light's right side: its name goes left.
-    expect(screen.getByText('Key light').getAttribute('text-anchor')).toBe('end')
-    b.position.set(0.5, 2, 3)
-    b.updateMatrixWorld(true)
-    rerender(<PlanOverlay />)
-    expect(screen.getByText('Key light').getAttribute('text-anchor')).toBe('end')
+    setPlanDragging('b')
+    try {
+      const { rerender } = render(<PlanOverlay />)
+      // Fill's symbol, half a metre to the right, takes Key light's right side: its name goes left.
+      expect(screen.getByText('Key light').getAttribute('text-anchor')).toBe('end')
+      b.position.set(0.5, 2, 3)
+      b.updateMatrixWorld(true)
+      rerender(<PlanOverlay />)
+      expect(screen.getByText('Key light').getAttribute('text-anchor')).toBe('end')
+      setPlanDragging(null)
+      rerender(<PlanOverlay />)
+      // Not left out of its preferred place for good (round F review).
+      expect(screen.getByText('Key light').getAttribute('text-anchor')).toBe('start')
+    } finally {
+      setPlanDragging(null)
+    }
   })
 
   it('angles say what they are: a light’s beam, a camera’s view', () => {

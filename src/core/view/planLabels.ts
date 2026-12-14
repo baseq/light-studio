@@ -21,7 +21,9 @@ export type SymbolBox = { owner: string; box: Box }
  * About how wide characters are drawn at 12 px, semibold (CSS px), by kind: a little wide rather than narrow, so labels that would meet
  * are seen to (old minor F1: one width for every character let a name in capitals run over its neighbour).
  */
-const CHAR_PX = { narrow: 4, space: 4, lower: 7.2, digit: 7.4, upper: 8.6, widest: 11.6 } as const
+const CHAR_PX = { narrow: 4, space: 4, lower: 7.2, digit: 7.4, upper: 8.8, round: 9.6, widest: 11.6 } as const
+/** Capitals drawn round, wider than the others (round F review: "DOOR" ran past an 8.6 px estimate). */
+const ROUND = new Set('OCDGHNQU')
 const NARROW = new Set("iljtfrI.,:;'!|()[]")
 const WIDEST = new Set('MWmw@%')
 
@@ -33,6 +35,7 @@ export function labelTextPx(text: string): number {
     else if (NARROW.has(c)) w += CHAR_PX.narrow
     else if (WIDEST.has(c)) w += CHAR_PX.widest
     else if (c >= '0' && c <= '9') w += CHAR_PX.digit
+    else if (ROUND.has(c)) w += CHAR_PX.round
     else if (c !== c.toLowerCase()) w += CHAR_PX.upper
     else w += CHAR_PX.lower
   }
@@ -56,7 +59,7 @@ const overlap = (a: Box, b: Box, gap: number) => a.x < b.x + b.width + gap && b.
 
 /**
  * Places the labels in the order given (most important first): each at its first spot that covers no label already placed and no other
- * object's symbol; a label with no such spot is left out (null), unless it is kept (then at its first spot). A label whose slot in the
+ * object's symbol; a label with no such spot is left out (null), unless it is kept (then at its last slot, else its first spot). A label whose slot in the
  * last placement (`previous`, by key) is still offered and free goes back to it first, so labels do not hop as objects move (old minor F1).
  */
 export function placeLabels(requests: readonly LabelRequest[], symbols: readonly SymbolBox[], previous?: ReadonlyMap<string, string>): Map<string, LabelSpot | null> {
@@ -70,7 +73,7 @@ export function placeLabels(requests: readonly LabelRequest[], symbols: readonly
       const b = labelBox(s, r.text)
       return !placed.some((p) => overlap(p, b, GAP_PX)) && !symbols.some((o) => o.owner !== r.owner && overlap(o.box, b, 0))
     })
-    const at = free ?? (r.keep ? (r.spots[0] ?? null) : null)
+    const at = free ?? (r.keep ? (before ?? r.spots[0] ?? null) : null)
     out.set(r.key, at)
     if (at) placed.push(labelBox(at, r.text))
   }

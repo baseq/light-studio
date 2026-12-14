@@ -90,3 +90,12 @@ describe('placeLabels keeps a label where it was (old minor F1)', () => {
     expect(placeLabels([r], [], new Map([['a', 'left']])).get('a')).toEqual(at(0, 0, 'right'))
   })
 })
+
+describe('a kept label with no free spot stays in its last slot (round F review)', () => {
+  it('does not jump to its first spot while every spot is taken', () => {
+    const at = (x: number, y: number, slot: string) => ({ x, y, anchor: 'start' as const, slot })
+    const blockers = [req('b', 'B', 'Fill', [at(0, 0, 'x')]), req('c', 'C', 'Rim', [at(0, 50, 'x')])]
+    const kept = req('a', 'A', 'Key', [at(0, 0, 'right'), at(0, 50, 'left')], true)
+    expect(placeLabels([...blockers, kept], [], new Map([['a', 'left']])).get('a')).toEqual(at(0, 50, 'left'))
+  })
+})

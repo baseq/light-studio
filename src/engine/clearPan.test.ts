@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { CLEAR_MARGIN_PX, PAN_GLIDE_MS, PanGlide, PanOnce, cameraShiftFor, clearShiftPx } from './clearPan'
+import { CLEAR_MARGIN_PX, PAN_GLIDE_MS, PanGlide, PanOnce, advanceGlide, cameraShiftFor, clearShiftPx } from './clearPan'
+import * as frames from './frames'
 
 describe('clearShiftPx', () => {
   const free = { x: 0, y: 132, width: 834, height: 385 } // iPad portrait: below the two-row bar, above the controls row over the sheet
@@ -98,5 +99,36 @@ describe('PanGlide (old minor F3)', () => {
     g.stop()
     expect(g.done).toBe(true)
     expect(g.step(1100)).toBeNull()
+  })
+})
+
+describe('advanceGlide (round F review)', () => {
+  const orbit = () => {
+    const camera = new THREE.PerspectiveCamera()
+    return { object: camera, target: new THREE.Vector3(), update: vi.fn() }
+  }
+  afterEach(() => vi.restoreAllMocks())
+  it('moves camera and target together and asks for an editor-only frame (the camera view keeps its image)', () => {
+    const editor = vi.spyOn(frames, 'requestEditorFrame')
+    const dirty = vi.spyOn(frames, 'markCameraViewDirty')
+    const o = orbit()
+    const active = { id: 'a', glide: new PanGlide(new THREE.Vector3(1, 0, 0), 0) }
+    expect(advanceGlide(active, 'a', false, o, PAN_GLIDE_MS / 2)).toBe(active)
+    expect(o.object.position.x).toBeCloseTo(0.875, 9)
+    expect(o.target.x).toBeCloseTo(0.875, 9)
+    expect(o.update).toHaveBeenCalled()
+    expect(editor).toHaveBeenCalledTimes(1)
+    expect(dirty).not.toHaveBeenCalled()
+    expect(advanceGlide(active, 'a', false, o, PAN_GLIDE_MS)).toBeNull()
+    expect(o.object.position.x).toBeCloseTo(1, 9)
+  })
+  it('stops where it is when the selection changes or the view turns to the plan', () => {
+    for (const [selected, plan] of [['b', false], ['a', true]] as const) {
+      const o = orbit()
+      const active = { id: 'a', glide: new PanGlide(new THREE.Vector3(1, 0, 0), 0) }
+      expect(advanceGlide(active, selected, plan, o, PAN_GLIDE_MS / 2)).toBeNull()
+      expect(o.object.position.x).toBe(0)
+      expect(active.glide.done).toBe(true)
+    }
   })
 })

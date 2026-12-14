@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { requestEditorFrame } from './frames'
 
 /**
  * How far inside the free area (CSS px) a selected object's centre must be to need no pan: the smallest gizmo's reach and a little
@@ -111,4 +112,35 @@ export class PanGlide {
   stop(): void {
     this.stopped = true
   }
+}
+
+/** A glide under way, and the selection it pans for. */
+export type ActiveGlide = { id: string; glide: PanGlide }
+
+/**
+ * One frame of `active` (null: none): its part of the move applied to the orbit's camera and target together, and an editor-only frame
+ * asked for while it is under way (it moves only the editor camera: the camera view keeps its image, round F review). It stops where it is
+ * when the selection is no longer `active.id` or the view is the plan. Returns the glide still under way, or null.
+ */
+export function advanceGlide(
+  active: ActiveGlide | null,
+  selectedId: string | null,
+  inPlan: boolean,
+  orbit: { object: THREE.Camera; target: THREE.Vector3; update(): unknown } | null,
+  nowMs: number,
+): ActiveGlide | null {
+  if (!active) return null
+  if (active.id !== selectedId || inPlan || !orbit) {
+    active.glide.stop()
+    return null
+  }
+  const part = active.glide.step(nowMs)
+  if (part) {
+    orbit.object.position.add(part)
+    orbit.target.add(part)
+    orbit.update()
+  }
+  if (active.glide.done) return null
+  requestEditorFrame()
+  return active
 }
