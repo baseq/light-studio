@@ -261,7 +261,7 @@ export const GRID_EDGE_DEG = 8
  * that narrows the beam: n is set so the profile is at half at θ = atan((width / 2) / depth), the angle under which the rim is seen from the
  * focus; never below 1 (a shallow parabolic is no wider than a diffused face).
  */
-function beamExponent(box: Softbox): number {
+export function softboxBeamExponent(box: Softbox): number {
   if (box.shape !== 'parabolic' || box.frontDiffusion) return 1
   const { w } = openingM(box)
   const cosHalf = Math.cos(Math.atan(w / 2 / depthM(box)))
@@ -291,15 +291,23 @@ function gridEdge(box: Softbox): { outer: number; inner: number } {
 export const BEAM_END_SHARE = 0.01
 
 /**
+ * Whether the box's grid cuts anything: it is on and its spill control is above 0. At spill control 0 the grid lets everything through
+ * (`gridPass` is 1 at every angle), so the box is exactly the box without a grid, everywhere: profile, beam, proxy and shader mask.
+ */
+export function softboxGridCuts(box: Softbox): boolean {
+  return box.grid && limited(box.spillControl, 0, 1) > 0
+}
+
+/**
  * The half-angle (radians) of the box's beam, past which its profile gives no light, or (with a grid letting spill through) only the
- * spill: the grid's outer cut-off with a grid; for a narrowed parabolic (cosⁿθ, n > 1) the angle where cosⁿθ falls to BEAM_END_SHARE
- * (1%: what is left beyond it is under 1% of on-axis, and its share of the flux, cos^(n+1), smaller still); else the half space (π/2). With
- * both, the narrower.
+ * spill: the grid's outer cut-off with a grid that cuts (`softboxGridCuts`); for a narrowed parabolic (cosⁿθ, n > 1) the angle where
+ * cosⁿθ falls to BEAM_END_SHARE (1%: what is left beyond it is under 1% of on-axis, and its share of the flux, cos^(n+1), smaller still);
+ * else the half space (π/2). With both, the narrower.
  */
 export function softboxBeamHalfRad(box: Softbox): number {
-  const n = beamExponent(box)
+  const n = softboxBeamExponent(box)
   const beam = n > 1 ? Math.acos(Math.pow(BEAM_END_SHARE, 1 / n)) : Math.PI / 2
-  return box.grid ? Math.min(beam, softboxGridCutoffRad(box)) : beam
+  return softboxGridCuts(box) ? Math.min(beam, softboxGridCutoffRad(box)) : beam
 }
 
 function smoothstep(lo: number, hi: number, x: number): number {
@@ -317,13 +325,13 @@ function gridPass(cosTheta: number, box: Softbox): number {
 
 /**
  * The intensity at angle θ from the box's axis relative to on-axis (luminance × the face's projected area; cosθ for a diffused face):
- * the base cosⁿθ (see `beamExponent`) times what the grid lets through. 0 behind the face; NaN reads as behind. A grid only removes light:
+ * the base cosⁿθ (see `softboxBeamExponent`) times what the grid lets through. 0 behind the face; NaN reads as behind. A grid only removes light:
  * on-axis stays 1.
  */
 export function softboxProfile(cosTheta: number, box: Softbox): number {
   if (!(cosTheta > 0)) return 0
   const c = Math.min(1, cosTheta)
-  return Math.pow(c, beamExponent(box)) * gridPass(c, box)
+  return Math.pow(c, softboxBeamExponent(box)) * gridPass(c, box)
 }
 
 const EDGE_SIMPSON_STEPS = 64
@@ -335,7 +343,7 @@ const EDGE_SIMPSON_STEPS = 64
  */
 export function softboxGridShare(box: Softbox): number {
   if (!box.grid) return 1
-  const n = beamExponent(box)
+  const n = softboxBeamExponent(box)
   const spill = limited(box.spillControl, 0, 1)
   const { outer, inner } = gridEdge(box)
   const step = (inner - outer) / EDGE_SIMPSON_STEPS
@@ -382,7 +390,7 @@ export function softboxOnAxisNits(lumens: number, box: Softbox): number {
  * diffused face without a grid (Lambertian); less with a grid; less again for a narrowed parabolic. See `softboxOnAxisNits`.
  */
 export function softboxRelativeFlux(box: Softbox): number {
-  return (2 * Math.PI * softboxGridShare(box)) / (beamExponent(box) + 1)
+  return (2 * Math.PI * softboxGridShare(box)) / (softboxBeamExponent(box) + 1)
 }
 
 /**

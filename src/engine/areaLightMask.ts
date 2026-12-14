@@ -1,0 +1,356 @@
+import * as THREE from 'three'
+import { GRID_EDGE_DEG, softboxBeamExponent, softboxGridCuts, softboxGridCutoffRad, type Softbox } from '../core/light/modifiers/softbox'
+import type { Vec3 } from '../core/schema/types'
+
+// A soft box's angular profile in the renderer (design: docs/superpowers/specs/2026-12-11-light-modifiers-softbox-design.md, "Rendering",
+// angular mask). three.js shades a rect area light as a Lambertian face (LTC). A soft box's face is not Lambertian: its grid cuts what leaves
+// it past the grid's angle, and a bare parabolic narrows it (`softboxProfile`: cosⁿθ × (1 − spill + spill·edge(θ)), edge 1 inside the
+// cut-off, 0 beyond it, smoothstep across the soft edge). The meter integrates the face cell by cell, weighting each cell by the profile
+// toward the receiver (emitter.ts, `areaIlluminanceAt`):
+//
+//   E = L₀ ∫ profile(cosE)·cosR / r² dA        (a Lambertian face: profile = cosE)
+//
+// cosE measured at the face from its normal to the direction toward the point, cosR at the point from its normal (clamped at 0), r the
+// distance. The shader multiplies three.js's result by the share of the Lambertian face's light that the profile leaves, the same integral
+// over the Lambertian one, evaluated in two parts:
+//
+//   mask = (1 − spill)·base + spill·inside·share
+//
+// - base = Σ cosEⁿ·cosR/r² ÷ Σ cosE·cosR/r² over MASK_SAMPLES × MASK_SAMPLES points at the centres of equal cells of the face (1 for n = 1:
+//   not sampled). The part of the profile that is the same everywhere: the spill the grid lets through.
+// - inside = Σ cosEⁿ·edge(cosE)·cosR/r² ÷ Σ cosE·cosR/r² over MASK_SAMPLES × MASK_SAMPLES points of the part of the face the grid can let
+//   light through toward the point: the face clipped to the square about the foot of the point (its projection on the face's plane) of
+//   half-side dist·tan(outer cut-off). Every point of the face outside that square sees the point beyond the cut-off (the lit part of the
+//   face is a disc about the foot), so edge = 0 there and nothing is lost. Sampling only there finds a small lit disc (a tight grid close
+//   to the subject: at 0.5 m a 20° grid lights it from a disc 25 cm wide) that a fixed grid of samples over the whole face would step over.
+// - share = that square's Lambertian light over the whole face's, both exact (the polygon form factor, `formFactor`), clamped to 0–1.
+// Each ratio is taken between sums over the same samples, so their sampling errors (the 1/r² over a cell up close) cancel, as in the
+// controller's ruling R7's form (Σ profile·cosR/r² ÷ Σ cosE·cosR/r²); the clipping keeps it accurate where a fixed grid is not (see
+// MASK_SAMPLES). three.js keeps the exact near field, the horizon and the glossy highlight; the mask scales its whole result (diffuse and
+// specular).
+//
+// `maskAt` is that formula in TypeScript, and the GLSL below is a line-by-line transcription of it; the unit tests check `maskAt` against
+// the meter. Each rect light's mask is a vec4 uniform `rectAreaMask[i] = (cosCut, cosEdge, spill, exponent)`:
+// - cosCut: cosine of the grid's rated half-angle (gridDeg / 2), the centre of its soft edge; cosEdge: cosine of half the edge's width
+//   (GRID_EDGE_DEG / 2). The edge's ends follow by the angle-sum rule: cos(cut ± edge) = cosCut·cosEdge ∓ sinCut·sinEdge, so the shader's
+//   edge is exactly `softboxProfile`'s (smoothstep in cosθ between those cosines).
+// - spill: the box's spill control (what the grid removes outside its cut-off); 0 when the grid cuts nothing.
+// - exponent: the beam exponent n of the base profile cosⁿθ (1 unless a bare parabolic).
+// No mask is (-1, 1, 0, 1): the shader then skips the samples and the factor is exactly 1. Lights not registered (the bounce pass's and the
+// frames', a panel's) pass everything.
+
+/** One rect light's mask (see above). */
+export type AreaLightMask = { cosCut: number; cosEdge: number; spill: number; exponent: number }
+
+/** No mask: the light is shaded as three.js shades it (a Lambertian face). */
+export const NO_MASK: Readonly<AreaLightMask> = Object.freeze({ cosCut: -1, cosEdge: 1, spill: 0, exponent: 1 })
+
+/**
+ * Samples along each side of each sampled part (see above): 4 × 4 = 16 per part, so at most 32 per fragment and masked light (16 for a grid
+ * or a bare parabolic alone), and none for a light without a mask. Checked against the meter's 64 × 64 integral (areaLightMask.test.ts):
+ * for 20°–50° grids, half spill and bare parabolics on a 90 × 120 cm face, from 0.5 m to 4 m below it and up to 60° off its axis, the
+ * masked illuminance is within 10% of the meter wherever both are above 1% of on-axis (5% at worst, across a 40° grid's soft edge). A fixed
+ * 4 × 4 grid over the whole face (the first form tried) is not: 0.5 m below a 20° grid every sample is past the cut-off, so it gives 0 where
+ * the meter reads 6% of the plain face's light; and 30° off a 40° grid's axis from 2 m it was 45% low.
+ */
+export const MASK_SAMPLES = 4
+
+/** The mask of a light shining through `box` (null: a bare lamp or a panel): from the same constants as `softboxProfile`. */
+export function maskOf(box: Softbox | null): AreaLightMask {
+  if (!box) return NO_MASK
+  const exponent = softboxBeamExponent(box)
+  if (!softboxGridCuts(box)) return exponent === 1 ? NO_MASK : { ...NO_MASK, exponent }
+  const edgeRad = ((GRID_EDGE_DEG / 2) * Math.PI) / 180
+  return { cosCut: Math.cos(softboxGridCutoffRad(box) - edgeRad), cosEdge: Math.cos(edgeRad), spill: Math.min(1, Math.max(0, box.spillControl)), exponent }
+}
+
+// GLSL's built-ins, so `maskAt` reads as the shader does.
+type V3 = Vec3
+const add = (a: V3, b: V3): V3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z })
+const sub = (a: V3, b: V3): V3 => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z })
+const mul = (a: V3, k: number): V3 => ({ x: a.x * k, y: a.y * k, z: a.z * k })
+const dot = (a: V3, b: V3) => a.x * b.x + a.y * b.y + a.z * b.z
+const cross = (a: V3, b: V3): V3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x })
+const length = (a: V3) => Math.sqrt(dot(a, a))
+const normalize = (a: V3) => mul(a, 1 / length(a))
+const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x))
+function smoothstep(lo: number, hi: number, x: number): number {
+  const t = clamp((x - lo) / (hi - lo), 0, 1)
+  return t * t * (3 - 2 * t)
+}
+
+type Rect = { position: Vec3; halfWidth: Vec3; halfHeight: Vec3 }
+
+/**
+ * [Σ cosEⁿ·g·cosR/r², Σ cosE·cosR/r²] over MASK_SAMPLES × MASK_SAMPLES cell centres of the part [u0, u1] × [v0, v1] of the face (u along
+ * the half-width, v along the half-height, −1…1), where g = smoothstep(outer, inner, cosE) when `edge`, else 1. `axis` is the face's unit
+ * normal (the way it shines).
+ */
+function sums(n: number, edge: boolean, outer: number, inner: number, light: Rect, axis: V3, u0: number, u1: number, v0: number, v1: number, point: V3, normal: V3): [number, number] {
+  let shaped = 0
+  let lambert = 0
+  for (let a = 0; a < MASK_SAMPLES; a++) {
+    const u = u0 + ((a + 0.5) / MASK_SAMPLES) * (u1 - u0)
+    for (let b = 0; b < MASK_SAMPLES; b++) {
+      const v = v0 + ((b + 0.5) / MASK_SAMPLES) * (v1 - v0)
+      const d = sub(point, add(light.position, add(mul(light.halfWidth, u), mul(light.halfHeight, v))))
+      const r2 = dot(d, d)
+      if (r2 <= 1e-12) continue
+      const r = Math.sqrt(r2)
+      const cosE = dot(d, axis) / r
+      if (cosE <= 0) continue
+      const cosR = Math.max(0, -dot(d, normal) / r)
+      const weight = cosR / r2
+      let profile = Math.pow(Math.min(cosE, 1), n)
+      if (edge) profile *= smoothstep(outer, inner, cosE)
+      shaped += profile * weight
+      lambert += cosE * weight
+    }
+  }
+  return [shaped, lambert]
+}
+
+/**
+ * The Lambertian light a planar polygon (the corners p0…p3, in order) gives a point with unit normal `normal`, up to a constant: the
+ * normal's component of the polygon's vector form factor, Σ over its edges of the angle the edge subtends times the unit normal of the
+ * plane through it and the point (Lambert's formula). Exact for a polygon wholly above the point's horizon; its sign follows the winding.
+ */
+function formFactor(point: V3, normal: V3, p0: V3, p1: V3, p2: V3, p3: V3): number {
+  const corners = [p0, p1, p2, p3]
+  let f: V3 = { x: 0, y: 0, z: 0 }
+  for (let i = 0; i < 4; i++) {
+    const a = normalize(sub(corners[i]!, point))
+    const b = normalize(sub(corners[(i + 1) % 4]!, point))
+    const c = cross(a, b)
+    const s = length(c)
+    if (s > 1e-9) f = add(f, mul(c, Math.atan2(s, dot(a, b)) / s))
+  }
+  return dot(f, normal)
+}
+
+/** The point of the face at (u, v) (each −1…1 along the half-width and half-height). */
+const facePoint = (light: Rect, u: number, v: number): V3 => add(light.position, add(mul(light.halfWidth, u), mul(light.halfHeight, v)))
+
+/**
+ * The mask at a point `point` with unit normal `normal`, for a rect light at `position` with half-size vectors `halfWidth`, `halfHeight`
+ * (three.js's: the light shines along cross(halfHeight, halfWidth), its local -Z). The shader's formula (`rectAreaMaskAt` in the GLSL);
+ * any frame works, as long as all vectors are in it (the shader's is the view's).
+ */
+export function maskAt(mask: AreaLightMask, light: Rect, point: Vec3, normal: Vec3): number {
+  if (mask.cosCut <= -1 && mask.exponent <= 1) return 1
+  const axis = normalize(cross(light.halfHeight, light.halfWidth))
+  const sinCut = Math.sqrt(Math.max(0, 1 - mask.cosCut * mask.cosCut))
+  const sinEdge = Math.sqrt(Math.max(0, 1 - mask.cosEdge * mask.cosEdge))
+  const outer = mask.cosCut * mask.cosEdge - sinCut * sinEdge
+  const inner = mask.cosCut * mask.cosEdge + sinCut * sinEdge
+  let result = 1 - mask.spill
+  if (mask.exponent > 1) {
+    const [shaped, lambert] = sums(mask.exponent, false, outer, inner, light, axis, -1, 1, -1, 1, point, normal)
+    result *= lambert > 0 ? shaped / lambert : 1
+  }
+  if (mask.spill > 0) {
+    const delta = sub(point, light.position)
+    const dist = dot(delta, axis)
+    const wl = length(light.halfWidth)
+    const hl = length(light.halfHeight)
+    const reach = (dist * Math.sqrt(Math.max(0, 1 - outer * outer))) / Math.max(outer, 1e-3)
+    const fu = dot(delta, light.halfWidth) / (wl * wl)
+    const fv = dot(delta, light.halfHeight) / (hl * hl)
+    const u0 = Math.max(-1, fu - reach / wl)
+    const u1 = Math.min(1, fu + reach / wl)
+    const v0 = Math.max(-1, fv - reach / hl)
+    const v1 = Math.min(1, fv + reach / hl)
+    if (dist > 0 && u0 < u1 && v0 < v1) {
+      const [shaped, lambert] = sums(mask.exponent, true, outer, inner, light, axis, u0, u1, v0, v1, point, normal)
+      const part = formFactor(point, normal, facePoint(light, u0, v0), facePoint(light, u1, v0), facePoint(light, u1, v1), facePoint(light, u0, v1))
+      const whole = formFactor(point, normal, facePoint(light, -1, -1), facePoint(light, 1, -1), facePoint(light, 1, 1), facePoint(light, -1, 1))
+      const share = whole !== 0 ? clamp(part / whole, 0, 1) : 0
+      result += mask.spill * (lambert > 0 ? shaped / lambert : 0) * share
+    }
+  }
+  return result
+}
+
+/** The GLSL of `maskAt`, line by line (appended to `lights_pars_begin`, where the rect lights' uniforms are declared). */
+const MASK_PARS = /* glsl */ `
+#if NUM_RECT_AREA_LIGHTS > 0
+
+	uniform vec4 rectAreaMask[ NUM_RECT_AREA_LIGHTS ];
+
+	vec2 rectAreaMaskSums( const in float n, const in bool edge, const in float outer, const in float inner, const in RectAreaLight light, const in vec3 axis, const in float u0, const in float u1, const in float v0, const in float v1, const in vec3 point, const in vec3 normal ) {
+		float shaped = 0.0;
+		float lambert = 0.0;
+		for ( int a = 0; a < ${MASK_SAMPLES}; a ++ ) {
+			float u = u0 + ( ( float( a ) + 0.5 ) / ${MASK_SAMPLES}.0 ) * ( u1 - u0 );
+			for ( int b = 0; b < ${MASK_SAMPLES}; b ++ ) {
+				float v = v0 + ( ( float( b ) + 0.5 ) / ${MASK_SAMPLES}.0 ) * ( v1 - v0 );
+				vec3 d = point - ( light.position + ( light.halfWidth * u + light.halfHeight * v ) );
+				float r2 = dot( d, d );
+				if ( r2 <= 1e-12 ) continue;
+				float r = sqrt( r2 );
+				float cosE = dot( d, axis ) / r;
+				if ( cosE <= 0.0 ) continue;
+				float cosR = max( 0.0, - dot( d, normal ) / r );
+				float weight = cosR / r2;
+				float profile = pow( min( cosE, 1.0 ), n );
+				if ( edge ) profile *= smoothstep( outer, inner, cosE );
+				shaped += profile * weight;
+				lambert += cosE * weight;
+			}
+		}
+		return vec2( shaped, lambert );
+	}
+
+	float rectAreaMaskFormFactor( const in vec3 point, const in vec3 normal, const in vec3 p0, const in vec3 p1, const in vec3 p2, const in vec3 p3 ) {
+		vec3 corners[ 4 ] = vec3[ 4 ]( p0, p1, p2, p3 );
+		vec3 f = vec3( 0.0 );
+		for ( int i = 0; i < 4; i ++ ) {
+			vec3 a = normalize( corners[ i ] - point );
+			vec3 b = normalize( corners[ ( i + 1 ) % 4 ] - point );
+			vec3 c = cross( a, b );
+			float s = length( c );
+			if ( s > 1e-9 ) f = f + c * ( atan( s, dot( a, b ) ) / s );
+		}
+		return dot( f, normal );
+	}
+
+	vec3 rectAreaMaskFacePoint( const in RectAreaLight light, const in float u, const in float v ) {
+		return light.position + ( light.halfWidth * u + light.halfHeight * v );
+	}
+
+	float rectAreaMaskAt( const in vec4 mask, const in RectAreaLight light, const in vec3 point, const in vec3 normal ) {
+		if ( mask.x <= - 1.0 && mask.w <= 1.0 ) return 1.0;
+		vec3 axis = normalize( cross( light.halfHeight, light.halfWidth ) );
+		float sinCut = sqrt( max( 0.0, 1.0 - mask.x * mask.x ) );
+		float sinEdge = sqrt( max( 0.0, 1.0 - mask.y * mask.y ) );
+		float outer = mask.x * mask.y - sinCut * sinEdge;
+		float inner = mask.x * mask.y + sinCut * sinEdge;
+		float result = 1.0 - mask.z;
+		if ( mask.w > 1.0 ) {
+			vec2 base = rectAreaMaskSums( mask.w, false, outer, inner, light, axis, - 1.0, 1.0, - 1.0, 1.0, point, normal );
+			result *= base.y > 0.0 ? base.x / base.y : 1.0;
+		}
+		if ( mask.z > 0.0 ) {
+			vec3 delta = point - light.position;
+			float dist = dot( delta, axis );
+			float wl = length( light.halfWidth );
+			float hl = length( light.halfHeight );
+			float reach = ( dist * sqrt( max( 0.0, 1.0 - outer * outer ) ) ) / max( outer, 1e-3 );
+			float fu = dot( delta, light.halfWidth ) / ( wl * wl );
+			float fv = dot( delta, light.halfHeight ) / ( hl * hl );
+			float u0 = max( - 1.0, fu - reach / wl );
+			float u1 = min( 1.0, fu + reach / wl );
+			float v0 = max( - 1.0, fv - reach / hl );
+			float v1 = min( 1.0, fv + reach / hl );
+			if ( dist > 0.0 && u0 < u1 && v0 < v1 ) {
+				vec2 inside = rectAreaMaskSums( mask.w, true, outer, inner, light, axis, u0, u1, v0, v1, point, normal );
+				float part = rectAreaMaskFormFactor( point, normal, rectAreaMaskFacePoint( light, u0, v0 ), rectAreaMaskFacePoint( light, u1, v0 ), rectAreaMaskFacePoint( light, u1, v1 ), rectAreaMaskFacePoint( light, u0, v1 ) );
+				float whole = rectAreaMaskFormFactor( point, normal, rectAreaMaskFacePoint( light, - 1.0, - 1.0 ), rectAreaMaskFacePoint( light, 1.0, - 1.0 ), rectAreaMaskFacePoint( light, 1.0, 1.0 ), rectAreaMaskFacePoint( light, - 1.0, 1.0 ) );
+				float share = whole != 0.0 ? clamp( part / whole, 0.0, 1.0 ) : 0.0;
+				result += mask.z * ( inside.y > 0.0 ? inside.x / inside.y : 0.0 ) * share;
+			}
+		}
+		return result;
+	}
+
+#endif
+`
+
+/** three.js's call of the rect light's shading in `lights_fragment_begin`, and the same with the light's colour (its whole result) masked. */
+const RECT_CALL = 'rectAreaLight = rectAreaLights[ i ];'
+const MASKED_CALL = `${RECT_CALL}
+		rectAreaLight.color *= rectAreaMaskAt( rectAreaMask[ i ], rectAreaLight, geometryPosition, geometryNormal );`
+
+/** The most rect lights a scene can mask: the uniform array is this long, shared by every material (the shader reads its first ones). */
+export const MAX_MASKED_RECT_LIGHTS = 64
+
+const values = new Float32Array(MAX_MASKED_RECT_LIGHTS * 4)
+for (let i = 0; i < MAX_MASKED_RECT_LIGHTS; i++) values.set([NO_MASK.cosCut, NO_MASK.cosEdge, NO_MASK.spill, NO_MASK.exponent], i * 4)
+
+/**
+ * The masks of the rect lights in the order the renderer gives them to the shader, 4 floats each. One array for every material: three.js
+ * clones a material's uniforms from its ShaderLib entry but keeps a typed array by reference (UniformsUtils.cloneUniforms), and uploads a
+ * material's uniforms on its first use in each render, so filling it before the render reaches every material. The whole array is
+ * uploaded; the GL ignores values past the shader's array (OpenGL ES 3.0, "Uniform Variables": elements past the highest index are ignored).
+ */
+export function areaLightMaskValues(): Float32Array {
+  return values
+}
+
+let installed = false
+
+/**
+ * Patches three.js's shaders once (before any rect light is drawn, like RectAreaLightUniformsLib.init): each rect light's shading in
+ * MeshStandardMaterial and MeshPhysicalMaterial is multiplied by its mask from `rectAreaMask`. Materials compiled after this get the
+ * uniform; one compiled earlier without rect lights is compiled again when the first rect light arrives (its light count changes).
+ */
+export function installAreaLightMask(): void {
+  if (installed) return
+  installed = true
+  const chunks = THREE.ShaderChunk as unknown as Record<string, string>
+  if (!chunks.lights_fragment_begin!.includes(RECT_CALL)) throw new Error('three.js lights_fragment_begin changed: the area light mask cannot be applied')
+  chunks.lights_fragment_begin = chunks.lights_fragment_begin!.replace(RECT_CALL, MASKED_CALL)
+  chunks.lights_pars_begin = chunks.lights_pars_begin + MASK_PARS
+  for (const lib of [THREE.ShaderLib.standard, THREE.ShaderLib.physical]) lib.uniforms.rectAreaMask = { value: values }
+}
+
+const masks = new WeakMap<THREE.RectAreaLight, AreaLightMask>()
+/** Lights with a mask now (a weak map cannot be counted): while there are none, the array is not refilled. */
+const masked = new Set<THREE.RectAreaLight>()
+
+/** Sets a rect light's mask (null: none, as for the bounce pass's and frames' lights). Used from the next render on. */
+export function setAreaLightMask(light: THREE.RectAreaLight, mask: AreaLightMask | null): void {
+  if (!mask || (mask.cosCut <= -1 && mask.exponent <= 1)) {
+    masks.delete(light)
+    masked.delete(light)
+  } else {
+    masks.set(light, mask)
+    masked.add(light)
+  }
+}
+
+/**
+ * The rect lights a render of `scene` with `camera` shades, in the shader's order: three.js collects lights depth first in scene order,
+ * skipping invisible subtrees and lights off the camera's layers (WebGLRenderer `projectObject`), and then sorts them with shadow-casting
+ * and textured lights first (WebGLLights `setup`), which a rect light never is, so their order among themselves is kept (a stable sort).
+ */
+export function rectLightsInRenderOrder(scene: THREE.Object3D, camera: THREE.Camera): THREE.RectAreaLight[] {
+  const out: THREE.RectAreaLight[] = []
+  const walk = (o: THREE.Object3D) => {
+    if (!o.visible) return
+    if ((o as THREE.RectAreaLight).isRectAreaLight && o.layers.test(camera.layers)) out.push(o as THREE.RectAreaLight)
+    for (const child of o.children) walk(child)
+  }
+  walk(scene)
+  return out
+}
+
+/** How many entries the last fill wrote with a mask (the rest already pass everything). */
+let filled = 0
+
+/** Fills the uniform array for a render of `scene` with `camera` (the scene's `onBeforeRender`). */
+export function updateAreaLightMasks(scene: THREE.Object3D, camera: THREE.Camera): void {
+  for (let i = 0; i < filled; i++) values.set([NO_MASK.cosCut, NO_MASK.cosEdge, NO_MASK.spill, NO_MASK.exponent], i * 4)
+  filled = 0
+  if (masked.size === 0) return
+  const lights = rectLightsInRenderOrder(scene, camera)
+  const n = Math.min(lights.length, MAX_MASKED_RECT_LIGHTS)
+  for (let i = 0; i < n; i++) {
+    const m = masks.get(lights[i]!)
+    if (m) values.set([m.cosCut, m.cosEdge, m.spill, m.exponent], i * 4)
+  }
+  filled = n
+}
+
+const attached = new WeakSet<THREE.Scene>()
+
+/** Makes every render of `scene` fill the masks first (once per scene; an `onBeforeRender` already set is still called). */
+export function attachAreaLightMasks(scene: THREE.Scene): void {
+  if (attached.has(scene)) return
+  attached.add(scene)
+  const before = scene.onBeforeRender.bind(scene)
+  scene.onBeforeRender = (renderer, s, camera, ...rest) => {
+    before(renderer, s, camera, ...rest)
+    updateAreaLightMasks(s, camera)
+  }
+}

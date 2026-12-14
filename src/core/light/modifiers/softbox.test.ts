@@ -51,6 +51,11 @@ describe('the beam ends (one source for the profile, the bounce pass and the sha
     expect(half).toBeLessThan(Math.PI / 2)
     expect(softboxProfile(Math.cos(half), parabolic)).toBeCloseTo(BEAM_END_SHARE, 9)
   })
+  it('a grid letting all its spill through (spill control 0) ends nothing: the beam is the box\'s without a grid', () => {
+    expect(softboxBeamHalfRad({ ...SOFTBOX_DEFAULTS, grid: true, gridDeg: 20, spillControl: 0 })).toBe(Math.PI / 2)
+    const parabolic = { ...softboxDefaultsFor('parabolic'), frontDiffusion: false }
+    expect(softboxBeamHalfRad({ ...parabolic, grid: true, gridDeg: 20, spillControl: 0 })).toBe(softboxBeamHalfRad(parabolic))
+  })
 })
 
 describe('the soft box record', () => {

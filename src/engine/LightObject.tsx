@@ -1,3 +1,4 @@
+import { useThree } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -10,6 +11,7 @@ import { degToRad } from '../core/math/snap'
 import type { LightNode } from '../core/schema/types'
 import { cappedShadowMapSize } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
+import { attachAreaLightMasks, installAreaLightMask, maskOf, setAreaLightMask } from './areaLightMask'
 import { removeDirectLight, setDirectLight } from './diffusion'
 import { EDITOR_ONLY } from './metering'
 import { invalidateShadows } from './ShadowFitter'
@@ -21,10 +23,11 @@ import { LIT_LAYER } from './views/cineCamera'
 import { useLitSomewhere } from './views/litSomewhere'
 
 let areaLightsReady = false
-/** RectAreaLight needs the renderer's uniform library extended once, before the first one is drawn. */
+/** RectAreaLight needs the renderer's uniform library extended once, and the soft box's angular mask patched in, before the first one is drawn. */
 function initAreaLights() {
   if (areaLightsReady) return
   RectAreaLightUniformsLib.init()
+  installAreaLightMask()
   areaLightsReady = true
 }
 
@@ -135,12 +138,19 @@ function Point({ node, candela, colour, casts }: { node: LightNode; candela: num
 
 /**
  * An area's rectangle light: the face `e` (width, height, luminance), keeping `1 - share` of its light (the shadow proxy takes `share`). It
- * shines along its parent's -Z; it casts no shadow (three.js's area lights cannot).
+ * shines along its parent's -Z; it casts no shadow (three.js's area lights cannot). A soft box's face is shaded with the box's angular
+ * profile (its grid, a bare parabolic's narrowing: areaLightMask.ts), as the meter reads it; a panel's is Lambertian (no mask).
  */
 function AreaEmitter({ id, e, colour, share }: { id: string; e: AreaEmitter; colour: THREE.Color; share: number }) {
   initAreaLights()
   const light = useThreeLight(() => new THREE.RectAreaLight())
+  const scene = useThree((s) => s.scene)
   useIntensity(id, light, e.nits * (1 - share))
+  useLayoutEffect(() => attachAreaLightMasks(scene), [scene])
+  useLayoutEffect(() => {
+    setAreaLightMask(light, maskOf(e.box))
+    return () => setAreaLightMask(light, null)
+  }, [light, e.box])
   return <primitive object={light} color={colour} width={e.widthM} height={e.heightM} />
 }
 

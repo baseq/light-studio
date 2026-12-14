@@ -5,6 +5,7 @@ import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLigh
 import { computeBounce, FRAME_SPOT_MAP_SIZE, withFrameShadows, type BounceSource, type FrameSpot } from '../core/light/bounce'
 import { cappedShadowMapSize, QUALITY_TIERS } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
+import { installAreaLightMask, setAreaLightMask } from './areaLightMask'
 import { gatherBounceInput } from './bounceInput'
 import { applyDiffusion, applyFrameGlow } from './diffusion'
 import { invalidateShadows } from './ShadowFitter'
@@ -40,6 +41,7 @@ let uniformsReady = false
 function initAreaLights() {
   if (uniformsReady) return
   RectAreaLightUniformsLib.init()
+  installAreaLightMask()
   uniformsReady = true
 }
 
@@ -170,6 +172,8 @@ export function BounceLights() {
     while (area.children.length < size) {
       const l = new THREE.RectAreaLight()
       l.layers.set(LIT_LAYER)
+      // A surface's or a frame's bounce is a Lambertian face: no angular mask (areaLightMask.ts).
+      setAreaLightMask(l, null)
       area.add(l)
     }
     area.children.forEach((child, i) => {

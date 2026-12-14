@@ -68,6 +68,10 @@ describe('softboxProxy (the hidden shadow spot behind a soft box face)', () => {
     }
   })
 
+  it('a grid at spill control 0 lets everything through: the spot is the one without a grid', () => {
+    expect(softboxProxy(face({ grid: true, gridDeg: 20, spillControl: 0 }))).toEqual(softboxProxy(face()))
+  })
+
   it('a bare parabolic: the spot ends where the narrowed profile is down to 1%', () => {
     const e = face(BOXES[3]![1])
     const p = softboxProxy(e)
