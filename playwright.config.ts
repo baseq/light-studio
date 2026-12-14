@@ -33,6 +33,9 @@ const browser =
  * At most half the logical cores, and at most 6: several browsers rendering at once otherwise make the whole desktop unresponsive.
  * LIGHT_STUDIO_WORKERS sets another number (more when the PC is not in use).
  */
+// The preview server's port: another working copy (a git worktree) testing at the same time sets its own, so neither reuses the other's
+// server and tests the other's build.
+const port = Number(process.env.LIGHT_STUDIO_E2E_PORT) || 4173
 const workers = Number(process.env.LIGHT_STUDIO_WORKERS) || Math.max(1, Math.min(6, Math.floor(os.cpus().length / 2)))
 const LAN_SPEC = '**/lan.spec.ts'
 const MEMORY_SPEC = '**/memory.spec.ts'
@@ -48,13 +51,13 @@ export default defineConfig({
   reporter: [['list'], ['json', { outputFile: `e2e-timings/${process.env.LIGHT_STUDIO_MEMORY === '1' ? 'memory' : 'main'}.json` }]],
   webServer: {
     // --host also serves on the LAN address, which the `lan` project loads.
-    command: 'npm run build && npm run preview -- --port 4173 --strictPort --host',
-    url: 'http://localhost:4173',
+    command: `npm run build && npm run preview -- --port ${port} --strictPort --host`,
+    url: `http://localhost:${port}`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },
   use: {
-    baseURL: 'http://localhost:4173',
+    baseURL: `http://localhost:${port}`,
     // The start-up loader fades out over the 3D view for 0.3 s once the scene opens; a test reading pixels right after the app opens would
     // read the fade. With reduced motion (which only the loader reacts to) it is gone the moment the scene opens.
     reducedMotion: 'reduce',
@@ -82,7 +85,7 @@ export default defineConfig({
       use: {
         ...browser,
         viewport: { width: 1440, height: 900 },
-        ...(lanHost && { baseURL: `http://${lanHost}:4173` }),
+        ...(lanHost && { baseURL: `http://${lanHost}:${port}` }),
       },
     },
     // Opt-in: `npm run e2e` runs it after the other projects (scripts/e2e.mjs sets LIGHT_STUDIO_MEMORY=1 for it).
