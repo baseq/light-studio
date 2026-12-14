@@ -12,7 +12,7 @@ import { SizeFields } from './SizeFields'
 import { useLiveTransform } from './useLiveTransform'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
-import { activeShot, useResolvedNode } from '../store/resolvedNode'
+import { activeShot, useActiveShot, useResolvedNode } from '../store/resolvedNode'
 import { deleteSelected, dropSelectedToFloor, duplicateSelected } from './actions'
 import { Button } from './components/ui/button'
 import { BoardSection } from './BoardSection'
@@ -113,10 +113,12 @@ const POSITION_STEP = 0.01
  * slider drag is one undo step; a typed value outside the range is held to it. The number fields keep the names "Position X", "Y", "Z".
  */
 function PositionFields({ node, position, disabled, onCommit }: { node: Exclude<SceneNode, WallNode>; position: Vec3; disabled: boolean; onCommit: (axis: number, v: number) => void }) {
-  // Only the range is subscribed to (the bounds, and the parents' transforms for a child), not the whole document (review M7).
+  // Only the range is subscribed to (the bounds, and the parents' transforms for a child), not the whole document (review M7); the shot as a
+  // hook, so a shot switch renders it again (old minor D2).
+  const shot = useActiveShot()
   const [x0, y0, z0, x1, y1, z1] = useDocumentStore(
     useShallow((s) => {
-      const r = boundsInParent(s.doc, activeShot(), node.parentId)
+      const r = boundsInParent(s.doc, shot, node.parentId)
       return [r.min.x, r.min.y, r.min.z, r.max.x, r.max.y, r.max.z]
     }),
   )

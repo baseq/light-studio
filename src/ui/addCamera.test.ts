@@ -249,6 +249,20 @@ describe('setCameraFromView', () => {
     S().undo()
     expect((S().doc.nodes[c.id] as CameraNode).transform).toEqual(before)
   })
+  it('an aimed camera set from a view looking straight down keeps the view’s heading (the top of the picture), not another (old minor D1)', () => {
+    addCamera()
+    const c = cameras()[0]!
+    S().apply((d) => setTarget(d, null, c.id, { x: 0, y: 0, z: 0 }))
+    // Straight down, the top of the picture towards +X (yaw -90°).
+    const down = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, -Math.PI / 2, 0, 'YXZ'))
+    camera.pose = { position: { x: 1, y: 3, z: 1 }, direction: { x: 0, y: -1, z: 0 }, rotation: { x: down.x, y: down.y, z: down.z, w: down.w }, target: { x: 1, y: 0, z: 1 } }
+    setCameraFromView(c.id, (S().doc.nodes[c.id] as CameraNode).transform)
+    const r = (S().doc.nodes[c.id] as CameraNode).transform.rotation
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(r.x, r.y, r.z, r.w))
+    // The picture's top still points to +X on the floor.
+    expect(up.x).toBeGreaterThan(0.9)
+    expect(Math.abs(up.z)).toBeLessThan(0.1)
+  })
   it('does nothing without a canvas', () => {
     addCamera()
     const c = cameras()[0]!

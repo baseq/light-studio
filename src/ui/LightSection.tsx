@@ -166,10 +166,15 @@ const STOP_STEPS = [
   { stops: 1, label: '+1' },
 ] as const
 
-/** Output up or down by stops (brightness-in-stops rule 1), held to the slider's range; nothing is committed when it would not change. */
+/**
+ * Output up or down by stops (brightness-in-stops rule 1), held to the slider's range, rounded to 3 significant figures (at most 0.007 of a stop; so a third up and a
+ * third down come back where they were: no 999.9999999 lm); a step down never brightens (a light at 0 lm stays off: old minor D3). Nothing
+ * is committed when it would not change.
+ */
 function StopButtons({ node, min, readOnly }: { node: LightNode; min: number; readOnly: boolean }) {
   const step = (stops: number) => {
-    const next = Math.min(MAX_OUTPUT, Math.max(min, node.intensity * 2 ** stops))
+    const raw = Math.min(MAX_OUTPUT, Math.max(min, Number((node.intensity * 2 ** stops).toPrecision(3))))
+    const next = stops < 0 ? Math.min(node.intensity, raw) : raw
     if (next !== node.intensity) commit(node.id, { intensity: next })
   }
   return (

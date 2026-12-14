@@ -307,7 +307,8 @@ export function setCameraFromView(id: string, current: Transform): void {
       const f = forwardOf(next.rotation)
       // At the distance it had, brought in where that leaves the bounds, so it looks where the view looked (final review I2).
       const d = reachInBounds(next.position, f, Math.hypot(target.x - was.x, target.y - was.y, target.z - was.z), boundsInParent(draft, shot, seen!.parentId))
-      setTarget(draft, shot, id, { x: next.position.x + f.x * d, y: next.position.y + f.y * d, z: next.position.z + f.z * d })
+      // Looking (nearly) straight down or up the aim keeps a yaw of its own: the view's (the top of its picture), not the camera's old one.
+      setTarget(draft, shot, id, { x: next.position.x + f.x * d, y: next.position.y + f.y * d, z: next.position.z + f.z * d }, yawOfRotation(next.rotation))
     }
   })
 }

@@ -511,12 +511,36 @@ describe('brightness in stops', () => {
     await userEvent.click(screen.getByRole('button', { name: '+1 stop' }))
     expect(light().intensity).toBeCloseTo(2000, 9)
     await userEvent.click(screen.getByRole('button', { name: '−⅓ stop' }))
-    expect(light().intensity).toBeCloseTo(2000 * 2 ** (-1 / 3), 9)
+    // Rounded to 3 significant figures (old minor D3): 1587.4 lm is 1590.
+    expect(light().intensity).toBe(1590)
     await userEvent.click(screen.getByRole('button', { name: '+⅓ stop' }))
     await userEvent.click(screen.getByRole('button', { name: '−1 stop' }))
-    expect(light().intensity).toBeCloseTo(1000, 9)
+    expect(light().intensity).toBe(1000)
     expect(undoDepth()).toBe(4)
   })
+
+  it('steps leave no drift: +⅓ then −⅓ is back where it was (old minor D3)', async () => {
+    load('point')
+    S().apply((d) => void updateNode(d, null, 'L', { intensity: 1000 }))
+    S().load(S().doc)
+    render(<SelectedSettings />)
+    await userEvent.click(screen.getByRole('button', { name: '+⅓ stop' }))
+    expect(light().intensity).toBe(1260)
+    await userEvent.click(screen.getByRole('button', { name: '−⅓ stop' }))
+    expect(light().intensity).toBe(1000)
+  })
+
+  it('a step down never brightens a light at 0 lm (an older or imported scene: the slider starts at 1) (old minor D3)', async () => {
+    load('point')
+    S().apply((d) => void updateNode(d, null, 'L', { intensity: 0 }))
+    S().load(S().doc)
+    render(<SelectedSettings />)
+    await userEvent.click(screen.getByRole('button', { name: '−1 stop' }))
+    await userEvent.click(screen.getByRole('button', { name: '−⅓ stop' }))
+    expect(light().intensity).toBe(0)
+    expect(S().canUndo).toBe(false)
+  })
+
 
   it('a stop button is held to the range, and adds no step when nothing changes; read-only disables them', async () => {
     load('point')
