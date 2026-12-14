@@ -11,7 +11,11 @@ import { resolveNode } from '../core/scene/resolve'
 import { parentToWorld } from '../core/scene/world'
 import { transformOf } from '../core/scene/walls'
 import { canAddCamera, canDuplicate } from '../core/scene/cameraLimit'
-import type { Bounds, FloorPoint, PropShape, SceneDocument, Transform, Vec3 } from '../core/schema/types'
+import { MODIFIER_LAMPS } from '../core/schema/types'
+import type { Bounds, FloorPoint, LightNode, PropShape, SceneDocument, Transform, Vec3 } from '../core/schema/types'
+import { defaultModifier, MODIFIER_LABELS, type Modifier, type ModifierKind } from '../core/light/modifiers'
+import { softboxDefaultsFor, type Softbox } from '../core/light/modifiers/softbox'
+import { moveToDistance, tiltAboutTarget } from '../core/scene/lampPosition'
 import { getCameraPose } from '../engine/cameraPose'
 import { getObstacleBoxes } from '../engine/obstacleBoxes'
 import { afterNextFrame, hasMeterProbe, meterAverageLuminance } from '../engine/metering'
@@ -471,4 +475,84 @@ export function addFrame(at?: Vec3): void {
     created = frame.id
   })
   if (created) editor().select(created)
+}
+
+/**
+ * The lamp `id` as seen in the active shot when it can hold a modifier (light modifiers design, "Settings (UX)"), else null: the modifier
+ * actions do nothing for another node, a light that holds none, a node that is gone, or in a read-only scene.
+ */
+function modifierLamp(id: string): LightNode | null {
+  if (doc().readOnly || !Object.hasOwn(doc().doc.nodes, id)) return null
+  const seen = resolveNode(doc().doc, activeShot(), id)
+  return seen.kind === 'light' && MODIFIER_LAMPS.includes(seen.lightType) ? seen : null
+}
+
+/** Sets the lamp's modifier (or none) in the active shot: one document edit, so one undo step (or part of an open drag's). */
+function writeModifier(id: string, modifier: Modifier | null): void {
+  const shot = activeShot()
+  doc().apply((draft) => updateNode(draft, shot, id, { modifier }))
+}
+
+/** Fits a modifier of `kind`, at its defaults, to a lamp that has none (in the active shot). One undo step. */
+export function addModifier(id: string, kind: ModifierKind): void {
+  const lamp = modifierLamp(id)
+  if (!lamp || lamp.modifier !== null) return
+  writeModifier(id, defaultModifier(kind))
+}
+
+/** Replaces the lamp's modifier with a new one of `kind`, at its defaults, in one undo step. Nothing for a lamp without one. */
+export function replaceModifier(id: string, kind: ModifierKind): void {
+  const lamp = modifierLamp(id)
+  if (!lamp || lamp.modifier === null) return
+  writeModifier(id, defaultModifier(kind))
+}
+
+/** Reset to defaults: the lamp's soft box back to its shape's defaults, keeping its shape and whether its body is shown. One undo step. */
+export function resetModifier(id: string): void {
+  const lamp = modifierLamp(id)
+  const current = lamp?.modifier
+  if (!current) return
+  writeModifier(id, { ...softboxDefaultsFor(current.shape), showBody: current.showBody })
+}
+
+/**
+ * Removes the lamp's modifier (in the active shot; from the base node, every shot's override of it goes too: see `updateNode`) and says
+ * so, "Removed the soft box from <name>", with Undo, as a delete does. One undo step.
+ */
+export function removeModifier(id: string): void {
+  const lamp = modifierLamp(id)
+  const current = lamp?.modifier
+  if (!lamp || !current) return
+  writeModifier(id, null)
+  editor().showNotice(`Removed the ${MODIFIER_LABELS[current.kind].toLowerCase()} from ${lamp.name}`, { undo: true })
+}
+
+/**
+ * Changes fields of the lamp's soft box (in the active shot), read from the document at the moment of the edit, so each step of a slider's
+ * drag builds on the last (a function `patch` is given the soft box as it is then). One document edit: a slider's drag is one undo step, as other light settings are.
+ */
+export function setModifier(id: string, patch: Partial<Softbox> | ((current: Softbox) => Partial<Softbox>)): void {
+  const lamp = modifierLamp(id)
+  const current = lamp?.modifier
+  if (!current) return
+  writeModifier(id, { ...current, ...(typeof patch === 'function' ? patch(current) : patch) })
+}
+
+/**
+ * Distance to subject (the soft box's Position group): moves the lamp `metres` from its target along the line it shines on, still aimed
+ * (see `moveToDistance`), in the active shot. Held inside the bounds as any move is. Nothing for a free lamp.
+ */
+export function setLampDistance(id: string, metres: number): void {
+  const lamp = modifierLamp(id)
+  if (!lamp || lamp.target === null) return
+  const shot = activeShot()
+  doc().apply((draft) => setTransform(draft, shot, id, moveToDistance(lamp, metres)))
+}
+
+/** Tilt (the soft box's Position group): swings an aimed lamp up or down around its target, or pitches a free one (see `tiltAboutTarget`). */
+export function setLampTilt(id: string, deg: number): void {
+  const lamp = modifierLamp(id)
+  if (!lamp) return
+  const shot = activeShot()
+  doc().apply((draft) => setTransform(draft, shot, id, tiltAboutTarget(lamp, deg)))
 }

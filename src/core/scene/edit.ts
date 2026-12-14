@@ -1,6 +1,6 @@
 import type { z } from 'zod';
-import { AssetEntrySchema, BoundsSchema, EnvironmentSchema, NODE_FIELD_SCHEMAS, OVERRIDABLE_KEYS } from '../schema/types';
-import type { AssetEntry, Bounds, Environment, NodeOverride, SceneDocument, SceneNode, Shot, Transform, Vec3, WallNode } from '../schema/types';
+import { AssetEntrySchema, BoundsSchema, EnvironmentSchema, MODIFIER_LAMPS, NODE_FIELD_SCHEMAS, OVERRIDABLE_KEYS } from '../schema/types';
+import type { AssetEntry, Bounds, Environment, LightType, NodeOverride, SceneDocument, SceneNode, Shot, Transform, Vec3, WallNode } from '../schema/types';
 import { MIN_SCALE } from '../math/snap';
 import { SENSOR_PRESETS } from '../optics/sensors';
 import { aimRotation, sameRotation, yawOfRotation } from './aim';
@@ -205,10 +205,25 @@ function requireWallShape(w: Pick<WallNode, 'start' | 'end'>): void {
 }
 const isOverridable = (key: string): boolean => (OVERRIDABLE_KEYS as readonly string[]).includes(key);
 
+/** Deletes `key` from every shot's override of node `id`, and an override left empty. */
+function dropOverrideKey(doc: SceneDocument, id: string, key: keyof NodeOverride): void {
+  for (const shot of Object.values(doc.shots)) {
+    const o = Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined;
+    if (!o || !Object.hasOwn(o, key)) continue;
+    delete o[key];
+    if (Object.keys(o).length === 0) delete shot.overrides[id];
+  }
+}
+
 /**
  * Sets fields of a node. Overridable keys go to the shot's override when `shotId` is not null, every
  * other key to the base node. Every key and value is checked before anything is written. A wall is the same in every shot: all of its
  * fields go to the base node, and its ends must stay apart.
+ *
+ * A light's modifier (light modifiers design, "Data model"): only a lamp in `MODIFIER_LAMPS` holds one, so a modifier given to any other
+ * light, in the base or a shot, is refused (as a reload would refuse it). A light turned into a type that holds none loses its modifier,
+ * in the base and in every shot, in the same step. Taking the base node's modifier away takes away every shot's override of it too (a
+ * shot cannot keep a box the lamp no longer has fitted); in a shot, taking it away is that shot's override (null).
  */
 export function updateNode(doc: SceneDocument, shotId: string | null, id: string, patch: Record<string, unknown>): void {
   const node = requireNode(doc, id);
@@ -229,6 +244,10 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
     clean[key] = copyPlain(parsed.data);
   }
   const shot = shotId === null ? null : requireShot(doc, shotId);
+  const losesModifier = node.kind === 'light' && 'lightType' in clean && !MODIFIER_LAMPS.includes(clean.lightType as LightType);
+  if (node.kind === 'light' && clean.modifier != null && !MODIFIER_LAMPS.includes((clean.lightType as LightType | undefined) ?? node.lightType)) {
+    throw new Error(`A ${String(clean.lightType ?? node.lightType)} light cannot hold a modifier`);
+  }
   const writes: Record<string, unknown> = {};
   const overrideWrites: Record<string, unknown> = {};
   // A wall is no taller than the bounds (M3 Task 5b).
@@ -245,6 +264,12 @@ export function updateNode(doc: SceneDocument, shotId: string | null, id: string
   }
   Object.assign(node, writes);
   if ('size' in writes) liftPanel(doc, node);
+  if (node.kind === 'light' && (losesModifier || (Object.hasOwn(writes, 'modifier') && writes.modifier === null))) {
+    node.modifier = null;
+    dropOverrideKey(doc, id, 'modifier');
+    // A shot's own modifier written by this same patch is dropped with the rest.
+    delete overrideWrites.modifier;
+  }
   if (shot && Object.keys(overrideWrites).length > 0) {
     shot.overrides[id] = { ...(Object.hasOwn(shot.overrides, id) ? shot.overrides[id] : undefined), ...overrideWrites };
   }

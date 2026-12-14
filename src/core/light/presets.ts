@@ -1,5 +1,4 @@
 import type { LightNode, LightType } from "../schema/types";
-import { emitterOf } from "./emitter";
 import { SOFTBOX_DEFAULTS } from "./modifiers/softbox";
 
 export type LightPreset = {
@@ -19,20 +18,6 @@ export const MONO_DEFAULTS = Object.freeze({
   intensity: 20000,
   colorKelvin: 5600,
 });
-
-/** How a light's beam behaves where the renderer and the UI still branch on it: a monolight shines as a spot. */
-export type BeamType = "spot" | "panel" | "point" | "sun";
-
-/**
- * The beam a lamp shines with on its own, without its modifier: the kind of `emitterOf` the bare lamp (an area is a panel). A monolight is a
- * spot of its reflector's cone. Kept for the renderer, the light's settings and the plan (src/engine/LightObject.tsx, src/ui/LightSection.tsx,
- * src/ui/plan/PlanOverlay.tsx) until they read the soft box through `emitterOf` (light-modifiers Tasks 4, 7 and 8); the meter and the bounce
- * pass already do.
- */
-export function beamType(light: { lightType: LightType }): BeamType {
-  const kind = emitterOf({ lightType: light.lightType, intensity: 0, coneDeg: 0, penumbra: 0, width: 0, height: 0, modifier: null }).kind;
-  return kind === "area" ? "panel" : kind;
-}
 
 /**
  * Starting points for common light sources. The values are typical, round figures for each kind of

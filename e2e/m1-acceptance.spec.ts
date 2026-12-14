@@ -60,7 +60,9 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await press(page, 'Large soft box')
   await expect.poll(() => selectedName(page)).toBe('Large soft box 1')
   const boxLumens = await field(page, 'Output (lumens) value').inputValue()
-  const boxCone = await field(page, 'Cone angle value').inputValue()
+  // With the box on, the lamp's own cone is hidden (kept for when the box is off): the box's width is what the panel shows instead.
+  await expect(field(page, 'Cone angle value')).toHaveCount(0)
+  const boxWidth = await field(page, 'Width (cm) value').inputValue()
 
   // 4. The Overcast sky at 2000 lux.
   await press(page, 'Environment')
@@ -122,7 +124,8 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   expect(spotNode.intensity).toBeCloseTo(Number(spotLumens), 0)
   const q = spotNode.transform!.rotation
   expect(((2 * Math.atan2(q.y, q.w)) * 180) / Math.PI).toBeCloseTo(Number(spotRotation), 1) // the aim the gizmo drag left, as a quaternion
-  expect(boxNode).toMatchObject({ kind: 'light', lightType: 'mono', coneDeg: Number(boxCone), modifier: { kind: 'softbox', widthCm: 90, heightCm: 120 } })
+  expect(boxNode).toMatchObject({ kind: 'light', lightType: 'mono', coneDeg: 55 /* the reflector's (MONO_DEFAULTS), kept under the box */, modifier: { kind: 'softbox', widthCm: Number(boxWidth), heightCm: 120 } })
+  expect(Number(boxWidth)).toBe(90)
   expect(boxNode.intensity).toBeCloseTo(Number(boxLumens), 0)
   expect(byName('Grey ball 1')).toMatchObject({ kind: 'prop', shape: 'sphere', surface: 'grey18' })
 
@@ -135,7 +138,7 @@ test('M1 journey: model, lights, environment, exposure, clay, ball, reload', asy
   await expect(field(page, 'Rotation Y')).toHaveValue(spotRotation)
   await selectNode(page, 'Large soft box 1')
   await expect(field(page, 'Output (lumens) value')).toHaveValue(boxLumens)
-  await expect(field(page, 'Cone angle value')).toHaveValue(boxCone)
+  await expect(field(page, 'Width (cm) value')).toHaveValue(boxWidth)
   await press(page, 'Environment')
   await expect(page.getByRole('radio', { name: 'Overcast sky', exact: true })).toHaveAttribute('aria-checked', 'true')
   await expect(field(page, 'Illuminance value')).toHaveValue('2000')

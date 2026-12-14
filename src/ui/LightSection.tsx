@@ -1,14 +1,14 @@
 import { gelOutputFactor, GELS, gelSwatchHex, gelTransmission, type Gel, type GelId } from '../core/light/gels'
 import { fNumberFor, fStopLabel, meterLux, stopsLabel } from '../core/light/meter'
 import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
-import { beamType } from '../core/light/presets'
+import { emitterOf } from '../core/light/emitter'
 import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import { updateNode } from '../core/scene/edit'
 import { resolveNode } from '../core/scene/resolve'
 import { rotateVector } from '../core/scene/aim'
 import { parentToWorld, parentVectorToWorld } from '../core/scene/world'
 import { shutterSeconds } from '../core/optics/exposure'
-import type { CameraNode, LightNode } from '../core/schema/types'
+import { MODIFIER_LAMPS, type CameraNode, type LightNode } from '../core/schema/types'
 import { viewCameraOf } from '../core/view/viewCamera'
 import { cappedShadowMapSize } from '../core/view/quality'
 import { otherShadowCasterCount, useShadowCasterIds } from '../engine/shadowCasters'
@@ -17,6 +17,7 @@ import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { activeShot, liveShotId } from '../store/resolvedNode'
 import { ColourField } from './ColourField'
+import { ModifierSection } from './ModifierSection'
 import { Button } from './components/ui/button'
 import { SliderField } from './SliderField'
 
@@ -286,7 +287,8 @@ export function LightSection({ node }: { node: LightNode }) {
       <StopButtons node={node} min={sun ? 0.01 : 1} readOnly={readOnly} />
       <TargetReading node={node} />
       {node.lightType !== 'panel' && <ShadowControls node={node} readOnly={readOnly} />}
-      {beamType(node) === 'spot' && (
+      {/* A lamp shining as a spot: a bare Fresnel or monolight. With a soft box on, its cone and edge are kept but not used (hidden). */}
+      {emitterOf(node).kind === 'spot' && (
         <>
           <SliderField label="Cone angle" value={node.coneDeg} min={2} max={160} step={1} unit="°" disabled={readOnly} onChange={(coneDeg) => commit(id, { coneDeg })} />
           <SliderField label="Edge softness" value={node.penumbra} min={0} max={1} step={0.01} disabled={readOnly} onChange={(penumbra) => commit(id, { penumbra })} />
@@ -298,6 +300,7 @@ export function LightSection({ node }: { node: LightNode }) {
           </div>
         </>
       )}
+      {MODIFIER_LAMPS.includes(node.lightType) && <ModifierSection key={id} node={node} readOnly={readOnly} />}
       {node.lightType === 'panel' && (
         <>
           <SliderField label="Width" value={node.width} min={0.05} max={10} step={0.05} unit="m" disabled={readOnly} onChange={(width) => commit(id, { width })} />

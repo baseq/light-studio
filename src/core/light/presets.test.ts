@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { beamType, LIGHT_PRESETS, MONO_DEFAULTS } from "./presets";
+import { LIGHT_PRESETS, MONO_DEFAULTS } from "./presets";
 import { SOFTBOX_DEFAULTS } from "./modifiers/softbox";
 import { createLight } from "../schema/factory";
 import { SceneNodeSchema } from "../schema/types";
@@ -79,13 +79,5 @@ describe("LIGHT_PRESETS", () => {
     expect(box.patch.modifier).not.toBe(SOFTBOX_DEFAULTS);
     // A new monolight casts shadows (a converted old soft box keeps castShadow false).
     expect({ ...createLight(box.lightType, box.label), ...box.patch }.castShadow).toBe(true);
-  });
-});
-
-describe("beamType (the bare lamp's emitter, until Tasks 4, 7 and 8 read emitterOf)", () => {
-  it("a monolight shines as a spot; the rest as their own type", () => {
-    expect(beamType({ lightType: "mono" })).toBe("spot");
-    for (const t of ["spot", "panel", "point", "sun"] as const)
-      expect(beamType({ lightType: t })).toBe(t);
   });
 });
