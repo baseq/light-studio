@@ -525,7 +525,7 @@ describe('brightness in stops', () => {
       }
       expect(said.textContent).toBe('')
       act(() => vi.advanceTimersByTime(1000))
-      expect(said.textContent!.trim()).toBe(`At target: ${reading()!.textContent}`)
+      expect(said.textContent).toBe(`At target: ${reading()!.textContent}`)
     } finally {
       vi.useRealTimers()
       resetAnnouncer()

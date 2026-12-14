@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { DARK_PILL_EDGE } from './darkPillEdge'
 import userEvent from '@testing-library/user-event'
 import { addNode, setTarget } from '../core/scene/edit'
@@ -93,7 +93,7 @@ describe('a delete says what it did (UX review m10)', () => {
 })
 
 describe('the notice is read out (old minor E1)', () => {
-  it('its words go to the page’s live region, which was there before it; the pill itself does not announce (no double reading)', () => {
+  it('its words go to the page’s live region, which was there before it; the pill itself does not announce (no double reading)', async () => {
     render(
       <>
         <LiveAnnouncer />
@@ -101,7 +101,7 @@ describe('the notice is read out (old minor E1)', () => {
       </>,
     )
     act(() => releaseAim('l'))
-    expect(screen.getByTestId('live-announcer')).toHaveTextContent('Fresnel spot 1 is no longer aimed')
+    await waitFor(() => expect(screen.getByTestId('live-announcer')).toHaveTextContent('Fresnel spot 1 is no longer aimed'))
     expect(screen.getByRole('status', { name: 'Notice' })).toHaveAttribute('aria-live', 'off')
   })
 })

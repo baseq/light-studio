@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { parseFiniteNumber } from '../core/validate'
 import { NumberField } from './NumberField'
@@ -202,6 +202,6 @@ describe('a field note is read out (old minor E1)', () => {
     await userEvent.tab()
     const note = screen.getByRole('status', { name: 'Position X note' })
     expect(note).toHaveAttribute('aria-live', 'off')
-    expect(screen.getByTestId('live-announcer').textContent!.trim()).toBe(note.textContent)
+    await waitFor(() => expect(screen.getByTestId('live-announcer').textContent).toBe(note.textContent))
   })
 })

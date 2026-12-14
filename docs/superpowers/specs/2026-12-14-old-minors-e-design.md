@@ -7,8 +7,10 @@ owner on 2026-12-14 ("yes please"). Each was reproduced with a failing test firs
 
 - **E1, things said aloud.** A live region that mounts with its text is not read by many screen readers, VoiceOver among them. The stage
   screen now has one always-present, polite live region (`LiveAnnouncer`, `announce(text)` in `src/ui/announcer.tsx`). The notice and the
-  number fields' notes speak through it; their own pills keep `role="status"` with `aria-live="off"`, so nothing is read twice. The same
-  words said twice are read twice.
+  number fields' notes speak through it; their own pills keep `role="status"` with `aria-live="off"`, so nothing is read twice. The region
+  is emptied, then given the words 0.1 s later (so the same words said twice are read twice), and emptied again after 7 s (a swipe through
+  the page finds no stale message). A modal dialog holds a region of its own, which speaks while it is open: VoiceOver does not read the
+  page behind a modal dialog (review fix).
 - **E2, the aimed Rotation fields.** The reason under them ("aimed") describes the three disabled fields (`aria-describedby`;
   `NumberField` takes `describedBy`).
 - **E3, a disabled Transform bar mode on touch.** A mode disabled with a reason (an aimed light's Rotate, a sun's Rotate) stays tappable
@@ -22,7 +24,8 @@ owner on 2026-12-14 ("yes please"). Each was reproduced with a failing test firs
 - **E7, focus after Options.** After a pick that opens nothing, focus goes back to the Options button; a sheet (Snap settings, Quality,
   the object list) takes focus as it opens.
 - **E8, a note under a field.** It no longer goes by itself after 5 s (the fields below would move under a tap); it goes on typing in
-  the field, or when the value changes to another. A slider's row is top-aligned, so a note under its number no longer moves the slider.
+  the field, or when the value changes to another. The inspector is rebuilt for each object and shot, so a note never carries over to another object whose value
+  happens to match (review fix). A slider's row is top-aligned, so a note under its number no longer moves the slider.
 - **E9, ring and Options descriptions.** Only a disabled item's reason is shown, so only a disabled item is described (no id pointing at
   nothing).
 
@@ -37,3 +40,7 @@ owner on 2026-12-14 ("yes please"). Each was reproduced with a failing test firs
 ## Left for later
 
 - Closing a sheet leaves focus on the page, not on what opened it.
+- Tapping a dimmed mode replaces an open notice, an "X deleted · Undo" one included (its Undo is then gone).
+- A typed Output can say the field's note and, 0.7 s later, the reading: the later words replace the earlier in the one region.
+- The `r` key on a sun stays silent where a tap now explains why (as before).
+- iPad check: VoiceOver reads a held value's note in the New scene dialog, and is silent on `aria-live="off"` pills.

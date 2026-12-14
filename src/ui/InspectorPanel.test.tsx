@@ -761,3 +761,19 @@ it('an aimed light’s disabled Rotation fields are described by the reason show
     expect(field).toHaveAccessibleDescription(AIMED_ROTATE_REASON)
   }
 })
+
+it('a field note stays with its object: selecting another with the same value shows none (old minors E8 review)', async () => {
+  S().apply((d) => {
+    addNode(d, { ...createProp('box', 'A'), id: 'a' })
+    addNode(d, { ...createProp('box', 'B'), id: 'b' })
+  })
+  useEditorStore.setState({ selectedId: 'a' })
+  render(<SelectedSettings />)
+  const field = screen.getByLabelText('Rotation X') as HTMLInputElement
+  await userEvent.clear(field)
+  await userEvent.type(field, 'abc')
+  await userEvent.tab()
+  expect(screen.getByRole('status', { name: 'Rotation X note' })).toBeInTheDocument()
+  act(() => useEditorStore.setState({ selectedId: 'b' }))
+  expect(screen.queryByRole('status', { name: 'Rotation X note' })).toBeNull()
+})

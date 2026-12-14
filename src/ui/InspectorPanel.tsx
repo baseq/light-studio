@@ -330,5 +330,7 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
  */
 export function NodeSettings({ id, kindFirst = false }: { id: string; kindFirst?: boolean }) {
   const node = useResolvedNode(id)
-  return node ? <NodeInspector node={node} kindFirst={kindFirst} /> : null
+  const shot = useActiveShot()
+  // Fresh for each node and shot: a field's note speaks of what was typed into this one (old minor E8 review), never another's.
+  return node ? <NodeInspector key={`${id}:${shot ?? ''}`} node={node} kindFirst={kindFirst} /> : null
 }
