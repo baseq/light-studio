@@ -244,6 +244,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K12, plan fit: opens on the whole set; Fit returns to it | | |
 | K13, camera placement: a readable first shot; the second camera a new angle; the small plan usable | | |
 | K14, the plan's objects by VoiceOver: found by touch and by swipe, a double-tap selects | | |
+| K15, VoiceOver says what happened: a delete notice, a held value's note (in the drawer and in New scene), the reading at the target once after a drag; nothing read twice | | |
 
 **Pass / Fail**
 
@@ -308,6 +309,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K12 | | | |
 | K13 | | | |
 | K14 | | | |
+| K15 | | | |
 
 Anything else odd: ______________
 
