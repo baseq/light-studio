@@ -227,7 +227,7 @@ test('each stage’s rings: the add rings in the spec’s order (adding only), t
   await freshNewLayout(page)
   const want = {
     Set: ['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball'],
-    Light: ['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame'],
+    Light: ['Sun', 'Moon', 'Fresnel spot', 'Monolight', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame'],
     Camera: ['Camera'],
   }
   const options = {

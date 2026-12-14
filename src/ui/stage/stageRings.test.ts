@@ -41,7 +41,7 @@ describe('add rings: each stage’s items in the order of the spec’s table (7.
     expect(labels(addRingItems('set'))).toEqual(['Box', 'Sphere', 'Cylinder', 'Plane', 'Wall', 'Import model', 'Grey ball', 'Chrome ball'])
   })
   it('Light', () => {
-    expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame'])
+    expect(labels(addRingItems('light'))).toEqual(['Sun', 'Moon', 'Fresnel spot', 'Monolight', 'Large soft box', 'Small LED panel', 'Practical bulb', 'Bounce board', 'Flag', 'Diffusion frame'])
   })
   it('Camera', () => {
     expect(labels(addRingItems('camera'))).toEqual(['Camera'])

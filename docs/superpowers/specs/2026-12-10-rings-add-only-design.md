@@ -18,7 +18,7 @@ mix makes "Add" mean two things. Snap is already on the Transform bar.
 
 1. The add rings (the Add button's and a hold's on empty space) hold only what adds to the scene:
    - Set: Box, Sphere, Cylinder, Plane, Wall, Import model, Grey ball, Chrome ball.
-   - Light: Sun, Moon, Fresnel spot, Large soft box, Small LED panel, Practical bulb, Bounce board, Flag, Diffusion frame.
+   - Light: Sun, Moon, Fresnel spot, Monolight, Large soft box, Small LED panel, Practical bulb, Bounce board, Flag, Diffusion frame.
    - Camera: Camera.
    Object rings (a hold on an object) are unchanged.
 2. An "Options" button (an icon button, accessible name "Options") sits in the top bar's right group, before Plan/3D. It opens a menu named

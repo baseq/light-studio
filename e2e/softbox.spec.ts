@@ -1,4 +1,4 @@
-import { expect, luminanceAtWorld, openSceneDocument, requireFloatTargets, settled, test } from './helpers.js'
+import { activate, expect, fill, freshNewLayout, luminanceAtWorld, openSceneDocument, press, readStoredScene, releaseSelectedAim, requireFloatTargets, selectedName, selectNode, settled, test } from './helpers.js'
 
 // Soft boxes fitted to a lamp (design: docs/superpowers/specs/2026-12-11-light-modifiers-softbox-design.md). Task 5: a grid's angular
 // cut-off in the area light's shader (src/engine/areaLightMask.ts), as the meter reads it.
@@ -279,4 +279,115 @@ test("a diffusion frame's shadow softens with its size (no 4° cap)", async ({ p
   expect(small.w).toBeGreaterThan(0.25)
   expect(large.w).toBeGreaterThan(0.75)
   expect(large.w).toBeGreaterThan(2.2 * small.w)
+})
+
+// ---- Task 9: the journey and an old scene ----
+
+const modifierGroup = (page: import('@playwright/test').Page) => page.getByRole('group', { name: 'Modifier', exact: true })
+const TARGET = { x: 0, y: 0, z: 0 }
+
+type StoredBox = { nodes: Record<string, { name: string; modifier: Record<string, unknown> | null; lightType: string }> }
+async function storedBox(page: import('@playwright/test').Page): Promise<Record<string, unknown> | null> {
+  try {
+    const doc = JSON.parse(await readStoredScene(page)) as StoredBox
+    return Object.values(doc.nodes).find((n) => n.name === 'Large soft box 1')?.modifier ?? null
+  } catch {
+    return null
+  }
+}
+
+test('journey: add a Large soft box, set a strip with a 30° grid, reload, it is all still there and meters the same', async ({ page }) => {
+  test.setTimeout(180_000)
+  await freshNewLayout(page)
+  await press(page, 'Add')
+  await press(page, 'Large soft box')
+  await expect.poll(() => selectedName(page)).toBe('Large soft box 1')
+  await releaseSelectedAim(page) // it arrives aimed (aim-lock design): freed to be turned
+  await fill(page, 'Rotation X', '-90') // faces down at the floor's centre, 2 m below
+  const box = modifierGroup(page)
+  await activate(page, box.getByRole('button', { name: 'Strip', exact: true }))
+  await expect(box.getByRole('button', { name: 'Strip', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await activate(page, box.getByLabel('Honeycomb grid', { exact: true }))
+  await activate(page, box.getByRole('button', { name: '30°', exact: true }))
+  await expect(box.getByRole('button', { name: '30°', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const lumens = await page.getByLabel('Output (lumens) value', { exact: true }).inputValue()
+  await settled(page)
+  const before = await luminanceAtWorld(page, TARGET)
+  requireFloatTargets(before === null)
+  expect(before as number).toBeGreaterThan(0)
+
+  await expect.poll(async () => (await storedBox(page)) ?? {}, { timeout: 15_000 }).toMatchObject({ shape: 'strip', grid: true, gridDeg: 30 })
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+  await page.reload()
+  await selectNode(page, 'Large soft box 1')
+  await expect(box.getByRole('button', { name: 'Strip', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(box.getByLabel('Honeycomb grid', { exact: true })).toBeChecked()
+  await expect(box.getByRole('button', { name: '30°', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByLabel('Output (lumens) value', { exact: true })).toHaveValue(lumens)
+  await settled(page)
+  const after = (await luminanceAtWorld(page, TARGET)) as number
+  console.log('Target reading before / after reload:', before, after)
+  expect(Math.abs(after / (before as number) - 1)).toBeLessThan(0.01)
+})
+
+test('Remove then Undo brings back the same box with its settings', async ({ page }) => {
+  await freshNewLayout(page)
+  await press(page, 'Add')
+  await press(page, 'Large soft box')
+  await expect.poll(() => selectedName(page)).toBe('Large soft box 1')
+  await fill(page, 'Width (cm) value', '70')
+  await expect.poll(async () => (await storedBox(page)) ?? {}, { timeout: 15_000 }).toMatchObject({ widthCm: 70 })
+  const box = modifierGroup(page)
+  await activate(page, box.getByRole('button', { name: 'Remove', exact: true }))
+  await expect(page.getByText('Removed the soft box from Large soft box 1')).toBeVisible()
+  await expect(box.getByRole('button', { name: 'Add modifier', exact: true })).toBeVisible()
+  await press(page, 'Undo')
+  await expect(box.getByRole('button', { name: 'Remove', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Width (cm) value', { exact: true })).toHaveValue('70')
+  await expect(box.getByLabel('Honeycomb grid', { exact: true })).not.toBeChecked()
+})
+
+/** A version 9 document as that version saved it: one light (a `softbox`: 0.9 x 1.2 m, 15000 lm, castShadow false) 2 m above the floor, facing down. */
+function v9Scene(light: Record<string, unknown>) {
+  return {
+    version: 9,
+    metadata: { title: 'Old soft box', author: '', created: 1, modified: 1 },
+    nodes: { box: light },
+    nodeOrder: ['box'],
+    shots: {},
+    shotOrder: [],
+    assets: {},
+    environment: { source: { kind: 'none' }, illuminanceLux: 0, rotationDeg: 0, showBackground: true, exposureEv: 9.5 },
+    activeCameraId: null,
+    bounds: { width: 20, depth: 20, height: 8 },
+    bounce: false,
+  }
+}
+const oldLight = (lightType: string) => ({
+  id: 'box', kind: 'light', name: 'Large soft box 1', parentId: null, transform: { position: { x: 0, y: 2, z: 0 }, rotation: AIMED_DOWN, scale: ONE }, visible: true,
+  lightType, enabled: true, colorKelvin: 5600, intensity: 15000, coneDeg: 55, penumbra: 0.4, width: 0.9, height: 1.2, gel: { kind: 'none' }, castShadow: false, shadowMapSize: 1024, target: null,
+})
+
+test('an old (version 9) scene with a soft box opens as a monolight with a box and the same Target reading', async ({ page }) => {
+  test.setTimeout(120_000)
+  await openSceneDocument(page, v9Scene(oldLight('softbox')))
+  await selectNode(page, 'Large soft box 1')
+  // A monolight with the 90 x 120 cm box fitted, its body not drawn.
+  const box = modifierGroup(page)
+  await expect(page.getByLabel('Width (cm) value', { exact: true })).toHaveValue('90')
+  await expect(page.getByLabel('Height (cm) value', { exact: true })).toHaveValue('120')
+  await expect(box.getByLabel('Show box in picture', { exact: true })).not.toBeChecked()
+  await settled(page)
+  const opened = await luminanceAtWorld(page, TARGET)
+  requireFloatTargets(opened === null)
+
+  // The reference, authored by hand: the same lamp as the area light the old soft box was (a panel 0.9 x 1.2 m of the same lumens).
+  const byHand = { ...v9Scene({ ...oldLight('panel'), modifier: null }), version: 10 }
+  await openSceneDocument(page, byHand)
+  await settled(page)
+  const reference = (await luminanceAtWorld(page, TARGET)) as number
+  console.log('Target reading: converted v9 soft box', opened, 'hand-made panel', reference)
+  expect(reference).toBeGreaterThan(0)
+  // Within 0.1 stop.
+  expect(Math.abs(Math.log2((opened as number) / reference))).toBeLessThan(0.1)
 })
