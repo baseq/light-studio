@@ -23,9 +23,10 @@ export const CAMERA_OUTLINE = 'camera-outline'
 
 /**
  * Whether a camera's field-of-view outline is drawn (camera-outlines design, UX review p2): in the Camera stage every camera's, where shots
- * are framed; in Set and Light only the selected camera's, so the outlines do not clutter the set. Its body and lens are always drawn.
+ * are framed; in Set the selected camera's; in Light the selected and the active camera's (lighting is done to the shot: a stand is kept out
+ * of it). Its body and lens are always drawn.
  */
-export const cameraOutlineShown = (stage: Stage, selected: boolean): boolean => stage === 'camera' || selected
+export const cameraOutlineShown = (stage: Stage, selected: boolean, active: boolean): boolean => stage === 'camera' || selected || (stage === 'light' && active)
 
 /** The pick volume as a centre on the local Z axis and half-sizes. */
 export const CAMERA_PICK_BOX = { centreZ: PICK_CENTRE_Z, halfSize: { x: PICK_SIZE[0] / 2, y: PICK_SIZE[1] / 2, z: PICK_SIZE[2] / 2 } } as const

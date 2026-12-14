@@ -95,12 +95,13 @@ describe('hideCameraHelpersAround: hides the helpers the editor camera is inside
 })
 
 describe('cameraOutlineShown (camera-outlines design, UX review p2)', () => {
-  it('in the Camera stage every camera’s outline; in Set and Light only the selected camera’s', () => {
-    expect(cameraOutlineShown('camera', false)).toBe(true)
-    expect(cameraOutlineShown('camera', true)).toBe(true)
-    expect(cameraOutlineShown('set', false)).toBe(false)
-    expect(cameraOutlineShown('light', false)).toBe(false)
-    expect(cameraOutlineShown('set', true)).toBe(true)
-    expect(cameraOutlineShown('light', true)).toBe(true)
+  it('in the Camera stage every camera’s outline; in Set only the selected camera’s; in Light the selected and the active camera’s', () => {
+    for (const selected of [false, true]) for (const active of [false, true]) expect(cameraOutlineShown('camera', selected, active)).toBe(true)
+    expect(cameraOutlineShown('set', false, false)).toBe(false)
+    expect(cameraOutlineShown('set', false, true)).toBe(false)
+    expect(cameraOutlineShown('set', true, false)).toBe(true)
+    expect(cameraOutlineShown('light', false, false)).toBe(false)
+    expect(cameraOutlineShown('light', false, true)).toBe(true)
+    expect(cameraOutlineShown('light', true, false)).toBe(true)
   })
 })

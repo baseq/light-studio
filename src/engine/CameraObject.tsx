@@ -20,8 +20,9 @@ const BODY_FILL = '#2c3038'
  */
 export function CameraObject({ node }: { node: CameraNode }) {
   const active = useDocumentStore((s) => s.doc.activeCameraId === node.id)
-  // The field-of-view outline only where it helps (camera-outlines design): every camera's in the Camera stage, else the selected one's.
-  const outline = useEditorStore((s) => cameraOutlineShown(s.stage, s.selectedId === node.id))
+  // The field-of-view outline only where it helps (camera-outlines design): every camera's in the Camera stage, the selected one's, and in
+  // the Light stage the active one's.
+  const outline = useEditorStore((s) => cameraOutlineShown(s.stage, s.selectedId === node.id, active))
   useEffect(() => requestEditorFrame(), [outline])
   const { sensorWidth, sensorHeight, focalLength, focusDistance } = node
   const colour = active ? ACTIVE_CAMERA_COLOUR : CAMERA_COLOUR
