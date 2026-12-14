@@ -16,8 +16,10 @@ export const PLAN_INK = {
   edgeOn: 'var(--plan-edge-on)',
   /** The side view's floor line. */
   floor: 'var(--plan-floor)',
-  /** The set's bounds: the plan grid's axis colour. */
+  /** The set's bounds: on the light paper the grid's axis colour; on the dark a little lighter than its axis, to read as a line. */
   bounds: 'var(--plan-bounds)',
+  /** The edge of a panel drawn on the paper (the side view), so it stands apart from the plan. */
+  panelEdge: 'var(--plan-panel-edge)',
   /** How strongly the paper outside the bounds is darkened (black at this opacity). */
   outsideOpacity: 'var(--plan-outside-opacity)',
 } as const

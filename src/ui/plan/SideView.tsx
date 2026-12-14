@@ -146,8 +146,8 @@ function SideViewOf({ id, visible }: { id: string; visible: ((editor: Rect) => R
       data-right={left + size.width}
       data-bottom={top + size.height}
       data-scale={layout.scale}
-      className="pointer-events-none absolute z-[6] overflow-hidden rounded-lg border border-black/20 shadow-md select-none"
-      style={{ left, top, width: size.width, height: size.height, background: PAPER, touchAction: 'none' }}
+      className="pointer-events-none absolute z-[6] overflow-hidden rounded-lg border shadow-md select-none"
+      style={{ left, top, width: size.width, height: size.height, background: PAPER, borderColor: PLAN_INK.panelEdge, touchAction: 'none' }}
     >
       <svg width={size.width} height={size.height} className="block">
         <text x={10} y={18} fontSize={11} fontWeight={600} fill={FLOOR} className="pointer-events-auto">

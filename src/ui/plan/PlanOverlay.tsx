@@ -41,6 +41,7 @@ import { requestPlanFit } from '../../engine/plan/PlanCamera'
 import { liveViews, subscribeLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
+import { useAppearanceStore } from '../../store/appearanceStore'
 import { PLAN_INK } from './planInk'
 
 /** The overlay's colours, on the plan's paper: theme variables that follow the appearance with the paper (planInk.ts). */
@@ -51,7 +52,7 @@ const LIGHT_FILL = PLAN_INK.lightFill
 const CAMERA = PLAN_INK.camera
 const ACTIVE_CAMERA = PLAN_INK.activeCamera
 const SELECTION = PLAN_INK.selection
-/** The bounds' outline: the plan grid's axis colour. */
+/** The bounds' outline (planInk.ts). */
 const BOUNDS_LINE = PLAN_INK.bounds
 /** How much darker the paper outside the bounds is drawn (black at this opacity). */
 const OUTSIDE_TINT = PLAN_INK.outsideOpacity
@@ -466,12 +467,14 @@ const BOARD_OUTLINE_PX = 9
 
 /**
  * A bounce board (M3 Task 5c) seen from above: its panel edge-on, a thick line of its width turned to its heading, in its surface's colour
- * (a white or silver board over a dark outline, so it shows on the paper), with its name.
+ * over an outline in the ink when it would not show on the paper (white and silver on the light paper, the black flag on the dark: p5 review
+ * I1), with its name.
  */
 function BoardSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'board' }>; local: (p: PlanPoint) => Local }) {
   const a = local(s.a)
   const b = local(s.b)
-  const outlined = s.surface === 'white' || s.surface === 'silver'
+  const dark = useAppearanceStore((st) => st.dark)
+  const outlined = dark ? s.surface === 'black' : s.surface === 'white' || s.surface === 'silver'
   const line = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, strokeLinecap: 'butt' as const }
   return (
     <g>

@@ -100,6 +100,7 @@
     --plan-floor: #6b6b6b;
     --plan-bounds: #a8a08e;
     --plan-outside-opacity: 0.04;
+    --plan-panel-edge: rgb(0 0 0 / 0.2);
 }
 
 .dark {
@@ -115,6 +116,7 @@
     --plan-floor: #8a8f98;
     --plan-bounds: #7a828e;
     --plan-outside-opacity: 0.35;
+    --plan-panel-edge: rgb(255 255 255 / 0.22);
     --background: oklch(0.145 0 0);
     --foreground: oklch(0.985 0 0);
     --card: oklch(0.205 0 0);

@@ -47,6 +47,8 @@ test('dark on a dark device (page, menus, plan paper, plan labels); Light holds 
   await expect.poll(() => paper(page)).toBeLessThan(150)
   await expect.poll(() => shade(label(page), 'stroke')).toBeLessThan(150)
   await expect.poll(() => shade(label(page), 'fill')).toBeGreaterThan(600)
+  // The outside tint's strength is a theme variable in an SVG attribute too: resolved (not dropped, which would paint it solid black).
+  await expect.poll(() => page.getByTestId('plan-bounds-tint').evaluate((e) => Number(getComputedStyle(e).fillOpacity))).toBeCloseTo(0.35, 2)
 
   // The menu's panel is dark too (seen as the menu opens, before Light is chosen).
   await chooseAppearance(page, 'Light', (s) => expect(s).toBeLessThan(200))

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { PLAN_INK } from './planInk'
 import * as THREE from 'three'
 import { forwardOf } from '../../core/scene/aim'
 import { addNode, setTarget } from '../../core/scene/edit'
@@ -69,6 +70,12 @@ describe('SideView', () => {
     expect(Number(box.getAttribute('data-right'))).toBeLessThanOrEqual(RECT.width)
     expect(Number(box.getAttribute('data-right'))).toBeGreaterThan(RECT.width - 100)
     expect(Number(box.getAttribute('data-bottom'))).toBeGreaterThan(RECT.height - 160)
+  })
+
+  it('is edged in the panel-edge ink, so it stands apart from the plan on either paper (p5 review I2)', () => {
+    rig()
+    render(<SideView />)
+    expect(screen.getByRole('group', { name: 'Side view' }).style.borderColor).toBe(PLAN_INK.panelEdge)
   })
 
   it('is not shown for a free light, with nothing selected, or in 3D', () => {

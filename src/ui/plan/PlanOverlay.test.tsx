@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { PLAN_INK } from './planInk'
+import { useAppearanceStore } from '../../store/appearanceStore'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import { gelTint, linearToSrgbHex } from '../../core/light/gels'
@@ -817,6 +818,21 @@ describe('PlanOverlay: bounce boards (M3 Task 5c)', () => {
     S().apply((d) => updateNode(d, null, 'b', { surface: 'black' }))
     render(<PlanOverlay />)
     expect(screen.getByTestId('board-b').getAttribute('stroke')).toBe('#111111')
+  })
+
+  it('on dark paper the black flag is the one outlined (in the light ink), and white needs none: each board shows on its paper (p5 review I1)', () => {
+    useAppearanceStore.setState({ dark: true })
+    try {
+      board([0, 1.3, 0], { surface: 'black' })
+      const { unmount } = render(<PlanOverlay />)
+      expect(screen.getByTestId('board-outline-b').getAttribute('stroke')).toBe(PLAN_INK.ink)
+      unmount()
+      S().apply((d) => updateNode(d, null, 'b', { surface: 'white' }))
+      render(<PlanOverlay />)
+      expect(screen.queryByTestId('board-outline-b')).toBeNull()
+    } finally {
+      useAppearanceStore.setState({ dark: false })
+    }
   })
 
   it('an aimed board shows its target dot and the line to it; turned to face east, its line runs north-south', () => {
