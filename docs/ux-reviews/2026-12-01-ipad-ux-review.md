@@ -183,6 +183,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
   (`90-portrait-plan-led.png`). Say "This light does not cast shadows…".
 - **p4. Names for assistive tech.** The rename field has no accessible name (its "Scene name" label is not linked); objects in the plan
   canvas cannot be reached by role (only the turn and target handles have names).
+  - Status (2026-12-14): fixed, `docs/superpowers/specs/2026-12-14-plan-object-names-design.md`: each object in the plan has a named button that selects it (VoiceOver touch exploration to confirm on the iPad, check K14); the rename field already had its name "Scene name" (pinned by a test).
 - **p5. One appearance only.** With the system in dark mode the app looks the same (`95-dark-scheme.png`): white drawer and plan beside a
   black 3D view, bright on a set at night. A dark drawer would help.
 - **p6. The colour field shows a cut-off hex code** ("#b8b8b", `03-box-added.png`). This may be how Playwright's WebKit draws a colour
