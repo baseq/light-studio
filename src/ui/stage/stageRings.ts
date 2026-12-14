@@ -102,9 +102,13 @@ export { AIMED_ROTATE_REASON }
  * sun (disabled while aimed already), Drop to floor for props and models only, and Look through for cameras (marked on the active camera).
  * Editing items are disabled in a read-only scene. `node` is the node as seen in the active shot. A wall (M3 Task 5) is shaped by its corners
  * and stands on the floor: Move, Duplicate, Delete, Hide and Settings only.
+ *
+ * Given `hold` (the ring a hold opened), it ends with "Add here", which opens the stage's add ring at the same place (hit-areas design, rule
+ * 2): disabled in a read-only scene and when the hold met no floor.
  */
-export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingItem[] {
+export function objectRingItems(node: SceneNode, isActiveCamera: boolean, hold?: { floorPoint: Vec3 | null }): RingItem[] {
   const readOnly = doc().readOnly
+  const addHere = hold ? [item('Add here', { disabled: readOnly || hold.floorPoint === null })] : []
   if (node.kind === 'wall')
     return [
       item('Move'),
@@ -112,6 +116,7 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingI
       item('Delete', { disabled: readOnly }),
       item('Hide', { disabled: readOnly || !node.visible }),
       item('Settings'),
+      ...addHere,
     ]
   // A board or frame (M3 Task 5c) has a standard size, not a scale; it is aimed like a light.
   const sized = node.kind === 'prop' || node.kind === 'model'
@@ -129,6 +134,7 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean): RingI
     item('Hide', { disabled: readOnly || !node.visible }),
     item('Settings'),
     ...(node.kind === 'camera' ? [item('Look through', { on: isActiveCamera })] : []),
+    ...addHere,
   ]
 }
 
@@ -138,6 +144,8 @@ export type RingContext = {
   floorPoint: Vec3 | null
   /** The node an object ring was opened on. */
   nodeId: string | null
+  /** The page point the ring was opened at ("Add here" opens the add ring there). */
+  at?: { x: number; y: number }
   /** Opens the model file picker; the model goes to the floor point when there is one. */
   importModel?: (at: Vec3 | null) => void
   /** Shows the rendering quality settings. */
@@ -155,6 +163,10 @@ const selectOnly = (id: string) => useEditorStore.setState({ selectedId: id })
  * Move, Rotate and Scale choose the gizmo's mode in 3D; in the plan Move and Rotate only select (see above).
  */
 export function runRingItem(id: string, ctx: RingContext): void {
+  if (id === 'Add here') {
+    if (ctx.floorPoint && ctx.at) editor().openRing({ kind: 'add', at: ctx.at, nodeId: null, floorPoint: ctx.floorPoint, pointerId: null })
+    return
+  }
   const at = ctx.floorPoint ?? undefined
   const shape = SHAPES.find(([, label]) => label === id)
   if (shape) return addProp(shape[0], at)

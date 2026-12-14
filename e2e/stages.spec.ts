@@ -262,7 +262,7 @@ test('each stage’s rings: the add rings in the spec’s order (adding only), t
   await tapEmptyScene(page)
   await settled(page)
   await holdAt(page, await screenPointOf(page, light))
-  await expect(ringItems(ring(page, 'Fresnel spot 1'))).toHaveText(['Move', 'Rotate', 'Release aim', 'Duplicate', 'Delete', 'Hide', 'Settings'])
+  await expect(ringItems(ring(page, 'Fresnel spot 1'))).toHaveText(['Move', 'Rotate', 'Release aim', 'Duplicate', 'Delete', 'Hide', 'Settings', 'Add here'])
   await closeRing(page)
 
   await activate(page, stageRadio(page, 'Camera'))
@@ -271,7 +271,7 @@ test('each stage’s rings: the add rings in the spec’s order (adding only), t
   await tapEmptyScene(page)
   await settled(page)
   await holdAt(page, await screenPointOf(page, camera))
-  await expect(ringItems(ring(page, 'Camera 1'))).toHaveText(['Move', 'Rotate', 'Release aim', 'Duplicate', 'Delete', 'Hide', 'Settings', 'Look through'])
+  await expect(ringItems(ring(page, 'Camera 1'))).toHaveText(['Move', 'Rotate', 'Release aim', 'Duplicate', 'Delete', 'Hide', 'Settings', 'Look through', 'Add here'])
   // Look through: the camera view is already shown (the Camera stage's inset, M3 Task 6) and stays as it is.
   await activate(page, ring(page, 'Camera 1').getByRole('menuitemcheckbox', { name: 'Look through', exact: true }))
   await activate(page, page.getByRole('button', { name: 'Options', exact: true }))

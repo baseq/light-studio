@@ -577,3 +577,27 @@ describe('diffusion frames (M3 Task 5c-2)', () => {
     expect(labels(objectRingItems(createFrame('F'), false))).toEqual(['Move', 'Rotate', 'Aim', 'Duplicate', 'Delete', 'Hide', 'Settings'])
   })
 })
+
+describe('"Add here" on an object’s ring (hit-areas design, rule 2)', () => {
+  const at = { x: 1, y: 0, z: 2 }
+  it('ends a hold’s object ring; disabled read-only or without a floor point; not offered elsewhere', () => {
+    const box = createProp('box', 'B')
+    expect(labels(objectRingItems(box, false, { floorPoint: at })).at(-1)).toBe('Add here')
+    expect(item(objectRingItems(box, false, { floorPoint: at }), 'Add here').disabled).toBeFalsy()
+    expect(item(objectRingItems(box, false, { floorPoint: null }), 'Add here').disabled).toBe(true)
+    expect(item(objectRingItems(createWall({ x: 0, z: 0 }, { x: 3, z: 0 }, 'W')!, false, { floorPoint: at }), 'Add here')).toBeDefined()
+    expect(labels(objectRingItems(box, false))).not.toContain('Add here')
+    S().setReadOnly(true)
+    expect(item(objectRingItems(box, false, { floorPoint: at }), 'Add here').disabled).toBe(true)
+    S().setReadOnly(false)
+  })
+
+  it('opens the stage’s add ring at the same place, adding at the floor point held', () => {
+    runRingItem('Add here', { floorPoint: at, nodeId: 'p', at: { x: 300, y: 200 } })
+    expect(E().ring).toMatchObject({ kind: 'add', at: { x: 300, y: 200 }, nodeId: null, floorPoint: at })
+    runRingItem('Box', { floorPoint: E().ring!.floorPoint, nodeId: null })
+    const added = nodes().find((n) => n.name === 'Box 1')!
+    expect(added.transform.position.x).toBeCloseTo(1, 6)
+    expect(added.transform.position.z).toBeCloseTo(2, 6)
+  })
+})

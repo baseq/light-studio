@@ -98,7 +98,7 @@ function StageRing({ area, canImport, importModel, showQuality, showSnap, addBut
   const activeCameraId = useDocumentStore((s) => s.doc.activeCameraId)
   if (!ring) return null
   if (ring.kind === 'object' && !node) return null
-  const items = node ? objectRingItems(node, node.id === activeCameraId) : addRingItems(stage, { canImport })
+  const items = node ? objectRingItems(node, node.id === activeCameraId, { floorPoint: ring.floorPoint }) : addRingItems(stage, { canImport })
   const close = () => useEditorStore.getState().closeRing()
   return (
     <Ring
@@ -109,7 +109,7 @@ function StageRing({ area, canImport, importModel, showQuality, showSnap, addBut
       area={area(ring.fromButton === true)}
       onPick={(id) => {
         close()
-        runRingItem(id, { floorPoint: ring.floorPoint, nodeId: ring.nodeId, importModel, showQuality, showSnap })
+        runRingItem(id, { floorPoint: ring.floorPoint, nodeId: ring.nodeId, at: ring.at, importModel, showQuality, showSnap })
       }}
       onClose={() => {
         close()

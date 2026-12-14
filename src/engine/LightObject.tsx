@@ -9,11 +9,13 @@ import { cappedShadowMapSize } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
 import { removeDirectLight, setDirectLight } from './diffusion'
 import { EDITOR_ONLY } from './metering'
+import { cappedPickRaycast, LIGHT_PICK_MAX_M } from './pickRadius'
 import { invalidateShadows } from './ShadowFitter'
 import { useShadowCasterIds } from './shadowCasters'
 import { pointShadowMapSize, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
 import { SunLight } from './sunLight'
 import { LIT_LAYER } from './views/cineCamera'
+import { liveViews } from './views/viewState'
 import { useLitSomewhere } from './views/litSomewhere'
 
 let areaLightsReady = false
@@ -134,7 +136,11 @@ function Softbox({ node, colour }: { node: LightNode; colour: THREE.Color }) {
 }
 
 const BODY_RADIUS = 0.075
-const PICK_RADIUS = 0.25
+/**
+ * The tap sphere is found as a finger-sized target: 22 px on screen at the light's distance, between the body and 0.25 m (hit-areas design,
+ * rule 1), in the editor view (the plan is drawn in it too).
+ */
+const lightPickRaycast = cappedPickRaycast(() => liveViews()?.css.editor?.height ?? null)
 const BEAM_LENGTH = 1
 
 function circle(radius: number, axis: 'x' | 'y' | 'z', z = 0, segments = 48): THREE.Vector3[] {
@@ -219,8 +225,8 @@ function LightHelper({ node, colour }: { node: LightNode; colour: THREE.Color })
       <lineSegments geometry={geometry} raycast={() => null} castShadow={false} receiveShadow={false} {...(lightType === 'sun' && SUN_ARROW)}>
         <lineBasicMaterial color={colour} transparent={!node.enabled} opacity={opacity} toneMapped={false} />
       </lineSegments>
-      <mesh castShadow={false} receiveShadow={false}>
-        <sphereGeometry args={[PICK_RADIUS, 8, 6]} />
+      <mesh castShadow={false} receiveShadow={false} raycast={lightPickRaycast}>
+        <sphereGeometry args={[LIGHT_PICK_MAX_M, 8, 6]} />
         <meshBasicMaterial visible={false} />
       </mesh>
     </group>
