@@ -13,9 +13,9 @@ test('in the plan, an object is found by its name and selected through it', asyn
   await expect(viewRadio(page, 'Plan')).toHaveAttribute('aria-checked', 'true')
   const box = page.getByRole('button', { name: 'Box 1', exact: true })
   await expect(box).toHaveCount(1)
-  // It sits over the box where the plan draws it: the middle of the plan's canvas for a box at the origin, framed by Fit.
-  await press(page, 'Fit')
-  await expect.poll(async () => (await box.getAttribute('aria-pressed')) !== null).toBe(true)
+  // Not selected yet (a tap on empty floor clears what the add selected), so the Enter below is what selects it.
+  await page.getByRole('button', { name: 'Fit', exact: true }).click()
+  await expect(box).toHaveAttribute('aria-pressed', 'false')
   await box.focus()
   await page.keyboard.press('Enter')
   await expect(box).toHaveAttribute('aria-pressed', 'true')

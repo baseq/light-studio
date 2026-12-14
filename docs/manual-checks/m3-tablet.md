@@ -202,6 +202,8 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
    - Pass: the plan always opens on the whole set; Fit brings it back in one tap, clear of the drawer.
 13. **Camera placement (camera-placement design).** Add a table (Height 0.75) and select it. In the Camera stage, add a camera with **+**, then another: Camera 1 stands a few metres from the table on your side of it, at eye height, looking at the table; Camera 2 is a second angle about 30° round, not on top of Camera 1. The camera grid shows two different shots. In the Camera stage, the small plan shows the table and cameras large enough to drag; back in the Set stage the plan shows the whole set.
    - Pass: each new camera is a readable shot of the table from a new angle; the small plan is usable.
+14. **The plan's objects by VoiceOver (plan-object-names design).** Add a box and a light, tap **Plan**. Turn on VoiceOver (Settings → Accessibility → VoiceOver, or triple-click the top button if set up). Slide one finger slowly over the plan: on the box VoiceOver should say "Box 1, button"; on the light its name. Double-tap while it says "Box 1": the box is selected (its drawer opens) and VoiceOver stays on "Box 1". Swipe right through the plan: each object is read by name. Turn VoiceOver off; drag and pinch in the plan as usual: nothing changed.
+   - Pass: touch exploration finds each object by name, a double-tap selects the one read, and plan drags work as before. If sliding the finger never finds the names (only swiping does), note it: the buttons then need another way to be found by touch.
 
 ## Results
 
@@ -241,6 +243,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K11, findable tools: Rotate on the bar turns the box; the hint shows once; nothing overlaps in portrait | | |
 | K12, plan fit: opens on the whole set; Fit returns to it | | |
 | K13, camera placement: a readable first shot; the second camera a new angle; the small plan usable | | |
+| K14, the plan's objects by VoiceOver: found by touch and by swipe, a double-tap selects | | |
 
 **Pass / Fail**
 
@@ -304,6 +307,7 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K11 | | | |
 | K12 | | | |
 | K13 | | | |
+| K14 | | | |
 
 Anything else odd: ______________
 

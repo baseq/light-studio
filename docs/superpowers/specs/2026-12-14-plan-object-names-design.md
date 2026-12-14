@@ -15,7 +15,18 @@ WebKit: checked, and pinned by a unit test.)
    does; `aria-pressed` says which is selected. It takes no touches or clicks of its own (they reach the plan as before); keyboard focus
    shows its outline.
 2. None where they could not be seen or tapped: for an object hidden, outside the plan's visible area (under the bars or an open
-   drawer), or inside the camera inset's hole; none while drawing walls.
+   drawer), or inside the camera inset's hole; none while drawing walls. Except the selected object's and the focused one's: selecting
+   opens the drawer over the object, and a pan can move it out of view, and neither may take the focus away (review fix).
+3. They are transparent, not `opacity: 0` (one less reason for a screen reader to pass them by). Tab order is the scene's order of
+   objects, not their place in the plan.
+
+## Not yet confirmed
+
+The buttons take no touches (`pointer-events: none`), so the plan's drags, holds and pinches that start on an object are unchanged.
+Whether VoiceOver's touch exploration finds such elements has not been checked on an iPad: WebKit may skip them when asked what is under
+the finger, leaving only swiping through the page. Manual check K14 (`docs/manual-checks/m3-tablet.md`) settles it; if it fails, the
+buttons need another way to be found by touch (taking presses and handing them on to the plan's input was set aside: that input runs
+through a shared stand-in element for holds and pinches).
 
 ## Approaches considered
 

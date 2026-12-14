@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { angleTracker, dragScaler, formatDragReadout, type AngleTracker, type DragScaler } from '../../core/math/fineDrag'
 import { degToRad } from '../../core/math/snap'
 import { distanceToTarget } from '../../core/scene/aim'
@@ -205,9 +205,11 @@ const NAME_TARGET_HALF_PX = 22
 /**
  * Over each object the plan shows, an invisible button named after it, which selects it as a tap does (UX review p4): so VoiceOver can find
  * the plan's objects by touch, and the keyboard can reach them. It takes no presses of its own (they reach the plan as before); keyboard focus
- * shows it. None where it could not be seen or tapped: outside the plan in view (`area`) or inside the camera inset's hole.
+ * shows it. None where it could not be seen or tapped: outside the plan in view (`area`) or inside the camera inset's hole; except the
+ * selected object's and the focused one's, so that selecting (which opens the drawer over the object) or a pan never takes the focus away.
  */
 function ObjectNames({ rect, area, hole, local, selectedId }: { rect: Rect; area: Rect; hole: Rect | null; local: (p: PlanPoint) => Local; selectedId: string | null }) {
+  const [focusedId, setFocusedId] = useState<string | null>(null)
   const inside = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height
   return (
     <>
@@ -215,7 +217,8 @@ function ObjectNames({ rect, area, hole, local, selectedId }: { rect: Rect; area
         const p = local(o.at)
         const x = p.x + rect.x
         const y = p.y + rect.y
-        if (!inside(area, x, y) || (hole && inside(hole, x, y))) return null
+        const kept = o.id === selectedId || o.id === focusedId
+        if (!kept && (!inside(area, x, y) || (hole && inside(hole, x, y)))) return null
         return (
           <button
             key={o.id}
@@ -223,7 +226,10 @@ function ObjectNames({ rect, area, hole, local, selectedId }: { rect: Rect; area
             aria-label={o.name}
             aria-pressed={o.id === selectedId}
             onClick={() => useEditorStore.getState().select(o.id)}
-            className="pointer-events-none absolute z-[6] rounded-md opacity-0 outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring"
+            onFocus={() => setFocusedId(o.id)}
+            onBlur={() => setFocusedId((f) => (f === o.id ? null : f))}
+            // Transparent (no opacity 0: one less reason for a screen reader to pass it by); keyboard focus shows its outline.
+            className="pointer-events-none absolute z-[6] rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
             style={{ left: x - NAME_TARGET_HALF_PX, top: y - NAME_TARGET_HALF_PX, width: 2 * NAME_TARGET_HALF_PX, height: 2 * NAME_TARGET_HALF_PX }}
           />
         )

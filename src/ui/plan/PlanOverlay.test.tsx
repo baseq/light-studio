@@ -1066,3 +1066,28 @@ describe('objects in the plan can be found by name (UX review p4)', () => {
     expect(screen.queryByRole('button', { name: 'Near box' })).toBeNull()
   })
 })
+
+describe('a named button keeps its place for whoever is on it (p4 review fixes)', () => {
+  it('the selected object’s button stays when the drawer covers it, and a focused one stays when it leaves the plan in view', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box 1'), id: 'p' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box 2'), id: 'q' }))
+    place('p', [0, 0, 2.5], 0, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1))) // in the lower half
+    place('q', [0, 0, 2.6], 0, new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1)))
+    const half = (r: typeof RECT) => ({ ...r, height: r.height / 2 })
+    const { rerender } = render(<PlanOverlay />)
+    const one = screen.getByRole('button', { name: 'Box 1' })
+    one.focus()
+    fireEvent.click(one)
+    rerender(<PlanOverlay visible={half} />) // the drawer opens over the lower half
+    expect(screen.getByRole('button', { name: 'Box 1' })).toBe(document.activeElement)
+    // Box 2: focused (not selected) while in view, then the drawer and bars cover it: still there, still focused.
+    rerender(<PlanOverlay />)
+    const two = screen.getByRole('button', { name: 'Box 2' })
+    act(() => two.focus())
+    rerender(<PlanOverlay visible={(r) => ({ ...r, height: r.height / 4 })} />)
+    expect(screen.getByRole('button', { name: 'Box 2' })).toBe(document.activeElement)
+    act(() => two.blur())
+    rerender(<PlanOverlay visible={(r) => ({ ...r, height: r.height / 3 })} />)
+    expect(screen.queryByRole('button', { name: 'Box 2' })).toBeNull()
+  })
+})
