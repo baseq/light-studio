@@ -188,6 +188,7 @@ Counts: **0 Blocker, 6 Major, 10 Minor, 6 Polish.** Most severe first.
   - Status (2026-12-14): fixed, `docs/superpowers/specs/2026-12-14-plan-object-names-design.md`: each object in the plan has a named button that selects it (VoiceOver touch exploration to confirm on the iPad, check K14); the rename field already had its name "Scene name" (pinned by a test).
 - **p5. One appearance only.** With the system in dark mode the app looks the same (`95-dark-scheme.png`): white drawer and plan beside a
   black 3D view, bright on a set at night. A dark drawer would help.
+  - Status (2026-12-14): fixed, `docs/superpowers/specs/2026-12-14-dark-appearance-design.md`: the app follows the device's dark mode, with Appearance (Automatic, Light, Dark) in the scene menu; the plan, its overlay and the side view have a dark palette; the 3D view and the camera picture are unchanged.
 - **p6. The colour field shows a cut-off hex code** ("#b8b8b", `03-box-added.png`). This may be how Playwright's WebKit draws a colour
   input; check on the iPad. Low confidence.
 
