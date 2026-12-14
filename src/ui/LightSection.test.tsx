@@ -12,6 +12,7 @@ import { resolveNode } from '../core/scene/resolve'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
 import { SelectedSettings } from './testing/SelectedSettings'
+import { LiveAnnouncer, resetAnnouncer } from './announcer'
 
 const S = () => useDocumentStore.getState()
 const light = () => S().doc.nodes.L as LightNode
@@ -504,6 +505,32 @@ describe('brightness in stops', () => {
     S().load(S().doc)
   }
   const reading = () => screen.queryByRole('status', { name: 'At target' })
+
+  it('the reading does not announce every step of a drag: it is read once, after it holds still (old minor E6)', () => {
+    resetAnnouncer() // an earlier test's reading may have been said
+    vi.useFakeTimers()
+    try {
+      aimed(false)
+      render(
+        <>
+          <LiveAnnouncer />
+          <SelectedSettings />
+        </>,
+      )
+      const said = screen.getByTestId('live-announcer')
+      expect(reading()).toHaveAttribute('aria-live', 'off')
+      for (const intensity of [1200, 1500, 1800]) {
+        act(() => S().apply((d) => void updateNode(d, null, 'L', { intensity })))
+        act(() => vi.advanceTimersByTime(100))
+      }
+      expect(said.textContent).toBe('')
+      act(() => vi.advanceTimersByTime(1000))
+      expect(said.textContent!.trim()).toBe(`At target: ${reading()!.textContent}`)
+    } finally {
+      vi.useRealTimers()
+      resetAnnouncer()
+    }
+  })
 
   it('+1 stop doubles the output, −⅓ stop takes a third off; one undo step each (rule 1)', async () => {
     aimed(false)

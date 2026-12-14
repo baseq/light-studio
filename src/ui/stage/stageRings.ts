@@ -16,6 +16,9 @@ import type { RingItem } from '../ring/ringLayout'
 /** Why the Camera stage's Add button adds nothing in a read-only scene (the banner says why the scene is read-only). */
 export const READ_ONLY_REASON = 'This scene is read-only'
 
+/** Why a sun has no Rotate tool (old minor E4): it shines from where it is toward the set. */
+export const SUN_ROTATE_REASON = 'A sun always faces the set: move it to change its angle'
+
 const doc = () => useDocumentStore.getState()
 const editor = () => useEditorStore.getState()
 
@@ -132,7 +135,7 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean, hold?:
   const aimed = hasTarget(node) && node.target !== null
   return [
     item('Move'),
-    item('Rotate', aimed ? { disabled: true, reason: AIMED_ROTATE_REASON } : { disabled: sun }),
+    item('Rotate', aimed ? { disabled: true, reason: AIMED_ROTATE_REASON } : sun ? { disabled: true, reason: SUN_ROTATE_REASON } : { disabled: false }),
     ...(aimable ? [aimed ? item('Release aim', { disabled: readOnly }) : item('Aim', { disabled: readOnly })] : []),
     ...(sized ? [item('Scale')] : []),
     item('Duplicate', canDuplicate(doc().doc, node.id) ? { disabled: readOnly } : { disabled: true, reason: CAMERA_LIMIT_REASON }),

@@ -22,6 +22,17 @@ export function OptionsMenu({ showQuality, showSnap }: { showQuality(): void; sh
   useEditorStore(useShallow((s) => [s.viewMode, s.clay, s.viewLayout, s.depthOfField, s.falseColour, s.depthOfFieldUnavailable, s.falseColourUnavailable]))
   useDocumentStore((s) => s.doc.activeCameraId)
   const reasonId = useId()
+  // After a pick, focus goes back to the button unless the pick moved it somewhere (a sheet opened): it would fall to the page (old minor E7).
+  const refocus = useRef(false)
+  useEffect(() => {
+    if (open || !refocus.current) return
+    refocus.current = false
+    const timer = setTimeout(() => {
+      const at = document.activeElement
+      if (at === null || at === document.body || !at.isConnected) anchor.current?.focus()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [open])
   const close = useCallback(() => {
     setOpen(false)
     anchor.current?.focus()
@@ -59,6 +70,7 @@ export function OptionsMenu({ showQuality, showSnap }: { showQuality(): void; sh
                 variant={item.on ? 'active' : 'ghost'}
                 className="justify-start"
                 onClick={() => {
+                  refocus.current = true
                   setOpen(false)
                   runRingItem(item.id, { floorPoint: null, nodeId: null, showQuality, showSnap })
                 }}

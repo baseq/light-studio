@@ -102,10 +102,12 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
           aria-pressed={shownMode === m.mode}
           aria-description={m.reason ?? undefined}
           title={m.reason ?? undefined}
-          disabled={m.disabled}
+          // A mode disabled with a reason stays tappable and says it (a touch screen shows no tooltip: old minor E3); one without is disabled.
+          disabled={m.disabled && !m.reason}
+          aria-disabled={m.disabled && m.reason ? true : undefined}
           variant={shownMode === m.mode ? 'active' : 'ghost'}
-          className={size}
-          onClick={() => editor().setGizmoMode(m.mode)}
+          className={m.disabled && m.reason ? `${size} opacity-40` : size}
+          onClick={() => (m.disabled ? m.reason && editor().showNotice(m.reason) : editor().setGizmoMode(m.mode))}
         >
           {m.label}
         </Button>

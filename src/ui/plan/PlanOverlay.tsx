@@ -191,7 +191,10 @@ function PlanDrawing({ visible }: { visible: ((editor: Rect) => Rect) | null }) 
     <button
       type="button"
       onClick={requestPlanFit}
-      className="absolute z-[6] flex h-11 min-w-11 items-center justify-center rounded-md border border-border bg-card/90 px-3 text-xs font-semibold shadow-sm"
+      // What it frames, said with its name (old minor E5): the small Camera-stage plan frames the objects (camera-placement design, rule 7).
+      aria-description={small ? 'Frames the objects' : 'Frames the whole set'}
+      title={small ? 'Frames the objects' : 'Frames the whole set'}
+      className="absolute z-[6] flex h-11 min-w-11 items-center justify-center rounded-md border border-border bg-card/90 px-3 text-xs font-semibold shadow-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       style={{ left: rect.x + scale.left + scale.bar.px + 16, top: rect.y + scale.bottom - 34 }}
     >
       Fit

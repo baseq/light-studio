@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import * as THREE from 'three'
 import { hasTarget, isAimable, updateNode, setTransform, setVisible } from '../core/scene/edit'
@@ -92,12 +92,12 @@ function Row({ title, children }: { title: string; children: React.ReactNode }) 
   )
 }
 
-function Vec3Row(props: { title: string; unit: string; prefix: string; values: [number, number, number]; parse: (t: string) => number | null; disabled: boolean; onCommit: (axis: number, v: number) => void; format?: (n: number) => string }) {
+function Vec3Row(props: { title: string; unit: string; prefix: string; values: [number, number, number]; parse: (t: string) => number | null; disabled: boolean; onCommit: (axis: number, v: number) => void; format?: (n: number) => string; describedBy?: string }) {
   return (
     <Row title={`${props.title} (${props.unit})`}>
       <div className="grid grid-cols-3 gap-1">
         {AXES.map((a, i) => (
-          <NumberField key={a} label={`${props.prefix} ${a.toUpperCase()}`} value={props.values[i] ?? 0} parse={props.parse} disabled={props.disabled} format={props.format} onCommit={(v) => props.onCommit(i, v)} />
+          <NumberField key={a} label={`${props.prefix} ${a.toUpperCase()}`} value={props.values[i] ?? 0} parse={props.parse} disabled={props.disabled} format={props.format} describedBy={props.describedBy} onCommit={(v) => props.onCommit(i, v)} />
         ))}
       </div>
     </Row>
@@ -237,6 +237,7 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
   const shown = useLiveTransform(id, t)
   const shownDeg = useShownRotation(id, shown.rotation)
   const aimed = hasTarget(node) && node.target !== null
+  const aimedReasonId = useId()
   // A copy may not take the scene past the camera limit.
   const duplicable = useDocumentStore((s) => canDuplicate(s.doc, id))
 
@@ -264,9 +265,14 @@ function TransformedNodeInspector({ node, kindFirst = false }: { node: Exclude<S
         <PositionFields node={node} position={shown.position} disabled={readOnly} onCommit={setPosition} />
       )}
       {/* A sun is aimed by where it is (its Elevation and Azimuth), not by its rotation. */}
-      {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly || aimed} onCommit={setRotation} format={degreesShown} />}
+      {!(node.kind === 'light' && node.lightType === 'sun') && <Vec3Row title="Rotation" unit="deg" prefix="Rotation" values={[shownDeg.x, shownDeg.y, shownDeg.z]} parse={parseFiniteNumber} disabled={readOnly || aimed} onCommit={setRotation} format={degreesShown} describedBy={aimed ? aimedReasonId : undefined} />}
       {/* An aimed light or camera is turned by its target (aim-lock design, rule 4): its rotation is shown, not edited. */}
-      {aimed && <p className="-mt-2 text-xs text-muted-foreground">{AIMED_ROTATE_REASON}</p>}
+      {aimed && (
+        // Tied to the disabled Rotation fields, so a screen reader says why with them (old minor E2).
+        <p id={aimedReasonId} className="-mt-2 text-xs text-muted-foreground">
+          {AIMED_ROTATE_REASON}
+        </p>
+      )}
       {/* Where a light (not the sun) or a camera is aimed, beside its rotation (final review M3); a board's or frame's is in its own section. */}
       {(node.kind === 'light' || node.kind === 'camera') && isAimable(node) && <TargetFields node={node} disabled={readOnly} />}
       {/* A prop's or model's size in metres (size-in-metres design); lights and cameras have none, a board or frame a standard one. */}

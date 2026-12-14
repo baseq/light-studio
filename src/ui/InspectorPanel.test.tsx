@@ -14,6 +14,7 @@ import { SelectedSettings } from './testing/SelectedSettings'
 import { registerObject } from '../engine/objectRegistry'
 import type { ObstacleBox } from '../engine/obstacleBoxes'
 import { setTarget } from '../core/scene/edit'
+import { AIMED_ROTATE_REASON } from './aimLock'
 
 const S = () => useDocumentStore.getState()
 const obstacles = vi.hoisted(() => ({ boxes: null as ObstacleBox[] | null }))
@@ -745,4 +746,18 @@ describe('the fields say when they did not take what was typed (UX review m10)',
     await commit('Sensor width', '0')
     expect(note('Sensor width')).toHaveTextContent(/^Takes [\d.]+ to [\d.]+ · kept [\d.]+$/)
   })
+})
+
+it('an aimed light’s disabled Rotation fields are described by the reason shown under them (old minor E2)', () => {
+  S().apply((d) => {
+    addNode(d, { ...createLight('spot', 'Key'), id: 'l' })
+    setTarget(d, null, 'l', { x: 0, y: 0, z: 0 })
+  })
+  useEditorStore.setState({ selectedId: 'l' })
+  render(<SelectedSettings />)
+  for (const axis of ['X', 'Y', 'Z']) {
+    const field = screen.getByLabelText(`Rotation ${axis}`)
+    expect(field).toBeDisabled()
+    expect(field).toHaveAccessibleDescription(AIMED_ROTATE_REASON)
+  }
 })

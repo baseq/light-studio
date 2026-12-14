@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '../components/ui/button'
 import { cn } from '../lib/utils'
@@ -13,14 +13,19 @@ import { useDismiss } from '../useDismiss'
  */
 export function Sheet({ label, place, top, onClose, children }: { label: string; place: 'side' | 'centre'; top: number; onClose(): void; children: ReactNode }) {
   useDismiss(true, onClose)
+  // Focus moves into it as it opens, so the keyboard and VoiceOver are where it is, not left on the page (old minor E7).
+  const panel = useRef<HTMLElement>(null)
+  useEffect(() => panel.current?.focus({ preventScroll: true }), [])
   return (
     <>
       <MenuBackdrop onClose={onClose} />
       {createPortal(
         <section
+          ref={panel}
+          tabIndex={-1}
           aria-label={label}
           className={cn(
-            'fixed z-40 flex flex-col border border-border bg-card shadow-xl animate-in duration-150',
+            'fixed z-40 flex flex-col outline-none border border-border bg-card shadow-xl animate-in duration-150',
             place === 'side' ? 'bottom-2 left-2 w-[min(320px,85vw)] rounded-xl slide-in-from-left' : 'left-1/2 w-[min(22rem,92vw)] -translate-x-1/2 rounded-xl fade-in',
           )}
           style={place === 'side' ? { top } : { top, maxHeight: `calc(100dvh - ${top + 8}px)` }}

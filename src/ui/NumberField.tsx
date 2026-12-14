@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { parseFiniteNumber } from '../core/validate'
+import { announce } from './announcer'
 import { cn } from './lib/utils'
 
 /** How long a field's note stays (ms): as long as the editor's notice. */
@@ -27,6 +28,8 @@ export function NumberField(props: {
   heldNote?: (shown: string) => string
   /** The note for a refused value (`typed`: the number typed, or null), given the kept value as shown; null: the default note. */
   refusedNote?: (typed: number | null, kept: string) => string | null
+  /** The id of text that describes the field (a reason it is disabled, shown nearby: old minor E2), read with its note. */
+  describedBy?: string
 }) {
   const { label, value, parse, onCommit, unit, disabled, format = defaultFormat, limits } = props
   const [text, setText] = useState(format(value))
@@ -37,6 +40,8 @@ export function NumberField(props: {
   const noteId = useId()
   useEffect(() => {
     if (note === null) return
+    // Read out through the page's live region (old minor E1): the note mounts with its text, which many screen readers would not read.
+    announce(note.text)
     const timer = setTimeout(() => setNote(null), FIELD_NOTE_MS)
     return () => clearTimeout(timer)
   }, [note])
@@ -81,7 +86,7 @@ export function NumberField(props: {
     <label className="flex items-center gap-1">
       <input
         aria-label={label}
-        aria-describedby={note !== null ? noteId : undefined}
+        aria-describedby={[props.describedBy, note !== null ? noteId : null].filter(Boolean).join(' ') || undefined}
         inputMode="decimal"
         disabled={disabled}
         value={text}
@@ -103,7 +108,7 @@ export function NumberField(props: {
     <div className="flex min-w-0 flex-col gap-0.5">
       {field}
       {note !== null && (
-        <p id={noteId} role="status" aria-label={`${label} note`} className="text-xs text-amber-700 dark:text-amber-400">
+        <p id={noteId} role="status" aria-label={`${label} note`} aria-live="off" className="text-xs text-amber-700 dark:text-amber-400">
           {note.text}
         </p>
       )}

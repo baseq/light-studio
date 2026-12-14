@@ -228,6 +228,13 @@ describe('PlanOverlay', () => {
     expect(S().canUndo).toBe(false)
   })
 
+  it('Fit says what it frames, and shows a focus ring for the keyboard (old minor E5)', () => {
+    render(<PlanOverlay />)
+    const fit = screen.getByRole('button', { name: 'Fit' })
+    expect(fit).toHaveAccessibleDescription('Frames the whole set')
+    expect(fit.className).toContain('focus-visible:ring-2')
+  })
+
   it('the Fit button stands just right of the scale bar, inside the visible plan (clear of a camera inset on the left, above a drawer below)', () => {
     const area = { x: RECT.x + 300, y: RECT.y, width: RECT.width - 300, height: RECT.height - 100 }
     render(<PlanOverlay visible={() => area} />)

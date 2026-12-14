@@ -148,6 +148,8 @@ describe('object rings', () => {
   })
   it('a sun has no Rotate tool (disabled, as in the toolbar)', () => {
     expect(item(objectRingItems(createLight('sun', 'S'), false), 'Rotate').disabled).toBe(true)
+    // Saying why, as an aimed light's does (old minor E4).
+    expect(item(objectRingItems(createLight('sun', 'S'), false), 'Rotate').reason).toBe('A sun always faces the set: move it to change its angle')
     expect(item(objectRingItems(createLight('spot', 'L'), false), 'Rotate').disabled).toBeFalsy()
   })
   it('in a read-only scene the editing items are disabled', () => {

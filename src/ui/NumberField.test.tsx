@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { parseFiniteNumber } from '../core/validate'
 import { NumberField } from './NumberField'
+import { LiveAnnouncer, resetAnnouncer } from './announcer'
 
 function setup(value = 1) {
   const onCommit = vi.fn()
@@ -179,5 +180,28 @@ describe('the field note stays with what it describes (m10 review fixes)', () =>
     await userEvent.tab()
     const note = screen.getByRole('status', { name: 'Position X note' })
     expect(input).toHaveAttribute('aria-describedby', note.id)
+  })
+})
+
+describe('a field note is read out (old minor E1)', () => {
+  afterEach(() => resetAnnouncer())
+  const held = (text: string) => {
+    const n = parseFiniteNumber(text)
+    return n === null ? null : Math.min(10, Math.max(-10, n))
+  }
+  it('its words go to the page’s live region; the note itself does not announce (it mounts with its text)', async () => {
+    render(
+      <>
+        <LiveAnnouncer />
+        <NumberField label="Position X" value={1} parse={held} limits={{ min: -10, max: 10 }} onCommit={vi.fn()} />
+      </>,
+    )
+    const input = screen.getByLabelText('Position X') as HTMLInputElement
+    await userEvent.clear(input)
+    await userEvent.type(input, 'abc')
+    await userEvent.tab()
+    const note = screen.getByRole('status', { name: 'Position X note' })
+    expect(note).toHaveAttribute('aria-live', 'off')
+    expect(screen.getByTestId('live-announcer').textContent!.trim()).toBe(note.textContent)
   })
 })

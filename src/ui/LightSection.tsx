@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { gelOutputFactor, GELS, gelSwatchHex, gelTransmission, type Gel, type GelId } from '../core/light/gels'
 import { fNumberFor, fStopLabel, meterLux, stopsLabel } from '../core/light/meter'
 import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
@@ -16,6 +17,7 @@ import { useEditorStore } from '../store/editorStore'
 import { activeShot, liveShotId } from '../store/resolvedNode'
 import { ColourField } from './ColourField'
 import { Button } from './components/ui/button'
+import { announce } from './announcer'
 import { SliderField } from './SliderField'
 
 const KELVIN_PRESETS = [2700, 3200, 4300, 5600, 6500] as const
@@ -195,6 +197,29 @@ const ndText = (nd: number) => (nd > 0 ? `${Number(nd.toPrecision(3))} stops ND`
  * What an incident meter at the light's target reads from this light alone (brightness-in-stops rule 3): its lux, and the f-stop for the
  * camera the camera view shows, with that camera's settings named. Only for a light that is on and aimed, or a sun.
  */
+/** How long the reading must hold still before it is read out (ms): a drag is read once, at its end. */
+const READING_SETTLE_MS = 700
+
+/**
+ * The reading at the target, read out once it has held still for `READING_SETTLE_MS` (old minor E6): the output itself is not a live
+ * region, which would announce every step of a slider drag. A light newly selected is not read out (its reading did not change).
+ */
+function SpokenReading({ id, text }: { id: string; text: string }) {
+  const last = useRef({ id, text })
+  useEffect(() => {
+    const before = last.current
+    last.current = { id, text }
+    if (before.id !== id || before.text === text) return
+    const timer = setTimeout(() => announce(`At target: ${text}`), READING_SETTLE_MS)
+    return () => clearTimeout(timer)
+  }, [id, text])
+  return (
+    <output aria-label="At target" aria-live="off" className="tabular-nums">
+      {text}
+    </output>
+  )
+}
+
 function TargetReading({ node }: { node: LightNode }) {
   const shotId = useEditorStore((s) => s.activeShotId)
   const selectedId = useEditorStore((s) => s.selectedId)
@@ -231,9 +256,7 @@ function TargetReading({ node }: { node: LightNode }) {
     <div className="flex flex-col gap-0.5">
       <div className="flex items-center justify-between text-sm">
         <span className="text-xs font-medium text-muted-foreground">At target</span>
-        <output aria-label="At target" className="tabular-nums">
-          {Number(lux.toPrecision(3))} lux{n !== null ? ` · ${fStopLabel(n)}` : ''}
-        </output>
+        <SpokenReading id={node.id} text={`${Number(lux.toPrecision(3))} lux${n !== null ? ` · ${fStopLabel(n)}` : ''}`} />
       </div>
       <p className="text-xs text-muted-foreground">{help} This light alone, no bounce.</p>
     </div>

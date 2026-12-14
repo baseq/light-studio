@@ -14,6 +14,7 @@ import { useResolvedNode } from '../../store/resolvedNode'
 import { CameraViewOverlay } from '../CameraViewOverlay'
 import { DragReadout } from '../DragReadout'
 import { EditorNotice } from '../EditorNotice'
+import { LiveAnnouncer } from '../announcer'
 import { HoldHint } from '../HoldHint'
 import { Button } from '../components/ui/button'
 import { EnvironmentPanel, type BundledHdri } from '../EnvironmentPanel'
@@ -512,6 +513,7 @@ export function StageShell(props: ShellProps) {
       )}
       <DragReadout />
       <EditorNotice bottom={80 + coveredBottom} />
+      <LiveAnnouncer />
       <HoldHint top={g.bar + (props.banner ? 52 : 8)} />
       {props.dialog}
     </div>

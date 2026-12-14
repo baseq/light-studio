@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { announce } from './announcer'
 import { DARK_PILL_EDGE } from './darkPillEdge'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
@@ -17,6 +18,8 @@ export function EditorNotice({ bottom = 80 }: { bottom?: number }) {
   const notice = useEditorStore((s) => s.notice)
   useEffect(() => {
     if (!notice) return
+    // Read out through the page's live region (old minor E1): this pill mounts with its text, which many screen readers would not read.
+    announce(notice.text)
     const timer = setTimeout(() => useEditorStore.getState().clearNotice(), NOTICE_MS)
     // Any later change to the document (the top bar's Undo, another edit) closes it: its Undo must only ever undo the step it reports.
     const unsubscribe = useDocumentStore.subscribe((s, before) => {
@@ -32,6 +35,7 @@ export function EditorNotice({ bottom = 80 }: { bottom?: number }) {
     <div
       role="status"
       aria-label="Notice"
+      aria-live="off"
       style={{ bottom }}
       className={`fixed left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full bg-black/80 py-1 pl-4 pr-1 text-sm font-medium text-white shadow-md ${DARK_PILL_EDGE}`}
     >
