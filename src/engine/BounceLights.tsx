@@ -150,7 +150,9 @@ export function BounceLights() {
       for (const pool of [area, spots])
         for (const l of [...pool.children]) {
           pool.remove(l)
-          ;(l as THREE.Light).dispose()
+          // A frame's spot leaves the shadow sources too (as when its frame goes): pcss would otherwise keep it, and refill its arrays.
+          if ((l as THREE.SpotLight).isSpotLight) setShadowSource(l as THREE.SpotLight, null)
+          if ((l as THREE.Light).isLight) (l as THREE.Light).dispose()
         }
       spotLights = []
       last = []

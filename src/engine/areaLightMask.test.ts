@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { areaIlluminanceAt, emitterOf, faceAxes, type AreaEmitter } from '../core/light/emitter'
 import { MONO_DEFAULTS } from '../core/light/presets'
 import { SOFTBOX_DEFAULTS, softboxDefaultsFor, type Softbox } from '../core/light/modifiers/softbox'
@@ -60,6 +60,20 @@ describe('the patched shader', () => {
     expect(THREE.ShaderChunk.lights_pars_begin).toContain('uniform vec4 spotFacePlanes[ NUM_SPOT_LIGHTS ]')
     expect(THREE.UniformsUtils.clone(THREE.ShaderLib.standard.uniforms).spotFacePlanes!.value).toBe(spotFacePlaneValues())
     expect(THREE.UniformsUtils.clone(THREE.ShaderLib.physical.uniforms).spotFacePlanes!.value).toBe(spotFacePlaneValues())
+  })
+
+  it('a chunk that changed throws and leaves the patch uninstalled: a later call with the chunk restored still applies it', async () => {
+    vi.resetModules()
+    const three = await import('three')
+    const fresh = await import('./areaLightMask')
+    const chunks = three.ShaderChunk as unknown as Record<string, string>
+    const begin = chunks.lights_fragment_begin!
+    chunks.lights_fragment_begin = 'changed'
+    expect(() => fresh.installAreaLightMask()).toThrow(/cannot be applied/)
+    chunks.lights_fragment_begin = begin
+    fresh.installAreaLightMask()
+    expect(chunks.lights_fragment_begin).toContain('rectAreaMaskAt')
+    vi.resetModules()
   })
 
   it('the plane uniform is declared only where there are spot lights (its loop is the spot loop)', () => {
@@ -169,6 +183,18 @@ describe(`maskAt (the shader's mask, ${MASK_SAMPLES}×${MASK_SAMPLES} samples of
     const shader = maskAt(maskOf(e.box), rect(e), p, n) * areaIlluminanceAt({ ...e, box: null }, pose, p, n)
     expect(meter, 'the case is lit: above 1% of the on-axis floor').toBeGreaterThan(0.01 * floor)
     expect(Math.abs(shader / meter - 1), `shader ${shader}, meter ${meter}`).toBeLessThan(0.1)
+  })
+
+  it('at full spill control the base sums are skipped (their share is 0): the mask is unchanged, the limit of spill → 1', () => {
+    const e = face({ ...softboxDefaultsFor('parabolic'), frontDiffusion: false, grid: true, gridDeg: 30, spillControl: 1 })
+    const m = maskOf(e.box)
+    expect(m.spill).toBe(1)
+    expect(m.exponent).toBeGreaterThan(1)
+    for (const p of [at(0), at(10), at(20, 'z'), at(0, 'x', 0.5), at(15, 'x', 4)]) {
+      const near = maskAt({ ...m, spill: 1 - 1e-9 }, rect(e), p, UP)
+      expect(Math.abs(maskAt(m, rect(e), p, UP) - near), JSON.stringify(p)).toBeLessThan(1e-6)
+    }
+    expect(THREE.ShaderChunk.lights_pars_begin).toContain('if ( mask.w > 1.0 && mask.z < 1.0 ) {')
   })
 
   it('a 20° grid at full spill control, 30° off axis from 2 m: dark (the nearest edge of the face is past the cut-off)', () => {

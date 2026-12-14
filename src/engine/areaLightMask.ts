@@ -206,7 +206,8 @@ export function maskAt(mask: AreaLightMask, light: Rect, point: Vec3, normal: Ve
   const hl = length(light.halfHeight)
   const whole = formFactor(point, normal, facePoint(light, -1, -1), facePoint(light, 1, -1), facePoint(light, 1, 1), facePoint(light, -1, 1))
   let result = 1 - mask.spill
-  if (mask.exponent > 1) {
+  // At full spill control the base's share (1 − spill) is 0: its sums are skipped.
+  if (mask.exponent > 1 && mask.spill < 1) {
     const [shaped, lambert] = sums(mask.exponent, false, outer, inner, light, axis, -1, 1, -1, 1, point, normal)
     result *= lambert > 0 ? shaped / lambert : 1
   }
@@ -313,7 +314,7 @@ const MASK_PARS = /* glsl */ `
 		float hl = length( light.halfHeight );
 		float whole = rectAreaMaskFormFactor( point, normal, rectAreaMaskFacePoint( light, - 1.0, - 1.0 ), rectAreaMaskFacePoint( light, 1.0, - 1.0 ), rectAreaMaskFacePoint( light, 1.0, 1.0 ), rectAreaMaskFacePoint( light, - 1.0, 1.0 ) );
 		float result = 1.0 - mask.z;
-		if ( mask.w > 1.0 ) {
+		if ( mask.w > 1.0 && mask.z < 1.0 ) {
 			vec2 base = rectAreaMaskSums( mask.w, false, outer, inner, light, axis, - 1.0, 1.0, - 1.0, 1.0, point, normal );
 			result *= base.y > 0.0 ? base.x / base.y : 1.0;
 		}
@@ -428,11 +429,11 @@ let installed = false
  */
 export function installAreaLightMask(): void {
   if (installed) return
-  installed = true
   const chunks = THREE.ShaderChunk as unknown as Record<string, string>
   const begin = chunks.lights_fragment_begin!
   if (begin.split(RECT_CALL).length !== 2 || begin.split(RECT_DECLARATION).length !== 2 || begin.split(SPOT_CALL).length !== 2)
     throw new Error('three.js lights_fragment_begin changed: the area light mask cannot be applied')
+  installed = true
   chunks.lights_fragment_begin = begin.replace(RECT_DECLARATION, MASKS).replace(RECT_CALL, MASKED_CALL).replace(SPOT_CALL, CUT_SPOT_CALL)
   chunks.lights_pars_begin = chunks.lights_pars_begin + MASK_PARS + SPOT_PARS
   for (const lib of [THREE.ShaderLib.standard, THREE.ShaderLib.physical]) {

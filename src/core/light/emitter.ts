@@ -1,6 +1,6 @@
 import type { LightNode, Vec3 } from '../schema/types';
 import { MODIFIER_LAMPS } from '../schema/types';
-import { softboxFace, softboxOnAxisNits, softboxProfile, softboxRelativeFlux, type Softbox } from './modifiers/softbox';
+import { softboxFace, softboxOnAxisNits, softboxProfile, softboxProfileFor, softboxRelativeFlux, type Softbox } from './modifiers/softbox';
 import { pointCandela, softboxNits, spotCandela } from './photometry';
 
 // What a light sends out, as every consumer sees it (design: docs/superpowers/specs/2026-12-11-light-modifiers-softbox-design.md,
@@ -156,6 +156,8 @@ export function areaIlluminanceAt(e: AreaEmitter, pose: FacePose, point: Vec3, n
   if (!receiver) return 0;
   const [ax, ay] = faceAxes(n, e.rollRad, pose.xAxis);
   const dA = (e.widthM * e.heightM) / (FACE_CELLS * FACE_CELLS);
+  // The box's profile with its constants worked out once, not per cell.
+  const profile = e.box ? softboxProfileFor(e.box) : null;
   let sum = 0;
   for (let i = 0; i < FACE_CELLS; i++) {
     const u = ((i + 0.5) / FACE_CELLS - 0.5) * e.widthM;
@@ -172,7 +174,7 @@ export function areaIlluminanceAt(e: AreaEmitter, pose: FacePose, point: Vec3, n
       if (!(cosE > 0)) continue;
       const cosR = -(dx * receiver.x + dy * receiver.y + dz * receiver.z) / r;
       if (!(cosR > 0)) continue;
-      const p = e.box ? softboxProfile(cosE, e.box) : Math.min(1, cosE);
+      const p = profile ? profile(cosE) : Math.min(1, cosE);
       sum += (p * cosR) / r2;
     }
   }

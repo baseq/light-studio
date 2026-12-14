@@ -297,6 +297,11 @@ const sources = new WeakMap<THREE.SpotLight, Source>()
 /** Spots with a source now (a weak map cannot be counted): while there are none, the arrays are not refilled. */
 const sourced = new Set<THREE.SpotLight>()
 
+/** How many spots have a source now (for the tests: a light that is gone must not stay here). */
+export function shadowSourceCount(): number {
+  return sourced.size
+}
+
 /** Gives a spot's shadow a source (null, or a side that is not a positive number: none, three.js's PCF). Used from the next render on. */
 export function setShadowSource(light: THREE.SpotLight, source: ShadowSource | null): void {
   if (source === null || !(source.widthM > 0) || !(source.heightM > 0)) {

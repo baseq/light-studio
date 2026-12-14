@@ -14,6 +14,7 @@ import {
   softboxOnAxisNits,
   softboxOutputFactor,
   softboxProfile,
+  softboxProfileFor,
   softboxUniformity,
   SoftboxSchema,
   type Softbox,
@@ -178,6 +179,14 @@ describe('uniformity and the emitting face', () => {
 
 describe('angular profile and grid', () => {
   it('profile without grid is Lambertian', () => [1, 0.8, 0.3, 0].forEach((c) => expect(softboxProfile(c, SOFTBOX_DEFAULTS)).toBeCloseTo(c, 9)))
+
+  it('the prepared profile (constants worked out once) is the profile, exactly', () => {
+    const boxes: Softbox[] = [SOFTBOX_DEFAULTS, { ...SOFTBOX_DEFAULTS, grid: true, gridDeg: 30, spillControl: 0.5 }, { ...softboxDefaultsFor('parabolic'), frontDiffusion: false, grid: true, gridDeg: 20 }]
+    for (const box of boxes) {
+      const prepared = softboxProfileFor(box)
+      for (const c of [-0.5, 0, 0.1, 0.5, 0.8, 0.9, 0.95, 0.99, 1, 1.2, Number.NaN]) expect(prepared(c)).toBe(softboxProfile(c, box))
+    }
+  })
 
   it('behind the face and NaN give 0', () => {
     expect(softboxProfile(-0.5, SOFTBOX_DEFAULTS)).toBe(0)

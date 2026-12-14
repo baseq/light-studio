@@ -269,7 +269,9 @@ export function softboxBeamExponent(box: Softbox): number {
 }
 
 /** The grid's rated half-angle in degrees (its `gridDeg` held to the rated angles' range, halved). */
-const gridHalfDeg = (box: Softbox) => limited(box.gridDeg, Math.min(...GRID_DEGS), Math.max(...GRID_DEGS)) / 2
+const GRID_DEG_MIN = Math.min(...GRID_DEGS)
+const GRID_DEG_MAX = Math.max(...GRID_DEGS)
+const gridHalfDeg = (box: Softbox) => limited(box.gridDeg, GRID_DEG_MIN, GRID_DEG_MAX) / 2
 
 /**
  * The grid's outer cut-off (radians from the axis): the outer end of its soft edge, past which only the spill (`1 − spillControl`) gets
@@ -292,7 +294,7 @@ export const BEAM_END_SHARE = 0.01
 
 /**
  * Whether the box's grid cuts anything: it is on and its spill control is above 0. At spill control 0 the grid lets everything through
- * (`gridPass` is 1 at every angle), so the box is exactly the box without a grid, everywhere: profile, beam, proxy and shader mask.
+ * (what the grid lets through is 1 at every angle), so the box is exactly the box without a grid, everywhere: profile, beam, proxy and shader mask.
  */
 export function softboxGridCuts(box: Softbox): boolean {
   return box.grid && limited(box.spillControl, 0, 1) > 0
@@ -315,13 +317,6 @@ function smoothstep(lo: number, hi: number, x: number): number {
   return t * t * (3 - 2 * t)
 }
 
-/** What the grid lets through at cosθ: 1 inside the cut-off, `1 − spillControl` outside, smoothstep (in cosθ) across the edge. */
-function gridPass(cosTheta: number, box: Softbox): number {
-  if (!box.grid) return 1
-  const spill = limited(box.spillControl, 0, 1)
-  const { outer, inner } = gridEdge(box)
-  return 1 - spill + spill * smoothstep(outer, inner, cosTheta)
-}
 
 /**
  * The intensity at angle θ from the box's axis relative to on-axis (luminance × the face's projected area; cosθ for a diffused face):
@@ -329,9 +324,24 @@ function gridPass(cosTheta: number, box: Softbox): number {
  * on-axis stays 1.
  */
 export function softboxProfile(cosTheta: number, box: Softbox): number {
-  if (!(cosTheta > 0)) return 0
-  const c = Math.min(1, cosTheta)
-  return Math.pow(c, softboxBeamExponent(box)) * gridPass(c, box)
+  return softboxProfileFor(box)(cosTheta)
+}
+
+/**
+ * `softboxProfile` prepared for one box: its constants (the beam exponent, the grid's edge cosines, the spill) worked out once, for a
+ * caller that reads the profile at many angles (the meter's face integral). The one formula: `softboxProfile` is this. What the grid lets
+ * through at cosθ: 1 inside the cut-off, `1 − spillControl` outside, smoothstep (in cosθ) across the edge.
+ */
+export function softboxProfileFor(box: Softbox): (cosTheta: number) => number {
+  const n = softboxBeamExponent(box)
+  const grid = box.grid
+  const spill = grid ? limited(box.spillControl, 0, 1) : 0
+  const { outer, inner } = grid ? gridEdge(box) : { outer: 0, inner: 1 }
+  return (cosTheta) => {
+    if (!(cosTheta > 0)) return 0
+    const c = Math.min(1, cosTheta)
+    return Math.pow(c, n) * (grid ? 1 - spill + spill * smoothstep(outer, inner, c) : 1)
+  }
 }
 
 const EDGE_SIMPSON_STEPS = 64

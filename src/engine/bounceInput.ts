@@ -89,13 +89,13 @@ function worldTransform(object: THREE.Object3D): Transform {
   return { position: { x: p.x, y: p.y, z: p.z }, rotation: { x: q.x, y: q.y, z: q.z, w: q.w }, scale: { x: s.x, y: s.y, z: s.z } }
 }
 
-/** The world direction an object looks along (its local -Z), unit. */
 /** The unit world direction of the object's local +X (a lamp's width axis, before a soft box's roll). */
 function worldXAxis(object: THREE.Object3D): Vec3 {
   d.set(1, 0, 0).transformDirection(object.matrixWorld)
   return { x: d.x, y: d.y, z: d.z }
 }
 
+/** The world direction an object looks along (its local -Z), unit. */
 function worldDirection(object: THREE.Object3D): Vec3 {
   d.set(0, 0, -1).transformDirection(object.matrixWorld)
   return { x: d.x, y: d.y, z: d.z }
