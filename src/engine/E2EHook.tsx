@@ -9,6 +9,10 @@ import { lastHold, type HoldEvent } from './hold'
 import { getObject } from './objectRegistry'
 import { shadowFitCount } from './ShadowFitter'
 import { lastBounceSources } from './BounceLights'
+import { gatherBounceInput } from './bounceInput'
+import { areaIlluminanceAt, emitterOf } from '../core/light/emitter'
+import { gelOutputFactor } from '../core/light/gels'
+import { meterLux } from '../core/light/meter'
 import { hasTarget } from '../core/scene/edit'
 import { activeCameraNode, gridCameraNodes, prepareCineCamera, prepareCineCameraFor } from './views/activeCamera'
 import { createSavedLook, enterCameraLook, leaveCameraLook } from './views/viewLook'
@@ -583,6 +587,19 @@ export function E2EHook() {
       /** Shadow bookkeeping: how often the shadow cameras were refitted, and whether the renderer redraws the maps every frame. */
       shadowStats(): { fits: number; autoUpdate: boolean; enabled: boolean } {
         return { fits: shadowFitCount(), autoUpdate: gl.shadowMap.autoUpdate, enabled: gl.shadowMap.enabled }
+      },
+      /**
+       * The meter's lux at a world point from light `id` alone, as it stands now (its drawn pose, the active shot's settings): the
+       * inspector's At target reading anywhere (src/core/light/meter.ts `meterLux`, a meter facing the light). With `normal`, for a light
+       * with a soft box: the lux on a surface facing `normal` (a meter laid on the floor), from the same face integral. Null without it.
+       */
+      meterLuxAt(id: string, world: { x: number; y: number; z: number }, normal?: { x: number; y: number; z: number }): number | null {
+        const light = gatherBounceInput(0, false).lights.find((l) => l.id === id)
+        if (!light) return null
+        if (!normal) return meterLux(light, world)
+        const e = emitterOf(light)
+        if (e.kind !== 'area' || !e.box) return null
+        return areaIlluminanceAt(e, { position: light.position, direction: light.direction, xAxis: light.xAxis }, world, normal) * gelOutputFactor(light.colorKelvin, light.gel)
       },
       /** The bounce light the last bounce pass derived (M3 Task 5c): each source kept, strongest first. */
       bounceSources(): { id: string; kind: string; lightId: string; luminance: number; irradiance: number; width: number; height: number; centre: { x: number; y: number; z: number }; normal: { x: number; y: number; z: number } }[] {

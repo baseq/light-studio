@@ -1,11 +1,11 @@
 # Known limitations
 
-## A soft box reads about 4% brighter than other lights of the same illuminance
+## An area light (a panel, a soft box's face) reads about 4% brighter than other lights of the same illuminance
 
-- **What:** on a dielectric surface (F0 0.04), a soft box lights a surface about 4% (0.06 stop) more than a sun, spot or point light of the same illuminance.
-- **How large:** measured on a white matte plane at 2 m: soft box 330.1 nits against 316.8 for a point light (ratio 1.042). The offset is the same for soft box sizes from 0.05 to 0.2 m and for different view angles. On a black plane (specular only) the two agree.
+- **What:** on a dielectric surface (F0 0.04), the light of an area light (a panel, or the face of a soft box fitted to a lamp) lights a surface about 4% (0.06 stop) more than a sun, spot or point light of the same illuminance.
+- **How large:** measured with a panel on a white matte plane at 2 m: panel 330.1 nits against 316.8 for a point light (ratio 1.042). The offset is the same for panel sizes from 0.05 to 0.2 m and for different view angles. On a black plane (specular only) the two agree. A soft box that does not cast is all area light: about 4% too. A soft box that casts shines `FRAME_SPOT_SHARE` (60%) of its on-axis light through its hidden shadow spot, a punctual light that three.js does reduce, so on its axis only the area light's 40% is over: about 0.4 × 4%, under 2% (estimated, not measured); off its axis the split follows the area light's mask (src/engine/areaLightMask.ts).
 - **Why:** three.js applies a (1 - F0) energy-conservation factor to the diffuse term of its punctual lights and not to its area lights. `softboxNits` is the physically right conversion and is deliberately not adjusted: a correction would be wrong for any surface other than a dielectric with F0 0.04.
-- **Status:** accepted on 2026-11-12. `e2e/lights.spec.ts` pins the ratio between 1.00 and 1.06.
+- **Status:** accepted on 2026-11-12 (measured then on the soft box light type, an area light like today's panel). `e2e/lights.spec.ts` pins the panel's ratio between 1.00 and 1.06. The soft box share: awaiting owner.
 
 ## The Lit-view floor is an ideal matte grey card
 
@@ -301,17 +301,18 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
 - **Why it matters:** shadows are soft and harden at contact as under a real source, but their width is an estimate, not a trace over the
   face: in the browser tests (e2e/softbox.spec.ts) the 10–90% edge reads 0.7 to 1 times what a uniform source of the face's size gives,
   and its outermost part is grainy (the search's few samples miss some of the blockers that light it).
-- **Status:** accepted on 2026-12-14 (light modifiers, Task 6).
+- **Status:** awaiting owner (light modifiers, Task 6).
 
 ## A soft box casts its shadow only within 60° of its axis
 
 - **What:** a diffused soft box's shadow comes from a hidden spot just behind its face that lights the whole half space in front of it, as the face does. A shadow camera cannot cover 180°, so its shadow map covers 120° (`PROXY_SHADOW_FIELD_DEG`, src/engine/LightObject.tsx): something more than 60° off the box's axis is lit by the spot's share of the light without casting a shadow.
-- **Why it matters:** only for objects far to the side of a box and close to it; a box is aimed at its subject.
-- **Status:** accepted on 2026-12-11 (light modifiers, Task 4 fix round 1).
+- **A shadow straddling the 60° edge is cut by a hard line:** three.js treats whatever lies outside a shadow camera's frustum as lit, so a shadow that falls partly inside and partly outside 60° stops abruptly at the edge of the shadow map, a straight hard line, instead of fading.
+- **Why it matters:** only for objects far to the side of a box and close to it; a box is aimed at its subject. The light itself is right there (only the shadow is missing); moving the spot's share to the area light would look the same (ruling R12).
+- **Status:** awaiting owner (light modifiers, Task 4 fix round 1; ruling R12).
 
 ## A soft box's shadow comes from one spot: where the spot alone out-shines the face, its shadow has no fill from that lamp
 
 - **What:** a casting soft-boxed lamp is a hidden spot (a share of the face's on-axis intensity, casting the shadow) plus the face's area light, whose angular mask makes it carry what the spot does not (src/engine/areaLightMask.ts, ruling R14). A diffused box's spot stands just behind its face; a narrowed beam's (a grid that cuts, a bare parabolic) stands at the beam's virtual apex, √(A / π) / tan(half-angle) behind the face, with its shadow camera starting just short of the face so nothing behind the face casts (src/core/light/modifiers/softboxProxy.ts, ruling R16), and nothing behind the face's plane takes light from it, as nothing behind a real face does (the box's own shell, a person behind the lamp: each spot's light is cut by its face plane in the shader, src/engine/areaLightMask.ts, ruling R18). The mask cannot be negative: where the spot alone gives more than the face would (a plain, diffused box up close on its axis, where a point over-reads a large face: 0.5 m under a 90 x 120 cm box the spot alone gives 1.4 times the face, about 0.5 stop over; from 1 m the area light fills again), the area light adds nothing there, so the shadow the spot casts from that lamp has no area fill (it is as dark as the spot's share makes it), and the lit side reads a little over the meter.
 - **Also:** a set-back spot's cone is fitted to the face's narrower side (from the apex it lights no further than that side does through the grid), so near the edge of a gridded or narrowed beam, toward the face's longer side, the light is the area light's alone, without a shadow from that lamp.
 - **How large:** the picture is within 0.1 stop of the meter on the axis and 10° off it for 20°–50° grids at spill control 1 and 0.5, from 0.5 m to 6 m, for 90 x 120, 90 x 90, 30 x 120 cm and octagonal boxes and a bare parabolic (src/engine/areaLightMask.test.ts); on the floor 2 m below, within 0.3 stop from 0° to 60°.
-- **Status:** accepted on 2026-12-14 (light modifiers, Task 5 fix round 2).
+- **Status:** awaiting owner (light modifiers, Task 5 fix round 2).

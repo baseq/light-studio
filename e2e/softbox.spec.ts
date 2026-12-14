@@ -81,6 +81,36 @@ test('a 20° grid darkens the floor outside its cut-off by the spill setting', a
   expect(Math.abs(open.off / plain.off - 1)).toBeLessThan(0.05)
 })
 
+/** The 18% floor is a perfectly matte surface (docs/known-limitations.md): lit by E lux its luminance is 0.18 E / pi (as e2e/environment.spec.ts). */
+const floorNits = (lux: number) => (0.18 * lux) / Math.PI
+const UP = { x: 0, y: 1, z: 0 }
+
+/** The meter's lux on the floor (a meter laid flat, facing up) at `world` from the lamp 'box' alone, as it stands now (needs `/?e2e`). */
+async function meterOnFloor(page: import('@playwright/test').Page, world: { x: number; y: number; z: number }): Promise<number> {
+  return page.evaluate(
+    ([w, n]) => (window as unknown as { __lightStudioE2E: { meterLuxAt(id: string, w: unknown, n?: unknown): number | null } }).__lightStudioE2E.meterLuxAt('box', w, n) as number,
+    [world, UP] as const,
+  )
+}
+
+test('the picture agrees with the meter for a boxed lamp: on its axis within 0.15 stop, 30° off within 0.3 stop', async ({ page }) => {
+  test.setTimeout(180_000)
+  const cases: [string, Record<string, unknown>][] = [
+    ['Large soft box, casting', {}],
+    ['30° grid, spill control 100%', { grid: true, gridDeg: 30, spillControl: 1 }],
+    ['30° grid, spill control 50%', { grid: true, gridDeg: 30, spillControl: 0.5 }],
+  ]
+  for (const [title, box] of cases) {
+    const floor = await floorUnder(page, title, box)
+    const meter = { on: await meterOnFloor(page, ON_AXIS), off: await meterOnFloor(page, OFF_AXIS) }
+    const stops = { on: Math.log2(floor.on / floorNits(meter.on)), off: Math.log2(floor.off / floorNits(meter.off)) }
+    console.log(`${title}: floor nits`, floor, 'meter lux', meter, 'render vs meter (stops)', stops)
+    expect(meter.on, title).toBeGreaterThan(0)
+    expect(Math.abs(stops.on), `${title}, on axis`).toBeLessThan(0.15)
+    expect(Math.abs(stops.off), `${title}, 30° off`).toBeLessThan(0.3)
+  }
+})
+
 /** A grey board 60 x 60 cm, 2 cm thick, lying flat with its top `aboveM` above the face (behind it, facing the proxy's apex up the axis). */
 const boardBehind = (aboveM: number) => ({
   id: 'board', kind: 'prop', name: 'Board 1', parentId: null, visible: true, shape: 'box', color: '#b8b8b8', surface: 'paint', castShadow: true, receiveShadow: true,
@@ -311,6 +341,12 @@ test('journey: add a Large soft box, set a strip with a 30° grid, reload, it is
   await activate(page, box.getByRole('button', { name: '30°', exact: true }))
   await expect(box.getByRole('button', { name: '30°', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const lumens = await page.getByLabel('Output (lumens) value', { exact: true }).inputValue()
+  // Aimed again, now straight down at the floor below (the drawer's Aim: a target ahead, held in the bounds): the inspector reads At target.
+  await activate(page, page.getByRole('button', { name: 'Aim', exact: true }))
+  const atTarget = page.getByLabel('At target', { exact: true })
+  await expect(atTarget).toBeVisible()
+  const readingBefore = (await atTarget.textContent())!.trim()
+  expect(readingBefore).toMatch(/lux/)
   await settled(page)
   const before = await luminanceAtWorld(page, TARGET)
   requireFloatTargets(before === null)
@@ -324,9 +360,10 @@ test('journey: add a Large soft box, set a strip with a 30° grid, reload, it is
   await expect(box.getByLabel('Honeycomb grid', { exact: true })).toBeChecked()
   await expect(box.getByRole('button', { name: '30°', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByLabel('Output (lumens) value', { exact: true })).toHaveValue(lumens)
+  await expect(page.getByLabel('At target', { exact: true })).toHaveText(readingBefore)
   await settled(page)
   const after = (await luminanceAtWorld(page, TARGET)) as number
-  console.log('Target reading before / after reload:', before, after)
+  console.log('Target reading before / after reload:', readingBefore, before, after)
   expect(Math.abs(after / (before as number) - 1)).toBeLessThan(0.01)
 })
 

@@ -242,7 +242,7 @@ for (const tier of LIGHT_TIERS) test(`the same illuminance from a sun, a point l
 })
 
 // Three applies a (1 - F0) energy-conservation factor to the diffuse of its punctual lights (sun, spot, point) and not to area lights.
-// So on a dielectric surface (F0 0.04) a soft box reads about 4% (0.06 stop) brighter than a point, spot or sun of the same
+// So on a dielectric surface (F0 0.04) an area light (here a panel; a soft box's face is one too) reads about 4% (0.06 stop) brighter than a point, spot or sun of the same
 // illuminance. Accepted (docs/known-limitations.md): `softboxNits` stays the physically right conversion. The bounds fail if the
 // offset grows, disappears unexpectedly or reverses. On a black plane only the specular term is left, and there the two agree.
 for (const tier of LIGHT_TIERS) test(`a soft box agrees with a point light within the renderer's diffuse model${tierTitle(tier)}`, async ({ page }) => {

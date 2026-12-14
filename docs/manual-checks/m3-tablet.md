@@ -39,7 +39,7 @@ Words used below:
      - Expected: the picker opens from the ring, and the cube appears in the scene where you held.
      - If the picker shows `cube.glb` greyed out (it cannot be picked), write that down with the folder it was in, and Mark Fail: the app cannot then import models on the iPad. Also write down if the picker does not open at all.
 2. **Light.** Tap **Light** in the stage switch. Hold on empty floor.
-   - Expected items: Sun, Moon, Fresnel spot, Large soft box, Small LED panel, Practical bulb, Bounce board, Flag, Diffusion frame, Snap, Environment, Layout view, Lit view, Clay view.
+   - Expected items: Sun, Moon, Fresnel spot, Monolight, Large soft box, Small LED panel, Practical bulb, Bounce board, Flag, Diffusion frame, Snap, Environment, Layout view, Lit view, Clay view.
    - Pick **Fresnel spot**. It appears over the spot you held, already aimed at the nearest object (its beam points at it), and the view switches to Lit.
 3. **Camera.** Tap **Camera**. The view becomes the Camera stage's layout (the camera view large, the editor small in the bottom left corner; with no camera yet the large view says "No camera"). Tap the Add button.
    - Expected items: Camera, Editor view, Camera view, Split view, Inset view, Depth of field, False colour, Frame guides, Quality. Pick **Camera**: it is added aimed at the nearest object.
@@ -75,7 +75,7 @@ Words used below:
    - Expected: the box turns about the vertical as far as your finger goes round it, in rotate steps from where it started with Snap on.
 5. **Tap to place.** Tap an empty spot on the floor in the plan, then the Add button → Cylinder.
    - Expected: a cross marks the tapped spot; the cylinder is added there and the cross goes.
-6. **Lights in the plan.** Each light shows where it shines: a spot as a wedge with its spread angle, a soft box as a half disc, a bulb as a circle. A camera shows its field of view as a wedge.
+6. **Lights in the plan.** Each light shows where it shines: a spot as a wedge with its spread angle; a lamp with a soft box (the Large soft box is a monolight with a box fitted) as its dot with the box's face drawn as a thick line in front of it and a half disc, or, with a grid on, a wedge of the grid's angle; a bulb as a circle. A lamp with a box aimed straight down shows the box's outline round its dot. A camera shows its field of view as a wedge.
 
 ## E. The wall tool, target dots and the side view
 
@@ -203,6 +203,17 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 13. **Camera placement (camera-placement design).** Add a table (Height 0.75) and select it. In the Camera stage, add a camera with **+**, then another: Camera 1 stands a few metres from the table on your side of it, at eye height, looking at the table; Camera 2 is a second angle about 30° round, not on top of Camera 1. The camera grid shows two different shots. In the Camera stage, the small plan shows the table and cameras large enough to drag; back in the Set stage the plan shows the whole set.
    - Pass: each new camera is a readable shot of the table from a new angle; the small plan is usable.
 
+The next four steps check the soft box fitted to a lamp (light modifiers design) on the iPad's GPU (Metal): its new shaders, its speed and its shadows. Use the PC's address. In the Light stage, set up: a box on the floor, and a **Large soft box** (a monolight with a soft box fitted; it casts shadows) aimed at it, in a camera view (Lit).
+
+14. **The new shaders compile.** With the Large soft box added, look at the picture, then open the Light stage ring and add a **Monolight**; select it and in the drawer's Modifier group pick **Add modifier → Soft box**, and turn on **Cast shadows**.
+   - Pass: both lamps light the box and the floor, and the box casts a soft shadow from each; the picture never goes black, white or blank, and the page does not reload. If you can attach Safari's Web Inspector from a Mac, write down any red shader or WebGL error in its console (none expected).
+15. **Speed with boxed lamps.** With **one** boxed casting lamp, then with **four** (add three more Large soft boxes, all casting, aimed at the box), for each tier (Camera ring → Quality → High, Medium, Low): orbit the view and drag one lamp with the gizmo.
+   - Write down for each count and tier: **smooth**, **behind** or **jerky**. Pass: the tier the timing test chose (J1) is smooth with one boxed lamp and at least usable with four. Set Quality back to **Automatic** afterwards.
+16. **The penumbra looks right.** With one Large soft box (the others deleted), watch the box's shadow on the floor while you: drag the lamp closer to the box (Distance to subject in the drawer's soft box Position group), then farther; set the box's Width and Height larger, then smaller; then switch Shape to **Strip** and turn the Rotation.
+   - Pass: the shadow is softer with the lamp closer or the box larger and harder farther away or smaller; a strip's shadow is soft along the strip and narrower (harder) across it, and turns with it; where the box touches the floor its shadow is sharp, and it softens away from the contact.
+17. **A grid cuts the light.** Turn on **Honeycomb grid** at 20°, with Spill control 100%. Then try 40°, and Spill control 50%.
+   - Pass: at 20° the light falls into a clearly smaller pool on the floor with darker surroundings than without the grid; at 40° the pool is wider; at Spill control 50% some light comes back outside the pool. The box's shadow is still there.
+
 ## Results
 
 | | iPad | Android tablet (if any) |
@@ -241,6 +252,11 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K11, findable tools: Rotate on the bar turns the box; the hint shows once; nothing overlaps in portrait | | |
 | K12, plan fit: opens on the whole set; Fit returns to it | | |
 | K13, camera placement: a readable first shot; the second camera a new angle; the small plan usable | | |
+| K14, boxed lamps render (no black screen, no reload); any console shader error | | |
+| K15, 1 boxed casting lamp, High / Medium / Low: smooth / behind / jerky | | |
+| K15, 4 boxed casting lamps, High / Medium / Low: smooth / behind / jerky | | |
+| K16, penumbra: bigger or closer softer; strip narrow across; contact sharp | | |
+| K17, a grid visibly cuts the light; spill control brings some back | | |
 
 **Pass / Fail**
 
@@ -304,6 +320,10 @@ For each step, besides Pass or Fail, write down how it **felt**: **fine enough**
 | K11 | | | |
 | K12 | | | |
 | K13 | | | |
+| K14 | | | |
+| K15 | | | |
+| K16 | | | |
+| K17 | | | |
 
 Anything else odd: ______________
 
