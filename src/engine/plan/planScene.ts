@@ -209,7 +209,10 @@ export function planObjects(): { id: string; name: string; label: string; at: Pl
     const f = footprintOf(node.id)
     if (f) out.push({ id: node.id, name: node.name, label: node.name, at: { x: (f.box.minX + f.box.maxX) / 2, z: (f.box.minZ + f.box.maxZ) / 2 } })
   }
-  // Objects sharing a name are told apart by their place in the scene's order: "Box, 1 of 2" (deferred-minors B2).
+  // Objects sharing a name are told apart by their place in the scene's order (`nodeOrder`, as the Objects list shows it; the nodes' keys
+  // are not it: an undone delete puts a node's key last): "Box, 1 of 2" (deferred-minors B2).
+  const order = new Map(useDocumentStore.getState().doc.nodeOrder.map((id, i) => [id, i]))
+  out.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity))
   const count = new Map<string, number>()
   for (const o of out) count.set(o.name, (count.get(o.name) ?? 0) + 1)
   const seen = new Map<string, number>()

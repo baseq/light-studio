@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import { gelTint, linearToSrgbHex } from '../../core/light/gels'
 import { forwardOf } from '../../core/scene/aim'
-import { addNode, setTarget, updateNode } from '../../core/scene/edit'
+import { addNode, removeNode, setTarget, updateNode } from '../../core/scene/edit'
 import { createBoard, createCamera, createEmptyScene, createFrame, createLight, createProp, createWall } from '../../core/schema/factory'
 import { wallTransform } from '../../core/scene/walls'
 import { planToScreen } from '../../core/view/plan'
@@ -1102,6 +1102,20 @@ describe('objects in the plan can be found by name (UX review p4)', () => {
     expect(E().selectedId).toBe('b')
     expect(screen.getByRole('button', { name: 'Box, 1 of 2' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Table' })).toBeInTheDocument()
+  })
+
+  it('numbers shared names in the scene’s order (the Objects list’s), which a delete and its undo keep (B2 review)', () => {
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box'), id: 'a' }))
+    S().apply((d) => addNode(d, { ...createProp('box', 'Box'), id: 'b' }))
+    S().apply((d) => removeNode(d, 'a'))
+    S().undo()
+    // The undo puts 'a' back at the end of the nodes' keys, but first in the scene's order.
+    expect(Object.keys(S().doc.nodes).indexOf('a')).toBeGreaterThan(Object.keys(S().doc.nodes).indexOf('b'))
+    place('a', [-1, 0, 0], 0, boxMesh())
+    place('b', [1, 0, 0], 0, boxMesh())
+    render(<PlanOverlay />)
+    fireEvent.click(screen.getByRole('button', { name: 'Box, 1 of 2' }))
+    expect(E().selectedId).toBe('a')
   })
 
   it('none for a hidden object, one outside the plan in view, or while drawing walls', () => {

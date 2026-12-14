@@ -45,8 +45,8 @@ export function QualitySettings({ onChosen }: { onChosen(): void }) {
   return (
     <div role="dialog" aria-label="Quality settings" className="flex flex-col gap-1 p-2">
       <h2 className="px-1 pb-1 text-sm font-semibold">{qualityInUse(tier, choice, testing)}</h2>
-      {/* The arrow keys choose without closing (a click chooses and closes): deferred-minors B1. */}
-      <div role="radiogroup" aria-label="Quality" className="flex flex-col gap-1" onKeyDown={(e) => radioKeyDown(e, CHOICES, choice, chooseQuality)}>
+      {/* The arrow keys choose without closing (a click chooses and closes): deferred-minors B1. A held key does not run through every tier. */}
+      <div role="radiogroup" aria-label="Quality" className="flex flex-col gap-1" onKeyDown={(e) => !e.repeat && radioKeyDown(e, CHOICES, choice, chooseQuality)}>
         {CHOICES.map((c) => {
           const on = choice === c
           return (

@@ -6,6 +6,11 @@ import { useDocumentStore } from '../store/documentStore'
 import { useAppearanceStore } from '../store/appearanceStore'
 import { SceneMenu } from './SceneMenu'
 
+afterEach(() => {
+  localStorage.clear()
+  useAppearanceStore.setState({ choice: 'automatic', deviceDark: false, dark: false })
+})
+
 beforeEach(() => {
   useDocumentStore.getState().setReadOnly(false)
   useDocumentStore.getState().load(createEmptyScene('Kitchen', 0))

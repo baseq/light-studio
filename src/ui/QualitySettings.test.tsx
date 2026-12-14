@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { BENCHMARK, type QualityTestResult } from '../core/view/quality'
 import { QUALITY_CHOICE_KEY, QUALITY_TEST_KEY, readQualitySettings as initQualitySettings, setQualityTestRunner } from '../engine/qualitySettings'
@@ -99,4 +99,19 @@ it('one Tab stop (the chosen one); the arrow keys move and choose, wrapping, wit
   await userEvent.keyboard('{ArrowUp}{ArrowUp}')
   expect(screen.getAllByRole('radio').at(-1)).toHaveAttribute('aria-checked', 'true')
   expect(chosen).not.toHaveBeenCalled()
+})
+
+it('an arrow with a modifier is the browser’s (Alt+Left: back), and a held key does not run through every tier (B1 review)', async () => {
+  initQualitySettings()
+  settings()
+  const first = screen.getAllByRole('radio').find((r) => r.tabIndex === 0)!
+  first.focus()
+  const before = useEditorStore.getState().qualityChoice
+  await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}{Control>}{ArrowDown}{/Control}')
+  expect(useEditorStore.getState().qualityChoice).toBe(before)
+  fireEvent.keyDown(first, { key: 'ArrowDown', repeat: true })
+  expect(useEditorStore.getState().qualityChoice).toBe(before)
+  fireEvent.keyDown(first, { key: 'ArrowDown' })
+  expect(useEditorStore.getState().qualityChoice).not.toBe(before)
+  expect(localStorage.getItem(QUALITY_CHOICE_KEY)).toBe(useEditorStore.getState().qualityChoice)
 })
