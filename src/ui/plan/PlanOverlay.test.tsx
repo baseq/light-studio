@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { PLAN_INK } from './planInk'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import { gelTint, linearToSrgbHex } from '../../core/light/gels'
@@ -172,12 +173,12 @@ describe('PlanOverlay', () => {
     render(<PlanOverlay />)
     const gelled = screen.getByTestId('beam-g')
     expect(gelled.getAttribute('fill')).toBe(linearToSrgbHex(gelTint(3200, blue)))
-    expect(gelled.getAttribute('fill')).not.toBe('#fcd34d')
-    expect(gelled.getAttribute('stroke')).toBe('#b45309')
+    expect(gelled.getAttribute('fill')).not.toBe(PLAN_INK.lightFill)
+    expect(gelled.getAttribute('stroke')).toBe(PLAN_INK.light)
     expect(screen.getByTestId('beam-b').getAttribute('fill')).toBe('#ff0000')
-    expect(screen.getByTestId('beam-b').getAttribute('stroke')).toBe('#b45309')
-    expect(screen.getByTestId('beam-n').getAttribute('fill')).toBe('#fcd34d')
-    expect(screen.getByTestId('beam-n').getAttribute('stroke')).toBe('#b45309')
+    expect(screen.getByTestId('beam-b').getAttribute('stroke')).toBe(PLAN_INK.light)
+    expect(screen.getByTestId('beam-n').getAttribute('fill')).toBe(PLAN_INK.lightFill)
+    expect(screen.getByTestId('beam-n').getAttribute('stroke')).toBe(PLAN_INK.light)
   })
 
   it('a camera’s horizontal field of view is written beside it', () => {
@@ -753,7 +754,7 @@ describe('PlanOverlay: the scene bounds (M3 Task 5b)', () => {
     expect(Number(outline.getAttribute('y'))).toBeCloseTo(nw.y, 9)
     expect(Number(outline.getAttribute('width'))).toBeCloseTo(se.x - nw.x, 9)
     expect(Number(outline.getAttribute('height'))).toBeCloseTo(se.y - nw.y, 9)
-    expect(outline).toHaveAttribute('stroke', '#a8a08e')
+    expect(outline).toHaveAttribute('stroke', PLAN_INK.bounds)
     expect(outline).toHaveAttribute('stroke-width', '1.5')
     expect(outline.getAttribute('stroke-dasharray')).toBeTruthy()
     expect(outline).toHaveAttribute('fill', 'none')
@@ -761,7 +762,7 @@ describe('PlanOverlay: the scene bounds (M3 Task 5b)', () => {
     const tint = screen.getByTestId('plan-bounds-tint')
     expect(tint).toHaveAttribute('fill-rule', 'evenodd')
     expect(tint).toHaveAttribute('fill', '#000000')
-    expect(tint).toHaveAttribute('fill-opacity', '0.04')
+    expect(tint).toHaveAttribute('fill-opacity', PLAN_INK.outsideOpacity)
     // Page corners for the e2e tests.
     const g = screen.getByTestId('plan-bounds')
     expect(Number(g.getAttribute('data-left'))).toBeCloseTo(nw.x, 9)
@@ -803,7 +804,7 @@ describe('PlanOverlay: bounce boards (M3 Task 5c)', () => {
     expect(line.getAttribute('stroke')).toBe('#ffffff')
     expect(Number(line.getAttribute('stroke-width'))).toBeGreaterThanOrEqual(5)
     // White and silver get a dark outline under them.
-    expect(screen.getByTestId('board-outline-b').getAttribute('stroke')).toBe('#1f2328')
+    expect(screen.getByTestId('board-outline-b').getAttribute('stroke')).toBe(PLAN_INK.ink)
     expect(screen.getByText('Bounce board 1')).toBeTruthy()
   })
 

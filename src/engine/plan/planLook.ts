@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { useAppearanceStore } from '../../store/appearanceStore'
 import { planFrustum, type PlanView } from '../../core/view/plan'
 import { hideEditorOnly, hideFlagged, PLAN_HIDDEN, showHidden } from '../editorOnly'
 
@@ -29,6 +30,26 @@ export const PLAN_COLOURS = {
   outline: [0x26 / 255, 0x26 / 255, 0x26 / 255],
 } as const
 
+const hex = (h: number) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255] as const
+/**
+ * The plan on dark paper (dark-appearance design, rule 4): near-black paper and a dim grid, objects mid-grey from above and darker at their
+ * sides, with a light outline. The same roles as `PLAN_COLOURS`.
+ */
+export const PLAN_COLOURS_DARK = {
+  paper: hex(0x15171b),
+  fine: hex(0x1b1e23),
+  minor: hex(0x23272d),
+  major: hex(0x2f343b),
+  axis: hex(0x4b525c),
+  top: hex(0x6b7079),
+  side: hex(0x3a3e45),
+  outline: hex(0xe8e8e8),
+} as const
+
+type PlanPalette = { readonly [K in keyof typeof PLAN_COLOURS]: readonly number[] }
+/** The plan's palette for the interface's appearance now. */
+export const planColours = (dark: boolean): PlanPalette => (dark ? PLAN_COLOURS_DARK : PLAN_COLOURS)
+
 /**
  * How steeply the fill darkens as a surface turns away from straight up: grey = mix(side, top, facing^PLAN_SHADE_POWER). Flat tops (a box,
  * a cylinder) stay the top grey; a ball darkens towards its rim (halfway out already a third of the way to the side grey), so a sphere and a
@@ -42,7 +63,23 @@ export const PLAN_EYE_Y = 1000
 const PLAN_DEPTH = 2000
 
 const vec3 = (c: readonly number[]) => new THREE.Vector3(c[0], c[1], c[2])
-const PAPER = new THREE.Color().setRGB(PLAN_COLOURS.paper[0], PLAN_COLOURS.paper[1], PLAN_COLOURS.paper[2], THREE.SRGBColorSpace)
+const paperOf = (c: PlanPalette) => new THREE.Color().setRGB(c.paper[0]!, c.paper[1]!, c.paper[2]!, THREE.SRGBColorSpace)
+const PAPER = paperOf(PLAN_COLOURS)
+const PAPER_DARK = paperOf(PLAN_COLOURS_DARK)
+const setVec3 = (u: THREE.IUniform, c: readonly number[]) => (u.value as THREE.Vector3).set(c[0]!, c[1]!, c[2]!)
+
+/** Gives the plan's materials the palette of the appearance now (a few uniform copies per drawn plan). */
+function applyPalette(l: ReturnType<typeof planLook>, c: PlanPalette): void {
+  const g = l.grid.material.uniforms
+  setVec3(g.uPaper!, c.paper)
+  setVec3(g.uFine!, c.fine)
+  setVec3(g.uMinor!, c.minor)
+  setVec3(g.uMajor!, c.major)
+  setVec3(g.uAxis!, c.axis)
+  setVec3(l.fill.uniforms.uTop!, c.top)
+  setVec3(l.fill.uniforms.uSide!, c.side)
+  setVec3(l.outline.uniforms.uColour!, c.outline)
+}
 
 const MESH_PARS = /* glsl */ `
 #include <common>
@@ -278,7 +315,9 @@ export function drawPlan(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: TH
   syncPlanCamera(camera, view, width, height)
   gl.toneMapping = THREE.NoToneMapping
   gl.toneMappingExposure = 1
-  gl.setClearColor(PAPER, 1)
+  const dark = useAppearanceStore.getState().dark
+  applyPalette(l, planColours(dark))
+  gl.setClearColor(dark ? PAPER_DARK : PAPER, 1)
   gl.clear()
   placePlanGrid(l.grid, view, width, height)
   l.grid.material.uniforms.uMpp!.value = view.metresPerPixel

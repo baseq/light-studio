@@ -26,15 +26,16 @@ import { liveViews, subscribeLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
 import { useResolvedNode } from '../../store/resolvedNode'
+import { PLAN_INK } from './planInk'
 
-/** The side view's colours: the plan's paper and inks (they do not follow the app's theme: the plan's paper does not). */
-const INK = '#1f2328'
-const PAPER = '#f4f2ec'
-const FLOOR = '#6b6b6b'
-const LIGHT = '#b45309'
-const LIGHT_FILL = '#fcd34d'
-const CAMERA = '#0369a1'
-const SELECTION = '#2563eb'
+/** The side view's colours: the plan's paper and inks, following the appearance (planInk.ts). */
+const INK = PLAN_INK.ink
+const PAPER = PLAN_INK.paper
+const FLOOR = PLAN_INK.floor
+const LIGHT = PLAN_INK.light
+const LIGHT_FILL = PLAN_INK.lightFill
+const CAMERA = PLAN_INK.camera
+const SELECTION = PLAN_INK.selection
 
 /**
  * A drag released while moving must not fling: Chromium would then eat the click of the next tap (on Undo, say), as on the canvas and the

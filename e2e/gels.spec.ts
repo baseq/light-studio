@@ -134,5 +134,5 @@ test('the gel is in the light’s settings drawer, a custom colour is one step, 
   await activate(page, page.getByRole('radiogroup', { name: 'View', exact: true }).getByRole('radio', { name: 'Plan', exact: true }))
   await settled(page)
   await expect(page.getByTestId(`beam-${id}`)).toHaveAttribute('fill', '#00ff00')
-  await expect(page.getByTestId(`beam-${id}`)).toHaveAttribute('stroke', '#b45309')
+  await expect(page.getByTestId(`beam-${id}`)).toHaveAttribute('stroke', 'var(--plan-light)')
 })

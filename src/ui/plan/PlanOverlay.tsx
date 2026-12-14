@@ -10,7 +10,6 @@ import { boxGap, diffusionFan, directionOfYaw, FAN_SPREAD_DEG, movedOnPlan, plan
 import { labelBox, placeLabels, type LabelRequest, type LabelSpot, type SymbolBox } from '../../core/view/planLabels'
 import type { Rect } from '../../core/view/viewRects'
 import { getObject } from '../../engine/objectRegistry'
-import { PLAN_COLOURS } from '../../engine/plan/planLook'
 import { dragKeys, useReadoutClearedOnUnmount } from './planDrag'
 import {
   commitPlanEdit,
@@ -42,21 +41,22 @@ import { requestPlanFit } from '../../engine/plan/PlanCamera'
 import { liveViews, subscribeLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
 import { useEditorStore } from '../../store/editorStore'
+import { PLAN_INK } from './planInk'
 
-/** The overlay's colours, on the plan's paper (they do not follow the app's theme: the paper does not). */
-const INK = '#1f2328'
-const PAPER = '#f4f2ec'
-const LIGHT = '#b45309'
-const LIGHT_FILL = '#fcd34d'
-const CAMERA = '#0369a1'
-const ACTIVE_CAMERA = '#c2410c'
-const SELECTION = '#2563eb'
-/** The bounds' outline: the plan grid's axis colour (as `#rrggbb`). */
-const BOUNDS_LINE = `#${PLAN_COLOURS.axis.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`
-/** How much darker the paper outside the bounds is drawn (black at this opacity: about 4% darker than the paper). */
-const OUTSIDE_TINT = 0.04
+/** The overlay's colours, on the plan's paper: theme variables that follow the appearance with the paper (planInk.ts). */
+const INK = PLAN_INK.ink
+const PAPER = PLAN_INK.paper
+const LIGHT = PLAN_INK.light
+const LIGHT_FILL = PLAN_INK.lightFill
+const CAMERA = PLAN_INK.camera
+const ACTIVE_CAMERA = PLAN_INK.activeCamera
+const SELECTION = PLAN_INK.selection
+/** The bounds' outline: the plan grid's axis colour. */
+const BOUNDS_LINE = PLAN_INK.bounds
+/** How much darker the paper outside the bounds is drawn (black at this opacity). */
+const OUTSIDE_TINT = PLAN_INK.outsideOpacity
 /** An object seen edge-on (a standing plane): drawn as a line in the plan's outline colour. */
-const EDGE_ON = '#262626'
+const EDGE_ON = PLAN_INK.edgeOn
 
 /** How far the rotate handle sits outside the selected object's bounds, along its heading (CSS px). */
 export const ROTATE_HANDLE_GAP_PX = 40

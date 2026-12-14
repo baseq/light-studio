@@ -8,6 +8,7 @@ import { MenuBackdrop } from './MenuBackdrop'
 import { NewSceneDialog } from './NewSceneDialog'
 import { Popup } from './Popup'
 import { useDismiss } from './useDismiss'
+import { useAppearanceStore, type AppearanceChoice } from '../store/appearanceStore'
 
 type SceneSummary = { id: string; title: string; modified: number }
 type SceneListing = { list(): Promise<SceneSummary[]> }
@@ -103,6 +104,7 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
               >
                 Delete scene
               </Button>
+              <AppearanceChoice />
             </>
           ) : (
             <>
@@ -176,6 +178,35 @@ export function SceneMenu({ storage, sceneId, onNew, onOpen, onDelete }: Props) 
           </div>
         </Modal>
       )}
+    </div>
+  )
+}
+
+const APPEARANCES: { choice: AppearanceChoice; label: string }[] = [
+  { choice: 'automatic', label: 'Automatic' },
+  { choice: 'light', label: 'Light' },
+  { choice: 'dark', label: 'Dark' },
+]
+
+/** The interface's appearance (dark-appearance design, rule 1): kept on the device, not in the scene; the menu stays open to compare. */
+function AppearanceChoice() {
+  const choice = useAppearanceStore((s) => s.choice)
+  const choose = useAppearanceStore((s) => s.choose)
+  return (
+    <div className="mt-1 flex flex-col gap-1 border-t pt-2">
+      <span id="appearance-label" className="px-2 text-xs font-medium text-muted-foreground">
+        Appearance
+      </span>
+      <div role="radiogroup" aria-labelledby="appearance-label" className="flex gap-1">
+        {APPEARANCES.map((a) => {
+          const on = choice === a.choice
+          return (
+            <Button key={a.choice} role="radio" aria-checked={on} variant={on ? 'active' : 'default'} className="flex-1 px-2" onClick={() => choose(a.choice)}>
+              {a.label}
+            </Button>
+          )
+        })}
+      </div>
     </div>
   )
 }

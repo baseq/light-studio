@@ -48,6 +48,14 @@ it('stops listening for it when it unmounts', () => {
   expect(three.invalidate).not.toHaveBeenCalled()
 })
 
+it('asks for a frame when the appearance turns dark or light (the plan is drawn in its palette: dark-appearance design)', async () => {
+  const { useAppearanceStore } = await import('../store/appearanceStore')
+  render(<FrameRequester />)
+  three.invalidate.mockClear()
+  useAppearanceStore.setState({ dark: !useAppearanceStore.getState().dark })
+  expect(three.invalidate).toHaveBeenCalled()
+})
+
 it('asks for a frame on a document change', () => {
   render(<FrameRequester />)
   three.invalidate.mockClear()

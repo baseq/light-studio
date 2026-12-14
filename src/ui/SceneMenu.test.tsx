@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createEmptyScene } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
+import { useAppearanceStore } from '../store/appearanceStore'
 import { SceneMenu } from './SceneMenu'
 
 beforeEach(() => {
@@ -62,6 +63,23 @@ it('offers no layout to switch to: the stage screen is the only one (M3)', async
   await userEvent.click(screen.getByRole('button', { name: /^Scene menu/ }))
   expect(screen.getByRole('button', { name: 'New scene' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /^Use the/ })).toBeNull()
+})
+
+it('offers Appearance: Automatic, Light or Dark, the choice marked; choosing keeps the menu open and edits no scene (dark-appearance design)', async () => {
+  localStorage.clear()
+  useAppearanceStore.setState({ choice: 'automatic', deviceDark: false, dark: false })
+  setup()
+  await userEvent.click(screen.getByRole('button', { name: /^Scene menu/ }))
+  const group = screen.getByRole('radiogroup', { name: 'Appearance' })
+  const radios = within(group).getAllByRole('radio')
+  expect(radios.map((r) => r.textContent)).toEqual(['Automatic', 'Light', 'Dark'])
+  expect(within(group).getByRole('radio', { name: 'Automatic' })).toHaveAttribute('aria-checked', 'true')
+  const doc = useDocumentStore.getState().doc
+  await userEvent.click(within(group).getByRole('radio', { name: 'Dark' }))
+  expect(useAppearanceStore.getState()).toMatchObject({ choice: 'dark', dark: true })
+  expect(within(group).getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true')
+  expect(within(group).getByRole('radio', { name: 'Automatic' })).toHaveAttribute('aria-checked', 'false')
+  expect(useDocumentStore.getState().doc).toBe(doc)
 })
 
 describe('the New scene dialog (M3 Task 5b)', () => {

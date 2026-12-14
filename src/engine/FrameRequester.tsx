@@ -7,6 +7,7 @@ import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_VIEW_ONLY_KEYS, OVERLAY_ONLY_KEYS, useEditorStore, type EditorState } from '../store/editorStore'
 import { markCameraViewDirty, requestEditorFrame, requestFrame, setFrameInvalidator } from './frames'
 import { subscribeRegistry } from './objectRegistry'
+import { useAppearanceStore } from '../store/appearanceStore'
 
 /**
  * What an editor-state write changed of what the canvas shows: nothing (only what DOM overlays read, OVERLAY_ONLY_KEYS, or nothing at all:
@@ -69,7 +70,9 @@ export function FrameRequester() {
         const change = editorChange(state, prev)
         if (change === 'canvas') ask()
         else if (change === 'editor') requestEditorFrame()
-      }), subscribeRegistry(ask)]
+      }), subscribeRegistry(ask),
+      // The plan is drawn in the appearance's palette (dark-appearance design); the camera view does not change with it.
+      useAppearanceStore.subscribe((state, prev) => state.dark !== prev.dark && requestEditorFrame())]
     canvas.addEventListener('webglcontextrestored', ask)
     ask()
     return () => {
