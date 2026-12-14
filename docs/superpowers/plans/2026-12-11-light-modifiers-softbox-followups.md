@@ -65,3 +65,13 @@ Minor findings from the task and final reviews, deferred (not fixed on this bran
 - Final: parked — meterLuxAt hook repeats meterLux's area line with a normal instead of calling it; doc overstates — Ruling: numbers agree; cleanup (optional normal on meterLux) can wait.
 - Final: parked — areaLightMask.test.ts install-order test may not reload three's ShaderChunk under vi.resetModules — Ruling: assertion passes either way; verify in a later cleanup.
 - Final: parked — softboxProfile allocates a closure per call — Ruling: negligible.
+
+## Owner decisions (2026-12-14)
+
+- Accepted: soft box shadows only within 60° of the axis (R12).
+- Accepted: the hidden shadow spot keeps a 60% share, so shadows are no darker than 40% of full light.
+- Accepted for now: a gridded tall strip shadows only the middle of a standing figure.
+- Accepted: aimed lamps stay without roll; the box's Rotation turns it.
+- Accepted: the 0.6 m line for converting old soft boxes stays.
+- To do: Reset to defaults keeps a switched-off box off (replaces the Task 8 owner-call line above).
+- To do: dropped props ignore the soft box body and land on what is below it.
