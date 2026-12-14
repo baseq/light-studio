@@ -2,6 +2,7 @@ import { LIGHT_PRESETS } from '../../core/light/presets'
 import { viewCameraOf } from '../../core/view/viewCamera'
 import { resolveNode } from '../../core/scene/resolve'
 import { transformOf } from '../../core/scene/walls'
+import { parentToWorld } from '../../core/scene/world'
 import { CAMERA_LIMIT_REASON, canAddCamera, canDuplicate } from '../../core/scene/cameraLimit'
 import { hasTarget, isAimable, setVisible } from '../../core/scene/edit'
 import type { PropShape, SceneNode, Vec3 } from '../../core/schema/types'
@@ -104,11 +105,11 @@ export { AIMED_ROTATE_REASON }
  * and stands on the floor: Move, Duplicate, Delete, Hide and Settings only.
  *
  * Given `hold` (the ring a hold opened), it ends with "Add here", which opens the stage's add ring at the same place (hit-areas design, rule
- * 2): disabled in a read-only scene and when the hold met no floor.
+ * 2): disabled only in a read-only scene (it adds near the object held, `addHerePoint`).
  */
 export function objectRingItems(node: SceneNode, isActiveCamera: boolean, hold?: { floorPoint: Vec3 | null }): RingItem[] {
   const readOnly = doc().readOnly
-  const addHere = hold ? [item('Add here', { disabled: readOnly || hold.floorPoint === null })] : []
+  const addHere = hold ? [item('Add here', { disabled: readOnly })] : []
   if (node.kind === 'wall')
     return [
       item('Move'),
@@ -138,6 +139,23 @@ export function objectRingItems(node: SceneNode, isActiveCamera: boolean, hold?:
   ]
 }
 
+/** How far from the floor under the object held "Add here" may add, in metres on the floor (deferred-minors A1). */
+export const ADD_HERE_REACH_M = 2
+
+/**
+ * Where "Add here" adds: the floor point held when within `ADD_HERE_REACH_M` of the floor under the held object (at `held`, world), else the
+ * point that far from it towards the point held; with no floor point, the floor under the object.
+ */
+export function addHerePoint(held: Vec3, floorPoint: Vec3 | null): Vec3 {
+  const under = { x: held.x, y: 0, z: held.z }
+  if (!floorPoint) return under
+  const dx = floorPoint.x - under.x
+  const dz = floorPoint.z - under.z
+  const d = Math.hypot(dx, dz)
+  if (d <= ADD_HERE_REACH_M) return floorPoint
+  return { x: under.x + (dx / d) * ADD_HERE_REACH_M, y: floorPoint.y, z: under.z + (dz / d) * ADD_HERE_REACH_M }
+}
+
 /** What a ring item acts on, and the screen's part of the actions that need it (a file picker, a settings sheet). */
 export type RingContext = {
   /** Where the press met the floor, when a hold opened the ring there (null from the Add button: then today's placement). */
@@ -164,7 +182,10 @@ const selectOnly = (id: string) => useEditorStore.setState({ selectedId: id })
  */
 export function runRingItem(id: string, ctx: RingContext): void {
   if (id === 'Add here') {
-    if (ctx.floorPoint && ctx.at) editor().openRing({ kind: 'add', at: ctx.at, nodeId: null, floorPoint: ctx.floorPoint, pointerId: null })
+    const held = ctx.nodeId ? resolveNode(doc().doc, activeShot(), ctx.nodeId) : null
+    if (!held || !ctx.at) return
+    const under = parentToWorld(doc().doc, activeShot(), held.parentId, transformOf(held).position)
+    editor().openRing({ kind: 'add', at: ctx.at, nodeId: null, floorPoint: addHerePoint(under, ctx.floorPoint), pointerId: null })
     return
   }
   const at = ctx.floorPoint ?? undefined

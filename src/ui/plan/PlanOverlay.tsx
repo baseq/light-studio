@@ -382,11 +382,16 @@ function fovAngle(s: Extract<PlanSymbol, { kind: 'camera' }>, local: (p: PlanPoi
  * box's light as a half disc on the side it faces (180°), or a circle when it faces the floor; a bulb's as a circle all round (no angle).
  * The sun and moon shine from the sky everywhere: no beam. A gelled light's beam is filled with its gelled colour (as its helper shows it).
  */
+/** A beam's fill: stronger on the dark paper, where a deep gel at the light paper's strength nearly vanishes (deferred-minors A2). */
+const BEAM_OPACITY = 0.22
+const BEAM_OPACITY_DARK = 0.4
+
 function LightBeam({ s, view, local }: { s: LightSymbolOf; view: PlanView; local: (p: PlanPoint) => Local }) {
+  const dark = useAppearanceStore((st) => st.dark)
   if (s.inSky) return null
   const mpp = view.metresPerPixel
   const at = local(s.at)
-  const props = { fill: s.gelColour ?? LIGHT_FILL, fillOpacity: 0.22, stroke: LIGHT, strokeOpacity: 0.75, strokeWidth: 1.25 }
+  const props = { fill: s.gelColour ?? LIGHT_FILL, fillOpacity: dark ? BEAM_OPACITY_DARK : BEAM_OPACITY, stroke: LIGHT, strokeOpacity: 0.75, strokeWidth: 1.25 }
   if (s.lightType === 'point') return <circle data-testid={`beam-${s.id}`} cx={at.x} cy={at.y} r={BULB_PX} {...props} strokeDasharray="3 3" />
   if (!beamAlongFloor(s)) {
     const { centre, r, cutAt } = floorPool(s, view, local)
@@ -494,9 +499,10 @@ function PanelOutline({ id, outline, local, dashed }: { id: string; outline: Pla
 
 /**
  * A diffusion frame (M3 Task 5c-2) seen from above: its cloth edge-on, a white line of its width turned to its heading over a dashed dark
- * outline, with its name.
+ * outline, with its name; on the dark paper, where that outline is light, dashes of the paper over the cloth (deferred-minors A2).
  */
 function FrameSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'frame' }>; local: (p: PlanPoint) => Local }) {
+  const dark = useAppearanceStore((st) => st.dark)
   const a = local(s.a)
   const b = local(s.b)
   const line = { x1: a.x, y1: a.y, x2: b.x, y2: b.y, strokeLinecap: 'butt' as const }
@@ -505,6 +511,7 @@ function FrameSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'frame' }>; 
       <PanelOutline id={s.id} outline={s.outline} local={local} dashed />
       <line data-testid={`frame-outline-${s.id}`} {...line} stroke={INK} strokeWidth={BOARD_OUTLINE_PX} strokeDasharray="4 3" />
       <line data-testid={`frame-${s.id}`} {...line} stroke="#ffffff" strokeWidth={BOARD_PX - 2} />
+      {dark && <line data-testid={`frame-dash-${s.id}`} {...line} stroke={PAPER} strokeWidth={BOARD_PX - 4} strokeDasharray="4 3" />}
     </g>
   )
 }
@@ -512,23 +519,26 @@ function FrameSymbol({ s, local }: { s: Extract<PlanSymbol, { kind: 'frame' }>; 
 /** How far the fan beyond a diffusion frame is drawn: at least this many CSS px, and at least the frame's width; its fill is lighter than a beam's. */
 const FAN_PX = 90
 const FAN_OPACITY = 0.1
+const FAN_OPACITY_DARK = 0.2
 
 /**
  * Beyond a diffusion frame (M3 Task 5c-2) a diffused light spreads wider and softer: a lighter fan from the frame's edges, 60 degrees each
  * side of its normal (`diffusionFan`).
  */
 function DiffusionFan({ s, view, local }: { s: Extract<PlanSymbol, { kind: 'light' }>; view: PlanView; local: (p: PlanPoint) => Local }) {
+  const dark = useAppearanceStore((st) => st.dark)
   const d = s.diffuser
   if (!d) return null
+  const fanOpacity = dark ? FAN_OPACITY_DARK : FAN_OPACITY
   const reach = Math.max(FAN_PX * view.metresPerPixel, Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z))
   if (Math.hypot(d.out.x, d.out.z) < 0.5) {
     // A frame lying flat spreads its light all round below it: a circle out to 60 degrees from straight down, at the floor.
     const c = local(d.centre)
     const r = (Math.hypot(d.b.x - d.a.x, d.b.z - d.a.z) / 2 + d.height * Math.tan((FAN_SPREAD_DEG * Math.PI) / 180)) / view.metresPerPixel
-    return <circle data-testid={`fan-${s.id}`} cx={c.x} cy={c.y} r={r} fill={s.gelColour ?? LIGHT_FILL} fillOpacity={FAN_OPACITY} stroke={LIGHT} strokeOpacity={0.4} strokeWidth={1} strokeDasharray="2 3" />
+    return <circle data-testid={`fan-${s.id}`} cx={c.x} cy={c.y} r={r} fill={s.gelColour ?? LIGHT_FILL} fillOpacity={fanOpacity} stroke={LIGHT} strokeOpacity={0.4} strokeWidth={1} strokeDasharray="2 3" />
   }
   const points = diffusionFan(d.a, d.b, d.out, reach).map((p) => local(p))
-  return <polygon data-testid={`fan-${s.id}`} points={points.map((p) => `${p.x},${p.y}`).join(' ')} fill={s.gelColour ?? LIGHT_FILL} fillOpacity={FAN_OPACITY} stroke={LIGHT} strokeOpacity={0.4} strokeWidth={1} strokeDasharray="2 3" />
+  return <polygon data-testid={`fan-${s.id}`} points={points.map((p) => `${p.x},${p.y}`).join(' ')} fill={s.gelColour ?? LIGHT_FILL} fillOpacity={fanOpacity} stroke={LIGHT} strokeOpacity={0.4} strokeWidth={1} strokeDasharray="2 3" />
 }
 
 /** The colour a light's, camera's, board's or frame's aim is drawn in. */

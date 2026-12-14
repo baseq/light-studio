@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { DARK_PILL_EDGE } from './darkPillEdge'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { Button } from './components/ui/button'
@@ -30,7 +31,7 @@ export function EditorNotice() {
     <div
       role="status"
       aria-label="Notice"
-      className="fixed bottom-20 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full bg-black/80 py-1 pl-4 pr-1 text-sm font-medium text-white shadow-md"
+      className={`fixed bottom-20 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-full bg-black/80 py-1 pl-4 pr-1 text-sm font-medium text-white shadow-md ${DARK_PILL_EDGE}`}
     >
       <span>{notice.text}</span>
       {notice.undo && (

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { DARK_PILL_EDGE } from './darkPillEdge'
 import { addNode } from '../core/scene/edit'
 import { createEmptyScene, createProp } from '../core/schema/factory'
 import { useDocumentStore } from '../store/documentStore'
@@ -24,6 +25,10 @@ describe('the hold hint (findable-tools design, rules 4 and 5)', () => {
     render(<HoldHint top={80} />)
     expect(hint()).toBeInTheDocument()
     expect(HOLD_HINT_TEXT).toBe('Tap + to add a set piece · Hold on the floor or an object for more')
+  })
+  it('has a faint light edge in dark mode (deferred-minors A2)', () => {
+    render(<HoldHint top={80} />)
+    expect(hint()!.closest('[class*="rounded-full"]')!.className).toContain(DARK_PILL_EDGE)
   })
   it('does not show once the scene has a node, nor in a read-only tab', () => {
     render(<HoldHint top={80} />)

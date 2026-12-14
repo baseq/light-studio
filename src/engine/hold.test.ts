@@ -168,6 +168,21 @@ it('swallows the click that follows a hold, and only that one', () => {
   expect(clicked).toHaveBeenCalledTimes(1)
 })
 
+it('a held mouse whose release was lost (let go outside the window): its next press is a new one, and that tap’s click is not swallowed (deferred-minors A3)', () => {
+  const { el, elsewhere, onHold } = detector()
+  const clicked = vi.fn()
+  elsewhere.addEventListener('click', clicked)
+  el.dispatchEvent(pointer('pointerdown', 1, 200, 300, { kind: 'mouse' }))
+  vi.advanceTimersByTime(HOLD_MS)
+  expect(onHold).toHaveBeenCalledTimes(1)
+  // No pointerup, no click: the release was lost. The mouse (always pointer 1) then taps a button.
+  vi.advanceTimersByTime(5000)
+  elsewhere.dispatchEvent(pointer('pointerdown', 1, 10, 10, { kind: 'mouse' }))
+  elsewhere.dispatchEvent(pointer('pointerup', 1, 10, 10, { kind: 'mouse' }))
+  elsewhere.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  expect(clicked).toHaveBeenCalledTimes(1)
+})
+
 it('stops swallowing clicks shortly after the held pointer comes up, when no click came', () => {
   const { el, onHold } = detector()
   const clicked = vi.fn()

@@ -877,6 +877,30 @@ describe('PlanOverlay: diffusion frames (M3 Task 5c-2)', () => {
     expect(screen.getByText('Diffusion frame 1')).toBeTruthy()
   })
 
+  it('on dark paper a frame’s cloth carries dark dashes over it (never a white board), and beams and fans are filled stronger (deferred-minors A2)', () => {
+    rig()
+    const light = render(<PlanOverlay />)
+    expect(screen.queryByTestId('frame-dash-f')).toBeNull()
+    const beamLight = Number(screen.getByTestId('beam-l').getAttribute('fill-opacity'))
+    const fanLight = Number(screen.getByTestId('fan-l').getAttribute('fill-opacity'))
+    expect(beamLight).toBe(0.22)
+    light.unmount()
+    useAppearanceStore.setState({ dark: true })
+    try {
+      render(<PlanOverlay />)
+      const dash = screen.getByTestId('frame-dash-f')
+      expect(dash.getAttribute('stroke')).toBe(PLAN_INK.paper)
+      expect(dash.getAttribute('stroke-dasharray')).toBeTruthy()
+      const beamDark = Number(screen.getByTestId('beam-l').getAttribute('fill-opacity'))
+      const fanDark = Number(screen.getByTestId('fan-l').getAttribute('fill-opacity'))
+      expect(beamDark).toBeGreaterThanOrEqual(0.4)
+      expect(fanDark).toBeGreaterThan(fanLight)
+      expect(fanDark).toBeLessThan(beamDark)
+    } finally {
+      useAppearanceStore.setState({ dark: false })
+    }
+  })
+
   it('cuts the light’s beam at the frame and draws a wider, lighter fan beyond it, from its edges at 60° each side', () => {
     rig()
     render(<PlanOverlay />)

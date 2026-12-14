@@ -17,8 +17,8 @@ test('a hold on a box: "Add here" opens the add ring there, and a box is added a
   await expect.poll(async () => (await sceneNodes(page)).filter((n) => n.kind === 'prop').length).toBe(2)
   const second = (await sceneNodes(page)).find((n) => n.name === 'Box 2')!
   const first = (await sceneNodes(page)).find((n) => n.name === 'Box 1')!
-  // The ray through the box's middle meets the floor beyond it: not where Box 1 stands (the default place), within a few metres.
+  // The ray through the box's middle meets the floor beyond it: not where Box 1 stands (the default place), within 2 m of the box (deferred-minors A1).
   const apart = Math.hypot(second.position.x - first.position.x, second.position.z - first.position.z)
   expect(apart).toBeGreaterThan(0.05)
-  expect(apart).toBeLessThan(5)
+  expect(apart).toBeLessThan(2.01)
 })

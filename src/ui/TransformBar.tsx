@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react'
+import { DARK_PILL_EDGE } from './darkPillEdge'
 import { liveViews, subscribeLiveViews } from '../engine/views/viewState'
 import { hasTarget } from '../core/scene/edit'
 import { resolveNode } from '../core/scene/resolve'
@@ -115,7 +116,7 @@ export function TransformBar({ right, bottom, windowWidth }: { right: number; bo
         Snap
       </Button>
       {rotateMode && aimed && (
-        <span className="pointer-events-none absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white">
+        <span className={`pointer-events-none absolute bottom-full right-0 mb-2 whitespace-nowrap rounded-full bg-black/70 px-3 py-1 text-xs font-medium text-white ${DARK_PILL_EDGE}`}>
           Aimed: move only
         </span>
       )}

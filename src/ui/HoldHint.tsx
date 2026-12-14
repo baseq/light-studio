@@ -1,4 +1,5 @@
 import { X } from 'lucide-react'
+import { DARK_PILL_EDGE } from './darkPillEdge'
 import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 
@@ -21,7 +22,7 @@ export function HoldHint({ top }: { top: number }) {
     <div
       role="note"
       style={{ top }}
-      className="pointer-events-none fixed left-1/2 z-20 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 py-1 pl-4 pr-1 text-sm font-medium text-white shadow-md"
+      className={`pointer-events-none fixed left-1/2 z-20 flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-2 rounded-full bg-black/70 py-1 pl-4 pr-1 text-sm font-medium text-white shadow-md ${DARK_PILL_EDGE}`}
     >
       <span>{HOLD_HINT_TEXT}</span>
       <button

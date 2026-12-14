@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, render, screen } from '@testing-library/react'
+import { DARK_PILL_EDGE } from './darkPillEdge'
 import userEvent from '@testing-library/user-event'
 import { addNode, setTarget } from '../core/scene/edit'
 import { createEmptyScene, createLight } from '../core/schema/factory'
@@ -37,6 +38,11 @@ describe('EditorNotice (aim-lock design, rule 9)', () => {
     expect(S().doc.nodes.l).toMatchObject({ target: { x: 1, y: 1, z: 1 } })
     expect(screen.queryByRole('status', { name: 'Notice' })).toBeNull()
     expect(E().notice).toBeNull()
+  })
+  it('has a faint light edge in dark mode, so it shows over the dark plan (deferred-minors A2)', () => {
+    render(<EditorNotice />)
+    act(() => releaseAim('l'))
+    expect(screen.getByRole('status', { name: 'Notice' }).className).toContain(DARK_PILL_EDGE)
   })
   it(`goes by itself after ${NOTICE_MS} ms`, () => {
     vi.useFakeTimers()
