@@ -23,8 +23,8 @@ const BALLS = [
   ['grey18', REFERENCE_LABELS.grey18],
   ['chrome', REFERENCE_LABELS.chrome],
 ] as const
-/** The Light ring's lights in the order of the spec's table (7.2): sun, moon, Fresnel, soft box, LED panel, practical. */
-const LIGHT_ORDER = ['sun', 'moon', 'fresnel', 'softbox', 'led-panel', 'practical']
+/** The Light ring's lights in the order of the spec's table (7.2): sun, moon, Fresnel, monolight, soft box, LED panel, practical. */
+const LIGHT_ORDER = ['sun', 'moon', 'fresnel', 'monolight', 'softbox', 'led-panel', 'practical']
 const LIGHTS = LIGHT_ORDER.map((id) => LIGHT_PRESETS.find((p) => p.id === id)!)
 /** The Light ring's light modifiers, after the lights: a bounce board (white) and a flag (black). */
 const MODIFIERS = [

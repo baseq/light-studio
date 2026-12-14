@@ -32,6 +32,13 @@ export function parentToWorld(doc: SceneDocument, shotId: string | null, parentI
   return v;
 }
 
+/** A direction of `parentId`'s space (the world for null) in the world: scaled and turned by each parent, not moved (not normalised). */
+export function parentVectorToWorld(doc: SceneDocument, shotId: string | null, parentId: string | null, v: Vec3): Vec3 {
+  let out = { x: v.x, y: v.y, z: v.z };
+  for (const t of chainOf(doc, shotId, parentId)) out = rotateVector(t.rotation, { x: out.x * t.scale.x, y: out.y * t.scale.y, z: out.z * t.scale.z });
+  return out;
+}
+
 /** A world point in `parentId`'s space (the world for null): the inverse of `parentToWorld`. */
 export function worldToParent(doc: SceneDocument, shotId: string | null, parentId: string | null, p: Vec3): Vec3 {
   let v = { x: p.x, y: p.y, z: p.z };

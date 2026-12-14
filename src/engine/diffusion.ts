@@ -9,7 +9,8 @@ import { requestFrame } from './frames'
  */
 
 let keep: Readonly<Record<string, number>> = {}
-const lights = new Map<string, { light: THREE.Light; base: number }>()
+/** Every drawn light, with the node it draws (a soft-boxed lamp draws two: its face's area light and its shadow proxy). */
+const lights = new Map<THREE.Light, { id: string; base: number }>()
 
 /** A light that keeps nothing (a frame covers all its beam) is not drawn at all, so it draws no shadow map either. */
 function show(light: THREE.Light, share: number, base: number): void {
@@ -21,20 +22,20 @@ const shareOf = (id: string) => (Object.hasOwn(keep, id) ? keep[id]! : 1)
 
 /** A light's undimmed intensity (its own units: candela, nits or lux); it is drawn at that times the share it keeps. */
 export function setDirectLight(id: string, light: THREE.Light, base: number): void {
-  lights.set(id, { light, base })
+  lights.set(light, { id, base })
   show(light, shareOf(id), base)
   requestFrame()
 }
 
 /** The light is gone (or replaced). */
 export function removeDirectLight(id: string, light: THREE.Light): void {
-  if (lights.get(id)?.light === light) lights.delete(id)
+  if (lights.get(light)?.id === id) lights.delete(light)
 }
 
 /** The share of its output each diffused light keeps (absent: all of it), from the last bounce pass. */
 export function applyDiffusion(next: Readonly<Record<string, number>>): void {
   keep = next
-  for (const [id, { light, base }] of lights) show(light, shareOf(id), base)
+  for (const [light, { id, base }] of lights) show(light, shareOf(id), base)
 }
 
 /** The share of its output a light keeps now (1 when no frame takes any). */

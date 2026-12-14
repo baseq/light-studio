@@ -1,26 +1,34 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useThree } from '@react-three/fiber'
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
 import { gelledLightRgb, gelTint, type Gel } from '../core/light/gels'
-import { pointCandela, softboxNits, spotCandela } from '../core/light/photometry'
+import { FRAME_SPOT_SHARE } from '../core/light/bounce'
+import { emitterOf, type AreaEmitter, type Emitter } from '../core/light/emitter'
+import { softboxBeamHalfRad, type Softbox } from '../core/light/modifiers/softbox'
+import { softboxProxy } from '../core/light/modifiers/softboxProxy'
 import { degToRad } from '../core/math/snap'
-import type { LightNode, LightType } from '../core/schema/types'
+import type { LightNode } from '../core/schema/types'
 import { cappedShadowMapSize } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
+import { attachAreaLightMasks, installAreaLightMask, maskOf, setAreaLightMask, setSpotFacePlane } from './areaLightMask'
 import { removeDirectLight, setDirectLight } from './diffusion'
 import { EDITOR_ONLY } from './metering'
+import { setShadowSource } from './pcss'
 import { invalidateShadows } from './ShadowFitter'
 import { useShadowCasterIds } from './shadowCasters'
-import { pointShadowMapSize, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
+import { pointShadowMapSize, setShadowNearMin, SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
+import { softboxOutline, SoftboxBody } from './SoftboxBody'
 import { SunLight } from './sunLight'
 import { LIT_LAYER } from './views/cineCamera'
 import { useLitSomewhere } from './views/litSomewhere'
 
 let areaLightsReady = false
-/** RectAreaLight needs the renderer's uniform library extended once, before the first one is drawn. */
+/** RectAreaLight needs the renderer's uniform library extended once, and the soft box's angular mask patched in, before the first one is drawn. */
 function initAreaLights() {
   if (areaLightsReady) return
   RectAreaLightUniformsLib.init()
+  installAreaLightMask()
   areaLightsReady = true
 }
 
@@ -108,29 +116,116 @@ function Sun({ node, colour, casts }: { node: LightNode; colour: THREE.Color; ca
   return <primitive object={light} position={ORIGIN} color={colour} intensity={node.intensity} />
 }
 
-function Spot({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
+type SpotEmitter = Extract<Emitter, { kind: 'spot' }>
+
+/** A bare spot or monolight: a spot of its cone (a monolight's reflector). */
+function Spot({ node, e, colour, casts }: { node: LightNode; e: SpotEmitter; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new THREE.SpotLight())
   useShadow(light, casts, useShadowMapSize(node.shadowMapSize))
-  useIntensity(node.id, light, spotCandela(node.intensity, node.coneDeg, node.penumbra))
+  useIntensity(node.id, light, e.candela)
   return (
-    <primitive object={light} position={ORIGIN} color={colour} angle={degToRad(node.coneDeg / 2)} penumbra={node.penumbra} decay={2} distance={0}>
+    <primitive object={light} position={ORIGIN} color={colour} angle={degToRad(e.coneDeg / 2)} penumbra={e.penumbra} decay={2} distance={0}>
       <primitive object={light.target} position={AIM} />
     </primitive>
   )
 }
 
-function Point({ node, colour, casts }: { node: LightNode; colour: THREE.Color; casts: boolean }) {
+function Point({ node, candela, colour, casts }: { node: LightNode; candela: number; colour: THREE.Color; casts: boolean }) {
   const light = useThreeLight(() => new THREE.PointLight())
   useShadow(light, casts, pointShadowMapSize(useShadowMapSize(node.shadowMapSize)))
-  useIntensity(node.id, light, pointCandela(node.intensity))
+  useIntensity(node.id, light, candela)
   return <primitive object={light} color={colour} decay={2} distance={0} />
 }
 
-function Softbox({ node, colour }: { node: LightNode; colour: THREE.Color }) {
+/**
+ * An area's rectangle light: the face `e` (width, height, luminance), keeping `1 - share` of its light (the shadow proxy takes `share`). It
+ * shines along its parent's -Z; it casts no shadow (three.js's area lights cannot). A soft box's face is shaded with the box's angular
+ * profile (its grid, a bare parabolic's narrowing: areaLightMask.ts), less what its shadow proxy spot carries when it has one, so the two
+ * together light as the meter reads; a panel's is Lambertian (no mask).
+ */
+function AreaEmitter({ id, e, colour, share }: { id: string; e: AreaEmitter; colour: THREE.Color; share: number }) {
   initAreaLights()
   const light = useThreeLight(() => new THREE.RectAreaLight())
-  useIntensity(node.id, light, softboxNits(node.intensity, node.width, node.height))
-  return <primitive object={light} color={colour} width={node.width} height={node.height} />
+  const scene = useThree((s) => s.scene)
+  useIntensity(id, light, e.nits * (1 - share))
+  useLayoutEffect(() => attachAreaLightMasks(scene), [scene])
+  // A casting box's proxy spot carries `share` of the face's light; the area light's mask then carries the rest of the profile (R14).
+  const mask = useMemo(() => maskOf(e.box, e.box && share > 0 ? softboxProxy(e) : null), [e, share])
+  useLayoutEffect(() => {
+    setAreaLightMask(light, mask)
+    return () => setAreaLightMask(light, null)
+  }, [light, mask])
+  return <primitive object={light} color={colour} width={e.widthM} height={e.heightM} />
+}
+
+/**
+ * The widest field (degrees) a proxy's shadow camera covers. three.js gives a spot's shadow camera a field of twice its half-angle times
+ * `shadow.focus`; a diffused box's proxy is a spot of the whole half space (180°), which no perspective camera can cover. 120° (the frame
+ * spot's) keeps the map's texels at the centre fine enough: shadows are cast within 60° of the box's axis, beyond it not (stated in
+ * docs/known-limitations.md).
+ */
+export const PROXY_SHADOW_FIELD_DEG = 120
+const proxyShadowFocus = (coneDeg: number) => Math.min(1, PROXY_SHADOW_FIELD_DEG / Math.max(1e-6, coneDeg))
+
+/**
+ * A soft box's hidden shadow spot (`softboxProxy`): behind the face (just behind it, or at a narrowed beam's virtual apex), shining with it
+ * in the face's beam, carrying its share of the face's light and casting the lamp's shadow, with the lamp's shadow map size, as soft as the
+ * face makes it (PCSS, src/engine/pcss.ts: each of the face's sides along its own axis, measured from the face, narrowed by a grid or a
+ * bare parabolic's beam).
+ */
+function ShadowProxy({ node, e, colour }: { node: LightNode; e: AreaEmitter; colour: THREE.Color }) {
+  const light = useThreeLight(() => new THREE.SpotLight())
+  const proxy = softboxProxy(e)
+  useShadow(light, true, useShadowMapSize(node.shadowMapSize))
+  useIntensity(node.id, light, proxy.candela)
+  // A spot set back at its beam's apex starts its shadow camera at the face (the shadow fitter keeps it there): see softboxProxy.ts.
+  useLayoutEffect(() => {
+    setShadowNearMin(light, proxy.shadowNearM)
+    invalidateShadows()
+  }, [light, proxy.shadowNearM])
+  // Its penumbra is the face's: each side's along its own axis (the face's frame is its parent, so its +X is the width axis), measured from
+  // the face, `offsetBehindM` ahead of it.
+  const beamHalfRad = softboxBeamHalfRad(e.box!)
+  useLayoutEffect(() => {
+    setShadowSource(light, { widthM: e.widthM, heightM: e.heightM, faceOffsetM: proxy.offsetBehindM, beamHalfRad })
+    return () => setShadowSource(light, null)
+  }, [light, e.widthM, e.heightM, proxy.offsetBehindM, beamHalfRad])
+  // Nothing behind the face takes its light (ruling R18): its face plane is `offsetBehindM` ahead of it.
+  const scene = useThree((s) => s.scene)
+  useLayoutEffect(() => attachAreaLightMasks(scene), [scene])
+  useLayoutEffect(() => {
+    setSpotFacePlane(light, proxy.offsetBehindM)
+    return () => setSpotFacePlane(light, null)
+  }, [light, proxy.offsetBehindM])
+  return (
+    <primitive object={light} position={[0, 0, proxy.offsetBehindM]} color={colour} angle={degToRad(proxy.coneDeg / 2)} penumbra={proxy.penumbra} decay={2} distance={0} shadow-focus={proxyShadowFocus(proxy.coneDeg)}>
+      <primitive object={light.target} position={AIM} />
+    </primitive>
+  )
+}
+
+/**
+ * The face's frame: the lamp's own, rolled by the box's `rollRad` about the lamp's -Z (three.js turns about +Z, hence the minus). Its +X is
+ * the face's width axis as the meter takes it (emitter.ts `faceAxes` given the lamp's +X), so the face turns with the lamp (a box on a
+ * speed ring turns with the head) and the picture and the meter agree for a rolled, non-square face.
+ */
+function FaceFramed({ rollRad, children }: { rollRad: number; children: ReactNode }) {
+  return <group rotation={[0, 0, -rollRad]}>{children}</group>
+}
+
+/**
+ * A lamp with a soft box on (`e` is its face): in the face's frame, the face's area light, the shadow proxy when the lamp casts (the area
+ * light then keeps `1 - FRAME_SPOT_SHARE`), and the box's body when it is shown. `lights` is false when the lamp contributes no light (off,
+ * or no view Lit): the body is still there, its face dark.
+ */
+function BoxedLamp({ node, e, colour, casts, lights }: { node: LightNode; e: AreaEmitter & { box: Softbox }; colour: THREE.Color; casts: boolean; lights: boolean }) {
+  return (
+    <FaceFramed rollRad={e.rollRad}>
+      {lights && <AreaEmitter id={node.id} e={e} colour={colour} share={casts ? FRAME_SPOT_SHARE : 0} />}
+      {lights && casts && <ShadowProxy node={node} e={e} colour={colour} />}
+      {e.box.showBody && <SoftboxBody box={e.box} colour={colour} nits={lights ? e.nits : 0} />}
+    </FaceFramed>
+  )
 }
 
 const BODY_RADIUS = 0.075
@@ -154,9 +249,12 @@ function circle(radius: number, axis: 'x' | 'y' | 'z', z = 0, segments = 48): TH
 const axes = (d: number): [number, number][] => [[d, 0], [-d, 0], [0, d], [0, -d]]
 const seg = (...p: number[]) => new THREE.Vector3(p[0], p[1], p[2])
 
-/** Line-segment end points, in the light's local space, outlining its beam; the light points along -Z. */
-function outlinePoints(lightType: LightType, coneDeg: number, width: number, height: number): THREE.Vector3[] {
-  switch (lightType) {
+/**
+ * Line-segment end points, in the light's local space, outlining its beam; the light points along -Z. An area: its rectangle, or a soft box's
+ * front opening (drawn in the face's frame), and a short tick along its axis.
+ */
+function outlinePoints(e: Emitter): THREE.Vector3[] {
+  switch (e.kind) {
     case 'sun': {
       // An arrow along -Z with a four-sided head.
       const h = 0.12
@@ -164,14 +262,18 @@ function outlinePoints(lightType: LightType, coneDeg: number, width: number, hei
     }
     case 'spot': {
       // A cone to 1 m: the rim and four edges. The half angle is kept short of 90 degrees so the rim stays finite.
-      const r = Math.tan(Math.min(degToRad(coneDeg / 2), degToRad(85))) * BEAM_LENGTH
+      const r = Math.tan(Math.min(degToRad(e.coneDeg / 2), degToRad(85))) * BEAM_LENGTH
       return [...circle(r, 'z', -BEAM_LENGTH), ...axes(r).flatMap(([x, y]) => [seg(0, 0, 0), seg(x, y, -BEAM_LENGTH)])]
     }
     case 'point':
       return [...circle(0.5, 'x'), ...circle(0.5, 'y'), ...circle(0.5, 'z')]
-    case 'softbox': {
-      const w = width / 2
-      const h = height / 2
+    case 'area': {
+      if (e.box) {
+        const rim = softboxOutline(e.box)
+        return [...rim.flatMap((p, i) => [seg(p.x, p.y, 0), seg(rim[(i + 1) % rim.length]!.x, rim[(i + 1) % rim.length]!.y, 0)]), seg(0, 0, 0), seg(0, 0, -0.3)]
+      }
+      const w = e.widthM / 2
+      const h = e.heightM / 2
       return [seg(-w, -h, 0), seg(w, -h, 0), seg(w, -h, 0), seg(w, h, 0), seg(w, h, 0), seg(-w, h, 0), seg(-w, h, 0), seg(-w, -h, 0), seg(0, 0, 0), seg(0, 0, -0.3)]
     }
   }
@@ -205,20 +307,22 @@ const SUN_ARROW = { onBeforeRender: aimSunArrow, frustumCulled: false }
  * What a light looks like in the editor, in both views: a small body, an outline of its beam, and a larger invisible
  * sphere to tap. Unlit, never casts or receives shadows, and left out of metering.
  */
-function LightHelper({ node, colour }: { node: LightNode; colour: THREE.Color }) {
-  const { lightType, coneDeg, width, height } = node
-  const geometry = useMemo(() => new THREE.BufferGeometry().setFromPoints(outlinePoints(lightType, coneDeg, width, height)), [lightType, coneDeg, width, height])
+function LightHelper({ node, e, colour }: { node: LightNode; e: Emitter; colour: THREE.Color }) {
+  const geometry = useMemo(() => new THREE.BufferGeometry().setFromPoints(outlinePoints(e)), [e])
   useEffect(() => () => geometry.dispose(), [geometry])
   const opacity = node.enabled ? 1 : 0.3
+  const outline = (
+    <lineSegments geometry={geometry} raycast={() => null} castShadow={false} receiveShadow={false} {...(e.kind === 'sun' && SUN_ARROW)}>
+      <lineBasicMaterial color={colour} transparent={!node.enabled} opacity={opacity} toneMapped={false} />
+    </lineSegments>
+  )
   return (
     <group userData={{ [EDITOR_ONLY]: true }}>
       <mesh castShadow={false} receiveShadow={false}>
         <sphereGeometry args={[BODY_RADIUS, 16, 12]} />
         <meshBasicMaterial color={colour} transparent={!node.enabled} opacity={opacity} toneMapped={false} />
       </mesh>
-      <lineSegments geometry={geometry} raycast={() => null} castShadow={false} receiveShadow={false} {...(lightType === 'sun' && SUN_ARROW)}>
-        <lineBasicMaterial color={colour} transparent={!node.enabled} opacity={opacity} toneMapped={false} />
-      </lineSegments>
+      {e.kind === 'area' && e.box ? <FaceFramed rollRad={e.rollRad}>{outline}</FaceFramed> : outline}
       <mesh castShadow={false} receiveShadow={false}>
         <sphereGeometry args={[PICK_RADIUS, 8, 6]} />
         <meshBasicMaterial visible={false} />
@@ -228,8 +332,10 @@ function LightHelper({ node, colour }: { node: LightNode; colour: THREE.Color })
 }
 
 /**
- * A light node: its helper always, and the three.js light only while the node is enabled and visible and some view is Lit (the editor view
- * in Lit view, or the camera view). `node` is already resolved for the active shot.
+ * A light node, rendered by its emitter (`emitterOf`): its helper always, and the three.js light only while the node is enabled and visible
+ * and some view is Lit (the editor view in Lit view, or the camera view). A sun is a directional light, a bulb a point light, a bare spot or
+ * monolight a spot of its cone, a panel a rect area light, and a lamp with a soft box on its box (`BoxedLamp`). `node` is already resolved
+ * for the active shot.
  */
 export function LightObject({ node }: { node: LightNode }) {
   const lit = useLitSomewhere()
@@ -237,13 +343,16 @@ export function LightObject({ node }: { node: LightNode }) {
   const tint = useTintColour(node.colorKelvin, node.gel)
   const casts = useShadowCasterIds().includes(node.id)
   const contributes = lit && node.enabled && node.visible
+  const { lightType, intensity, coneDeg, penumbra, width, height, modifier } = node
+  const e = useMemo(() => emitterOf({ lightType, intensity, coneDeg, penumbra, width, height, modifier }), [lightType, intensity, coneDeg, penumbra, width, height, modifier])
   return (
     <>
-      {contributes && node.lightType === 'sun' && <Sun node={node} colour={colour} casts={casts} />}
-      {contributes && node.lightType === 'spot' && <Spot node={node} colour={colour} casts={casts} />}
-      {contributes && node.lightType === 'point' && <Point node={node} colour={colour} casts={casts} />}
-      {contributes && node.lightType === 'softbox' && <Softbox node={node} colour={colour} />}
-      <LightHelper node={node} colour={tint} />
+      {contributes && e.kind === 'sun' && <Sun node={node} colour={colour} casts={casts} />}
+      {contributes && e.kind === 'spot' && <Spot node={node} e={e} colour={colour} casts={casts} />}
+      {contributes && e.kind === 'point' && <Point node={node} candela={e.candela} colour={colour} casts={casts} />}
+      {contributes && e.kind === 'area' && !e.box && <AreaEmitter id={node.id} e={e} colour={colour} share={0} />}
+      {e.kind === 'area' && e.box && <BoxedLamp node={node} e={{ ...e, box: e.box }} colour={colour} casts={casts} lights={contributes} />}
+      <LightHelper node={node} e={e} colour={tint} />
     </>
   )
 }

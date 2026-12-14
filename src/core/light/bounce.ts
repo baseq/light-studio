@@ -2,7 +2,10 @@ import type { Bounds, LightType, Vec3 } from '../schema/types';
 import { gelledLightRgb, type Gel } from './gels';
 import type { LinearRgb } from './kelvin';
 import { luminanceOf } from './luminance';
-import { pointCandela, softboxNits, spotCandela } from './photometry';
+import { spotCandela } from './photometry';
+import { areaIntensityToward, emitterOf, type Emitter } from './emitter';
+import type { Modifier } from './modifiers';
+import { softboxGridCutoffRad, softboxOutputFactor } from './modifiers/softbox';
 
 // One bounce of light, approximated (M3 Task 5c). The renderer has no global illumination: instead, this pass derives a small set of extra
 // area lights from the scene's lights and surfaces. For each direct light and each surface that bounces, the illuminance at the surface's
@@ -24,6 +27,11 @@ export type BounceLight = {
   position: Vec3;
   /** The unit world direction it shines along (a spot's or soft box's -Z). A sun's is taken from its position (toward the origin). */
   direction: Vec3;
+  /**
+   * The unit world axis of the lamp's local +X (its width before a soft box's roll): a soft box's face turns with the lamp about its axis
+   * (emitter.ts `faceAxes`). Absent: level (direction x world up).
+   */
+  xAxis?: Vec3;
   /** Lumens; lux for a sun. */
   intensity: number;
   colorKelvin: number;
@@ -32,6 +40,8 @@ export type BounceLight = {
   penumbra: number;
   width: number;
   height: number;
+  /** The lamp's modifier (a soft box: the light leaves through its face; see emitter.ts). */
+  modifier: Modifier | null;
 };
 
 /**
@@ -81,7 +91,7 @@ export const DEFAULT_FLOOR = Object.freeze({ reflectance: GROUND_ALBEDO, color: 
 export const SOURCE_OFFSET_M = 0.02;
 /** How far a ray toward the sun is followed (metres). */
 const SUN_RAY_M = 500;
-/** A soft box lights the floor as a spot of this half angle would (degrees): a broad pool. */
+/** A panel lights the floor as a spot of this half angle would (degrees): a broad pool. */
 const SOFTBOX_FLOOR_HALF_DEG = 60;
 /** The widest half angle a floor pool is sized with (degrees), so a pool aimed almost level stays finite. */
 const MAX_POOL_HALF_DEG = 80;
@@ -143,20 +153,18 @@ function spotProfile(cosTheta: number, coneDeg: number, penumbra: number): numbe
 }
 
 /**
- * The light's luminous intensity (candela, before its gel) toward unit direction `toward` (from the light): a spot's on-axis candela times
- * its fall-off, a point light's candela, a soft box as a Lambertian rectangle (its luminance x area x the cosine off its axis, nothing behind).
+ * The light's luminous intensity (candela, before its gel) toward unit direction `toward` (from the light), from its emitter (emitter.ts): a
+ * spot's on-axis candela times its fall-off (a bare monolight shines as one), a point light's candela, an area (a panel, a soft box's face)
+ * as its luminance x area x its profile off its axis (a panel's the cosine; a box's narrowed or cut by a grid), nothing behind.
  */
-function candelaToward(light: BounceLight, toward: Vec3): number {
-  switch (light.lightType) {
+function candelaToward(light: BounceLight, e: Emitter, toward: Vec3): number {
+  switch (e.kind) {
     case 'spot':
-      return spotCandela(light.intensity, light.coneDeg, light.penumbra) * spotProfile(dot(normalise(light.direction), toward), light.coneDeg, light.penumbra);
+      return e.candela * spotProfile(dot(normalise(light.direction), toward), e.coneDeg, e.penumbra);
     case 'point':
-      return pointCandela(light.intensity);
-    case 'softbox': {
-      const w = Math.min(10, Math.max(0.05, light.width));
-      const h = Math.min(10, Math.max(0.05, light.height));
-      return softboxNits(light.intensity, w, h) * w * h * Math.max(0, dot(normalise(light.direction), toward));
-    }
+      return e.candela;
+    case 'area':
+      return areaIntensityToward(e, dot(normalise(light.direction), toward));
     case 'sun':
       return 0;
   }
@@ -168,7 +176,8 @@ function candelaToward(light: BounceLight, toward: Vec3): number {
  * surface facing away. Also the unit direction from the point toward the light, and the distance to it (a sun's ray length).
  */
 export function illuminanceAt(light: BounceLight, point: Vec3, normal: Vec3): { lux: number; toLight: Vec3; distance: number } {
-  if (light.lightType === 'sun') {
+  const e = emitterOf(light);
+  if (e.kind === 'sun') {
     const toLight = scale(sunTravel(light.position), -1);
     const cos = dot(normal, toLight);
     return { lux: cos > 0 && light.intensity > 0 ? light.intensity * cos : 0, toLight, distance: SUN_RAY_M };
@@ -179,7 +188,7 @@ export function illuminanceAt(light: BounceLight, point: Vec3, normal: Vec3): { 
   const toLight = scale(d, 1 / distance);
   const cos = dot(normal, toLight);
   if (!(cos > 0)) return { lux: 0, toLight, distance };
-  const lux = (candelaToward(light, scale(toLight, -1)) * cos) / (distance * distance);
+  const lux = (candelaToward(light, e, scale(toLight, -1)) * cos) / (distance * distance);
   return { lux: Number.isFinite(lux) && lux > 0 ? lux : 0, toLight, distance };
 }
 
@@ -238,7 +247,7 @@ function visibleIlluminance(light: BounceLight, point: Vec3, normal: Vec3, occlu
   const e = illuminanceAt(light, point, normal);
   if (e.lux <= 0) return 0;
   const front = add(point, scale(normal, 1e-3));
-  const from = light.lightType === 'sun' ? add(front, scale(e.toLight, e.distance)) : light.position;
+  const from = isSun(light) ? add(front, scale(e.toLight, e.distance)) : light.position;
   return blocked(from, front, occluders, ignore) ? 0 : e.lux;
 }
 
@@ -276,7 +285,8 @@ const boundsBox = (b: Bounds) => ({ minX: -b.width / 2, maxX: b.width / 2, minZ:
 export function floorPatch(light: BounceLight, floor: BounceFloor): Rect3 | null {
   const b = boundsBox(floor.bounds);
   let box: { minX: number; maxX: number; minZ: number; maxZ: number };
-  if (light.lightType === 'sun') {
+  const e = emitterOf(light);
+  if (e.kind === 'sun') {
     const c = floor.content;
     box = c
       ? { minX: c.min.x - SUN_PATCH_MARGIN_M, maxX: c.max.x + SUN_PATCH_MARGIN_M, minZ: c.min.z - SUN_PATCH_MARGIN_M, maxZ: c.max.z + SUN_PATCH_MARGIN_M }
@@ -285,11 +295,11 @@ export function floorPatch(light: BounceLight, floor: BounceFloor): Rect3 | null
     const p = light.position;
     if (!(p.y > 0)) return null;
     const d = normalise(light.direction);
-    const aimed = light.lightType !== 'point' && -d.y >= MIN_DOWN;
+    const aimed = e.kind !== 'point' && -d.y >= MIN_DOWN;
     if (aimed) {
       const t = p.y / -d.y;
       const centre = add(p, scale(d, t));
-      const halfDeg = Math.min(MAX_POOL_HALF_DEG, light.lightType === 'spot' ? light.coneDeg / 2 : SOFTBOX_FLOOR_HALF_DEG);
+      const halfDeg = Math.min(MAX_POOL_HALF_DEG, e.kind === 'spot' ? e.coneDeg / 2 : SOFTBOX_FLOOR_HALF_DEG);
       const across = t * Math.tan((halfDeg * Math.PI) / 180);
       const along = across * Math.min(MAX_POOL_STRETCH, 1 / -d.y);
       // The pool, an ellipse along its slant, and the box around it.
@@ -312,16 +322,24 @@ export function floorPatch(light: BounceLight, floor: BounceFloor): Rect3 | null
   return { centre: { x: (minX + maxX) / 2, y: 0, z: (minZ + maxZ) / 2 }, normal: { x: 0, y: 1, z: 0 }, xAxis: { x: 1, y: 0, z: 0 }, width: maxX - minX, height: maxZ - minZ };
 }
 
-/** A light's whole output (lumens; not a sun's): negative and non-finite read as 0. */
-function lumensOf(light: BounceLight): number {
-  return Number.isFinite(light.intensity) && light.intensity > 0 ? light.intensity : 0;
+/** Whether the light is a sun (its light comes from far away along `sunTravel`, not from its position). */
+const isSun = (light: BounceLight) => emitterOf(light).kind === 'sun';
+
+/**
+ * A light's whole output (lumens; not a sun's): the lamp's lumens, or, through a soft box, the light leaving its face (the lamp's lumens x
+ * `softboxOutputFactor`). Negative and non-finite read as 0.
+ */
+export function lumensOf(light: BounceLight): number {
+  const lm = Number.isFinite(light.intensity) && light.intensity > 0 ? light.intensity : 0;
+  const e = emitterOf(light);
+  return e.kind === 'area' && e.box ? lm * softboxOutputFactor(e.box) : lm;
 }
 
-/** The flux a light sends out (lumens) into the beam that lands on the floor: a spot's and soft box's all, a bulb's lower half. */
+/** The flux a light sends out (lumens) into the beam that lands on the floor: a spot's and an area's all, a bulb's lower half. */
 function beamFlux(light: BounceLight): number {
-  if (light.lightType === 'sun') return Infinity;
-  const lm = Number.isFinite(light.intensity) && light.intensity > 0 ? light.intensity : 0;
-  return light.lightType === 'point' ? lm / 2 : lm;
+  const kind = emitterOf(light).kind;
+  if (kind === 'sun') return Infinity;
+  return kind === 'point' ? lumensOf(light) / 2 : lumensOf(light);
 }
 
 // ---- Diffusion frames ----
@@ -362,20 +380,27 @@ function basisAround(d: Vec3): [Vec3, Vec3] {
 
 /**
  * The fraction (0 to 1) of a light's beam that passes through a frame. A spot: the share of its beam, weighted by its fall-off, that crosses
- * the frame's rectangle (its cross-section at the frame's distance that the frame covers); a soft box likewise over the half space in front
- * of it, weighted as a Lambertian emitter (as from a point at its centre). A bulb: the frame's solid angle as a share of the whole sphere. A sun: 1 when the frame faces it (it
+ * the frame's rectangle (its cross-section at the frame's distance that the frame covers); an area (a panel, a soft box's face) likewise over
+ * the half space in front of it, weighted by its profile (as from a point at its centre: Lambertian for a panel, a box's narrowed or cut by
+ * its grid). A bulb: the frame's solid angle as a share of the whole sphere. A sun: 1 when the frame faces it (it
  * covers all of the sunlight it blocks). The beam is sampled by direction (rings of equal solid angle), or, for a frame that subtends less
  * than the beam (where those samples would be too sparse), the frame by area (a 24 x 24 grid of cells, each weighted by its solid angle).
  */
 export function frameCoverage(light: BounceLight, frame: Rect3): number {
-  if (light.lightType === 'sun') return dot(frame.normal, sunTravel(light.position)) !== 0 ? 1 : 0;
+  // The beam's shape does not depend on its output: measured at 1 lumen (so a light at 0 still has a shape).
+  const unit = { ...light, intensity: 1 };
+  const e = emitterOf(unit);
+  if (e.kind === 'sun') return dot(frame.normal, sunTravel(light.position)) !== 0 ? 1 : 0;
   // A bulb shines all round: a frame takes the share of the whole sphere it subtends.
-  if (light.lightType === 'point') return Math.min(1, rectSolidAngle(light.position, frame) / (4 * Math.PI));
+  if (e.kind === 'point') return Math.min(1, rectSolidAngle(light.position, frame) / (4 * Math.PI));
   const axis = normalise(light.direction);
   if (length(axis) === 0) return 0;
-  const weightOf = (cosT: number) => (light.lightType === 'spot' ? spotProfile(cosT, light.coneDeg, light.penumbra) : Math.max(0, cosT));
-  // The beam's weighted solid angle: a spot's as photometry.ts integrates it (lumens over on-axis candela), a Lambertian half space's pi.
-  const beam = light.lightType === 'spot' ? 1 / spotCandela(1, light.coneDeg, light.penumbra) : Math.PI;
+  const onAxis = e.kind === 'spot' ? e.candela : areaIntensityToward(e, 1);
+  if (!(onAxis > 0)) return 0;
+  const weightOf = (cosT: number) => (e.kind === 'spot' ? spotProfile(cosT, e.coneDeg, e.penumbra) : areaIntensityToward(e, cosT) / onAxis);
+  // The beam's weighted solid angle: its lumens over its on-axis candela (a spot's as photometry.ts integrates it, a Lambertian half
+  // space's pi, a soft box's through its profile).
+  const beam = lumensOf(unit) / onAxis;
   if (rectSolidAngle(light.position, frame) < beam) {
     const y = rectYAxis(frame);
     const cell = area(frame) / (FRAME_CELLS * FRAME_CELLS);
@@ -393,7 +418,7 @@ export function frameCoverage(light: BounceLight, frame: Rect3): number {
     return Math.min(1, covered / beam);
   }
   const [u, v] = basisAround(axis);
-  const halfRad = light.lightType === 'spot' ? (Math.min(160, Math.max(2, light.coneDeg)) * Math.PI) / 360 : Math.PI / 2;
+  const halfRad = beamHalfRad(e);
   const cosHalf = Math.cos(halfRad);
   let covered = 0;
   let total = 0;
@@ -411,6 +436,16 @@ export function frameCoverage(light: BounceLight, frame: Rect3): number {
     }
   }
   return total > 0 ? covered / total : 0;
+}
+
+/**
+ * The half angle (radians) past which a beam gives no light: a spot's half cone; a soft box's grid's outer edge when it lets no spill
+ * through; else the half space.
+ */
+function beamHalfRad(e: Extract<Emitter, { kind: 'spot' | 'area' }>): number {
+  if (e.kind === 'spot') return (Math.min(160, Math.max(2, e.coneDeg)) * Math.PI) / 360;
+  if (e.box?.grid && e.box.spillControl >= 1) return Math.min(Math.PI / 2, softboxGridCutoffRad(e.box));
+  return Math.PI / 2;
 }
 
 // ---- The pass ----
@@ -449,23 +484,24 @@ export function computeBounce(input: BounceInput): BounceResult {
   const candidates: { source: BounceSource; share: number }[] = [];
   for (const light of lights) {
     const colour = bounceLightColour(light);
-    const towardLight = (p: Vec3) => (light.lightType === 'sun' ? scale(sunTravel(light.position), -1) : sub(light.position, p));
+    const sun = isSun(light);
+    const towardLight = (p: Vec3) => (sun ? scale(sunTravel(light.position), -1) : sub(light.position, p));
     for (const frame of input.frames) {
       if (!usable(frame)) continue;
       const f = frameCoverage(light, frame);
       if (!(f > 0)) continue;
       const facing = sideToward(frame.normal, towardLight(frame.centre));
-      if (light.lightType !== 'sun' && blocked(light.position, add(frame.centre, scale(facing, 1e-3)), input.occluders, new Set([light.id, frame.nodeId]))) continue;
+      if (!sun && blocked(light.position, add(frame.centre, scale(facing, 1e-3)), input.occluders, new Set([light.id, frame.nodeId]))) continue;
       // The illuminance on the frame: the share of the light's output it covers spread over it (its mean; a narrow beam lights only part of a
       // large frame); a sun's lux times the cosine there, when nothing is in the way.
-      const lux = light.lightType === 'sun' ? visibleIlluminance(light, frame.centre, facing, input.occluders, new Set([light.id, frame.nodeId])) : (f * lumensOf(light)) / area(frame);
+      const lux = sun ? visibleIlluminance(light, frame.centre, facing, input.occluders, new Set([light.id, frame.nodeId])) : (f * lumensOf(light)) / area(frame);
       if (!(lux > 0)) continue;
       const through = luminanceOf(colour.r, colour.g, colour.b);
       const luminance = ((lux * frame.transmission) / Math.PI) * through;
       if (!(luminance > 0)) continue;
       const source: BounceSource = { ...offset(frame, scale(facing, -1)), id: `${frame.id}:${light.id}`, kind: 'frame', lightId: light.id, luminance, color: hueOf(colour), irradiance: lux * through, flux: luminance * area(frame) };
       // A sun is not dimmed: a frame shades only what is under it.
-      candidates.push({ source, share: light.lightType === 'sun' ? 0 : f });
+      candidates.push({ source, share: sun ? 0 : f });
     }
   }
   // 2. Frames are kept first: those within the budget. Only a frame source that is kept takes its share of its light's output.
@@ -480,13 +516,14 @@ export function computeBounce(input: BounceInput): BounceResult {
     const kept = Object.hasOwn(keep, light.id) ? keep[light.id]! : 1;
     if (!input.bounce || kept <= 0) continue;
     const colour = bounceLightColour(light);
+    const sun = isSun(light);
     const ignoreLight = new Set([light.id]);
     const surfaces: BounceSurface[] = [...input.surfaces];
     const patch = input.floor ? floorPatch(light, input.floor) : null;
     if (patch && input.floor) surfaces.push({ ...patch, id: 'floor', nodeId: null, twoSided: false, reflectance: input.floor.reflectance, color: input.floor.color });
     for (const s of surfaces) {
       if (!usable(s)) continue;
-      const toward = light.lightType === 'sun' ? scale(sunTravel(light.position), -1) : sub(light.position, s.centre);
+      const toward = sun ? scale(sunTravel(light.position), -1) : sub(light.position, s.centre);
       const facing = s.twoSided ? sideToward(s.normal, toward) : s.normal;
       if (!(dot(facing, toward) > 0)) continue;
       const ignore = s.nodeId === null ? ignoreLight : new Set([light.id, s.nodeId]);
@@ -509,19 +546,24 @@ export function computeBounce(input: BounceInput): BounceResult {
 
 /** The share of a frame source's light given to its shadow-casting spot; the area light keeps the rest. */
 export const FRAME_SPOT_SHARE = 0.6;
-/** The frame spot's cone: 120 degrees, fading over all of it (a soft, wide source), and its shadow map (small: its texels blur the edge). */
+/**
+ * The frame spot's cone: 120 degrees, fading over all of it (a soft, wide source), and its shadow map: small, since a frame's shadow is soft
+ * (its penumbra is the frame's, src/engine/pcss.ts) and a small map's texels cover more of it within the filter's reach.
+ */
 const FRAME_SPOT_CONE_DEG = 120;
 const FRAME_SPOT_PENUMBRA = 1;
 export const FRAME_SPOT_MAP_SIZE = 256;
-/** The shadow filter's radius (map texels): a base, more for a larger frame, at most the most the 5-tap filter smooths. */
-const FRAME_SHADOW_RADIUS = Object.freeze({ base: 2, perMetre: 1.5, max: 8 });
 
-/** A shadow-casting soft spot light at a frame: where it stands and shines, its on-axis candela, cone, colour and shadow blur. */
-export type FrameSpot = { id: string; lightId: string; position: Vec3; direction: Vec3; candela: number; coneDeg: number; penumbra: number; color: LinearRgb; shadowRadius: number; mapSize: number };
+/**
+ * A shadow-casting soft spot light at a frame: where it stands and shines, its on-axis candela, cone and colour, and its shadow's source:
+ * the frame's two sides (`widthM` along `xAxis`, `heightM`: each casts its own penumbra along its own axis) and how far ahead of the spot the
+ * cloth is (`faceOffsetM`), the plane its penumbra is measured from (src/engine/pcss.ts).
+ */
+export type FrameSpot = { id: string; lightId: string; position: Vec3; direction: Vec3; candela: number; coneDeg: number; penumbra: number; color: LinearRgb; widthM: number; heightM: number; xAxis: Vec3; faceOffsetM: number; mapSize: number };
 
 /**
  * A light behind a frame keeps a soft shadow: the strongest `count` frame sources (they come first in `sources`) each also become a spot light
- * behind the frame (where its cone just meets the frame's edges), shining the way the frame does over a wide soft cone, casting a blurred shadow (blurrier for a larger frame). The spot
+ * behind the frame (where its cone just meets the frame's edges), shining the way the frame does over a wide soft cone, casting a shadow as soft as the frame's size makes it. The spot
  * takes FRAME_SPOT_SHARE of the frame's flux (pi L A) and the frame's area light the rest, so the total is the frame's.
  */
 export function withFrameShadows(sources: readonly BounceSource[], count: number): { sources: BounceSource[]; spots: FrameSpot[] } {
@@ -530,18 +572,22 @@ export function withFrameShadows(sources: readonly BounceSource[], count: number
     if (s.kind !== 'frame' || spots.length >= Math.max(0, Math.floor(count))) return s;
     const flux = FRAME_SPOT_SHARE * Math.PI * s.luminance * s.width * s.height;
     const side = Math.max(s.width, s.height);
+    const behind = side / 2 / Math.tan((FRAME_SPOT_CONE_DEG * Math.PI) / 360);
     spots.push({
       id: s.id,
       lightId: s.lightId,
       // Behind the frame, on the light's side, as far as puts the frame's edges on its cone: its light, spread from there, comes through the
       // frame as the frame's does, and does not grow without limit close to the frame as a point at the cloth's centre would.
-      position: sub(s.centre, scale(s.normal, side / 2 / Math.tan((FRAME_SPOT_CONE_DEG * Math.PI) / 360))),
+      position: sub(s.centre, scale(s.normal, behind)),
       direction: { ...s.normal },
       candela: spotCandela(flux, FRAME_SPOT_CONE_DEG, FRAME_SPOT_PENUMBRA),
       coneDeg: FRAME_SPOT_CONE_DEG,
       penumbra: FRAME_SPOT_PENUMBRA,
       color: { ...s.color },
-      shadowRadius: Math.min(FRAME_SHADOW_RADIUS.max, FRAME_SHADOW_RADIUS.base + FRAME_SHADOW_RADIUS.perMetre * side),
+      widthM: s.width,
+      heightM: s.height,
+      xAxis: { ...s.xAxis },
+      faceOffsetM: behind,
       mapSize: FRAME_SPOT_MAP_SIZE,
     });
     return { ...s, luminance: s.luminance * (1 - FRAME_SPOT_SHARE), flux: s.flux * (1 - FRAME_SPOT_SHARE) };

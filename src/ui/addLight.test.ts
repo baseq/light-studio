@@ -4,12 +4,13 @@ import { addAsset, setEnvironment } from '../core/scene/edit'
 import { createEmptyScene, DEFAULT_ENVIRONMENT } from '../core/schema/factory'
 import { setMeterProbe } from '../engine/metering'
 import { registerObject } from '../engine/objectRegistry'
-import { LIGHT_PRESETS } from '../core/light/presets'
+import { LIGHT_PRESETS, MONO_DEFAULTS } from '../core/light/presets'
+import { SOFTBOX_DEFAULTS } from '../core/light/modifiers/softbox'
 import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import type { LightNode } from '../core/schema/types'
 import { useDocumentStore } from '../store/documentStore'
 import { EDITOR_DEFAULTS, useEditorStore } from '../store/editorStore'
-import { addLight } from './actions'
+import { addLight, addModifier, removeModifier, replaceModifier, resetModifier, setModifier } from './actions'
 
 const S = () => useDocumentStore.getState()
 const lights = () => Object.values(S().doc.nodes).filter((n): n is LightNode => n.kind === 'light')
@@ -224,5 +225,49 @@ describe('the first light sets the exposure', () => {
     S().apply((d) => setEnvironment(d, { exposureEv: 3 })) // a new gesture of its own
     S().undo()
     expect(lights()).toHaveLength(1) // that undo took only the exposure edit, so the add's gesture was closed
+  })
+})
+
+describe('the modifier actions on an added lamp (light modifiers, Task 8)', () => {
+  it('a Large soft box: Remove leaves the bare monolight with its reflector; Add fits a new box; each is one undo step', () => {
+    addLight('softbox')
+    const id = lights()[0]!.id
+    S().load(S().doc) // a clean history
+    removeModifier(id)
+    expect(lights()[0]).toMatchObject({ lightType: 'mono', modifier: null, coneDeg: MONO_DEFAULTS.coneDeg, penumbra: MONO_DEFAULTS.penumbra })
+    expect(useEditorStore.getState().notice?.text).toBe('Removed the soft box from Large soft box 1')
+    addModifier(id, 'softbox')
+    expect(lights()[0]!.modifier).toEqual(SOFTBOX_DEFAULTS)
+    setModifier(id, { grid: true, rollDeg: 30 })
+    resetModifier(id)
+    replaceModifier(id, 'softbox')
+    expect(lights()[0]!.modifier).toEqual(SOFTBOX_DEFAULTS)
+    let steps = 0
+    while (S().canUndo) {
+      S().undo()
+      steps++
+    }
+    // Replace after Reset changed nothing (both are the defaults here), so it is no edit and no step.
+    expect(steps).toBe(4)
+    expect(lights()[0]!.modifier).toEqual(SOFTBOX_DEFAULTS)
+  })
+
+  it('does nothing for a lamp that cannot hold one, a second Add, or a read-only scene', () => {
+    addLight('led-panel')
+    const panel = lights()[0]!.id
+    addLight('fresnel')
+    const spot = lights().find((l) => l.id !== panel)!.id
+    S().load(S().doc)
+    addModifier(panel, 'softbox')
+    removeModifier(panel)
+    expect(S().canUndo).toBe(false)
+    addModifier(spot, 'softbox')
+    addModifier(spot, 'softbox')
+    expect(S().canUndo).toBe(true)
+    S().undo()
+    expect(S().canUndo).toBe(false)
+    S().setReadOnly(true)
+    addModifier(spot, 'softbox')
+    expect(lights().find((l) => l.id === spot)!.modifier).toBeNull()
   })
 })

@@ -65,15 +65,15 @@ export function softboxNits(
 }
 
 /**
- * Ids of the lights that get a shadow map: enabled, visible, castShadow, and not a soft box
- * (area lights cast none). `lights` are already resolved for the active shot, in document order;
+ * Ids of the lights that get a shadow map: enabled, visible, castShadow, and not a panel
+ * (area lights cast none; a lamp with a soft box casts through its hidden shadow spot, src/engine/LightObject.tsx). `lights` are already resolved for the active shot, in document order;
  * the first MAX_SHADOW_CASTERS qualifying lights win.
  */
 export function shadowCasterIds(lights: readonly LightNode[]): string[] {
   const ids: string[] = [];
   for (const l of lights) {
     if (ids.length >= MAX_SHADOW_CASTERS) break;
-    if (l.enabled && l.visible && l.castShadow && l.lightType !== "softbox")
+    if (l.enabled && l.visible && l.castShadow && l.lightType !== "panel")
       ids.push(l.id);
   }
   return ids;

@@ -342,6 +342,7 @@ const ADD_RING_STAGE: Record<string, Stage> = {
   Sun: 'light',
   Moon: 'light',
   'Fresnel spot': 'light',
+  Monolight: 'light',
   'Large soft box': 'light',
   'Small LED panel': 'light',
   'Practical bulb': 'light',

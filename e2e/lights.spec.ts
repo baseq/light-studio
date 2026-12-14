@@ -102,14 +102,16 @@ test('warm and cool lights tint a grey surface', async ({ page }) => {
   await expect.poll(async () => { const [r, , b] = await pixelColour(page, await screenPointOf(page, plane)); return b - r }).toBeGreaterThan(5)
 })
 
-test('a soft box lights the side it faces and not the other', async ({ page }) => {
-  const { plane } = await stage(page, 'Large soft box', 1)
-  const facing = await measure(page, plane)
-  expect(facing).toBeGreaterThan(0)
-  await fill(page, 'Rotation Y', '180')
-  const away = await measure(page, plane)
-  expect(away).toBeLessThan(facing * 0.01)
-})
+// A panel (an area light), and the Large soft box (a monolight with a box fitted; until the box is rendered it shines as a spot).
+for (const preset of ['Small LED panel', 'Large soft box'])
+  test(`a ${preset} lights the side it faces and not the other`, async ({ page }) => {
+    const { plane } = await stage(page, preset, 1)
+    const facing = await measure(page, plane)
+    expect(facing).toBeGreaterThan(0)
+    await fill(page, 'Rotation Y', '180')
+    const away = await measure(page, plane)
+    expect(away).toBeLessThan(facing * 0.01)
+  })
 
 const intact = (page: Page) => expect.poll(() => distinctPixelColours(page, page.locator('canvas'))).toBeGreaterThan(8)
 
@@ -240,7 +242,7 @@ for (const tier of LIGHT_TIERS) test(`the same illuminance from a sun, a point l
 })
 
 // Three applies a (1 - F0) energy-conservation factor to the diffuse of its punctual lights (sun, spot, point) and not to area lights.
-// So on a dielectric surface (F0 0.04) a soft box reads about 4% (0.06 stop) brighter than a point, spot or sun of the same
+// So on a dielectric surface (F0 0.04) an area light (here a panel; a soft box's face is one too) reads about 4% (0.06 stop) brighter than a point, spot or sun of the same
 // illuminance. Accepted (docs/known-limitations.md): `softboxNits` stays the physically right conversion. The bounds fail if the
 // offset grows, disappears unexpectedly or reverses. On a black plane only the specular term is left, and there the two agree.
 for (const tier of LIGHT_TIERS) test(`a soft box agrees with a point light within the renderer's diffuse model${tierTitle(tier)}`, async ({ page }) => {
@@ -461,13 +463,18 @@ test('a fifth shadow-casting light is refused', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
-test('a soft box offers no shadow toggle and shows the note', async ({ page }) => {
+test('a panel offers no shadow toggle and shows the note; a Large soft box (a monolight) casts shadows', async ({ page }) => {
   await page.goto('/?e2e')
   await press(page, 'Add')
-  await press(page, 'Large soft box')
+  await press(page, 'Small LED panel')
   await expect(field(page, 'Width')).toBeVisible()
   await expect(field(page, 'Cast shadows')).toHaveCount(0)
-  await expect(page.getByText('Soft boxes do not cast shadows in this version.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Panels do not cast shadows in this version.', { exact: true })).toBeVisible()
+  await press(page, 'Add')
+  await press(page, 'Large soft box')
+  await expect(field(page, 'Cast shadows')).toBeChecked()
+  await expect(field(page, 'Width')).toHaveCount(0)
+  await expect(page.getByText('Panels do not cast shadows in this version.', { exact: true })).toHaveCount(0)
 })
 
 test('three shadow-casting spots at the highest quality keep the app interactive', async ({ page }) => {
@@ -494,14 +501,18 @@ test('three shadow-casting spots at the highest quality keep the app interactive
   expect(errors).toEqual([])
 })
 
-test('a soft box lights the ground, like a white prop at the same place', async ({ page }) => {
+test('a panel lights the ground, like a white prop at the same place', async ({ page }) => {
   await page.goto('/?e2e')
   // Booted first: clearing storage while the app is still writing its first scene fails (an entry in use) or leaves its writes behind.
   await expect(page.getByLabel('Import model', { exact: true })).toBeEnabled()
   await clearStorage(page)
   await page.goto('/?e2e')
   await press(page, 'Add')
-  await press(page, 'Large soft box')
+  // An area light, as the version 9 Large soft box was: a panel of its size and output.
+  await press(page, 'Small LED panel')
+  await fill(page, 'Width value', '0.9')
+  await fill(page, 'Height value', '1.2')
+  await fill(page, 'Output (lumens) value', '15000')
   await fill(page, 'Position Y', '2')
   await releaseSelectedAim(page) // it arrives aimed (aim-lock design): freed to be turned
   await fill(page, 'Rotation X', '-90') // faces down
@@ -517,7 +528,7 @@ test('a soft box lights the ground, like a white prop at the same place', async 
   await fill(page, 'Position Y', '0.01')
   await pickColour(field(page, 'Colour'), '#ffffff')
   const white = await luminanceAtWorld(page, { x: 0, y: 0.01, z: 0 })
-  console.log('soft box: ground', ground, 'white plane', white, 'ratio', (ground as number) / (white as number))
+  console.log('panel: ground', ground, 'white plane', white, 'ratio', (ground as number) / (white as number))
   expect(Math.abs((ground as number) / (0.18 * (white as number)) - 1)).toBeLessThan(0.1)
 })
 

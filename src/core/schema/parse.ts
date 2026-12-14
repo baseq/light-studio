@@ -2,7 +2,7 @@ import { sunAnglesOf, sunPositionFor } from '../light/sunAngles';
 import { DEFAULT_BOUNDS, fitBounds } from '../scene/bounds';
 import { JOIN_EPSILON_M, wallLength } from '../scene/walls';
 import { EXPOSURE_SHIFT_V4, freshEnvironment, V2_DEFAULT_EXPOSURE_EV } from './factory';
-import { CAMERA_OVERRIDABLE_KEYS, LIGHT_ONLY_OVERRIDE_KEYS, NODE_FIELD_SCHEMAS, SCENE_VERSION, SceneDocumentSchema } from './types';
+import { CAMERA_OVERRIDABLE_KEYS, LIGHT_ONLY_OVERRIDE_KEYS, MODIFIER_LAMPS, NODE_FIELD_SCHEMAS, SCENE_VERSION, SceneDocumentSchema } from './types';
 import type { SceneDocument } from './types';
 
 export type ParseResult =
@@ -17,6 +17,59 @@ export type Migrations = Readonly<Record<number, (old: unknown) => unknown>>;
  * range (MIN_EV / MAX_EV) cannot change what a shipped migration gives. Every M1 exposure (-6 to 20, raised by 0.79) lies inside it.
  */
 export const V4_EXPOSURE_RANGE = Object.freeze({ min: -6, max: 24 });
+
+/**
+ * The soft box migration 9 -> 10 fits to an old `softbox` light it converts (its width and height then set from the light's): the default
+ * soft box of version 10 (src/core/light/modifiers/softbox.ts `SOFTBOX_DEFAULTS`) with its body hidden, so the picture does not change.
+ * Written out, like `V4_EXPOSURE_RANGE`, so that a later change of the live defaults cannot change what a shipped migration gives.
+ */
+export const V10_CONVERTED_BOX = Object.freeze({
+  kind: 'softbox',
+  enabled: true,
+  shape: 'rectangle',
+  widthCm: 90,
+  heightCm: 120,
+  depthCm: 45,
+  keepAspect: false,
+  frontDiffusion: true,
+  innerDiffusion: true,
+  diffusionStrength: 1,
+  interior: 'silver',
+  reflectiveEfficiency: 0.9,
+  grid: false,
+  gridDeg: 40,
+  spillControl: 1,
+  rollDeg: 0,
+  showBody: false,
+} as const);
+
+/** Stops the converted box's two diffusion layers lose at full strength (inner baffle ½, front 1), as version 10 shipped. */
+const V10_DIFFUSION_STOPS = 1.5;
+
+/**
+ * The output factor of a converted box `widthCm` x `heightCm` as version 10 shipped it (src/core/light/modifiers/softbox.ts
+ * `softboxOutputFactor` of `V10_CONVERTED_BOX` at that size): the share of the lamp's lumens leaving the front, about 0.318 at 90 x 120 cm.
+ * Migration 9 -> 10 divides a converted light's lumens by its own box's factor, so the light leaving the box is what the old soft box gave.
+ * Written out (the closed form at the converted box's depth, lining and diffusion; no grid) for the same reason as `V10_CONVERTED_BOX`:
+ * - interior: the rectangle's opening of hydraulic radius r = 2·area / perimeter, at depth d, with the lining's efficiency ρ, keeps
+ *   direct + (1 − direct)·ρ·p / (1 − ρ·(1 − p)), with direct = r² / (r² + d²) and p = r / (r + 2d);
+ * - diffusion: the inner baffle and the front at full strength lose 1.5 stops.
+ */
+export function v10BoxFactor(widthCm: number, heightCm: number): number {
+  const w = widthCm / 100;
+  const h = heightCm / 100;
+  const d = V10_CONVERTED_BOX.depthCm / 100;
+  const rho = V10_CONVERTED_BOX.reflectiveEfficiency;
+  const r = (2 * (w * h)) / (2 * (w + h));
+  const direct = (r * r) / (r * r + d * d);
+  const exit = r / (r + 2 * d);
+  const interior = Math.min(1, direct + (1 - direct) * ((rho * exit) / (1 - rho * (1 - exit))));
+  return interior * Math.pow(2, -V10_DIFFUSION_STOPS);
+}
+
+/** Which old soft boxes migration 9 -> 10 converts (metres): the larger side at least 0.6 m, both sides within the soft box's 0.2–2 m. */
+const V10_CONVERT_MIN_LARGER_SIDE_M = 0.6;
+const V10_BOX_SIDE_M = Object.freeze({ min: 0.2, max: 2 });
 
 const MIGRATIONS: Migrations = {
   // 1 -> 2: node kinds, the asset table and the environment block.
@@ -101,7 +154,75 @@ const MIGRATIONS: Migrations = {
   // 8 -> 9: bounce light (M3 Task 5c). A scene saved before keeps the look it had: bounce light off (`bounce: false`; a new scene has it on).
   // Bounce boards and diffusion frames are new node kinds, of which it has none. Nothing else changes.
   8: (old) => ({ ...(old as Record<string, unknown>), bounce: false }),
+  // 9 -> 10: light modifiers. The `softbox` light type is gone: an old soft box of a soft box's size (`convertsToBox`) becomes a monolight
+  // with a soft box of its size fitted, its body hidden and its lumens divided by the box's output factor, so the light leaving the box is
+  // what it was. It does not cast (castShadow false, and any shot's castShadow override dropped): an old soft box never cast a shadow, so
+  // the look does not change. Any other becomes a panel, unchanged. Shot overrides of a converted light follow: a width or height becomes a
+  // modifier override of that size, and the shot's lumens (its own, or the base light's when only the size is overridden) are divided by
+  // the shot's box's factor. Every other light gets no modifier.
+  9: (old) => {
+    const doc = old as Record<string, unknown>;
+    if (!isRecord(doc.nodes)) return doc;
+    const converted = new Map<string, { width: number; height: number; intensity: unknown }>();
+    const nodes = Object.fromEntries(
+      Object.entries(doc.nodes).map(([key, n]) => {
+        if (!isRecord(n) || n.kind !== 'light') return [key, n];
+        if (n.lightType !== 'softbox') return [key, { ...n, modifier: null }];
+        if (!convertsToBox(n.width, n.height)) return [key, { ...n, lightType: 'panel', modifier: null }];
+        const box = convertedBox(n.width as number, n.height as number);
+        converted.set(key, { width: n.width as number, height: n.height as number, intensity: n.intensity });
+        return [key, { ...n, lightType: 'mono', intensity: throughBox(n.intensity, box), castShadow: false, modifier: box }];
+      }),
+    );
+    const shots = isRecord(doc.shots)
+      ? Object.fromEntries(
+          Object.entries(doc.shots).map(([key, shot]) => {
+            if (!isRecord(shot) || !isRecord(shot.overrides)) return [key, shot];
+            const overrides = Object.fromEntries(
+              Object.entries(shot.overrides).map(([id, o]) => {
+                const base = converted.get(id);
+                if (!base || !isRecord(o)) return [id, o];
+                const { width, height, castShadow, ...rest } = o;
+                void castShadow; // dropped: a converted box does not cast, in any shot
+                const out: Record<string, unknown> = { ...rest };
+                const resized = width !== undefined || height !== undefined;
+                // The shot's box: its own size when it overrides one, else the base light's.
+                const box = convertedBox(typeof width === 'number' ? width : base.width, typeof height === 'number' ? height : base.height);
+                if (resized) out.modifier = box;
+                // The shot's lumens (its own, or the base light's when it resizes the box only) through the shot's box.
+                if (rest.intensity !== undefined) out.intensity = throughBox(rest.intensity, box);
+                else if (resized && typeof base.intensity === 'number') out.intensity = throughBox(base.intensity, box);
+                return [id, out];
+              }),
+            );
+            return [key, { ...shot, overrides }];
+          }),
+        )
+      : doc.shots;
+    return { ...doc, nodes, shots };
+  },
 };
+
+/** Whether migration 9 -> 10 makes an old soft box of this size (metres) a monolight with a box: see `V10_CONVERT_MIN_LARGER_SIDE_M`. */
+function convertsToBox(width: unknown, height: unknown): boolean {
+  if (typeof width !== 'number' || typeof height !== 'number') return false;
+  const inRange = (v: number) => v >= V10_BOX_SIDE_M.min && v <= V10_BOX_SIDE_M.max;
+  return inRange(width) && inRange(height) && Math.max(width, height) >= V10_CONVERT_MIN_LARGER_SIDE_M;
+}
+
+/** The lamp's lumens that send `lumens` out of `box` (a migration 9 -> 10 box): divided by the box's factor. Not a number: left as it is. */
+function throughBox(lumens: unknown, box: { widthCm: number; heightCm: number }): unknown {
+  return typeof lumens === 'number' ? lumens / v10BoxFactor(box.widthCm, box.heightCm) : lumens;
+}
+
+/**
+ * The box fitted by migration 9 -> 10 to a light of this size (metres), in centimetres (rounded to a millionth, so 1.1 m is 110 cm, not
+ * 110.00000000000001). A shot's override may give a side outside the box's range (the base light decided the conversion); it is clamped.
+ */
+function convertedBox(width: number, height: number): Record<string, unknown> & { widthCm: number; heightCm: number } {
+  const cm = (m: number) => Math.round(Math.min(V10_BOX_SIDE_M.max, Math.max(V10_BOX_SIDE_M.min, m)) * 1e8) / 1e6;
+  return { ...V10_CONVERTED_BOX, widthCm: cm(width), heightCm: cm(height) };
+}
 
 /** Where a sun saved before version 3 is moved by the migration: see migration 2. A malformed transform is left for validation to reject. */
 const MIN_SUN_DISTANCE = 1;
@@ -179,6 +300,9 @@ function checkIntegrity(doc: SceneDocument): string | null {
       }
       if (target.kind !== 'camera' && CAMERA_OVERRIDABLE_KEYS.some((k) => override[k] !== undefined)) {
         return `shot ${key} overrides a camera-only field of ${nodeId}`;
+      }
+      if (target.kind === 'light' && override.modifier != null && !MODIFIER_LAMPS.includes(target.lightType)) {
+        return `shot ${key} gives light ${nodeId}, a ${target.lightType}, a modifier, which it cannot hold`;
       }
       const fields = NODE_FIELD_SCHEMAS[target.kind];
       const foreign = Object.keys(override).find((k) => override[k] !== undefined && !Object.hasOwn(fields, k));

@@ -46,7 +46,7 @@ it('shows lux for the sun and lumens for the others', () => {
   expect(screen.getByLabelText('Illuminance (lux)')).toBeInTheDocument()
   expect(screen.queryByLabelText('Output (lumens)')).toBeNull()
   unmount()
-  for (const type of ['spot', 'point', 'softbox'] as const) {
+  for (const type of ['spot', 'point', 'panel'] as const) {
     load(type)
     const r = render(<SelectedSettings />)
     expect(screen.getByLabelText('Output (lumens)')).toBeInTheDocument()
@@ -64,12 +64,22 @@ it('shows the controls of each type and no Scale row for a light', () => {
   expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
   unmount()
-  load('softbox')
+  load('panel')
   render(<SelectedSettings />)
   expect(screen.getByLabelText('Width')).toBeInTheDocument()
   expect(screen.getByLabelText('Height')).toBeInTheDocument()
-  expect(screen.getByText('Soft boxes do not cast shadows in this version.')).toBeInTheDocument()
+  expect(screen.getByText('Panels do not cast shadows in this version.')).toBeInTheDocument()
   expect(screen.queryByLabelText('Cone angle')).toBeNull()
+})
+
+it('a monolight shows a spot’s cone and edge softness and its shadow controls, and no panel size', () => {
+  load('mono')
+  render(<SelectedSettings />)
+  for (const l of ['Cone angle', 'Edge softness']) expect(screen.getByLabelText(l)).toBeInTheDocument()
+  expect(screen.getByLabelText('Beam centre')).toBeInTheDocument()
+  expect(screen.getByLabelText('Cast shadows')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Width')).toBeNull()
+  expect(screen.queryByText('Panels do not cast shadows in this version.')).toBeNull()
 })
 
 it('the On toggle writes enabled', async () => {
@@ -268,8 +278,8 @@ it('rejects out-of-range typed values', async () => {
   expect(screen.getByLabelText('Cone angle value')).toHaveValue('40')
 })
 
-it('rejects a zero soft box width', async () => {
-  load('softbox')
+it('rejects a zero panel width', async () => {
+  load('panel')
   render(<SelectedSettings />)
   await typeInto('Width value', '0')
   expect(light().width).toBe(1)
@@ -336,12 +346,12 @@ describe('shadows', () => {
     expect(screen.queryByText(NOTE)).toBeNull()
   })
 
-  it('a soft box has no toggle and keeps its note', () => {
-    load('softbox')
+  it('a panel has no toggle and keeps its note', () => {
+    load('panel')
     render(<SelectedSettings />)
     expect(screen.queryByLabelText('Cast shadows')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Medium' })).toBeNull()
-    expect(screen.getByText('Soft boxes do not cast shadows in this version.')).toBeInTheDocument()
+    expect(screen.getByText('Panels do not cast shadows in this version.')).toBeInTheDocument()
   })
 
   it('refuses turning shadows on for a fifth light, and says why', async () => {
@@ -533,6 +543,26 @@ describe('brightness in stops', () => {
     act(() => S().setReadOnly(true))
     render(<SelectedSettings />)
     for (const name of ['−1 stop', '−⅓ stop', '+⅓ stop', '+1 stop']) expect(screen.getByRole('button', { name })).toBeDisabled()
+  })
+
+  it('a lamp above the usual range is never lowered by a step up, and its slider holds its output', async () => {
+    load('point')
+    S().apply((d) => void updateNode(d, null, 'L', { intensity: 300000 }))
+    S().load(S().doc)
+    render(<SelectedSettings />)
+    await userEvent.click(screen.getByRole('button', { name: '+1 stop' }))
+    expect(light().intensity).toBe(300000)
+    expect(S().canUndo).toBe(false)
+    await userEvent.click(screen.getByRole('button', { name: '+⅓ stop' }))
+    expect(light().intensity).toBe(300000)
+    await userEvent.click(screen.getByRole('button', { name: '−1 stop' }))
+    expect(light().intensity).toBe(150000)
+    act(() => S().apply((d) => void updateNode(d, null, 'L', { intensity: 300000 })))
+    // Its slider's top is its own output: a drag near the top stays above the usual range's 200 000.
+    fireEvent.input(screen.getByLabelText('Output (lumens)'), { target: { value: '0.999' } })
+    fireEvent.change(screen.getByLabelText('Output (lumens)'), { target: { value: '0.999' } })
+    expect(light().intensity).toBeGreaterThan(290000)
+    expect(light().intensity).toBeLessThan(300000)
   })
 
   it('dragging Output shows the change in stops since the drag began, gone on release (rule 2)', () => {

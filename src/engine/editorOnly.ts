@@ -20,6 +20,12 @@ export function hideEditorOnly(root: THREE.Object3D, hidden: THREE.Object3D[]): 
  */
 export const PLAN_HIDDEN = 'planHidden'
 
+/**
+ * Objects with this `userData` flag (a soft box's body, drawn in the picture) are left out of a metered render: the meter reads the light
+ * on the scene, not a lamp's housing in front of it. Unlike editor-only objects they are seen in the camera view.
+ */
+export const NOT_METERED = 'notMetered'
+
 /** Hides the visible subtrees under `root` flagged `flag`, recording them in `hidden` (see `hideEditorOnly`). */
 export function hideFlagged(root: THREE.Object3D, flag: string, hidden: THREE.Object3D[]): void {
   if (!root.visible) return

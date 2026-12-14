@@ -41,6 +41,7 @@ import {
 import { aimRotation, forwardOf, yawOfRotation } from './aim';
 import { resolveNode } from './resolve';
 import type { Vec3 } from '../schema/types';
+import { SOFTBOX_DEFAULTS } from '../light/modifiers/softbox';
 
 // The undo history records Immer's patches: the no-op test below reads them as the store does.
 enablePatches();
@@ -872,3 +873,73 @@ describe('aiming: fix round 1 (review I-1, M-1, M-2)', () => {
 function sameQuat(a: { x: number; y: number; z: number; w: number }, b: { x: number; y: number; z: number; w: number }): boolean {
   return [a.x - b.x, a.y - b.y, a.z - b.z, a.w - b.w].every((v) => Math.abs(v) < 1e-9);
 }
+
+describe('a lamp’s modifier (light modifiers: only a monolight or Fresnel holds one)', () => {
+  const box = { ...SOFTBOX_DEFAULTS };
+  function lit(type: LightNode['lightType']): SceneDocument {
+    const d = scene();
+    const l: LightNode = { ...createLight(type, 'L'), id: 'L' };
+    d.nodes.L = l;
+    d.nodeOrder.push('L');
+    return d;
+  }
+  const reloads = (d: SceneDocument) => expect(parseScene(serializeScene(d)).ok).toBe(true);
+
+  it('refuses a modifier on a panel, a bulb or a sun, base or shot, and writes nothing', () => {
+    for (const type of ['panel', 'point', 'sun'] as const) {
+      const d = lit(type);
+      const before = JSON.stringify(d);
+      expect(() => updateNode(d, null, 'L', { modifier: box })).toThrow(/cannot hold a modifier/);
+      expect(() => updateNode(d, 's1', 'L', { modifier: box })).toThrow(/cannot hold a modifier/);
+      expect(JSON.stringify(d)).toBe(before);
+      // Taking one away is always allowed.
+      updateNode(d, null, 'L', { modifier: null });
+      reloads(d);
+    }
+  });
+
+  it('refuses a type change and a modifier in one patch that a reload would refuse', () => {
+    const d = lit('mono');
+    expect(() => updateNode(d, null, 'L', { lightType: 'panel', modifier: box })).toThrow(/cannot hold a modifier/);
+    expect((d.nodes.L as LightNode).lightType).toBe('mono');
+  });
+
+  it('a boxed lamp turned into a panel drops its box and every shot’s box in the same step', () => {
+    const d = lit('mono');
+    updateNode(d, null, 'L', { modifier: box });
+    updateNode(d, 's1', 'L', { modifier: { ...box, widthCm: 60 }, intensity: 500 });
+    updateNode(d, 's1', 'L', { lightType: 'panel' });
+    const l = d.nodes.L as LightNode;
+    expect(l.lightType).toBe('panel');
+    expect(l.modifier).toBeNull();
+    expect(shot(d, 's1').overrides.L).toEqual({ intensity: 500 });
+    reloads(d);
+  });
+
+  it('a type change between lamps that hold one keeps the box', () => {
+    const d = lit('mono');
+    updateNode(d, null, 'L', { modifier: box });
+    updateNode(d, null, 'L', { lightType: 'spot' });
+    expect((d.nodes.L as LightNode).modifier).toEqual(box);
+  });
+
+  it('removing the base box drops the shots’ overrides of it; a shot’s own removal stays in that shot', () => {
+    const d = lit('mono');
+    updateNode(d, null, 'L', { modifier: box });
+    d.shots.s2 = { id: 's2', name: 'S2', notes: '', cameraId: null, overrides: {} };
+    d.shotOrder.push('s2');
+    updateNode(d, 's1', 'L', { modifier: { ...box, grid: true } });
+    updateNode(d, 's2', 'L', { modifier: { ...box, rollDeg: 90 }, intensity: 700 });
+    updateNode(d, null, 'L', { modifier: null });
+    expect((d.nodes.L as LightNode).modifier).toBeNull();
+    expect(shot(d, 's1').overrides.L).toBeUndefined();
+    expect(shot(d, 's2').overrides.L).toEqual({ intensity: 700 });
+    reloads(d);
+    // In a shot, Remove is that shot's: the base keeps its box.
+    const e = lit('mono');
+    updateNode(e, null, 'L', { modifier: box });
+    updateNode(e, 's1', 'L', { modifier: null });
+    expect((e.nodes.L as LightNode).modifier).toEqual(box);
+    expect(shot(e, 's1').overrides.L).toEqual({ modifier: null });
+  });
+});

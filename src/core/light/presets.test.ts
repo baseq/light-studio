@@ -1,11 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { LIGHT_PRESETS } from "./presets";
+import { LIGHT_PRESETS, MONO_DEFAULTS } from "./presets";
+import { SOFTBOX_DEFAULTS } from "./modifiers/softbox";
 import { createLight } from "../schema/factory";
 import { SceneNodeSchema } from "../schema/types";
 
 describe("LIGHT_PRESETS", () => {
   it("every preset produces a valid light", () => {
-    expect(LIGHT_PRESETS.length).toBe(6);
+    expect(LIGHT_PRESETS.length).toBe(7);
     for (const p of LIGHT_PRESETS) {
       const node = { ...createLight(p.lightType, p.label), ...p.patch };
       const parsed = SceneNodeSchema.safeParse(node);
@@ -20,6 +21,7 @@ describe("LIGHT_PRESETS", () => {
     expect(ids).toEqual([
       "practical",
       "led-panel",
+      "monolight",
       "softbox",
       "fresnel",
       "sun",
@@ -30,8 +32,9 @@ describe("LIGHT_PRESETS", () => {
     );
     expect(types).toEqual({
       practical: "point",
-      "led-panel": "softbox",
-      softbox: "softbox",
+      "led-panel": "panel",
+      monolight: "mono",
+      softbox: "mono",
       fresnel: "spot",
       sun: "sun",
       moon: "sun",
@@ -49,12 +52,6 @@ describe("LIGHT_PRESETS", () => {
       width: 0.3,
       height: 0.3,
     });
-    expect(by("softbox")).toMatchObject({
-      intensity: 15000,
-      colorKelvin: 5600,
-      width: 0.9,
-      height: 1.2,
-    });
     expect(by("fresnel")).toMatchObject({
       intensity: 15000,
       colorKelvin: 3200,
@@ -63,5 +60,24 @@ describe("LIGHT_PRESETS", () => {
     });
     expect(by("sun")).toMatchObject({ intensity: 100000, colorKelvin: 5600 });
     expect(by("moon")).toMatchObject({ intensity: 0.25, colorKelvin: 4100 });
+  });
+  it("Large soft box is a monolight with the default soft box; Monolight is bare", () => {
+    expect(MONO_DEFAULTS).toEqual({
+      coneDeg: 55,
+      penumbra: 0.4,
+      intensity: 20000,
+      colorKelvin: 5600,
+    });
+    const preset = (id: string) => LIGHT_PRESETS.find((p) => p.id === id)!;
+    const mono = preset("monolight");
+    expect(mono).toMatchObject({ label: "Monolight", lightType: "mono" });
+    expect(mono.patch).toEqual({ ...MONO_DEFAULTS, modifier: null });
+    const box = preset("softbox");
+    expect(box).toMatchObject({ label: "Large soft box", lightType: "mono" });
+    expect(box.patch).toEqual({ ...MONO_DEFAULTS, modifier: SOFTBOX_DEFAULTS });
+    // A light made from it holds its own copy of the box, not the frozen defaults.
+    expect(box.patch.modifier).not.toBe(SOFTBOX_DEFAULTS);
+    // A new monolight casts shadows (a converted old soft box keeps castShadow false).
+    expect({ ...createLight(box.lightType, box.label), ...box.patch }.castShadow).toBe(true);
   });
 });

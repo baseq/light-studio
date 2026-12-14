@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { createBoard, createCamera, createEmptyScene, createFrame, createLight, createModel, createProp, createWall, DEFAULT_ENVIRONMENT } from './factory';
 import { IDENTITY_TRANSFORM, SCENE_VERSION } from './types';
-import { parseScene, serializeScene, V4_EXPOSURE_RANGE, type Migrations } from './parse';
+import { parseScene, serializeScene, v10BoxFactor, V4_EXPOSURE_RANGE, type Migrations } from './parse';
 import { exposureScale } from '../optics/exposure';
 import { sunAnglesOfPosition, sunRotation } from '../light/sunAngles';
 import type { CameraNode, LightNode, PropNode, SceneDocument, SceneNode, PlacedNode } from './types';
 import { DEFAULT_BOUNDS } from '../scene/bounds';
 import type { Gel } from '../light/gels';
+import { SOFTBOX_DEFAULTS, softboxOutputFactor, type Softbox } from '../light/modifiers/softbox';
 
 const base = () => {
   const d = createEmptyScene('T', 1000);
@@ -35,7 +36,7 @@ describe('parseScene', () => {
   });
   it('rejects a newer version', () => {
     const { d } = base();
-    const text = JSON.stringify({ ...d, version: 10 });
+    const text = JSON.stringify({ ...d, version: SCENE_VERSION + 1 });
     expect(parseScene(text)).toMatchObject({ ok: false, reason: 'newer-version' });
   });
   it.each<[string, (d: SceneDocument, p: PropNode) => void]>([
@@ -123,6 +124,7 @@ describe('migrations', () => {
   const rest = Object.fromEntries(Object.entries(withV2).filter(([k]) => k !== 'assets' && k !== 'environment'));
   const v0Text = JSON.stringify({ ...rest, version: 0, meta: metadata });
   const fake: Migrations = {
+    9: (old) => old,
     8: (old) => old,
     7: (old) => old,
     6: (old) => old,
@@ -183,7 +185,7 @@ describe('version 2', () => {
     const r = parseScene(JSON.stringify(v1));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.doc.version).toBe(9);
+    expect(r.doc.version).toBe(10);
     expect(r.doc.nodes.p).toMatchObject({ surface: 'paint', castShadow: true, receiveShadow: true });
     expect(r.doc.assets).toEqual({});
     // Version 2 gave a scene the default exposure of the time, EV 8; version 4 raises it for the new exposure constant.
@@ -209,7 +211,7 @@ describe('version 2', () => {
     ['kelvin out of range', (d) => { light(d).colorKelvin = 1500; }],
     ['negative intensity', (d) => { light(d).intensity = -1; }],
     ['cone out of range', (d) => { light(d).coneDeg = 170; }],
-    ['soft box below minimum size', (d) => { light(d).width = 0.01; }],
+    ['light width below minimum size', (d) => { light(d).width = 0.01; }],
     ['shadow map size not allowed', (d) => { (light(d) as { shadowMapSize: number }).shadowMapSize = 1000; }],
     ['exposure out of range', (d) => { d.environment.exposureEv = 25; }],
     ['override value out of range', (d) => { d.shots.s!.overrides.l = { penumbra: 2 }; }],
@@ -297,7 +299,7 @@ describe('migration 2 to 3: a sun shines from where it is placed', () => {
   it('moves each sun so its position gives the direction its rotation gave, at its distance from the origin, and its overrides likewise', () => {
     const before = v2([0, 2, 0]);
     const after = migrate(before);
-    expect(after.version).toBe(9);
+    expect(after.version).toBe(10);
     const sun = (after.nodes.sun as PlacedNode).transform;
     expect(length(sun.position)).toBeCloseTo(2, 9);
     expect(sunAnglesOfPosition(sun.position).elevationDeg).toBeCloseTo(45, 6);
@@ -308,7 +310,7 @@ describe('migration 2 to 3: a sun shines from where it is placed', () => {
     expect(sunAnglesOfPosition(override.transform!.position).azimuthDeg).toBeCloseTo(200, 6);
     // Everything else is unchanged: the rotations, scales, other nodes, other overrides and the rest of the sun.
     const expected = structuredClone(before) as SceneDocument;
-    expected.version = 9; // through migrations 3 to 4 to 9 as well: exposure raised, no active camera
+    expected.version = 10; // through migrations 3 to 4 to 10 as well: exposure raised, no active camera
     expected.bounce = false; // migration 8 to 9: an existing scene keeps the look it had
     expected.environment.exposureEv = before.environment.exposureEv + Math.log2(1.2 / 0.694);
     expected.activeCameraId = null;
@@ -343,7 +345,7 @@ describe('migration 2 to 3: a sun shines from where it is placed', () => {
     const r = parseScene(JSON.stringify(v1));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.doc.version).toBe(9);
+    expect(r.doc.version).toBe(10);
     expect((r.doc.nodes.p as PlacedNode).transform).toEqual(at(1, 0.5, 0));
     expect(r.doc.shots.s!.overrides.p).toEqual({ transform: at(2, 0.5, 0) });
   });
@@ -455,7 +457,7 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     const before = v3(11.25);
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(9);
+    expect(r.doc.version).toBe(10);
     expect(r.doc.activeCameraId).toBeNull();
     expect((r.doc.environment.exposureEv - 11.25).toFixed(4)).toBe('0.7900');
     expect(r.doc.environment.exposureEv).toBe(11.25 + SHIFT);
@@ -499,7 +501,7 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     d.environment.exposureEv = ev;
     const r = parseScene(serializeScene(d));
     expect(r).toEqual({ ok: true, doc: d });
-    expect(r.ok && r.doc.version).toBe(9);
+    expect(r.ok && r.doc.version).toBe(10);
   });
 
   it('the editor view looks the same after the migration: exposureScale(migrated EV) times a surface luminance is the M1 product', () => {
@@ -514,12 +516,12 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
       }
   });
 
-  it('a scene saved in M1 opens with no camera and saves as version 9 without losing anything', () => {
+  it('a scene saved in M1 opens with no camera and saves as version 10 without losing anything', () => {
     const r = parseScene(JSON.stringify(v3(9)));
     if (!r.ok) throw new Error(r.message);
     expect(Object.values(r.doc.nodes).some((n) => n.kind === 'camera')).toBe(false);
     const text = serializeScene(r.doc);
-    expect(JSON.parse(text).version).toBe(9);
+    expect(JSON.parse(text).version).toBe(10);
     expect(parseScene(text)).toEqual({ ok: true, doc: r.doc });
   });
 
@@ -539,7 +541,7 @@ describe('migration 3 to 4: cameras and the exposure constant', () => {
     if (!r.ok) throw new Error(r.message);
     expect(r.doc).toEqual({
       ...v1,
-      version: 9,
+      version: 10,
       nodes: { p: { ...v1.nodes.p, surface: 'paint', castShadow: true, receiveShadow: true } },
       assets: {},
       environment: { source: { kind: 'none' }, illuminanceLux: 0, rotationDeg: 0, showBackground: true, exposureEv: 8 + SHIFT },
@@ -581,9 +583,9 @@ describe('migration 4 to 5: gels', () => {
     expect(Object.values(before.nodes).some((n) => 'gel' in (n as object))).toBe(false);
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(9);
+    expect(r.doc.version).toBe(10);
     const expected = structuredClone(before) as unknown as SceneDocument;
-    expected.version = 9;
+    expected.version = 10;
     expected.bounce = false;
     for (const id of ['l', 'sun']) (expected.nodes[id] as LightNode).gel = { kind: 'none' };
     for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
@@ -597,7 +599,7 @@ describe('migration 4 to 5: gels', () => {
       nodes: { l: { ...v4().nodes.l, id: 'l' } }, nodeOrder: ['l'], shots: {}, shotOrder: [] };
     const r = parseScene(JSON.stringify(v1));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(9);
+    expect(r.doc.version).toBe(10);
     expect((r.doc.nodes.l as LightNode).gel).toEqual({ kind: 'none' });
     expect((r.doc.nodes.l as LightNode).target).toBeNull();
   });
@@ -665,9 +667,9 @@ describe('migration 5 to 6: targets', () => {
     expect(Object.values(before.nodes).some((n) => 'target' in (n as object))).toBe(false);
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(9);
+    expect(r.doc.version).toBe(10);
     const expected = structuredClone(before) as unknown as SceneDocument;
-    expected.version = 9;
+    expected.version = 10;
     expected.bounce = false;
     for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
     expect(r.doc).toEqual(expected);
@@ -692,7 +694,7 @@ describe('migration 5 to 6: targets', () => {
     const r = parseScene(JSON.stringify(v4doc));
     if (!r.ok) throw new Error(r.message);
     const expected = structuredClone(v4doc) as unknown as SceneDocument;
-    expected.version = 9;
+    expected.version = 10;
     expected.bounce = false;
     for (const id of ['l', 'sun']) (expected.nodes[id] as LightNode).gel = { kind: 'none' };
     for (const id of ['l', 'sun', 'c', 'c2']) (expected.nodes[id] as LightNode | CameraNode).target = null;
@@ -743,7 +745,7 @@ describe('migration 6 to 7: walls', () => {
     const before = v6();
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc).toEqual({ ...before, version: 9, bounce: false });
+    expect(r.doc).toEqual({ ...before, version: 10, bounce: false });
   });
 
   it('a version 4 scene still opens through every migration', () => {
@@ -754,7 +756,7 @@ describe('migration 6 to 7: walls', () => {
     }
     const r = parseScene(JSON.stringify({ ...d, version: 4 }));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(9);
+    expect(r.doc.version).toBe(10);
     expect(light(r.doc).gel).toEqual({ kind: 'none' });
     expect(light(r.doc).target).toBeNull();
   });
@@ -847,14 +849,14 @@ describe('migration 7 to 8: bounds', () => {
     const before = v7(withCameras());
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc).toEqual({ ...before, version: 9, bounds: DEFAULT_BOUNDS, bounce: false });
+    expect(r.doc).toEqual({ ...before, version: 10, bounds: DEFAULT_BOUNDS, bounce: false });
   });
 
   it('a version 4 scene still opens through every migration, its bounds fitted to it', () => {
     const d = v7(sceneOf(boxAt(14))) as unknown as { nodes: Record<string, Record<string, unknown>>; version: number };
     const r = parseScene(JSON.stringify({ ...d, version: 4 }));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(9);
+    expect(r.doc.version).toBe(10);
     expect(r.doc.bounds).toEqual({ width: 30, depth: 20, height: 8 });
   });
 
@@ -887,7 +889,7 @@ describe('migration 8 to 9: bounce light and bounce boards', () => {
     const before = v8(withCameras());
     const r = parseScene(JSON.stringify(before));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc).toEqual({ ...before, version: 9, bounce: false });
+    expect(r.doc).toEqual({ ...before, version: 10, bounce: false });
   });
 
   it('a version 4 scene still opens through every migration, with bounce off', () => {
@@ -904,7 +906,7 @@ describe('migration 8 to 9: bounce light and bounce boards', () => {
     );
     const r = parseScene(JSON.stringify({ ...v7, nodes, version: 4 }));
     if (!r.ok) throw new Error(r.message);
-    expect(r.doc.version).toBe(9);
+    expect(r.doc.version).toBe(10);
     expect(r.doc.bounce).toBe(false);
     expect(r.doc.bounds).toEqual(DEFAULT_BOUNDS);
   });
@@ -972,5 +974,190 @@ describe('version 9: diffusion frames (M3 Task 5c-2)', () => {
     d.nodes.f = { ...createFrame('Diffusion frame 1'), id: 'f', ...patch } as SceneNode;
     d.nodeOrder.push('f');
     expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+  });
+});
+
+describe('migration 9 to 10: panels, monolights and a soft box fitted to a lamp', () => {
+  /** A version 9 scene with one light (no `modifier`; `softbox` was then a light type), and shot 'shot' overriding it with `override`. */
+  function sceneV9With(patch: Record<string, unknown>, override?: Record<string, unknown>) {
+    const d = createEmptyScene('T', 1) as unknown as Record<string, unknown> & { nodes: Record<string, unknown>; nodeOrder: string[]; shots: Record<string, unknown>; shotOrder: string[] };
+    const { modifier, ...v9Light } = { ...createLight('spot', 'Light'), ...patch } as LightNode & Record<string, unknown>;
+    void modifier;
+    const id = v9Light.id;
+    d.nodes[id] = v9Light;
+    d.nodeOrder.push(id);
+    if (override) {
+      d.shots.shot = { id: 'shot', name: 'Shot', notes: '', cameraId: null, overrides: { [id]: override } };
+      d.shotOrder.push('shot');
+    }
+    return { ...d, version: 9 };
+  }
+  const opened = (v9: unknown) => {
+    const r = parseScene(JSON.stringify(v9));
+    if (!r.ok) throw new Error(r.message);
+    return r.doc;
+  };
+
+  it('9 -> 10: a 0.9 x 1.2 soft box becomes a monolight with a hidden-body box of that size, same light out', () => {
+    const v9 = sceneV9With({ id: 'S', lightType: 'softbox', width: 0.9, height: 1.2, intensity: 15000, castShadow: false });
+    const r = parseScene(JSON.stringify(v9));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.doc.version).toBe(10);
+    const n = r.doc.nodes.S as LightNode;
+    expect(n).toMatchObject({ lightType: 'mono', castShadow: false, modifier: { kind: 'softbox', widthCm: 90, heightCm: 120, showBody: false } });
+    expect(n.intensity * softboxOutputFactor(n.modifier!)).toBeCloseTo(15000, 6);
+    // The rest of the box is the default soft box.
+    expect(n.modifier).toEqual({ ...SOFTBOX_DEFAULTS, widthCm: 90, heightCm: 120, showBody: false });
+    expect(parseScene(serializeScene(r.doc))).toEqual({ ok: true, doc: r.doc });
+  });
+
+  it('9 -> 10: a converted box does not cast, whatever the old file said, in its base light or in any shot', () => {
+    const v9 = sceneV9With({ id: 'S', lightType: 'softbox', width: 0.9, height: 1.2, intensity: 15000, castShadow: true }, { castShadow: true, intensity: 7500 });
+    const doc = opened(v9);
+    const n = doc.nodes.S as LightNode;
+    expect(n.castShadow).toBe(false);
+    const o = doc.shots.shot!.overrides.S!;
+    expect(o).not.toHaveProperty('castShadow');
+    expect((o.intensity as number) * softboxOutputFactor(n.modifier!)).toBeCloseTo(7500, 6);
+    // A panel (not converted) keeps its own.
+    const panel = opened(sceneV9With({ id: 'P', lightType: 'softbox', width: 0.3, height: 0.3, castShadow: true }, { castShadow: true }));
+    expect((panel.nodes.P as LightNode).castShadow).toBe(true);
+    expect(panel.shots.shot!.overrides.P).toEqual({ castShadow: true });
+  });
+
+  it('9 -> 10: a 0.3 m soft box becomes a panel, unchanged', () => {
+    const v9 = sceneV9With({ id: 'P', lightType: 'softbox', width: 0.3, height: 0.3, intensity: 3000, castShadow: false });
+    const n = opened(v9).nodes.P as LightNode;
+    expect(n).toMatchObject({ lightType: 'panel', width: 0.3, height: 0.3, intensity: 3000, castShadow: false, modifier: null });
+  });
+
+  it('9 -> 10: a 3 x 3 m soft box stays a panel (outside 20–200 cm)', () => {
+    for (const [width, height] of [[3, 3], [1.2, 0.1], [2.5, 1]]) {
+      const n = opened(sceneV9With({ id: 'P', lightType: 'softbox', width, height, intensity: 9000, castShadow: false })).nodes.P as LightNode;
+      expect(n, `${width} x ${height}`).toMatchObject({ lightType: 'panel', width, height, intensity: 9000, modifier: null });
+    }
+  });
+
+  it('9 -> 10: the 0.6 m threshold converts a box whose larger side is 0.6 m, and not one just under it', () => {
+    expect((opened(sceneV9With({ id: 'S', lightType: 'softbox', width: 0.6, height: 0.2 })).nodes.S as LightNode).lightType).toBe('mono');
+    expect((opened(sceneV9With({ id: 'S', lightType: 'softbox', width: 0.59, height: 0.59 })).nodes.S as LightNode).lightType).toBe('panel');
+  });
+
+  it('9 -> 10: every other light gets modifier null', () => {
+    for (const lightType of ['spot', 'point', 'sun'] as const) {
+      const v9 = sceneV9With({ id: 'L', lightType, intensity: 1234 });
+      const n = opened(v9).nodes.L as LightNode;
+      expect(n, lightType).toEqual({ ...(v9.nodes.L as object), modifier: null });
+    }
+  });
+
+  /** Light out of a converted box as a share of what the old soft box gave: 1 means the same light out. */
+  const lightOutRatio = (intensity: number, modifier: unknown, old: number) => (intensity * softboxOutputFactor(modifier as Softbox)) / old;
+
+  it('9 -> 10: a box of another size keeps its own light out (its own factor, not the default box’s)', () => {
+    for (const [width, height] of [[0.6, 0.2], [0.6, 0.6], [0.2, 2], [1.5, 1.2], [2, 2], [1.1, 0.7]] as const) {
+      const n = opened(sceneV9With({ id: 'S', lightType: 'softbox', width, height, intensity: 9000 })).nodes.S as LightNode;
+      expect(n.lightType, `${width} x ${height}`).toBe('mono');
+      expect(lightOutRatio(n.intensity, n.modifier, 9000), `${width} x ${height}`).toBeCloseTo(1, 9);
+    }
+  });
+
+  it('9 -> 10: a shot override of a converted box width/height becomes a modifier override; intensity is divided by that box’s factor', () => {
+    const v9 = sceneV9With({ id: 'S', lightType: 'softbox', width: 0.9, height: 1.2, intensity: 15000, castShadow: false }, { width: 1.5, intensity: 30000 });
+    const doc = opened(v9);
+    const o = doc.shots.shot!.overrides.S!;
+    expect(o.width).toBeUndefined();
+    expect(o.height).toBeUndefined();
+    expect(o.modifier).toEqual({ ...SOFTBOX_DEFAULTS, widthCm: 150, heightCm: 120, showBody: false });
+    expect(lightOutRatio(o.intensity!, o.modifier, 30000)).toBeCloseTo(1, 9);
+  });
+
+  it('9 -> 10: an override that only resizes a converted box gets an intensity too, so the shot keeps the base light out', () => {
+    const v9 = sceneV9With({ id: 'S', lightType: 'softbox', width: 0.9, height: 1.2, intensity: 15000 }, { height: 0.6, visible: false });
+    const o = opened(v9).shots.shot!.overrides.S!;
+    expect(o).toMatchObject({ visible: false, modifier: { ...SOFTBOX_DEFAULTS, widthCm: 90, heightCm: 60, showBody: false } });
+    expect(o.height).toBeUndefined();
+    expect(lightOutRatio(o.intensity!, o.modifier, 15000)).toBeCloseTo(1, 9);
+  });
+
+  it('9 -> 10: a lone intensity override of a converted box is divided by the base box’s factor', () => {
+    const lone = sceneV9With({ id: 'S', lightType: 'softbox', width: 0.6, height: 0.6, intensity: 15000 }, { intensity: 600 });
+    const doc = opened(lone);
+    const o = doc.shots.shot!.overrides.S!;
+    expect(o.modifier).toBeUndefined();
+    expect(lightOutRatio(o.intensity!, (doc.nodes.S as LightNode).modifier, 600)).toBeCloseTo(1, 9);
+  });
+
+  it('9 -> 10: a converted size is whole centimetres (1.1 m is 110 cm), and an override outside the box’s range is clamped to it', () => {
+    const v9 = sceneV9With({ id: 'S', lightType: 'softbox', width: 1.1, height: 0.7 }, { width: 3, height: 0.1 });
+    const doc = opened(v9);
+    expect((doc.nodes.S as LightNode).modifier).toMatchObject({ widthCm: 110, heightCm: 70 });
+    expect(doc.shots.shot!.overrides.S!.modifier).toMatchObject({ widthCm: 200, heightCm: 20 });
+  });
+
+  it('9 -> 10: overrides of a panel, or of another light, are left as they were', () => {
+    const panel = sceneV9With({ id: 'P', lightType: 'softbox', width: 0.3, height: 0.3, intensity: 3000 }, { width: 0.4, intensity: 10 });
+    expect(opened(panel).shots.shot!.overrides.P).toEqual({ width: 0.4, intensity: 10 });
+    const spot = sceneV9With({ id: 'L', lightType: 'spot' }, { intensity: 10, coneDeg: 20 });
+    expect(opened(spot).shots.shot!.overrides.L).toEqual({ intensity: 10, coneDeg: 20 });
+  });
+
+  it('9 -> 10: the written-out box factor is the converted box’s output factor at every size (as the model was when version 10 shipped)', () => {
+    // If the soft box model changes later, pin v10BoxFactor to literal values instead: the migration must not follow the live model.
+    for (let w = 20; w <= 200; w += 10) {
+      for (let h = 20; h <= 200; h += 10) {
+        expect(Math.abs(v10BoxFactor(w, h) - softboxOutputFactor({ ...SOFTBOX_DEFAULTS, widthCm: w, heightCm: h, showBody: false })), `${w} x ${h}`).toBeLessThan(1e-9);
+      }
+    }
+    expect(v10BoxFactor(90, 120)).toBeCloseTo(0.3176721483545665, 12);
+  });
+
+  it('a version 1 scene still opens through every migration, its lights with no modifier', () => {
+    const v1 = { version: 1, metadata: { title: 'T', author: '', created: 1, modified: 1 },
+      nodes: { l: { ...sceneV9With({ id: 'l', lightType: 'spot' }).nodes.l as object, gel: undefined, target: undefined } }, nodeOrder: ['l'], shots: {}, shotOrder: [] };
+    const doc = opened(v1);
+    expect(doc.version).toBe(10);
+    expect((doc.nodes.l as LightNode).modifier).toBeNull();
+  });
+
+  it('round-trips a monolight and a Fresnel with a soft box, on the node and in a shot override', () => {
+    const d = lit();
+    d.nodes.mono = { ...createLight('mono', 'Mono'), id: 'mono', modifier: { ...SOFTBOX_DEFAULTS } };
+    d.nodeOrder.push('mono');
+    light(d).modifier = { ...SOFTBOX_DEFAULTS, grid: true, gridDeg: 20 };
+    d.shots.s!.overrides.mono = { modifier: null };
+    d.shots.s!.overrides.l = { modifier: { ...SOFTBOX_DEFAULTS, widthCm: 30 } };
+    expect(parseScene(serializeScene(d))).toEqual({ ok: true, doc: d });
+  });
+
+  it('rejects a modifier on a sun, point or panel', () => {
+    for (const lightType of ['sun', 'point', 'panel'] as const) {
+      const d = lit();
+      d.nodes.bad = { ...createLight(lightType, 'Bad'), id: 'bad', modifier: { ...SOFTBOX_DEFAULTS } };
+      d.nodeOrder.push('bad');
+      const r = parseScene(JSON.stringify(d));
+      expect(r, lightType).toMatchObject({ ok: false, reason: 'invalid' });
+      expect((r as { message: string }).message, lightType).toMatch(/light bad is a (sun|point|panel)/);
+    }
+  });
+
+  it('rejects a shot override giving a panel a modifier (a null modifier is no modifier)', () => {
+    const d = lit();
+    d.nodes.p2 = { ...createLight('panel', 'Panel'), id: 'p2' };
+    d.nodeOrder.push('p2');
+    d.shots.s!.overrides.p2 = { modifier: { ...SOFTBOX_DEFAULTS } };
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid', message: expect.stringMatching(/p2/) });
+    d.shots.s!.overrides.p2 = { modifier: null };
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: true });
+  });
+
+  it('rejects a modifier overridden on a prop, and a malformed modifier', () => {
+    const d = lit();
+    d.shots.s!.overrides.p = { modifier: null } as never;
+    expect(parseScene(JSON.stringify(d))).toMatchObject({ ok: false, reason: 'invalid' });
+    const bad = lit();
+    light(bad).modifier = { ...SOFTBOX_DEFAULTS, widthCm: 500 };
+    expect(parseScene(JSON.stringify(bad))).toMatchObject({ ok: false, reason: 'invalid' });
   });
 });

@@ -1,12 +1,15 @@
+import { useState } from 'react'
 import { gelOutputFactor, GELS, gelSwatchHex, gelTransmission, type Gel, type GelId } from '../core/light/gels'
 import { fNumberFor, fStopLabel, meterLux, stopsLabel } from '../core/light/meter'
 import { MAX_SHADOW_CASTERS, spotCandela } from '../core/light/photometry'
+import { emitterOf } from '../core/light/emitter'
 import { sunAnglesOfPosition, sunPositionFor } from '../core/light/sunAngles'
 import { updateNode } from '../core/scene/edit'
 import { resolveNode } from '../core/scene/resolve'
-import { parentToWorld } from '../core/scene/world'
+import { rotateVector } from '../core/scene/aim'
+import { parentToWorld, parentVectorToWorld } from '../core/scene/world'
 import { shutterSeconds } from '../core/optics/exposure'
-import type { CameraNode, LightNode } from '../core/schema/types'
+import { MODIFIER_LAMPS, type CameraNode, type LightNode } from '../core/schema/types'
 import { viewCameraOf } from '../core/view/viewCamera'
 import { cappedShadowMapSize } from '../core/view/quality'
 import { otherShadowCasterCount, useShadowCasterIds } from '../engine/shadowCasters'
@@ -15,6 +18,7 @@ import { useDocumentStore } from '../store/documentStore'
 import { useEditorStore } from '../store/editorStore'
 import { activeShot, liveShotId } from '../store/resolvedNode'
 import { ColourField } from './ColourField'
+import { ModifierSection } from './ModifierSection'
 import { Button } from './components/ui/button'
 import { SliderField } from './SliderField'
 
@@ -166,10 +170,17 @@ const STOP_STEPS = [
   { stops: 1, label: '+1' },
 ] as const
 
+/**
+ * The output range a light's slider and stop buttons hold it to: the usual range, widened to take in the light's own output (a lamp above it,
+ * from a preset or an older scene, is never lowered by a step up, nor raised by a step down).
+ */
+const outputRange = (intensity: number, min: number) => ({ lo: Math.min(min, intensity), hi: Math.max(MAX_OUTPUT, intensity) })
+
 /** Output up or down by stops (brightness-in-stops rule 1), held to the slider's range; nothing is committed when it would not change. */
 function StopButtons({ node, min, readOnly }: { node: LightNode; min: number; readOnly: boolean }) {
   const step = (stops: number) => {
-    const next = Math.min(MAX_OUTPUT, Math.max(min, node.intensity * 2 ** stops))
+    const { lo, hi } = outputRange(node.intensity, min)
+    const next = Math.min(hi, Math.max(lo, node.intensity * 2 ** stops))
     if (next !== node.intensity) commit(node.id, { intensity: next })
   }
   return (
@@ -207,6 +218,8 @@ function TargetReading({ node }: { node: LightNode }) {
       lightType: node.lightType,
       position,
       direction: { x: toward.x / len, y: toward.y / len, z: toward.z / len },
+      // The lamp's own +X: a soft box's face turns with the lamp about its axis.
+      xAxis: parentVectorToWorld(doc, shot, node.parentId, rotateVector(node.transform.rotation, { x: 1, y: 0, z: 0 })),
       intensity: node.intensity,
       colorKelvin: node.colorKelvin,
       gel: node.gel,
@@ -214,6 +227,7 @@ function TargetReading({ node }: { node: LightNode }) {
       penumbra: node.penumbra,
       width: node.width,
       height: node.height,
+      modifier: node.modifier,
     },
     target,
   )
@@ -240,6 +254,11 @@ export function LightSection({ node }: { node: LightNode }) {
   const readOnly = useDocumentStore((s) => s.readOnly)
   const id = node.id
   const sun = node.lightType === 'sun'
+  // The Output slider's top: the usual range's, or the light's own output when above it (a lamp from a preset or an older scene), so the
+  // slider never lowers it. Held at the highest seen for this light while shown: a drag down from above does not move its top under the thumb.
+  const [top, setTop] = useState({ id, hi: Math.max(MAX_OUTPUT, node.intensity) })
+  if (top.id !== id || node.intensity > top.hi) setTop({ id, hi: Math.max(top.id === id ? top.hi : MAX_OUTPUT, node.intensity) })
+  const outputTop = top.id === id ? Math.max(top.hi, node.intensity) : Math.max(MAX_OUTPUT, node.intensity)
   // A sun shines from its position toward the origin: the angles are read from where it is, and written by moving it.
   const { position } = node.transform
   const { elevationDeg, azimuthDeg } = sunAnglesOfPosition(position)
@@ -271,7 +290,7 @@ export function LightSection({ node }: { node: LightNode }) {
         label={sun ? 'Illuminance (lux)' : 'Output (lumens)'}
         value={node.intensity}
         min={sun ? 0.01 : 1}
-        max={MAX_OUTPUT}
+        max={outputTop}
         step={1}
         scale="log"
         disabled={readOnly}
@@ -280,8 +299,9 @@ export function LightSection({ node }: { node: LightNode }) {
       />
       <StopButtons node={node} min={sun ? 0.01 : 1} readOnly={readOnly} />
       <TargetReading node={node} />
-      {node.lightType !== 'softbox' && <ShadowControls node={node} readOnly={readOnly} />}
-      {node.lightType === 'spot' && (
+      {node.lightType !== 'panel' && <ShadowControls node={node} readOnly={readOnly} />}
+      {/* A lamp shining as a spot: a bare Fresnel or monolight. With a soft box on, its cone and edge are kept but not used (hidden). */}
+      {emitterOf(node).kind === 'spot' && (
         <>
           <SliderField label="Cone angle" value={node.coneDeg} min={2} max={160} step={1} unit="°" disabled={readOnly} onChange={(coneDeg) => commit(id, { coneDeg })} />
           <SliderField label="Edge softness" value={node.penumbra} min={0} max={1} step={0.01} disabled={readOnly} onChange={(penumbra) => commit(id, { penumbra })} />
@@ -293,11 +313,12 @@ export function LightSection({ node }: { node: LightNode }) {
           </div>
         </>
       )}
-      {node.lightType === 'softbox' && (
+      {MODIFIER_LAMPS.includes(node.lightType) && <ModifierSection key={id} node={node} readOnly={readOnly} />}
+      {node.lightType === 'panel' && (
         <>
           <SliderField label="Width" value={node.width} min={0.05} max={10} step={0.05} unit="m" disabled={readOnly} onChange={(width) => commit(id, { width })} />
           <SliderField label="Height" value={node.height} min={0.05} max={10} step={0.05} unit="m" disabled={readOnly} onChange={(height) => commit(id, { height })} />
-          <p className="text-xs text-muted-foreground">Soft boxes do not cast shadows in this version.</p>
+          <p className="text-xs text-muted-foreground">Panels do not cast shadows in this version.</p>
         </>
       )}
       {sun && (

@@ -100,8 +100,19 @@ export function pointShadowMapSize(selected: number): number {
 }
 
 /**
- * Fits the spot's shadow camera depth to `bounds`: `near` is the smallest depth of a box corner along the light's axis (at least 0.05 m;
- * the camera clips on depth, not distance) and `far`
+ * The userData key of a spot's least shadow near plane (metres from the light): what is nearer casts no shadow. A soft box's proxy spot set
+ * back at its beam's apex (softboxProxy.ts) starts its shadow camera at the face, so nothing behind the face shadows the subject.
+ */
+export const SHADOW_NEAR_MIN = 'shadowNearMin'
+
+/** Sets a spot's least shadow near plane (`SHADOW_NEAR_MIN`; 0: none), used from the shadow fitter's next fit. */
+export function setShadowNearMin(light: THREE.SpotLight, nearM: number): void {
+  light.userData[SHADOW_NEAR_MIN] = nearM
+}
+
+/**
+ * Fits the spot's shadow camera depth to `bounds`: `near` is the smallest depth of a box corner along the light's axis (at least 0.05 m,
+ * and at least the spot's `SHADOW_NEAR_MIN`; the camera clips on depth, not distance) and `far`
  * the distance to the farthest corner, or to where the ray through a corner meets the floor, plus 5%; when the bounds reach the light's height
  * with part of them below it, the floor shadow of that part can land anywhere, so `far` is the farthest the floor is followed (100 m), plus 5%. The field of view is the cone's,
  * which three.js keeps in step with the light. A point light's six cube faces share one near (a fixed 0.1 m) and far. An empty box leaves a 10 m box around the origin.
@@ -128,6 +139,8 @@ export function fitSpotShadow(light: THREE.SpotLight | THREE.PointLight, bounds:
     if (axis.lengthSq() < 1e-12) axis.set(0, -1, 0)
     axis.normalize()
     near = Math.max(SPOT_NEAR_MIN, Math.min(...cornersOf(box).map((c) => c.clone().sub(position).dot(axis))) * (1 - DEPTH_MARGIN))
+    const least = Number(light.userData[SHADOW_NEAR_MIN])
+    if (least > near) near = least
   }
   camera.near = near
   camera.far = Math.max(far * (1 + DEPTH_MARGIN), near + 0.01)

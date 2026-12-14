@@ -2,6 +2,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import * as THREE from 'three'
 import { gelTint, linearToSrgbHex } from '../../core/light/gels'
+import { SOFTBOX_DEFAULTS, type Softbox } from '../../core/light/modifiers/softbox'
 import { forwardOf } from '../../core/scene/aim'
 import { addNode, setTarget, updateNode } from '../../core/scene/edit'
 import { createBoard, createCamera, createEmptyScene, createFrame, createLight, createProp, createWall } from '../../core/schema/factory'
@@ -141,8 +142,8 @@ describe('PlanOverlay', () => {
     expect(screen.getByTestId('beam-angle-l').textContent).toBe('30° beam')
   })
 
-  it('a soft box facing east shows a half disc opening east, labelled 180°; a bulb a circle all round, unlabelled', () => {
-    S().apply((d) => addNode(d, { ...createLight('softbox', 'Soft box 1'), id: 's' }))
+  it('a panel facing east shows a half disc opening east, labelled 180°; a bulb a circle all round, unlabelled', () => {
+    S().apply((d) => addNode(d, { ...createLight('panel', 'Panel 1'), id: 's' }))
     S().apply((d) => addNode(d, { ...createLight('point', 'Practical bulb 1'), id: 'p' }))
     place('s', [1, 2, 2], -Math.PI / 2)
     place('p', [-1, 1, 0])
@@ -159,6 +160,80 @@ describe('PlanOverlay', () => {
     expect(screen.getByTestId('beam-angle-s').textContent).toBe('180° beam')
     expect(screen.getByTestId('beam-p').tagName).toBe('circle')
     expect(screen.queryByTestId('beam-angle-p')).toBeNull()
+  })
+
+  describe('a soft box fitted to a lamp', () => {
+    const boxed = (id: string, box: Partial<Softbox> = {}, lightType: 'mono' | 'spot' = 'mono') =>
+      S().apply((d) => addNode(d, { ...createLight(lightType, 'Boxed'), id, modifier: { ...SOFTBOX_DEFAULTS, ...box } }))
+    const length = (el: Element) => Math.hypot(Number(el.getAttribute('x2')) - Number(el.getAttribute('x1')), Number(el.getAttribute('y2')) - Number(el.getAttribute('y1')))
+
+    it('draws its box face across its aim, in front of the lamp, as long as the face is wide, with a half disc beam of 180°', () => {
+      boxed('b')
+      place('b', [1, 2, 2], -Math.PI / 2)
+      render(<PlanOverlay />)
+      const face = screen.getByTestId('box-b')
+      expect(length(face)).toBeCloseTo(0.9 / VIEW.metresPerPixel, 6)
+      const at = planToScreen(VIEW, RECT, { x: 1, z: 2 })
+      // Facing east: the line is vertical on the screen, east of the lamp dot.
+      expect(Number(face.getAttribute('x1'))).toBeGreaterThan(at.x)
+      expect(Number(face.getAttribute('x1'))).toBeCloseTo(Number(face.getAttribute('x2')), 6)
+      expect(screen.getByTestId('beam-angle-b').textContent).toBe('180° beam')
+    })
+
+    it('draws a box rolled a quarter turn at its height across the aim', () => {
+      boxed('b', { rollDeg: 90 })
+      place('b', [1, 2, 2], -Math.PI / 2)
+      render(<PlanOverlay />)
+      expect(length(screen.getByTestId('box-b'))).toBeCloseTo(1.2 / VIEW.metresPerPixel, 6)
+    })
+
+    it('draws a gridded box as a wedge of the grid angle, labelled', () => {
+      boxed('b', { grid: true, gridDeg: 40 })
+      place('b', [1, 2, 2], -Math.PI / 2)
+      render(<PlanOverlay />)
+      const [apex, left, end] = pathPoints(screen.getByTestId('beam-b').getAttribute('d')!)
+      expect(angleDeg(apex!, left!, end!)).toBeCloseTo(40, 6)
+      expect(screen.getByTestId('beam-angle-b').textContent).toBe('40° grid')
+      expect(screen.getByTestId('box-b')).toBeInTheDocument()
+    })
+
+    it('aimed straight down, draws the face as seen from above: its rectangle, to scale, centred on the lamp dot', () => {
+      boxed('b', { widthCm: 90, heightCm: 120 })
+      const g = place('b', [1, 2, 2])
+      g.rotation.x = -Math.PI / 2
+      g.updateMatrixWorld(true)
+      render(<PlanOverlay />)
+      const face = screen.getByTestId('box-b')
+      expect(face.tagName).toBe('polygon')
+      const pts = face.getAttribute('points')!.split(' ').map((p) => p.split(',').map(Number) as [number, number])
+      expect(pts).toHaveLength(4)
+      const at = planToScreen(VIEW, RECT, { x: 1, z: 2 })
+      const xs = pts.map((p) => p[0])
+      const ys = pts.map((p) => p[1])
+      expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo(at.x, 6)
+      expect((Math.min(...ys) + Math.max(...ys)) / 2).toBeCloseTo(at.y, 6)
+      // An unturned lamp pitched down: the face's width along x, its height along z, on the screen as on the floor.
+      expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(0.9 / VIEW.metresPerPixel, 6)
+      expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(1.2 / VIEW.metresPerPixel, 6)
+    })
+
+    it('draws a box that is off as the bare lamp: a wedge of its cone, no face', () => {
+      S().apply((d) => addNode(d, { ...createLight('mono', 'Boxed'), id: 'b', coneDeg: 55, modifier: { ...SOFTBOX_DEFAULTS, enabled: false } }))
+      place('b', [1, 2, 2], -Math.PI / 2)
+      render(<PlanOverlay />)
+      expect(screen.queryByTestId('box-b')).toBeNull()
+      expect(screen.getByTestId('beam-angle-b').textContent).toBe('55° beam')
+    })
+  })
+
+  it('a bare monolight draws a spot wedge of its cone', () => {
+    S().apply((d) => addNode(d, { ...createLight('mono', 'Mono'), id: 'm', coneDeg: 55 }))
+    place('m', [1, 2, 2], -Math.PI / 2)
+    render(<PlanOverlay />)
+    const [apex, left, end] = pathPoints(screen.getByTestId('beam-m').getAttribute('d')!)
+    expect(angleDeg(apex!, left!, end!)).toBeCloseTo(55, 6)
+    expect(screen.getByTestId('beam-angle-m').textContent).toBe('55° beam')
+    expect(screen.queryByTestId('box-m')).toBeNull()
   })
 
   it('a gelled light’s beam is filled with the gel’s colour at full brightness, its outline unchanged; an ungelled one keeps the light fill', () => {

@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 import { averageCoveredLuminance, luminanceOf } from '../core/light/luminance'
 import type { CameraNode } from '../core/schema/types'
-import { hideEditorOnly, showHidden } from './editorOnly'
+import { hideEditorOnly, hideFlagged, NOT_METERED, showHidden } from './editorOnly'
 
-export { EDITOR_ONLY } from './editorOnly'
+export { EDITOR_ONLY, NOT_METERED } from './editorOnly'
 
 /** One rendered frame of linear scene radiance, before exposure and tone mapping. */
 export type MeterFrame = {
@@ -35,7 +35,7 @@ const luminance = (rgba: Float32Array, i: number): number => luminanceOf(rgba[i]
 
 /**
  * A meter that renders with the given renderer into a RGBA float target the size of its drawing buffer:
- * no tone mapping, no exposure, no output colour conversion, and without the editor-only objects or a plain-colour background (an image background is metered),
+ * no tone mapping, no exposure, no output colour conversion, and without the editor-only objects, the unmetered ones (a soft box's body: `NOT_METERED`) or a plain-colour background (an image background is metered),
  * cleared to alpha 0 so the frame average can leave out what nothing covers. Returns
  * null when float render targets are unavailable. The target is created on first use and resized to follow the canvas, or, given
  * `longSide`, has that many pixels on its long side at the canvas's aspect, or more where `minShortSide` asks for that many on the short side
@@ -64,6 +64,7 @@ export function createMeter(gl: THREE.WebGLRenderer, longSide?: number, minShort
       }
       const rt = target
       hideEditorOnly(scene, hidden)
+      hideFlagged(scene, NOT_METERED, hidden)
       const previous = { rt: gl.getRenderTarget(), tone: gl.toneMapping, exposure: gl.toneMappingExposure, background: scene.background, clearAlpha: gl.getClearAlpha() }
       gl.getClearColor(clearColor)
       try {

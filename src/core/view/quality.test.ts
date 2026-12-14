@@ -22,12 +22,20 @@ import {
 } from './quality'
 
 describe('the quality tier table', () => {
-  it('pins what each tier decides: pixel ratio, shadow cap, depth of field, the camera-view budgets and how many bounce sources are kept', () => {
+  it('pins what each tier decides: pixel ratio, shadow cap, depth of field, the camera-view budgets, how many bounce sources are kept and the soft shadows\' samples', () => {
     expect(QUALITY_TIERS).toEqual({
-      high: { maxPixelRatio: 2, shadowMapCap: null, dof: { samples: 64, halfResolution: false, maxBlurFraction: 0.16 }, imageBudgetBytes: 192 * MIB, dofBudgetBytes: 128 * MIB, bounceSources: 12, frameShadowLights: 2 },
-      medium: { maxPixelRatio: 1.5, shadowMapCap: 2048, dof: { samples: 32, halfResolution: true, maxBlurFraction: 0.16 }, imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB, bounceSources: 8, frameShadowLights: 1 },
-      low: { maxPixelRatio: 1, shadowMapCap: 1024, dof: { samples: 16, halfResolution: true, maxBlurFraction: 0.12 }, imageBudgetBytes: 64 * MIB, dofBudgetBytes: 32 * MIB, bounceSources: 4, frameShadowLights: 1 },
+      high: { maxPixelRatio: 2, shadowMapCap: null, dof: { samples: 64, halfResolution: false, maxBlurFraction: 0.16 }, imageBudgetBytes: 192 * MIB, dofBudgetBytes: 128 * MIB, bounceSources: 12, frameShadowLights: 2, pcss: { blockerSamples: 16, filterSamples: 32, maxPenumbraTexels: 48 } },
+      medium: { maxPixelRatio: 1.5, shadowMapCap: 2048, dof: { samples: 32, halfResolution: true, maxBlurFraction: 0.16 }, imageBudgetBytes: 128 * MIB, dofBudgetBytes: 64 * MIB, bounceSources: 8, frameShadowLights: 1, pcss: { blockerSamples: 12, filterSamples: 24, maxPenumbraTexels: 32 } },
+      low: { maxPixelRatio: 1, shadowMapCap: 1024, dof: { samples: 16, halfResolution: true, maxBlurFraction: 0.12 }, imageBudgetBytes: 64 * MIB, dofBudgetBytes: 32 * MIB, bounceSources: 4, frameShadowLights: 1, pcss: { blockerSamples: 8, filterSamples: 16, maxPenumbraTexels: 20 } },
     })
+  })
+
+  it('PCSS samples fall from high to low', () => {
+    for (const field of ['blockerSamples', 'filterSamples', 'maxPenumbraTexels'] as const) {
+      expect(QUALITY_TIERS.high.pcss[field]).toBeGreaterThanOrEqual(QUALITY_TIERS.medium.pcss[field])
+      expect(QUALITY_TIERS.medium.pcss[field]).toBeGreaterThanOrEqual(QUALITY_TIERS.low.pcss[field])
+      expect(QUALITY_TIERS.low.pcss[field]).toBeGreaterThan(0)
+    }
   })
 
   it('the pixel ratio is the device ratio held to the tier maximum (and never below 1)', () => {

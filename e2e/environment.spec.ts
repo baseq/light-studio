@@ -80,10 +80,14 @@ async function setLux(page: Page, lux: number): Promise<void> {
 const sceneEnvironment = (page: Page): Promise<SceneEnv> =>
   page.evaluate(() => (window as unknown as { __lightStudioE2E: { sceneEnvironment(): SceneEnv } }).__lightStudioE2E.sceneEnvironment())
 
-/** Waits until the environment image has been decoded and is lighting the scene. */
-async function environmentLit(page: Page): Promise<void> {
+/**
+ * Waits until the environment image has been decoded and is lighting the scene, and, given `lux`, lighting it at that illuminance (the
+ * typed value has reached the renderer: under load it can arrive after the image, and a measurement before it reads the import's 10000 lux).
+ */
+async function environmentLit(page: Page, lux?: number): Promise<void> {
   await page.waitForFunction(() => '__lightStudioE2E' in window)
   await expect.poll(async () => (await sceneEnvironment(page)).hasEnvironment, { timeout: 20_000 }).toBe(true)
+  if (lux !== undefined) await expect.poll(async () => (await sceneEnvironment(page)).environmentIntensity, { message: 'the scene is lit at the typed lux' }).toBe(lux)
 }
 
 async function importHdri(page: Page, file: InputFile): Promise<void> {
@@ -416,7 +420,7 @@ test('an imported HDR and an imported EXR with a bright top half light the groun
     await expect(radio(page, file.name)).toHaveAttribute('aria-checked', 'true')
     await fill(page, 'Illuminance value', '5000')
     await closePanel(page)
-    await environmentLit(page)
+    await environmentLit(page, 5000)
     const l = await ground(page)
     expect(Math.abs(l / groundNits(5000) - 1), file.name).toBeLessThan(0.1)
   }
@@ -431,7 +435,7 @@ test('an image with a sun far above the half-float maximum still lights the grou
   await expect(radio(page, 'sun.hdr')).toHaveAttribute('aria-checked', 'true')
   await fill(page, 'Illuminance value', '20000')
   await closePanel(page)
-  await environmentLit(page)
+  await environmentLit(page, 20000)
   const l = await ground(page)
   expect(Math.abs(l / groundNits(20000) - 1)).toBeLessThan(0.1)
   // The panel says so beside the source.

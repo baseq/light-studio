@@ -5,7 +5,9 @@ import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLigh
 import { computeBounce, FRAME_SPOT_MAP_SIZE, withFrameShadows, type BounceSource, type FrameSpot } from '../core/light/bounce'
 import { cappedShadowMapSize, QUALITY_TIERS } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
+import { installAreaLightMask, setAreaLightMask } from './areaLightMask'
 import { gatherBounceInput } from './bounceInput'
+import { setShadowSource } from './pcss'
 import { applyDiffusion, applyFrameGlow } from './diffusion'
 import { invalidateShadows } from './ShadowFitter'
 import { SHADOW_BIAS, SHADOW_NORMAL_BIAS } from './shadows'
@@ -40,6 +42,7 @@ let uniformsReady = false
 function initAreaLights() {
   if (uniformsReady) return
   RectAreaLightUniformsLib.init()
+  installAreaLightMask()
   uniformsReady = true
 }
 
@@ -93,6 +96,9 @@ export function bounceShadowLights(): readonly THREE.SpotLight[] {
 }
 
 const dir = new THREE.Vector3()
+const frameX = new THREE.Vector3()
+const frameY = new THREE.Vector3()
+const frameBasis = new THREE.Matrix4()
 
 /** Puts a frame's spot light where the pass says, aimed through its target (a child of the group, so it stays in the world's frame). */
 function placeSpot(light: THREE.SpotLight, s: FrameSpot): void {
@@ -105,7 +111,12 @@ function placeSpot(light: THREE.SpotLight, s: FrameSpot): void {
   light.distance = 0
   light.intensity = s.candela
   light.color.setRGB(s.color.r, s.color.g, s.color.b, THREE.LinearSRGBColorSpace)
-  light.shadow.radius = s.shadowRadius
+  // Its shadow is as soft as the frame is large, each side along its own axis, measured from the cloth (PCSS: src/engine/pcss.ts): turned
+  // so its +X is the frame's width axis (three.js aims it by its target, so its own turn carries only that).
+  frameX.set(s.xAxis.x, s.xAxis.y, s.xAxis.z)
+  frameY.crossVectors(dir, frameX)
+  light.quaternion.setFromRotationMatrix(frameBasis.makeBasis(frameX, frameY, dir))
+  setShadowSource(light, { widthM: s.widthM, heightM: s.heightM, faceOffsetM: s.faceOffsetM })
   light.shadow.bias = SHADOW_BIAS
   light.shadow.normalBias = SHADOW_NORMAL_BIAS
   light.updateMatrixWorld()
@@ -139,7 +150,9 @@ export function BounceLights() {
       for (const pool of [area, spots])
         for (const l of [...pool.children]) {
           pool.remove(l)
-          ;(l as THREE.Light).dispose()
+          // A frame's spot leaves the shadow sources too (as when its frame goes): pcss would otherwise keep it, and refill its arrays.
+          if ((l as THREE.SpotLight).isSpotLight) setShadowSource(l as THREE.SpotLight, null)
+          if ((l as THREE.Light).isLight) (l as THREE.Light).dispose()
         }
       spotLights = []
       last = []
@@ -170,6 +183,8 @@ export function BounceLights() {
     while (area.children.length < size) {
       const l = new THREE.RectAreaLight()
       l.layers.set(LIT_LAYER)
+      // A surface's or a frame's bounce is a Lambertian face: no angular mask (areaLightMask.ts).
+      setAreaLightMask(l, null)
       area.add(l)
     }
     area.children.forEach((child, i) => {
@@ -183,6 +198,7 @@ export function BounceLights() {
     while (spots.children.length > frameSpots.length * 2) {
       const l = spots.children[spots.children.length - 2] as THREE.SpotLight
       spots.remove(l, l.target)
+      setShadowSource(l, null)
       l.dispose()
     }
     while (spots.children.length < frameSpots.length * 2) {

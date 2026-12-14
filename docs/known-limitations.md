@@ -1,11 +1,11 @@
 # Known limitations
 
-## A soft box reads about 4% brighter than other lights of the same illuminance
+## An area light (a panel, a soft box's face) reads about 4% brighter than other lights of the same illuminance
 
-- **What:** on a dielectric surface (F0 0.04), a soft box lights a surface about 4% (0.06 stop) more than a sun, spot or point light of the same illuminance.
-- **How large:** measured on a white matte plane at 2 m: soft box 330.1 nits against 316.8 for a point light (ratio 1.042). The offset is the same for soft box sizes from 0.05 to 0.2 m and for different view angles. On a black plane (specular only) the two agree.
+- **What:** on a dielectric surface (F0 0.04), the light of an area light (a panel, or the face of a soft box fitted to a lamp) lights a surface about 4% (0.06 stop) more than a sun, spot or point light of the same illuminance.
+- **How large:** measured with a panel on a white matte plane at 2 m: panel 330.1 nits against 316.8 for a point light (ratio 1.042). The offset is the same for panel sizes from 0.05 to 0.2 m and for different view angles. On a black plane (specular only) the two agree. A soft box that does not cast is all area light: about 4% too. A soft box that casts shines `FRAME_SPOT_SHARE` (60%) of its on-axis light through its hidden shadow spot, a punctual light that three.js does reduce, so on its axis only the area light's 40% is over: about 0.4 × 4%, under 2% (estimated, not measured); off its axis the split follows the area light's mask (src/engine/areaLightMask.ts).
 - **Why:** three.js applies a (1 - F0) energy-conservation factor to the diffuse term of its punctual lights and not to its area lights. `softboxNits` is the physically right conversion and is deliberately not adjusted: a correction would be wrong for any surface other than a dielectric with F0 0.04.
-- **Status:** accepted on 2026-11-12. `e2e/lights.spec.ts` pins the ratio between 1.00 and 1.06.
+- **Status:** accepted on 2026-11-12 (measured then on the soft box light type, an area light like today's panel). `e2e/lights.spec.ts` pins the panel's ratio between 1.00 and 1.06. The soft box share: awaiting owner.
 
 ## The Lit-view floor is an ideal matte grey card
 
@@ -213,11 +213,12 @@ everywhere, not only beside the frame. A bulb's f is the frame's solid angle ove
 on). A **soft box counts as a point at its centre** when its coverage is measured: a large soft box close to a frame is approximated.
 
 - **A soft shadow, approximated.** The strongest frame sources (2 at High, 1 at Medium and Low) also shine through a wide soft spot light at
-  the frame (just behind it, where its cone meets the frame's edges) that casts a blurred shadow (blurrier for a larger frame) and takes 60% of the frame's light; the frame's area light, which casts
-  none, gives the rest. The shadow comes from one point at the frame, so its penumbra is a blur, not a true area light's. A partly covered
-  light also keeps a hard but weaker shadow of its own.
-- **A frame's shadow is one blurred spot.** Its blur is a uniform one rather than a true area light's penumbra (above), and it is blocked by
-  anything between that point and the frame (a wall right behind a large frame).
+  the frame (just behind it, where its cone meets the frame's edges) that casts the shadow and takes 60% of the frame's light; the frame's
+  area light, which casts none, gives the rest, so a frame's shadow keeps 40% of the frame's light even in its core. The shadow's penumbra
+  is the frame's (PCSS, below: the frame's side as the source, measured from the cloth), sharp where an object meets the floor and wider for a
+  larger frame. A partly covered light also keeps a hard but weaker shadow of its own.
+- **A frame's shadow comes from one point.** Its penumbra is estimated from that point's shadow map (PCSS, below) rather than traced over
+  the frame, and it is blocked by anything between that point and the frame (a wall right behind a large frame).
 - **A short hitch when a frame enters or leaves a beam.** The number of frame shadows changes then, and the renderer rebuilds its programs
   once (a fraction of a second on a desktop GPU, longer on a tablet); a drag that moves a frame across a beam's edge can stutter once there.
 - **The sun is not dimmed** by a frame (it would dim the whole scene); a frame under the sun still glows and lights what is below it.
@@ -277,3 +278,41 @@ on). A **soft box counts as a point at its centre** when its coverage is measure
 - **Why it matters:** most likely the slow WebKit build under load, but not yet shown. If it were the app, a sun's shadow could fail to follow a held drag in Safari.
 - **Check on the iPad:** add a box and a sun, drag the sun's arrow and keep the finger down: the shadow should follow before you lift.
 - **Status:** open, found on 2026-11-30. The test is marked `fixme` on the WebKit project.
+
+## Soft shadows (soft boxes and diffusion frames) are estimated, and their penumbra is limited per quality tier
+
+- **What:** a soft box's or a diffusion frame's shadow is drawn by PCSS (src/engine/pcss.ts): from the hidden spot's shadow map, each pixel
+  finds the blockers that matter to it and their median distance, and filters its shadow over the penumbra the face gives at that
+  distance, along each of the face's axes from that side (`side × (dReceiver − dBlocker) / dBlocker`, from the face's plane;
+  src/core/light/penumbra.ts): an ellipse turned with the face, so a strip box's or a 12 × 4 ft frame's shadow is as narrow across the
+  strip as its narrow side makes it. Between the axes the search tells which blockers matter by the ellipse of the two sides in that
+  direction. A gridded box (or a bare parabolic) lights a blocker only from the patch of its face inside the beam (2 · distance ·
+  tan(cut-off) across, each side at most that), so its shadow hardens up close, as a real one's does; between the axes the search holds the
+  ellipse to that patch as a disc, a little wider than holding each side would.
+- **The penumbra is clamped to the tier's `maxPenumbraTexels`** (src/core/view/quality.ts: its radius along each axis at most 48 texels of the
+  light's shadow map at High, 32 at Medium, 20 at Low). A wider penumbra (a large box close to its subject, a blocker far from the floor, a
+  large shadow map) is drawn at that width: at High with a 1024 map, a 90 × 120 cm box 2 m from a blocker reaches it along its 120 cm side
+  about 2.4 m behind the blocker. Each axis is clamped on its own, so past that a long face's ellipse is rounder than the face. Lower tiers
+  clamp sooner and take fewer samples (a grainier penumbra, at a lower cost per pixel).
+- **The shadow proxy carries `FRAME_SPOT_SHARE` (60%) of the face's on-axis intensity, and the area light the rest:** a soft box's shadow
+  keeps that rest of the light, as a frame's keeps 40% of the frame's (above). Where the spot alone gives more than the face would (a plain
+  box up close on its axis, see "A soft box's shadow comes from one spot" below), the area light adds nothing there and that shadow has no
+  fill from that lamp.
+- **Why it matters:** shadows are soft and harden at contact as under a real source, but their width is an estimate, not a trace over the
+  face: in the browser tests (e2e/softbox.spec.ts) the 10–90% edge reads 0.7 to 1 times what a uniform source of the face's size gives,
+  and its outermost part is grainy (the search's few samples miss some of the blockers that light it).
+- **Status:** awaiting owner (light modifiers, Task 6).
+
+## A soft box casts its shadow only within 60° of its axis
+
+- **What:** a diffused soft box's shadow comes from a hidden spot just behind its face that lights the whole half space in front of it, as the face does. A shadow camera cannot cover 180°, so its shadow map covers 120° (`PROXY_SHADOW_FIELD_DEG`, src/engine/LightObject.tsx): something more than 60° off the box's axis is lit by the spot's share of the light without casting a shadow.
+- **A shadow straddling the 60° edge is cut by a hard line:** three.js treats whatever lies outside a shadow camera's frustum as lit, so a shadow that falls partly inside and partly outside 60° stops abruptly at the edge of the shadow map, a straight hard line, instead of fading.
+- **Why it matters:** only for objects far to the side of a box and close to it; a box is aimed at its subject. The light itself is right there (only the shadow is missing); moving the spot's share to the area light would look the same (ruling R12).
+- **Status:** awaiting owner (light modifiers, Task 4 fix round 1; ruling R12).
+
+## A soft box's shadow comes from one spot: where the spot alone out-shines the face, its shadow has no fill from that lamp
+
+- **What:** a casting soft-boxed lamp is a hidden spot (a share of the face's on-axis intensity, casting the shadow) plus the face's area light, whose angular mask makes it carry what the spot does not (src/engine/areaLightMask.ts, ruling R14). A diffused box's spot stands just behind its face; a narrowed beam's (a grid that cuts, a bare parabolic) stands at the beam's virtual apex, √(A / π) / tan(half-angle) behind the face, with its shadow camera starting just short of the face so nothing behind the face casts (src/core/light/modifiers/softboxProxy.ts, ruling R16), and nothing behind the face's plane takes light from it, as nothing behind a real face does (the box's own shell, a person behind the lamp: each spot's light is cut by its face plane in the shader, src/engine/areaLightMask.ts, ruling R18). The mask cannot be negative: where the spot alone gives more than the face would (a plain, diffused box up close on its axis, where a point over-reads a large face: 0.5 m under a 90 x 120 cm box the spot alone gives 1.4 times the face, about 0.5 stop over; from 1 m the area light fills again), the area light adds nothing there, so the shadow the spot casts from that lamp has no area fill (it is as dark as the spot's share makes it), and the lit side reads a little over the meter.
+- **Also:** a set-back spot's cone is fitted to the face's narrower side (from the apex it lights no further than that side does through the grid), so near the edge of a gridded or narrowed beam, toward the face's longer side, the light is the area light's alone, without a shadow from that lamp.
+- **How large:** the picture is within 0.1 stop of the meter on the axis and 10° off it for 20°–50° grids at spill control 1 and 0.5, from 0.5 m to 6 m, for 90 x 120, 90 x 90, 30 x 120 cm and octagonal boxes and a bare parabolic (src/engine/areaLightMask.test.ts); on the floor 2 m below, within 0.3 stop from 0° to 60°.
+- **Status:** awaiting owner (light modifiers, Task 5 fix round 2).

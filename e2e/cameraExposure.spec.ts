@@ -484,7 +484,8 @@ for (const scene of REFERENCE) {
     expect(Math.abs(Math.log2(after.iso / r.iso))).toBeLessThan(0.01)
     if (r.clampedStops === 0) expect(text).toBe('')
     else expect(text).toMatch(r.clampedStops < 0 ? /^Still \d+\.\d stops? over at ISO 50\./ : /^Still \d+\.\d stops? under at ISO 25600\./)
-    if (r.clampedStops === 0) expect(Math.abs(Math.log2((average * cameraExposureScale(ev100Of(after))) / 0.18))).toBeLessThan(0.1)
+    // Auto picks the nearest third-stop ISO (`autoIso`), so the average lands within 1/6 stop of grey, no closer (0.01 for rounding).
+    if (r.clampedStops === 0) expect(Math.abs(Math.log2((average * cameraExposureScale(ev100Of(after))) / 0.18))).toBeLessThan(1 / 6 + 0.01)
   })
 }
 

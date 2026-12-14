@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber'
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import * as THREE from 'three'
 import { onlyCameraSettingsChanged } from '../core/scene/cameraSettings'
 import { onlyViewerExposureChanged } from '../core/scene/viewerExposure'
@@ -9,6 +9,8 @@ import { bounceShadowLights, invalidateBounce } from './BounceLights'
 import { requestFrame } from './frames'
 import { EDITOR_ONLY } from './metering'
 import { getObject, SCENE_ROOT_ID, subscribeRegistry } from './objectRegistry'
+import { QUALITY_TIERS } from '../core/view/quality'
+import { attachPcss, installPcss, setPcssQuality } from './pcss'
 import { fitDirectionalShadow, fitSpotShadow } from './shadows'
 
 type ShadowLight = THREE.DirectionalLight | THREE.SpotLight | THREE.PointLight
@@ -64,6 +66,15 @@ export function collectShadowScene(root: THREE.Object3D): { bounds: THREE.Box3; 
  */
 export function ShadowFitter() {
   const gl = useThree((s) => s.gl)
+  const scene = useThree((s) => s.scene)
+  // Soft shadows (PCSS) for the lights that have a source size: patched in before any material is compiled, filled before every render.
+  installPcss()
+  const tier = useEditorStore((s) => s.qualityTier)
+  useLayoutEffect(() => {
+    setPcssQuality(QUALITY_TIERS[tier].pcss)
+    requestFrame()
+  }, [tier])
+  useLayoutEffect(() => attachPcss(scene), [scene])
   useEffect(() => {
     const mark = () => invalidateShadows()
     const unsubscribers = [

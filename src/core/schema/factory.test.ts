@@ -5,7 +5,7 @@ import { parseScene } from './parse';
 describe('factory', () => {
   it('creates an empty scene', () => {
     expect(createEmptyScene('My scene', 5)).toEqual({
-      version: 9,
+      version: 10,
       metadata: { title: 'My scene', author: '', created: 5, modified: 5 },
       nodes: {}, nodeOrder: [], shots: {}, shotOrder: [], assets: {}, environment: DEFAULT_ENVIRONMENT, activeCameraId: null,
       bounds: { width: 20, depth: 20, height: 8 },
@@ -36,12 +36,18 @@ describe('model and light factories', () => {
   it('creates lights with the documented defaults', () => {
     expect(createLight('spot', 'Key')).toMatchObject({
       kind: 'light', lightType: 'spot', enabled: true, colorKelvin: 5600, intensity: 1000, coneDeg: 40, penumbra: 0.2,
-      width: 1, height: 1, gel: { kind: 'none' }, castShadow: true, shadowMapSize: 1024, target: null,
+      width: 1, height: 1, gel: { kind: 'none' }, castShadow: true, shadowMapSize: 1024, target: null, modifier: null,
       transform: { position: { x: 0, y: 2, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } },
     });
     expect(createLight('sun', 'Sun').intensity).toBe(100000);
-    expect(createLight('softbox', 'Box').castShadow).toBe(false);
+    expect(createLight('panel', 'Panel').castShadow).toBe(false);
+    expect(createLight('mono', 'Mono').castShadow).toBe(true);
     expect(createLight('point', 'Bulb').castShadow).toBe(true);
+  });
+  it('createLight: modifier null; a panel does not cast', () => {
+    expect(createLight('mono', 'M').modifier).toBeNull();
+    expect(createLight('spot', 'S').modifier).toBeNull();
+    expect(createLight('panel', 'P').castShadow).toBe(false);
   });
   it('gives an empty scene its own environment object', () => {
     const a = createEmptyScene('a', 1);
