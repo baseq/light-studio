@@ -8,6 +8,7 @@ import { clampFloorToBounds, clampToBounds } from '../../core/scene/bounds'
 import { boardSurface, panelMetres, type BoardSurface } from '../../core/scene/modifiers'
 import { jointsAt, moveCorner, wallLength, wallTransform } from '../../core/scene/walls'
 import type { FloorPoint, LightNode, LightType, SceneNode, Transform, Vec3 } from '../../core/schema/types'
+import { emitterOf, faceAxes } from '../../core/light/emitter'
 import { frameCoverage, type Diffuser } from '../../core/light/bounce'
 import { frameDiffuser } from '../../core/light/bounceSurfaces'
 import { boxOfPoints, convexHull, planToScreen, screenToPlan, segmentDistance, yawFromHandle, type FloorBox, type PlanPoint } from '../../core/view/plan'
@@ -270,6 +271,17 @@ export type PlanSymbol =
       height: number
       /** The world direction it shines along (unit: its local -Z). */
       aim: { x: number; y: number; z: number }
+      /**
+       * What its beam is drawn as, from its emitter: a wedge of `deg` (a spot's cone, a gridded box's grid angle), a half disc (a panel or a
+       * box without a grid), or none (a bulb, the sun).
+       */
+      beam: { shape: 'wedge'; deg: number } | { shape: 'half' } | null
+      /**
+       * The soft box fitted to it and turned on, or null (a bare lamp, a panel, a box that is off): `faceM` the length of its face's projection
+       * on the floor measured across the aim (the face's width for a level lamp and box, its height for a box rolled a quarter turn), `rollRad`
+       * its roll, `gridDeg` its grid's angle with a grid on, else null.
+       */
+      box: { faceM: number; rollRad: number; gridDeg: number | null } | null
       /** With a gel, the gelled colour at full brightness as `#rrggbb` (as its helper shows it); null without one. */
       gelColour: string | null
       /** Whether it can be aimed (not a sun or moon), and where it is aimed in the world (null: free). */
@@ -368,6 +380,24 @@ function diffuserOf(node: LightNode, object: THREE.Object3D, frames: { id: strin
   return { frameId: best.id, a: best.a, b: best.b, centre: { x: c.x, z: c.z }, height: c.y, out: outDir }
 }
 
+/** How the plan draws a light's beam and its fitted box, from what it emits (`emitterOf`) and how its object stands. */
+function lightLook(node: LightNode, object: THREE.Object3D, aim: THREE.Vector3): Pick<Extract<PlanSymbol, { kind: 'light' }>, 'beam' | 'box'> {
+  const e = emitterOf(node)
+  if (e.kind === 'sun' || e.kind === 'point') return { beam: null, box: null }
+  if (e.kind === 'spot') return { beam: { shape: 'wedge', deg: e.coneDeg }, box: null }
+  const gridDeg = e.box && e.box.grid ? e.box.gridDeg : null
+  const beam = gridDeg !== null ? ({ shape: 'wedge', deg: gridDeg } as const) : ({ shape: 'half' } as const)
+  if (!e.box) return { beam, box: null }
+  // The face's rectangle (its axes as the meter and the renderer turn it: from the lamp's own +X), measured across the aim on the floor.
+  const m = new THREE.Matrix3().setFromMatrix4(object.matrixWorld)
+  const x = new THREE.Vector3(1, 0, 0).applyMatrix3(m)
+  const [ax, ay] = faceAxes(aim, e.rollRad, x)
+  const h = headingOf(object)
+  const across = { x: -h.z, z: h.x }
+  const faceM = e.widthM * Math.abs(ax.x * across.x + ax.z * across.z) + e.heightM * Math.abs(ay.x * across.x + ay.z * across.z)
+  return { beam, box: { faceM, rollRad: e.rollRad, gridDeg } }
+}
+
 /** The shown lights, cameras, bounce boards and diffusion frames. */
 export function planSymbols(): PlanSymbol[] {
   const activeCameraId = useDocumentStore.getState().doc.activeCameraId
@@ -389,7 +419,7 @@ export function planSymbols(): PlanSymbol[] {
       out.push({ kind: 'board', id: node.id, name: node.name, at, yaw, height: p.y, a, b, outline, surface: node.surface, colour: boardSurface(node.surface).color, aimable: true, target })
     } else if (node.kind === 'light') {
       const aim = new THREE.Vector3(0, 0, -1).transformDirection(object.matrixWorld)
-      out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node), lightType: node.lightType, coneDeg: node.coneDeg, height: p.y, aim: { x: aim.x, y: aim.y, z: aim.z }, gelColour: node.gel.kind === 'none' ? null : linearToSrgbHex(gelTint(node.colorKelvin, node.gel)), aimable: isAimable(node), target, diffuser: diffuserOf(node, object, frames) })
+      out.push({ kind: 'light', id: node.id, name: node.name, at, yaw, enabled: node.enabled, inSky: inSky(node), lightType: node.lightType, coneDeg: node.coneDeg, height: p.y, aim: { x: aim.x, y: aim.y, z: aim.z }, ...lightLook(node, object, aim), gelColour: node.gel.kind === 'none' ? null : linearToSrgbHex(gelTint(node.colorKelvin, node.gel)), aimable: isAimable(node), target, diffuser: diffuserOf(node, object, frames) })
     }
     else out.push({ kind: 'camera', id: node.id, name: node.name, at, yaw, active: node.id === activeCameraId, fovRad: (horizontalFovDeg(node.sensorWidth, node.focalLength) * Math.PI) / 180, focusDistance: node.focusDistance, height: p.y, aimable: true, target })
   }

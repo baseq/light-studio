@@ -1,6 +1,5 @@
 import { useRef, useSyncExternalStore, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { angleTracker, dragScaler, formatDragReadout, type AngleTracker, type DragScaler } from '../../core/math/fineDrag'
-import { beamType } from '../../core/light/presets'
 import { degToRad } from '../../core/math/snap'
 import { distanceToTarget } from '../../core/scene/aim'
 import { clampFloorToBounds } from '../../core/scene/bounds'
@@ -257,7 +256,7 @@ function PlanLabels({ symbols, view, local, inView, hole, keep }: { symbols: Pla
     requests.push({ key: `name-${s.id}`, owner: s.id, text: s.name, spots: spotsInView(nameSpots(at, facing), s.name, inView), keep: kept })
     const angle = s.kind === 'light' ? beamAngle(s, view, local) : s.kind === 'camera' ? fovAngle(s, local) : null
     if (!angle) continue
-    const text = `${Math.round(angle.deg)}° ${s.kind === 'camera' ? 'view' : 'beam'}`
+    const text = `${Math.round(angle.deg)}° ${angle.word}`
     const key = `${s.kind === 'camera' ? 'fov' : 'beam'}-angle-${s.id}`
     looks.set(key, { text, colour: angle.colour, weight: 700, dim, testId: key })
     // Where it is usually written, else a line below or above it (a pool's angle would otherwise meet its own light's name).
@@ -299,7 +298,7 @@ function floorPool(s: LightSymbolOf, view: PlanView, local: (p: PlanPoint) => Lo
   const cutAt = s.diffuser && s.diffuser.height < s.height ? s.diffuser : null
   const t = (s.height - (cutAt?.height ?? 0)) / -s.aim.y
   const centre = local({ x: s.at.x + s.aim.x * t, z: s.at.z + s.aim.z * t })
-  const r = beamType(s) === 'spot' ? (t * Math.tan(((s.coneDeg / 2) * Math.PI) / 180)) / view.metresPerPixel : AREA_PX
+  const r = s.beam?.shape === 'wedge' ? (t * Math.tan(((s.beam.deg / 2) * Math.PI) / 180)) / view.metresPerPixel : AREA_PX
   return { centre, r, cutAt }
 }
 
@@ -309,30 +308,31 @@ function floorBeam(s: LightSymbolOf, view: PlanView) {
   const cut = s.diffuser
   const toFrame = cut ? Math.max(0, (cut.centre.x - s.at.x) * h.x + (cut.centre.z - s.at.z) * h.z) / view.metresPerPixel : null
   const cutShort = toFrame !== null && toFrame > 0
-  const lengthPx = cutShort ? toFrame : beamType(s) === 'spot' ? BEAM_PX : AREA_PX
+  const lengthPx = cutShort ? toFrame : s.beam?.shape === 'wedge' ? BEAM_PX : AREA_PX
   return { h, cut, lengthPx, cutShort }
 }
 
 /** A light's spread (a spot's cone, a soft box's 180°) and where it is written: beside its floor pool, or past the end of its beam. */
-function beamAngle(s: LightSymbolOf, view: PlanView, local: (p: PlanPoint) => Local): { at: Local; deg: number; colour: string } | null {
-  if (s.inSky || s.lightType === 'point') return null
-  const deg = beamType(s) === 'spot' ? s.coneDeg : 180
+function beamAngle(s: LightSymbolOf, view: PlanView, local: (p: PlanPoint) => Local): { at: Local; deg: number; colour: string; word: string } | null {
+  if (s.inSky || !s.beam) return null
+  const deg = s.beam.shape === 'wedge' ? s.beam.deg : 180
+  const word = s.box?.gridDeg != null ? 'grid' : 'beam'
   if (!beamAlongFloor(s)) {
     const { centre, r } = floorPool(s, view, local)
-    return { at: { x: centre.x + r + 16, y: centre.y + 14 }, deg, colour: LIGHT }
+    return { at: { x: centre.x + r + 16, y: centre.y + 14 }, deg, colour: LIGHT, word }
   }
   const at = local(s.at)
   const { h, lengthPx, cutShort } = floorBeam(s, view)
   // Cut at a frame, the angle goes inside the beam (the frame's name is beyond it).
   const labelPx = cutShort ? Math.max(24, lengthPx - 28) : lengthPx + 18
-  return { at: { x: at.x + h.x * labelPx, y: at.y + h.z * labelPx }, deg, colour: LIGHT }
+  return { at: { x: at.x + h.x * labelPx, y: at.y + h.z * labelPx }, deg, colour: LIGHT, word }
 }
 
 /** A camera's horizontal field of view and where it is written: along its heading. */
-function fovAngle(s: Extract<PlanSymbol, { kind: 'camera' }>, local: (p: PlanPoint) => Local): { at: Local; deg: number; colour: string } {
+function fovAngle(s: Extract<PlanSymbol, { kind: 'camera' }>, local: (p: PlanPoint) => Local): { at: Local; deg: number; colour: string; word: string } {
   const at = local(s.at)
   const h = directionOfYaw(s.yaw)
-  return { at: { x: at.x + h.x * FOV_LABEL_PX, y: at.y + h.z * FOV_LABEL_PX }, deg: (s.fovRad * 180) / Math.PI, colour: s.active ? ACTIVE_CAMERA : CAMERA }
+  return { at: { x: at.x + h.x * FOV_LABEL_PX, y: at.y + h.z * FOV_LABEL_PX }, deg: (s.fovRad * 180) / Math.PI, colour: s.active ? ACTIVE_CAMERA : CAMERA, word: 'view' }
 }
 
 /**
@@ -353,8 +353,8 @@ function LightBeam({ s, view, local }: { s: LightSymbolOf; view: PlanView; local
   }
   const { h, cut, lengthPx } = floorBeam(s, view)
   const length = lengthPx * mpp
-  if (beamType(s) === 'spot') {
-    const w = planWedge(s.at, s.yaw, (s.coneDeg * Math.PI) / 180, length)
+  if (s.beam?.shape === 'wedge') {
+    const w = planWedge(s.at, s.yaw, (s.beam.deg * Math.PI) / 180, length)
     const l = local(w.left)
     const r = local(w.right)
     return (
@@ -363,7 +363,7 @@ function LightBeam({ s, view, local }: { s: LightSymbolOf; view: PlanView; local
       </g>
     )
   }
-  // A soft box: the half disc in front of it, from its left through its front to its right.
+  // A panel or a box without a grid: the half disc in front of it, from its left through its front to its right.
   const w = planWedge(s.at, s.yaw, Math.PI, length)
   const l = local(w.left)
   const r = local(w.right)
@@ -375,6 +375,21 @@ function LightBeam({ s, view, local }: { s: LightSymbolOf; view: PlanView; local
   )
 }
 
+/** How far in front of the lamp's dot its box's face is drawn (CSS px): clear of the dot's rays. */
+const BOX_FACE_GAP_PX = 20
+
+/** A soft box fitted to a lamp: its face as a thick line across the aim in front of the lamp, as long as the face reaches across the aim (to scale). */
+function BoxFace({ s, view, local }: { s: LightSymbolOf; view: PlanView; local: (p: PlanPoint) => Local }) {
+  if (!s.box || !beamAlongFloor(s)) return null
+  const at = local(s.at)
+  const h = directionOfYaw(s.yaw)
+  const half = s.box.faceM / view.metresPerPixel / 2
+  const cx = at.x + h.x * BOX_FACE_GAP_PX
+  const cy = at.y + h.z * BOX_FACE_GAP_PX
+  // Across the aim on the screen: the heading turned a quarter.
+  return <line data-testid={`box-${s.id}`} x1={cx - h.z * half} y1={cy + h.x * half} x2={cx + h.z * half} y2={cy - h.x * half} stroke={LIGHT} strokeWidth={4} strokeLinecap="butt" />
+}
+
 function LightSymbol({ s, view, local }: { s: LightSymbolOf; view: PlanView; local: (p: PlanPoint) => Local }) {
   const at = local(s.at)
   const rays = Array.from({ length: 8 }, (_, i) => (i * Math.PI) / 4)
@@ -382,6 +397,7 @@ function LightSymbol({ s, view, local }: { s: LightSymbolOf; view: PlanView; loc
     <g opacity={s.enabled ? 1 : 0.45}>
       <LightBeam s={s} view={view} local={local} />
       <DiffusionFan s={s} view={view} local={local} />
+      <BoxFace s={s} view={view} local={local} />
       <g data-testid={`light-${s.id}`} transform={`translate(${at.x} ${at.y})`}>
         {rays.map((a) => (
           <line key={a} x1={Math.cos(a) * 10} y1={Math.sin(a) * 10} x2={Math.cos(a) * 15} y2={Math.sin(a) * 15} stroke={LIGHT} strokeWidth={2} strokeLinecap="round" />
