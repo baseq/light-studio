@@ -5,6 +5,7 @@ These are the iPad checks of `m3-tablet.md`, rewritten so a device platform (or 
 - **App:** `https://baseq.github.io/light-studio/` (public, no login).
 - **Written for:** the build published on 2026-12-14 (commit `881718b`).
 - **Tried out:** on 2026-12-16 the steps marked ✔ were run against that build in an iPad-sized WebKit window on a PC, not on an iPad. The others come from the code and the older checklist.
+- **With a Mac:** `scripts/ipad-real.mjs` runs most of parts 1 and 2 on an iPad connected by USB. See [ipad-real.md](../ipad-real.md).
 - **Old list:** `m3-tablet.md` still says to pick view settings such as Environment, Quality or Camera view from the ring. They are in the **Options** menu now. Where the two differ, follow this document.
 
 | Part | Tests | Who runs it |
