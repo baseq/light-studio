@@ -120,7 +120,8 @@ describe('grabNearMiss', () => {
     }
     scene.updateMatrixWorld()
     orientPlaneBeforePress(controls)
-    grabNearMiss(controls, { offset, radiusPx: (type) => (type === 'mouse' ? 10 : radiusPx) })
+    const onOtherButton = vi.fn()
+    grabNearMiss(controls, { offset, radiusPx: (type) => (type === 'mouse' ? 10 : radiusPx), onOtherButton })
     const toPx = (w: THREE.Vector3) => {
       const n = w.clone().project(camera)
       return { x: ((n.x + 1) / 2) * W, y: ((1 - n.y) / 2) * H }
@@ -146,8 +147,25 @@ describe('grabNearMiss', () => {
     const down = (p: { x: number; y: number }, extra: Partial<Press> = {}) =>
       c.onPointerDown({ clientX: p.x, clientY: p.y, button: 0, pointerType: 'touch', isPrimary: true, ...extra })
     const up = (p: { x: number; y: number }) => c.onPointerUp({ clientX: p.x, clientY: p.y, button: 0, pointerType: 'touch' })
-    return { c, offset, given, pickAt, pastXTip, down, up }
+    return { c, offset, given, pickAt, pastXTip, down, up, onOtherButton }
   }
+
+  it('a right press on a handle, or as near it as a left press that would grab it, is told of and starts no drag; one away from it is not (a hold there deselects)', () => {
+    const { c, offset, pastXTip, down, onOtherButton } = setupNearMiss()
+    const right = { button: 2, pointerType: 'mouse' }
+    down(pastXTip(-4), right)
+    expect(onOtherButton).toHaveBeenCalledTimes(1)
+    down(pastXTip(6), right)
+    expect(onOtherButton).toHaveBeenCalledTimes(2)
+    // Looking for a handle near it leaves no trace.
+    expect(c.axis).toBeNull()
+    expect(offset).toEqual({ dx: 0, dy: 0 })
+    expect(c.dragging).toBe(false)
+    down(pastXTip(40), right)
+    down(pastXTip(-4), { pointerType: 'mouse' })
+    expect(onOtherButton).toHaveBeenCalledTimes(2)
+    expect(c.dragging).toBe(true)
+  })
 
   it('a touch press just beyond the X arrow grabs it, and three is given the pointer moved onto it', () => {
     const { c, offset, given, pickAt, pastXTip, down } = setupNearMiss()

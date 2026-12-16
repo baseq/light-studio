@@ -14,6 +14,8 @@ Why: with a light low in the plan, the side view covered it in both corners; onl
 3. Nothing when the symbol is not in the visible plan, while a plan drag runs (a press on an unselected light that drags it), or later:
    the user's own pans are never undone. No undo step (a view change).
 
+Narrowed 2026-12-16 (`2026-12-16-hold-and-plan-pan-design.md`): once per selection, not each time the side view appears for it.
+
 ## Approaches
 
 - **Pan once on selection.** Chosen: no extra control, the selection is visible without a tap.

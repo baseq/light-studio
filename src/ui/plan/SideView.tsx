@@ -21,7 +21,7 @@ import {
   worldPositionOf,
   worldTargetOf,
 } from '../../engine/plan/planScene'
-import { planFitPending } from '../../engine/plan/PlanCamera'
+import { planFitPending, planOwnRefits } from '../../engine/plan/PlanCamera'
 import { dragKeys, useReadoutClearedOnUnmount } from './planDrag'
 import { liveViews, subscribeLiveViews } from '../../engine/views/viewState'
 import { useDocumentStore } from '../../store/documentStore'
@@ -70,7 +70,7 @@ export function SideView({ visible }: { visible?: (editor: Rect) => Rect }) {
   // decision 2026-12-16). Told of every change of selection, in 3D too, where the side view is not there to see it.
   const [once] = useState(() => new PanOnce())
   useEffect(() => {
-    once.due(selectedId, false)
+    once.due(selectedId === null ? null : panKey(selectedId), false)
   }, [once, selectedId])
   return plan && !inset && selectedId !== null ? <SideViewOf id={selectedId} visible={visible ?? null} once={once} /> : null
 }
@@ -92,21 +92,25 @@ function clearShiftFor(id: string, visible: ((editor: Rect) => Rect) | null): nu
   return sideViewClearShift(area, size, planToScreen(planView, editor, { x: p.x, z: p.z }), planToScreen(planView, editor, { x: target.x, z: target.z }))
 }
 
+/** What the plan pans for once: the selection, in the framing it has (a framing the plan made itself afresh lost the pan: it is due again). */
+const panKey = (id: string) => `${id}:${planOwnRefits()}`
+
 function SideViewOf({ id, visible, once }: { id: string; visible: ((editor: Rect) => Rect) | null; once: PanOnce }) {
   // Once per selection, as soon as the side view can be drawn: the plan pans up so it covers neither the symbol nor its target. Never
   // during a plan drag (that selection is skipped), nor before a pending fit is drawn, and never again for it: the user's own pans stand.
   // A view change: no undo step.
   useEffect(() => {
-    if (!once.due(id, true)) return
+    const key = panKey(id)
+    if (!once.due(key, true)) return
     if (planDragging() !== null) {
-      once.done(id)
+      once.done(key)
       return
     }
     // A fit about to be drawn would replace the pan: wait for it (the side view redraws with each plan frame).
     if (planFitPending()) return
     const shift = clearShiftFor(id, visible)
     if (shift === null) return
-    once.done(id)
+    once.done(key)
     if (shift <= 0) return
     const v = useEditorStore.getState().planView
     useEditorStore.getState().setPlanView({ ...v, centre: { x: v.centre.x, z: v.centre.z + shift * v.metresPerPixel } })

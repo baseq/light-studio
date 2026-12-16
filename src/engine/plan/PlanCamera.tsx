@@ -24,8 +24,16 @@ export function planFitPending(): boolean {
   return fittedFor !== fitKey()
 }
 
+/**
+ * How many times the plan framed itself afresh because its size (or the scene) changed, not because a Fit was asked for: each discards the
+ * view, and with it the pan that kept the selection clear of the side view, which is then due again (SideView).
+ */
+let ownRefits = 0
+export const planOwnRefits = (): number => ownRefits
+
 /** Marks the plan as fitted for what it shows now (the fit itself; tests that stand in for it). */
 export function notePlanFitted(): void {
+  if (fittedFor !== null && fittedFor !== fitKey()) ownRefits++
   fittedFor = fitKey()
 }
 

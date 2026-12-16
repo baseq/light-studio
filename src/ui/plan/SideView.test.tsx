@@ -341,4 +341,30 @@ describe('the plan keeps the selection clear of the side view', () => {
     act(() => E().setEditorProjection('plan'))
     expect(E().planView.centre.z).toBeCloseTo(cleared, 9)
   })
+  it('when the plan changed size and framed itself afresh, the selection is cleared again: the pan was lost with the old framing (review)', () => {
+    const size = (small: boolean) =>
+      act(() => setLiveViews({ device: { editor: RECT, camera: null, gate: null, legend: null, arrangement: 'inset', inset: small ? 'editor' : 'camera' }, css: { editor: RECT, camera: null, gate: null, legend: null }, arrangement: 'inset', inset: small ? 'editor' : 'camera', pixelRatio: 1 }))
+    // What the plan's own frame does when its size changed: frames the set, and notes it.
+    const refit = () =>
+      act(() => {
+        E().setPlanView({ centre: { x: 0, z: 0 }, metresPerPixel: 0.01 })
+        notePlanFitted()
+        notePlanFrame()
+      })
+    size(false)
+    rig('light', leftTarget, low)
+    notePlanFitted()
+    const cleared = (500 - (432 - 22) + 1) * 0.01
+    render(<SideView />)
+    expect(E().planView.centre.z).toBeCloseTo(cleared, 9)
+    size(true)
+    refit()
+    size(false)
+    refit()
+    expect(E().planView.centre.z).toBeCloseTo(cleared, 9)
+    // A Fit the person asked for stays as framed.
+    act(() => requestPlanFit())
+    refit()
+    expect(E().planView.centre.z).toBe(0)
+  })
 })
