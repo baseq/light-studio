@@ -94,7 +94,9 @@ const run = (script) => js(`((0, eval)(${q(script)}), true)`)
 
 // ---- The finger ----
 
-const round = (p) => ({ x: Math.round(p.x), y: Math.round(p.y) })
+/** What the touch check found: how to turn a page point into the one to ask the driver for, and how controls are tapped. */
+const finger = { scale: { x: 1, y: 1 }, offset: { x: 0, y: 0 }, taps: 'touch', forced: 0 }
+const round = (p) => ({ x: Math.round((p.x - finger.offset.x) / finger.scale.x), y: Math.round((p.y - finger.offset.y) / finger.scale.y) })
 /** Fingers on the page, each a list of { p, ms } places it goes to (the first is where it touches), or { still } to rest. */
 async function fingers(...paths) {
   const actions = paths.map(([first, ...rest], i) => ({
@@ -116,12 +118,58 @@ const touch = (p) => fingers([{ p }, { still: 60 }])
 const hold = (p, ms = 750) => fingers([{ p }, { still: ms }])
 const drag = (a, b, steps, ms) => fingers([{ p: a }, { still: 40 }, ...along(a, b, steps, ms), { still: 60 }])
 
-/** Waits for a control, then for it to stop moving and be reachable, and touches it. */
+/**
+ * Touches two places on a sheet laid over the page and sees where they land. Safari's driver may count from the top of the screen instead of
+ * the page: that is corrected. Where touches do not arrive, or make no tap, controls are tapped through the driver's own click instead.
+ */
+async function touchCheck() {
+  const asked = [{ x: 300, y: 250 }, { x: 800, y: 550 }]
+  const seen = []
+  for (const p of asked) {
+    await run(`ui.sheet()`)
+    await touch(p).catch((e) => console.log(`        touch refused: ${e.message}`))
+    await wait(400)
+    seen.push(await js('ui.sheetSeen()'))
+  }
+  console.log(`Touch check: asked ${q(asked)}; arrived ${q(seen)}`)
+  const [a, b] = seen.map((s) => s.down)
+  if (!a || !b) {
+    finger.taps = 'click'
+    console.log('Touches do not arrive in the page: controls are clicked through the driver, and tests that hold or drag will fail.\n')
+    return
+  }
+  const fit = (axis) => {
+    const scale = (b[axis] - a[axis]) / (asked[1][axis] - asked[0][axis])
+    finger.scale[axis] = Math.abs(scale - 1) < 0.02 || scale < 0.1 ? 1 : scale
+    finger.offset[axis] = a[axis] - asked[0][axis] * finger.scale[axis]
+  }
+  fit('x')
+  fit('y')
+  if (!seen.every((s) => s.click)) finger.taps = 'click'
+  const off = Math.abs(finger.offset.x) > 1 || Math.abs(finger.offset.y) > 1 || finger.scale.x !== 1 || finger.scale.y !== 1
+  console.log(`${off ? `Touches land elsewhere; corrected by ${q(finger)}` : 'Touches land where they should'}${finger.taps === 'click' ? '; they make no tap, so controls are clicked through the driver' : ''}.\n`)
+}
+
+/** Presses a control found by `ui.spot`, and makes sure the press reached it: if not, it is pressed from inside the page. */
+async function press(spot) {
+  await js('ui.expectClick()')
+  if (finger.taps === 'touch') await touch(spot)
+  else await wd('POST', `/element/${Object.values(spot.element)[0]}/click`).catch(() => {})
+  for (let i = 0; i < 5; i++) {
+    if (await js('ui.gotClick()').catch(() => true)) return
+    await wait(150)
+  }
+  finger.forced++
+  await js('ui.forceClick()')
+  await wait(450)
+}
+
+/** Waits for a control, then for it to stop moving and be reachable, and taps it. */
 async function tap(role, name) {
   let last = null
   for (let i = 0; i < 30; i++) {
     const s = await js(`ui.spot(${q(role)}, ${q(name)})`).catch(() => null)
-    if (s?.hit && last && Math.abs(s.x - last.x) < 1 && Math.abs(s.y - last.y) < 1) return touch(s)
+    if (s?.hit && last && Math.abs(s.x - last.x) < 1 && Math.abs(s.y - last.y) < 1) return press(s)
     last = s
     await wait(200)
   }
@@ -218,9 +266,11 @@ try {
   const device = `${caps['safari:deviceName'] ?? caps.browserName} ${caps['safari:platformVersion'] ?? caps.browserVersion ?? ''}`.trim() + `, ${await js('`${innerWidth} × ${innerHeight} at ${devicePixelRatio}x`')}`
   console.log(`Testing on ${device}\n`)
   if (await js('innerWidth < innerHeight')) console.log('The iPad is in portrait: turn it to landscape, or tests will fail that should not.\n')
+  await touchCheck()
   for (const { id, name, steps, emptied } of chosen) {
     const test = { id, name, result: 'pass', checks: [], notes: [], console: [], error: null }
     results.push(test)
+    finger.forced = 0
     const t = {
       js, fingers, along, touch, hold, drag, tap, wait, load, reload, newScene,
       shot: (n) => shot(`${id}-${n}`),
@@ -243,12 +293,14 @@ try {
       test.result = 'error'
       test.error = e.message
     }
+    if (finger.forced) test.notes.push(`${finger.forced} taps did not reach their control and were made from inside the page instead`)
     test.console = await js('window.__errors').catch(() => [])
     await shot(id)
     if (test.result !== 'pass') failed = true
     console.log(`${test.result.toUpperCase().padEnd(5)} ${id} ${name}`)
     for (const c of test.checks) if (!c.ok) console.log(`        ${c.what}: ${c.seen || 'no'}`)
     if (test.error) console.log(`        ${test.error}`)
+    if (test.result !== 'pass') for (const n of test.notes) console.log(`        ${n}`)
     report(device, results) // after each test, so a run cut short still leaves its report
   }
   console.log(`\n${results.filter((r) => r.result === 'pass').length} of ${results.length} passed. Report: ${path.join(OUT, 'report.md')}`)

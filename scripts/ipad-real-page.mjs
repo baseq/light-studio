@@ -46,7 +46,35 @@ function install() {
     e.dispatchEvent(new Event(event, { bubbles: true }))
   }
 
+  let wanted = null
+  let reached = false
+  let sheet = null
+  let landed = {}
+  document.addEventListener('click', (e) => (reached ||= !!wanted && (wanted.contains(e.target) || [...(wanted.labels ?? [])].some((l) => l.contains(e.target)))), true)
+
   window.ui = {
+    /** A see-through sheet over everything that takes the next touch and remembers where it landed. */
+    sheet: () => {
+      sheet?.remove()
+      landed = {}
+      sheet = document.createElement('div')
+      sheet.style.cssText = 'position:fixed;inset:0;z-index:99999;touch-action:none'
+      for (const [event, as] of [['touchstart', 'touch'], ['pointerdown', 'down'], ['click', 'click']])
+        sheet.addEventListener(event, (e) => {
+          const at = e.touches?.[0] ?? e
+          landed[as] ??= { x: Math.round(at.clientX), y: Math.round(at.clientY) }
+        })
+      document.body.append(sheet)
+    },
+    sheetSeen: () => {
+      sheet?.remove()
+      return { ...landed, page: { width: innerWidth, height: innerHeight, zoom: window.visualViewport?.scale } }
+    },
+    expectClick: () => {
+      reached = false
+    },
+    gotClick: () => reached,
+    forceClick: () => wanted.click(),
     has: (role, want) => all(role, want).length > 0,
     count: (role, want) => all(role, want).length,
     names: (role) => all(role).map(nameOf),
@@ -63,12 +91,13 @@ function install() {
     /** The middle of a control (scrolled into view in the settings), and whether a touch there reaches it. */
     spot: (role, want) => {
       const e = one(role, want)
+      wanted = e
       if (e.closest('aside')) e.scrollIntoView({ block: 'center' })
       const r = e.getBoundingClientRect()
       const x = r.x + r.width / 2
       const y = r.y + r.height / 2
       const top = document.elementFromPoint(x, y)
-      return { x, y, right: r.right, hit: !!top && (e.contains(top) || top.contains(e) || [...(e.labels ?? [])].some((l) => l.contains(top))) }
+      return { element: e, x, y, right: r.right, hit: !!top && (e.contains(top) || top.contains(e) || [...(e.labels ?? [])].some((l) => l.contains(top))) }
     },
     /** The middle of the element with this accessible name, whatever it is (the plan's handles). */
     middle: (name) => {
