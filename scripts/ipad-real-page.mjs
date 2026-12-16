@@ -15,6 +15,29 @@ function install() {
     return seen
   })()
 
+  // Safari's driver on iPadOS 27 lifts a finger at the page's corner (0, 0), wherever it was (worked out on 2026-12-16). A real finger lifts
+  // where it last was, so a lift far from there is put back, on the event itself: the app then sees what a person's finger gives.
+  window.__lifts ??= (() => {
+    const lifts = { movedBack: 0, most: 0 }
+    const last = new Map()
+    const keep = (e) => {
+      if (e.pointerType !== 'touch') return
+      last.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY, x: e.clientX, y: e.clientY, pageX: e.pageX, pageY: e.pageY })
+      lifts.most = Math.max(lifts.most, last.size)
+    }
+    addEventListener('pointerdown', keep, true)
+    addEventListener('pointermove', (e) => last.has(e.pointerId) && keep(e), true)
+    addEventListener('pointercancel', (e) => last.delete(e.pointerId), true)
+    addEventListener('pointerup', (e) => {
+      const at = last.get(e.pointerId)
+      last.delete(e.pointerId)
+      if (!at || Math.hypot(e.clientX - at.clientX, e.clientY - at.clientY) < 3) return
+      lifts.movedBack++
+      for (const [name, value] of Object.entries(at)) Object.defineProperty(e, name, { value, configurable: true })
+    }, true)
+    return lifts
+  })()
+
   const ROLES = {
     button: 'button,[role=button]',
     radio: '[role=radio],input[type=radio]',

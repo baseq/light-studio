@@ -121,7 +121,7 @@ async function fitAfter(t, what, change, changed) {
 
 // ---- The tests ----
 
-const test = (id, name, steps, { emptied = false } = {}) => ({ id, name, steps, emptied })
+const test = (id, name, steps, { emptied = false, fingers = 1 } = {}) => ({ id, name, steps, emptied, fingers })
 
 export const TESTS = [
   test('T01', 'Soft boxes draw at all', async (t) => {
@@ -545,7 +545,7 @@ export const TESTS = [
     }
     await fitAfter(t, 'The plan zoomed in', pinch, (a, b) => b.metresPerPixel < a.metresPerPixel * 0.8)
     t.check('Nothing in the scene moved', q(before) === q(await t.js("ls.pos('Box 1')")))
-  }),
+  }, { fingers: 2 }),
   test('T40', 'Draw walls', async (t) => {
     await add(t, 'Wall')
     await t.drag(await t.js('ls.plan(-3, -3)'), await t.js('ls.plan(3, -3)'))

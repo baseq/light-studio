@@ -95,7 +95,9 @@ const run = (script) => js(`((0, eval)(${q(script)}), true)`)
 // ---- The finger ----
 
 /** What the touch check found: how to turn a page point into the one to ask the driver for, and how controls are tapped. */
-const finger = { scale: { x: 1, y: 1 }, offset: { x: 0, y: 0 }, taps: 'touch', forced: 0 }
+const finger = { scale: { x: 1, y: 1 }, offset: { x: 0, y: 0 }, taps: 'touch', forced: 0, count: 2 }
+/** What the touch check said, for the report. */
+const touchNotes = []
 const round = (p) => ({ x: Math.round((p.x - finger.offset.x) / finger.scale.x), y: Math.round((p.y - finger.offset.y) / finger.scale.y) })
 /** Fingers on the page, each a list of { p, ms } places it goes to (the first is where it touches), or { still } to rest. */
 async function fingers(...paths) {
@@ -126,6 +128,10 @@ const drag = (a, b, steps, ms) => fingers([{ p: a }, { still: 40 }, ...along(a, 
  * the page: that is corrected. Where touches do not arrive, or make no tap, controls are tapped through the driver's own click instead.
  */
 async function touchCheck() {
+  const say = (line) => {
+    console.log(line)
+    touchNotes.push(line)
+  }
   const asked = [{ x: 300, y: 250 }, { x: 800, y: 550 }]
   const seen = []
   for (const p of asked) {
@@ -134,11 +140,17 @@ async function touchCheck() {
     await wait(400)
     seen.push(await js('ui.sheetSeen()'))
   }
-  console.log(`Touch check: asked ${q(asked)}; arrived ${q(seen)}`)
+  say(`Touch check: asked ${q(asked)}; arrived ${q(seen)}`)
+  await run('ui.sheet(); window.__lifts.most = 0')
+  await fingers([{ p: asked[0] }, { still: 200 }], [{ p: asked[1] }, { still: 200 }]).catch((e) => say(`Two fingers refused: ${e.message}`))
+  finger.count = await js('ui.sheetSeen() && window.__lifts.most')
+  if (finger.count < 2) say('The driver has one finger only: a pinch has to be tried by hand.')
+  const { movedBack } = await js('window.__lifts')
+  if (movedBack) say("The driver lifts the finger somewhere else than where it was: each lift is put back to the finger's last place.")
   const [a, b] = seen.map((s) => s.down)
   if (!a || !b) {
     finger.taps = 'click'
-    console.log('Touches do not arrive in the page: controls are clicked through the driver, and tests that hold or drag will fail.\n')
+    say('Touches do not arrive in the page: controls are clicked through the driver, and tests that hold or drag will fail.')
     return
   }
   const fit = (axis) => {
@@ -148,10 +160,10 @@ async function touchCheck() {
   }
   fit('x')
   fit('y')
-  if (!seen.every((s) => s.up)) console.log('The finger is not lifted after a touch: tests that tap, hold or drag may fail because of the driver, not the app.')
+  if (!seen.every((s) => s.up)) say('The finger is not lifted after a touch: tests that tap, hold or drag may fail because of the driver, not the app.')
   if (!seen.every((s) => s.click)) finger.taps = 'click'
   const off = Math.abs(finger.offset.x) > 1 || Math.abs(finger.offset.y) > 1 || finger.scale.x !== 1 || finger.scale.y !== 1
-  console.log(`${off ? `Touches land elsewhere; corrected by ${q(finger)}` : 'Touches land where they should'}${finger.taps === 'click' ? '; they make no tap, so controls are clicked through the driver' : ''}.\n`)
+  say(`${off ? `Touches land elsewhere; corrected by ${q(finger)}` : 'Touches land where they should'}${finger.taps === 'click' ? '; they make no tap, so controls are clicked through the driver' : ''}.`)
 }
 
 /** Presses a control found by `ui.spot`, and makes sure the press reached it: if not, it is pressed from inside the page. */
@@ -230,7 +242,8 @@ function report(device, results) {
     '',
     `- Device: ${device}`,
     `- Address: ${APP}`,
-    `- Result: ${count('pass')} passed, ${count('fail')} failed, ${count('error')} could not finish`,
+    `- Result: ${count('pass')} passed, ${count('fail')} failed, ${count('error')} could not finish${count('by hand') ? `, ${count('by hand')} to do by hand` : ''}`,
+    ...touchNotes.map((n) => `- ${n}`),
     '',
     '| Test | Result |',
     '|---|---|',
@@ -243,7 +256,7 @@ function report(device, results) {
       ...(t.error ? [`Stopped: ${t.error}`, ''] : []),
       ...t.notes.map((n) => `- ${n}`),
       ...(t.console.length ? ['- Errors in the page:', ...t.console.map((e) => `  - ${cell(e)}`)] : []),
-      `- Screenshot: ${t.id}.png`,
+      ...(t.result === 'by hand' ? [] : [`- Screenshot: ${t.id}.png`]),
       '',
     ]),
   ]
@@ -271,9 +284,17 @@ try {
   console.log(`Testing on ${device}\n`)
   if (await js('innerWidth < innerHeight')) console.log('The iPad is in portrait: turn it to landscape, or tests will fail that should not.\n')
   await touchCheck()
-  for (const { id, name, steps, emptied } of chosen) {
+  console.log('')
+  for (const { id, name, steps, emptied, fingers: needs = 1 } of chosen) {
     const test = { id, name, result: 'pass', checks: [], notes: [], console: [], error: null }
     results.push(test)
+    if (needs > finger.count) {
+      test.result = 'by hand'
+      test.notes.push('This needs two fingers and the driver has one: try it yourself on the iPad.')
+      console.log(`BY HAND ${id} ${name} (needs two fingers)`)
+      report(device, results)
+      continue
+    }
     finger.forced = 0
     const t = {
       js, fingers, along, touch, hold, drag, tap, wait, load, reload, newScene,
@@ -307,7 +328,7 @@ try {
     if (test.result !== 'pass') for (const n of test.notes) console.log(`        ${n}`)
     report(device, results) // after each test, so a run cut short still leaves its report
   }
-  console.log(`\n${results.filter((r) => r.result === 'pass').length} of ${results.length} passed. Report: ${path.join(OUT, 'report.md')}`)
+  console.log(`\n${results.filter((r) => r.result === 'pass').length} of ${results.length} passed${results.some((r) => r.result === 'by hand') ? `, ${results.filter((r) => r.result === 'by hand').length} to do by hand` : ''}. Report: ${path.join(OUT, 'report.md')}`)
 } catch (e) {
   failed = true
   console.error(`\n${e.message}`)

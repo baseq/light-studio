@@ -33,6 +33,7 @@ The report is in `ipad-report/<date and time>/report.md`, with a screenshot of e
 ## What it does not test
 
 - **The iPad's file picker:** T07 and T08 hand the model file to the app directly.
+- **Pinching** (T39): Safari's driver has one finger only. The report says "by hand"; try a pinch in the Plan yourself.
 - **The on-screen keyboard:** values are put into the fields.
 - **Turning the iPad** (T48), **the home screen, offline, Notification Centre** (T60 to T65) and everything in the document's part 4, which needs a person.
 - **Whether it looks right:** look through the screenshots, T08's above all.
@@ -46,4 +47,4 @@ The report is in `ipad-report/<date and time>/report.md`, with a screenshot of e
 | `The iPad is in portrait` | Turn it to landscape and start again |
 | Nearly every test fails on a tap | Send `results.json` and a screenshot: the script may be touching beside the controls on this iPadOS version |
 
-The script was tried against Edge with an emulated touch screen, not yet against an iPad. The first run on one may need a fix or two.
+On iPadOS 27.2.1 Safari's driver keeps the finger down until told to let go, and then lifts it at the corner of the page. The script corrects both, and the top of the report says what it found.
