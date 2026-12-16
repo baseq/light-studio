@@ -45,7 +45,7 @@ Words used below:
    - Expected items: Camera, Editor view, Camera view, Split view, Inset view, Depth of field, False colour, Frame guides, Quality. Pick **Camera**: it is added aimed at the nearest object.
 4. **The Add button.** In each stage tap the "+" button instead of holding.
    - Expected: the same ring, opening beside the button (above and to the left of it), wholly on screen, never under the drawer.
-5. **Object rings.** Tap empty floor (to deselect), then hold on the box.
+5. **Object rings.** Tap or hold on empty floor (both deselect; close the ring), then hold on the box.
    - Expected: its object ring, named "Box 1". Pick **Duplicate**: a copy appears and is selected. Tap Undo once: the copy goes.
    - Hold on the Fresnel spot: its ring has Aim (greyed out, since it is aimed already) and no Scale. Hold on the camera: it has Look through.
 6. **A hold on the gizmo.** Select the box (tap it) and hold a finger still on one of its gizmo arrows.

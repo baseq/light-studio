@@ -639,6 +639,17 @@ describe('importing a model (the Set ring’s Import model opens this picker)', 
     expect(log).toHaveBeenCalledWith(boom)
     log.mockRestore()
   })
+  it('"Importing model…" lets taps through to the scene under it; a failure, with its OK button, takes them', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail: (e: Error) => void = () => {}
+    render(<StageShell viewport={<div data-testid="viewport" />} onImportModel={() => new Promise((_, reject) => (fail = reject))} />)
+    fireEvent.change(screen.getByLabelText('Import model'), { target: { files: [new File(['x'], 'a.glb')] } })
+    const box = (await screen.findByText('Importing model…')).parentElement!
+    expect(box).toHaveClass('pointer-events-none')
+    act(() => fail(new Error('x')))
+    expect((await screen.findByRole('alert')).parentElement).not.toHaveClass('pointer-events-none')
+    log.mockRestore()
+  })
   it('is disabled without an import callback (no storage yet)', () => {
     render(<StageShell viewport={<div data-testid="viewport" />} onImportModel={null} />)
     expect(screen.getByLabelText('Import model')).toBeDisabled()

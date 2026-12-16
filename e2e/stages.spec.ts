@@ -354,7 +354,19 @@ test('a ring held next to the open drawer lies wholly left of it (the review foc
   await drawerAtRest(page)
   const d = (await drawer(page).boundingBox())!
   const b = await canvasBox(page)
-  await holdAt(page, { x: d.x - 12, y: b.y + b.height * 0.8 })
+  // Held on the object itself, moved close to the drawer: a hold on empty floor would deselect, which closes the drawer (owner decision 2026-12-16).
+  const id = (await editorState(page)).selectedId!
+  let at = await screenPointOf(page, id)
+  for (const away of [0.5, 1, 1.5, 2, 2.5, 3]) {
+    if (d.x - at.x < 100) break
+    await fill(page, 'Position X', String(away))
+    await fill(page, 'Position Z', String(-away))
+    await settled(page)
+    at = await screenPointOf(page, id)
+  }
+  expect(d.x - at.x, 'the box stands close to the drawer, left of it').toBeGreaterThan(0)
+  expect(d.x - at.x, 'the box stands close to the drawer, left of it').toBeLessThan(100)
+  await holdAt(page, at)
   const menu = page.getByRole('menu')
   await expect(menu).toBeVisible()
   const r = (await menu.boundingBox())!
@@ -554,16 +566,16 @@ test('at most four cameras: after four, the Camera item is disabled with its rea
   await expect(page.getByText('At most 4 cameras', { exact: true }).first()).toBeVisible()
   expect((await sceneNodes(page)).filter((n) => n.kind === 'camera')).toHaveLength(4)
   await expect(ring(page, 'Add')).toHaveCount(0)
-  // A hold on the floor opens the ring, its one item disabled with the reason.
+  // The fourth camera is selected: its Duplicate in the drawer is not offered either, and Ctrl+D adds nothing.
+  await expect(drawer(page).getByRole('button', { name: 'Duplicate', exact: true })).toBeDisabled()
+  await expect(drawer(page).getByText('At most 4 cameras', { exact: true })).toBeVisible()
+  await page.keyboard.press('Control+d')
+  expect((await sceneNodes(page)).filter((n) => n.kind === 'camera')).toHaveLength(4)
+  // A hold on the floor opens the ring, its one item disabled with the reason (and deselects: so it comes last).
   await holdAt(page, await inEditor(page, 0.5, 0.7))
   const item = ring(page, 'Add').getByRole('menuitem', { name: 'Camera', exact: true })
   await expect(item).toBeDisabled()
   await expect(ring(page, 'Add').getByText('At most 4 cameras', { exact: true })).toBeVisible()
   await expect(item).toHaveAccessibleDescription('At most 4 cameras')
   await closeRing(page)
-  // The fourth camera is selected: its Duplicate in the drawer is not offered either, and Ctrl+D adds nothing.
-  await expect(drawer(page).getByRole('button', { name: 'Duplicate', exact: true })).toBeDisabled()
-  await expect(drawer(page).getByText('At most 4 cameras', { exact: true })).toBeVisible()
-  await page.keyboard.press('Control+d')
-  expect((await sceneNodes(page)).filter((n) => n.kind === 'camera')).toHaveLength(4)
 })

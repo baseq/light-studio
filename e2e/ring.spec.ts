@@ -97,6 +97,20 @@ test('a drag that starts with an 11 px move orbits, and opens no ring however lo
   await expect.poll(async () => moved(before, await cameraPose(page))).toBeGreaterThan(0.05)
 })
 
+test('a hold on empty floor deselects, as a tap there does, and its ring adds there', async ({ page }) => {
+  await freshNewLayout(page)
+  await addFromAddButton(page, 'Box')
+  expect((await editorState(page)).selectedId).not.toBeNull()
+  await settled(page)
+  const b = await canvasBox(page)
+  await holdAt(page, { x: b.x + b.width * 0.2, y: b.y + b.height * 0.6 })
+  await expect(ring(page, 'Add')).toBeVisible()
+  expect((await lastHold(page))!.nodeId).toBeNull()
+  expect((await editorState(page)).selectedId).toBeNull()
+  await activate(page, page.getByRole('menuitem', { name: 'Sphere', exact: true }))
+  await expect.poll(async () => (await sceneNodes(page)).length).toBe(2)
+})
+
 test('a hold near the left edge opens a ring wholly inside the editor view, which the lift where it was held does not close', async ({ page }) => {
   await freshNewLayout(page)
   const b = await canvasBox(page)

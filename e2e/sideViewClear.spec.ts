@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, activate, addFromAddButton, editorState, fill, freshNewLayout, nodeIdNamed, sceneNodes, settled, tapAt, tapEmptyScene } from './helpers.js'
+import { test, expect, activate, addFromAddButton, dragEmptyArea, editorState, fill, freshNewLayout, nodeIdNamed, sceneNodes, settled, tapAt, tapEmptyScene } from './helpers.js'
 
 // The plan keeps the selection clear of the side view (docs/superpowers/specs/2026-12-07-side-view-clear-design.md, UX review m3).
 
@@ -53,4 +53,19 @@ test('a light under the side view in both corners: selecting it pans the plan up
   const after = (await sideView(page).boundingBox())!
   const symbol = await planPoint(page, p)
   expect(symbol.y).toBeLessThanOrEqual(after.y - 20)
+
+  // Once per selection: panned back under the side view by the user, then in 3D and back with it still selected, the plan is where the
+  // user left it (owner decision 2026-12-16).
+  const panned = (await planView(page)).centre.z
+  await dragEmptyArea(page, { dx: 0, dy: 60 }, 'middle')
+  await expect.poll(async () => (await planView(page)).centre.z).toBeLessThan(panned)
+  await settled(page)
+  const left = await planView(page)
+  expect((await editorState(page)).selectedId).toBe(id)
+  await activate(page, radio(page, 'View', '3D'))
+  await expect(sideView(page)).toHaveCount(0)
+  await activate(page, radio(page, 'View', 'Plan'))
+  await expect(sideView(page)).toBeVisible()
+  await settled(page)
+  expect(await planView(page)).toEqual(left)
 })

@@ -322,4 +322,23 @@ describe('the plan keeps the selection clear of the side view', () => {
       setPlanDragging(null)
     }
   })
+  it('coming back to the plan with the same selection keeps the user’s own pan; selected anew, it pans again (owner decision 2026-12-16)', () => {
+    rig('light', leftTarget, low)
+    notePlanFitted()
+    const cleared = (500 - (432 - 22) + 1) * 0.01
+    render(<SideView />)
+    expect(E().planView.centre.z).toBeCloseTo(cleared, 9)
+    const own = { centre: { x: 0, z: 0 }, metresPerPixel: 0.01 }
+    act(() => E().setPlanView(own))
+    act(() => E().setEditorProjection('perspective'))
+    act(() => E().setEditorProjection('plan'))
+    expect(E().planView).toEqual(own)
+    // Deselected while in 3D, then selected again: a new selection.
+    const id = E().selectedId!
+    act(() => E().setEditorProjection('perspective'))
+    act(() => E().select(null))
+    act(() => E().select(id))
+    act(() => E().setEditorProjection('plan'))
+    expect(E().planView.centre.z).toBeCloseTo(cleared, 9)
+  })
 })
