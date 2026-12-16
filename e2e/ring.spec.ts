@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { cdpAvailable, holdButton, test, expect, activate, addFromAddButton, editorState, setSnap, framesRenderedDuring, freshNewLayout, gizmoHandleAt, holdAt, holdCount, holdDrag, press, sceneNodes, screenPointOf, settled, tapAt, tapEmptyScene } from './helpers.js'
+import { cdpAvailable, holdButton, test, expect, activate, addFromAddButton, editorState, fill, setSnap, framesRenderedDuring, freshNewLayout, gizmoHandleAt, holdAt, holdCount, holdDrag, press, sceneNodes, screenPointOf, settled, tapAt, tapEmptyScene } from './helpers.js'
 
 // M3 Task 1: press-and-hold and the ring, on the stage screen. The plan's review focus: a held
 // finger versus an orbit, a ring near an edge, and the desktop right-click.
@@ -95,6 +95,70 @@ test('a drag that starts with an 11 px move orbits, and opens no ring however lo
   await expect(ring(page, 'Add')).toHaveCount(0)
   expect(await holdCount(page)).toBe(holds)
   await expect.poll(async () => moved(before, await cameraPose(page))).toBeGreaterThan(0.05)
+})
+
+test('a hold on empty floor deselects, as a tap there does, and its ring adds there', async ({ page }) => {
+  await freshNewLayout(page)
+  await addFromAddButton(page, 'Box')
+  expect((await editorState(page)).selectedId).not.toBeNull()
+  await settled(page)
+  const b = await canvasBox(page)
+  await holdAt(page, { x: b.x + b.width * 0.2, y: b.y + b.height * 0.6 })
+  await expect(ring(page, 'Add')).toBeVisible()
+  expect((await lastHold(page))!.nodeId).toBeNull()
+  expect((await editorState(page)).selectedId).toBeNull()
+  await activate(page, page.getByRole('menuitem', { name: 'Sphere', exact: true }))
+  await expect.poll(async () => (await sceneNodes(page)).length).toBe(2)
+})
+
+test('a hold (a right-click on desktop) on a gizmo arrow standing over empty floor keeps the selection', async ({ page }) => {
+  await freshNewLayout(page)
+  await addFromAddButton(page, 'Box')
+  const id = (await editorState(page)).selectedId!
+  // Small, so the arrow reaches well past it on every screen.
+  for (const side of ['Width', 'Depth', 'Height']) await fill(page, side, '0.2')
+  await settled(page)
+  // Out along the arrow, near the last point that still picks it: past the box's edge.
+  const o = await screenPointOf(page, id)
+  const on = await gizmoHandleAt(page, id, 'X')
+  const tip = await page.evaluate(
+    ([o, on]) => {
+      const hook = (window as unknown as { __lightStudioE2E: { gizmoHandleAtPoint(p: Point): string | null } }).__lightStudioE2E
+      const at = (k: number) => ({ x: Math.round(o!.x + (on!.x - o!.x) * k), y: Math.round(o!.y + (on!.y - o!.y) * k) })
+      let last = at(1)
+      for (let k = 1; k < 4; k += 0.02) if (hook.gizmoHandleAtPoint(at(k)) === 'X') last = at(k - 0.04)
+      return last
+    },
+    [o, on] as const,
+  )
+  await holdAt(page, tip)
+  await expect(page.getByRole('menu')).toBeVisible()
+  expect((await lastHold(page))!.nodeId, 'the arrow is held over empty floor, not over the box').toBeNull()
+  expect((await editorState(page)).selectedId).toBe(id)
+})
+
+test('a light added by a hold on empty floor is aimed at the object nearest it, not at one selected before', async ({ page }) => {
+  await freshNewLayout(page)
+  await addFromAddButton(page, 'Box')
+  await fill(page, 'Position X', '-4')
+  await fill(page, 'Position Z', '-4')
+  await addFromAddButton(page, 'Sphere')
+  await fill(page, 'Position X', '0')
+  await fill(page, 'Position Z', '0')
+  await activate(page, page.getByRole('radiogroup', { name: 'Stage', exact: true }).getByRole('radio', { name: 'Light', exact: true }))
+  await settled(page)
+  const box = (await sceneNodes(page)).find((n) => n.name === 'Box 1')!
+  await tapEmptyScene(page)
+  await settled(page)
+  await tapAt(page, await screenPointOf(page, box.id))
+  await expect.poll(async () => (await editorState(page)).selectedId).toBe(box.id)
+  await settled(page)
+  // Floor in front of the sphere, toward the eye: far from the box.
+  await holdAt(page, await emptyFloor(page))
+  await activate(page, page.getByRole('menuitem', { name: 'Fresnel spot', exact: true }))
+  const x = page.getByLabel('Target X', { exact: true })
+  await expect(x).toBeVisible()
+  expect(Math.abs(Number(await x.inputValue()))).toBeLessThan(1)
 })
 
 test('a hold near the left edge opens a ring wholly inside the editor view, which the lift where it was held does not close', async ({ page }) => {

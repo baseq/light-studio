@@ -52,6 +52,11 @@ export type NearMiss = {
   offset: { dx: number; dy: number }
   /** How far from the press to look for a handle (CSS px), for the press's pointer type. */
   radiusPx: (pointerType: string) => number
+  /**
+   * Told of a press of another button (a right-click, which opens a ring) where a left press would grab a handle. three-stdlib ignores such
+   * a press, so its `onMouseDown` never comes.
+   */
+  onOtherButton?: () => void
 }
 
 const nearMissState = new WeakMap<object, { nearMiss: NearMiss; event: PointerEvent | null; getPointer: NearMissControls['getPointer'] | null }>()
@@ -92,6 +97,13 @@ export function grabNearMiss(controls: object, nearMiss: NearMiss): void {
     const event = state.event
     if (c.axis === null && c.object !== undefined && pointer.button === 0 && event && event.isPrimary !== false) {
       pointer = probe(event) ?? pointer
+    }
+    if (pointer.button > 0 && c.object !== undefined && event) {
+      const on = c.axis !== null || probe(event) !== null
+      // The search moved the pointer and the hover: put back, since nothing is grabbed.
+      zero()
+      c.pointerHover(c.getPointer(event))
+      if (on) state.nearMiss.onOtherButton?.()
     }
     pointerDown(pointer)
   }

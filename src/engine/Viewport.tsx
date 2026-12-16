@@ -4,6 +4,7 @@ import { PCFShadowMap } from 'three'
 import { QUALITY_TIERS } from '../core/view/quality'
 import { useEditorStore } from '../store/editorStore'
 import { EditorOrbitControls } from './EditorOrbitControls'
+import { openHoldRing } from './holdRing'
 import { configureKtx2 } from './assets/loaders'
 import { CameraPoseRegistrar } from './cameraPose'
 import { ObstacleBoxesRegistrar } from './obstacleBoxes'
@@ -99,7 +100,7 @@ export function Viewport() {
       (x, y) => picker.current?.(x, y) ?? { nodeId: null, floorPoint: null },
       (e) => {
         noteHold(e)
-        useEditorStore.getState().openRing({ kind: e.nodeId === null ? 'add' : 'object', at: e.client, nodeId: e.nodeId, floorPoint: e.floorPoint, pointerId: e.pointerId })
+        openHoldRing(e)
       },
       dropGesturePointer,
       { accepts: inEditor },

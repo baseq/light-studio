@@ -482,7 +482,8 @@ export function StageShell(props: ShellProps) {
       />
       {(importing || importMessage) && (
         // Above the bottom sheet while it is open, not over its fields (old minor D8).
-        <div style={{ bottom: 16 + coveredBottom }} className="fixed left-4 z-20 flex max-w-[min(28rem,70vw)] items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-md">
+        // While importing it holds no control, so taps go through it to the scene: the model can be in the scene before it goes.
+        <div style={{ bottom: 16 + coveredBottom }} className={`fixed left-4 z-20 flex max-w-[min(28rem,70vw)] items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-md ${importing ? 'pointer-events-none' : ''}`}>
           {importing ? (
             <span role="status">Importing model…</span>
           ) : (

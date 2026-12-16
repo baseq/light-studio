@@ -132,9 +132,9 @@ export function Gizmo() {
         // A press with no hover before it (every touch) must start the drag on the plane for the handle it picks, not the last frame's.
         orientPlaneBeforePress(c)
         // Wider grab areas (2.5x on touch, 1.5x with a mouse), and a press that misses every handle grabs the nearest one within
-        // 24 px (a finger) or 10 px (a mouse). It then counts as taken (onMouseDown below): the selection stays.
+        // 24 px (a finger) or 10 px (a mouse). It then counts as taken (onMouseDown below; a right-click, onOtherButton): the selection stays.
         widenPickers((c as unknown as { gizmo: Parameters<typeof widenPickers>[0] }).gizmo, coarsePointer() ? PICKER_WIDTH.touch : PICKER_WIDTH.mouse)
-        grabNearMiss(c, { offset, radiusPx: (type) => (type === 'mouse' ? NEAR_MISS_PX.mouse : NEAR_MISS_PX.touch) })
+        grabNearMiss(c, { offset, radiusPx: (type) => (type === 'mouse' ? NEAR_MISS_PX.mouse : NEAR_MISS_PX.touch), onOtherButton: claimTap })
       }
       setControls(c)
     },
