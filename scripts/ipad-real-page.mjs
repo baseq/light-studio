@@ -59,7 +59,7 @@ function install() {
       landed = {}
       sheet = document.createElement('div')
       sheet.style.cssText = 'position:fixed;inset:0;z-index:99999;touch-action:none'
-      for (const [event, as] of [['touchstart', 'touch'], ['pointerdown', 'down'], ['click', 'click']])
+      for (const [event, as] of [['touchstart', 'touch'], ['pointerdown', 'down'], ['pointerup', 'up'], ['click', 'click']])
         sheet.addEventListener(event, (e) => {
           const at = e.touches?.[0] ?? e
           landed[as] ??= { x: Math.round(at.clientX), y: Math.round(at.clientY) }

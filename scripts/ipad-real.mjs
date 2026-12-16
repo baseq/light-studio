@@ -108,9 +108,12 @@ async function fingers(...paths) {
       { type: 'pointerDown', button: 0 },
       ...rest.map((s) => (s.p ? { type: 'pointerMove', duration: s.ms ?? 30, origin: 'viewport', ...round(s.p) } : { type: 'pause', duration: s.still })),
       { type: 'pointerUp', button: 0 },
+      { type: 'pause', duration: 50 },
     ],
   }))
   await wd('POST', '/actions', { actions })
+  // Safari on iPadOS 27 keeps the finger down after the last step until it is told to let go (seen on 2026-12-16).
+  await wd('DELETE', '/actions').catch(() => {})
   await wait(450)
 }
 const along = (a, b, steps = 14, ms = 35) => Array.from({ length: steps }, (_, i) => ({ p: { x: a.x + ((b.x - a.x) * (i + 1)) / steps, y: a.y + ((b.y - a.y) * (i + 1)) / steps }, ms }))
@@ -145,6 +148,7 @@ async function touchCheck() {
   }
   fit('x')
   fit('y')
+  if (!seen.every((s) => s.up)) console.log('The finger is not lifted after a touch: tests that tap, hold or drag may fail because of the driver, not the app.')
   if (!seen.every((s) => s.click)) finger.taps = 'click'
   const off = Math.abs(finger.offset.x) > 1 || Math.abs(finger.offset.y) > 1 || finger.scale.x !== 1 || finger.scale.y !== 1
   console.log(`${off ? `Touches land elsewhere; corrected by ${q(finger)}` : 'Touches land where they should'}${finger.taps === 'click' ? '; they make no tap, so controls are clicked through the driver' : ''}.\n`)
